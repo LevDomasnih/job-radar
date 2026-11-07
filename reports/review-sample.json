@@ -1,0 +1,272 @@
+[
+  {
+    "public_slug": "senior-software-engineer-clera-b3rynmxo",
+    "sampling_stratum": [
+      "S01",
+      "irrelevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "irrelevant"
+  },
+  {
+    "public_slug": "senior-fullstack-software-engineer-go-kotlin-vuejs-m-w-x-schwarz-digits-7glaghsu",
+    "sampling_stratum": [
+      "S01",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-software-developer-cloud-w-m-d-mesalvo-2uk25uhd",
+    "sampling_stratum": [
+      "S01",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "senior-compute-platform-engineer-openstack-kvm-qemu-libvirt-stackit-m-w-d-schwarz-digits-p6qv67fq",
+    "sampling_stratum": [
+      "S02",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-data-ai-platform-engineer-remote-orderyoyo-w4ngdkdf",
+    "sampling_stratum": [
+      "S02",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "senior-java-engineer-accso-accelerated-solutions-gmbh-2rywwwk4",
+    "sampling_stratum": [
+      "S03",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-software-engineer-m-w-d-mit-schwerpunkt-backend-cloud-java-kotlin-device-insight-2fpceoyd",
+    "sampling_stratum": [
+      "S03",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "senior-it-system-engineer-m-w-d-data-center-infrastructure-loxxess-ag-qoftxbc3",
+    "sampling_stratum": [
+      "S04",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-software-engineer-backend-go-distributed-systems-core-talent-finder-qp4mccvn",
+    "sampling_stratum": [
+      "S04",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "staff-forward-deployed-ai-engineer-m-f-d-sportradar-if2a4rxi",
+    "sampling_stratum": [
+      "S05",
+      "irrelevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "irrelevant"
+  },
+  {
+    "public_slug": "staff-go-backend-developer-f-m-d-adjoe-jg7b6hk6",
+    "sampling_stratum": [
+      "S05",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "staff-software-engineer-zenrows-i5scdfnr",
+    "sampling_stratum": [
+      "S05",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "staff-software-engineer-jet-hr-z6ldn6z7",
+    "sampling_stratum": [
+      "S06",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "staff-platform-engineer-jobgether-x3lqztyn",
+    "sampling_stratum": [
+      "S06",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "senior-backend-engineer-remote-sotalent-orpducz5",
+    "sampling_stratum": [
+      "S07",
+      "irrelevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "irrelevant"
+  },
+  {
+    "public_slug": "senior-software-engineer-booksy-r266t7aw",
+    "sampling_stratum": [
+      "S07",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-software-engineer-backend-onboarding-jobgether-ve3ouu44",
+    "sampling_stratum": [
+      "S07",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "senior-platform-software-engineer-clera-5t44p3zs",
+    "sampling_stratum": [
+      "S08",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-site-reliability-engineer-connectivity-n26-zmnpyfwi",
+    "sampling_stratum": [
+      "S08",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "lead-software-engineer-m-w-d-aufinity-zc5wijcj",
+    "sampling_stratum": [
+      "S09",
+      "irrelevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "irrelevant"
+  },
+  {
+    "public_slug": "lead-cloud-software-architect-fur-microsoft-azure-w-m-x-in-ettlingen-ntt-data-deutschland-se-von-jobs-daheim-de-uscszpbl",
+    "sampling_stratum": [
+      "S09",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-software-engineer-technical-lead-m-w-d-mit-schwerpunkt-cloud-azure-device-insight-adtmqtx3",
+    "sampling_stratum": [
+      "S09",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "salesforce-technical-lead-solution-architect-wire-it-utllw6m6",
+    "sampling_stratum": [
+      "S10",
+      "irrelevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "irrelevant"
+  },
+  {
+    "public_slug": "ingeniero-devops-sre-platform-support-lead-tecdata-engineering-7s7atmxa",
+    "sampling_stratum": [
+      "S10",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "tech-lead-backend-billing-fees-jobgether-nkeuuwfr",
+    "sampling_stratum": [
+      "S10",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "senior-software-engineer-aws-native-serverless-typescript-m-w-d-schufa-holding-ag-l3rzdxqo",
+    "sampling_stratum": [
+      "S01",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-ai-platform-architect-m-w-d-cloud-architect-hoerbiger-deutschland-holding-gmbh-mrbqy6kq",
+    "sampling_stratum": [
+      "S02",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-devops-engineer-jobgether-iqb2ipyl",
+    "sampling_stratum": [
+      "S02",
+      "relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "relevant"
+  },
+  {
+    "public_slug": "senior-business-architect-developer-m-w-d-java-integrationslosungen-im-team-engineering-visua-x1f-gmbh-iw5kh2ou",
+    "sampling_stratum": [
+      "S03",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  },
+  {
+    "public_slug": "senior-software-engineer-query-engine-database-systems-celonis-u5oy3nzr",
+    "sampling_stratum": [
+      "S04",
+      "possibly_relevant"
+    ],
+    "classifier_version": "1.0.0",
+    "relevance": "possibly_relevant"
+  }
+]

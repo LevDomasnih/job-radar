@@ -1,0 +1,274 @@
+{
+  "unique_jobs": 232,
+  "records_retrieved_all_runs": 514,
+  "duplicate_rate_all_runs": 0.5486381322957199,
+  "initial_sample_duplicate_rate": 0.07936507936507936,
+  "batches": [
+    {
+      "batch_id": "7f700e4b-34a9-4b70-aa10-75407aaf804d",
+      "started_at": "2026-11-07T20:54:21.643874+00:00",
+      "api_requests": 17,
+      "records_retrieved": 252,
+      "new_records": 232,
+      "updated_records": 0,
+      "duplicate_records": 20,
+      "failed_segments": 0
+    },
+    {
+      "batch_id": "f3696718-3dee-492d-b136-95497b8ebf08",
+      "started_at": "2026-11-07T20:56:54.094061+00:00",
+      "api_requests": 17,
+      "records_retrieved": 252,
+      "new_records": 0,
+      "updated_records": 0,
+      "duplicate_records": 252,
+      "failed_segments": 0
+    },
+    {
+      "batch_id": "5d72b99f-5251-423a-8677-c55afff1a8e4",
+      "started_at": "2026-11-07T21:02:37.406676+00:00",
+      "api_requests": 1,
+      "records_retrieved": 5,
+      "new_records": 0,
+      "updated_records": 0,
+      "duplicate_records": 5,
+      "failed_segments": 0
+    },
+    {
+      "batch_id": "3bb3fa03-0996-4e61-93f8-c43f83791739",
+      "started_at": "2026-11-07T21:03:55.596037+00:00",
+      "api_requests": 1,
+      "records_retrieved": 5,
+      "new_records": 0,
+      "updated_records": 0,
+      "duplicate_records": 5,
+      "failed_segments": 0
+    }
+  ],
+  "by_search": [
+    {
+      "id": "S01",
+      "name": "Senior Backend Engineer — Germany",
+      "geography": "germany",
+      "jobs": 30
+    },
+    {
+      "id": "S02",
+      "name": "Senior Platform / Infrastructure Engineer — Germany",
+      "geography": "germany",
+      "jobs": 30
+    },
+    {
+      "id": "S03",
+      "name": "Senior Java / Spring Engineer — Germany",
+      "geography": "germany",
+      "jobs": 19
+    },
+    {
+      "id": "S04",
+      "name": "Senior Distributed Systems Engineer — Germany",
+      "geography": "germany",
+      "jobs": 7
+    },
+    {
+      "id": "S05",
+      "name": "Staff Software / Backend Engineer — Germany",
+      "geography": "germany",
+      "jobs": 19
+    },
+    {
+      "id": "S06",
+      "name": "Staff Platform / Infrastructure Engineer — Europe remote",
+      "geography": "eu_remote",
+      "jobs": 30
+    },
+    {
+      "id": "S07",
+      "name": "Senior Backend / Distributed Systems Engineer — Europe remote",
+      "geography": "eu_remote",
+      "jobs": 30
+    },
+    {
+      "id": "S08",
+      "name": "Senior Platform / Reliability Engineer — Europe remote",
+      "geography": "eu_remote",
+      "jobs": 29
+    },
+    {
+      "id": "S09",
+      "name": "Tech Lead / Technical Lead Backend — Germany",
+      "geography": "germany",
+      "jobs": 28
+    },
+    {
+      "id": "S10",
+      "name": "Tech Lead / Lead Software Engineer — Europe remote",
+      "geography": "eu_remote",
+      "jobs": 30
+    }
+  ],
+  "roles": {
+    "tech_lead": 21,
+    "staff": 42,
+    "senior": 137,
+    "unknown": 26,
+    "excluded": 6
+  },
+  "specializations": {
+    "backend": 110,
+    "distributed_systems": 54,
+    "infrastructure": 141,
+    "platform": 62,
+    "reliability": 33,
+    "database": 2,
+    "other": 43
+  },
+  "work_modes": {
+    "remote": 125,
+    "unknown": 69,
+    "hybrid": 34,
+    "onsite": 4
+  },
+  "geography": {
+    "eligible": 133,
+    "unknown": 93,
+    "ineligible": 6
+  },
+  "geography_by_opportunity": {
+    "eligible / remote": 23,
+    "unknown / remote": 90,
+    "eligible / unknown": 69,
+    "eligible / germany_hybrid": 37,
+    "unknown / unknown": 3,
+    "eligible / onsite": 4,
+    "ineligible / remote": 6
+  },
+  "collection_geography": {
+    "germany_segments": 132,
+    "eu_remote_segments": 119,
+    "both": 19,
+    "germany_only": 113,
+    "eu_remote_only": 100
+  },
+  "wire_facet_diagnostics": {
+    "eu_query_without_eu_wire_region": 19
+  },
+  "relevance": {
+    "relevant": 11,
+    "possibly_relevant": 204,
+    "irrelevant": 17
+  },
+  "salary_disclosed": 35,
+  "salary_undisclosed": 197,
+  "salary_groups": {
+    "excluded / EUR / year / unspecified": {
+      "n": 1,
+      "median_range_midpoint": null
+    },
+    "excluded / PLN / day / unspecified": {
+      "n": 1,
+      "median_range_midpoint": null
+    },
+    "senior / EUR / month / unspecified": {
+      "n": 1,
+      "median_range_midpoint": null
+    },
+    "senior / EUR / year / unspecified": {
+      "n": 5,
+      "median_range_midpoint": 86650.0
+    },
+    "senior / GBP / year / unspecified": {
+      "n": 3,
+      "median_range_midpoint": 105000.0
+    },
+    "senior / PLN / day / unspecified": {
+      "n": 1,
+      "median_range_midpoint": null
+    },
+    "senior / PLN / hour / unspecified": {
+      "n": 6,
+      "median_range_midpoint": 167.5
+    },
+    "senior / PLN / month / unspecified": {
+      "n": 2,
+      "median_range_midpoint": null
+    },
+    "senior / USD / month / unspecified": {
+      "n": 2,
+      "median_range_midpoint": null
+    },
+    "staff / EUR / year / unspecified": {
+      "n": 2,
+      "median_range_midpoint": null
+    },
+    "staff / GBP / year / unspecified": {
+      "n": 1,
+      "median_range_midpoint": null
+    },
+    "staff / PLN / year / unspecified": {
+      "n": 1,
+      "median_range_midpoint": null
+    },
+    "staff / USD / year / unspecified": {
+      "n": 3,
+      "median_range_midpoint": 155000.0
+    },
+    "tech_lead / EUR / year / unspecified": {
+      "n": 1,
+      "median_range_midpoint": null
+    }
+  },
+  "missing_descriptions": 0,
+  "descriptions_under_200_chars": 0,
+  "apparently_truncated_descriptions": 29,
+  "effective_work_modes": {
+    "remote": 119,
+    "unknown": 69,
+    "hybrid": 40,
+    "onsite": 4
+  },
+  "missing_application_urls": 0,
+  "source_errors": [],
+  "exclusion_reasons": {
+    "title_target_level": 206,
+    "germany_location_evidence": 133,
+    "intermediary_employer_unverified": 9,
+    "foreign_locations_without_german_hiring_confirmation": 84,
+    "german_hiring_unconfirmed": 6,
+    "conflicting_or_foreign_role_location": 3,
+    "work_mode_unconfirmed": 69,
+    "hybrid_separate_from_remote": 37,
+    "target_level_unconfirmed": 24,
+    "engineering_ownership_unconfirmed": 24,
+    "non_preferred_employment": 10,
+    "description_requires_hybrid": 13,
+    "disclosed_range_overlaps_salary_preference_not_verified_base": 2,
+    "source_description_appears_truncated": 29,
+    "lead_without_hands_on_evidence": 6,
+    "specialization_unconfirmed": 38,
+    "architect_without_implementation_evidence": 11,
+    "onsite_outside_remote_or_hybrid_pool": 4,
+    "customer_facing_or_consulting": 6,
+    "germany_explicitly_excluded_or_relocation": 5,
+    "it_operations_without_software_engineering": 1,
+    "advertised_residence_required_outside_germany": 1,
+    "description_requires_onsite": 2
+  },
+  "strict_useful_fraction": 0.04741379310344827,
+  "review_inclusive_useful_fraction": 0.9267241379310345,
+  "companies": 159,
+  "source_country_DE": 135,
+  "company_types": {
+    "product": 51,
+    "unknown": 144,
+    "startup": 13,
+    "outstaff": 2,
+    "outsource": 15,
+    "inhouse": 7
+  },
+  "java_title_count": 24,
+  "principal_positions_rejected": 0,
+  "management_consulting_customer_roles_rejected": 6,
+  "geography_rejections": 6,
+  "multi_search_jobs": 20
+}

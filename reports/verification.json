@@ -1,0 +1,41 @@
+{
+  "verified_at": "2026-11-07T21:09:46.934353+00:00",
+  "offline_tests": {
+    "passed": 87,
+    "live_skipped": 1,
+    "command": "uv run --offline --frozen pytest -q"
+  },
+  "live_smoke": {
+    "passed": 1,
+    "command": "RUN_LIVE_API=1 uv run pytest -q -m live"
+  },
+  "build": "wheel and source distribution succeeded",
+  "installed_wheel_migration": "passed in isolated environment",
+  "database": {
+    "integrity_check": "ok",
+    "foreign_key_violations": 0,
+    "jobs": 232,
+    "classifications": 464,
+    "current_classifications": 232,
+    "search_associations": 252,
+    "ingestion_runs": 22,
+    "ingestion_requests": 36,
+    "records_retrieved": 514,
+    "second_full_run_new": 0,
+    "second_full_run_updated": 0,
+    "missing_descriptions": 0
+  },
+  "backup": {
+    "path": "data/backup-2026-11-07.sqlite3",
+    "integrity_check": "ok",
+    "jobs": 232,
+    "classifications": 464
+  },
+  "review": {
+    "stratified_rows": 30,
+    "written_assessments": 36,
+    "all_top_five_assessed": true
+  },
+  "deployment": "none; CLI only; no listener",
+  "github_remote": "not created; no authenticated GitHub access available"
+}

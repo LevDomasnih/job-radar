@@ -1,0 +1,254 @@
+{
+  "senior-software-engineer-clera-b3rynmxo": {
+    "verdict": "correct rejection",
+    "assessment": "Senior product engineer with real backend architecture ownership, but the description explicitly says on-site Munich. Base salary in prose is EUR 90–130k plus equity; no remote opportunity.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-fullstack-software-engineer-go-kotlin-vuejs-m-w-x-schwarz-digits-7glaghsu": {
+    "verdict": "review required",
+    "assessment": "Senior Go/Kotlin fullstack title is plausible, but the supplied description stops mid-sentence after qualifications. Germany is stated; work model, ownership and application accuracy cannot be verified from this fragment.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-software-developer-cloud-w-m-d-mesalvo-2uk25uhd": {
+    "verdict": "plausible relevant",
+    "assessment": "Real cloud and microservice architecture ownership with Java/C#, PostgreSQL and container work; Workday location says Remote Germany and prose offers remote work. No salary guarantee; direct source link not independently fetched.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-compute-platform-engineer-openstack-kvm-qemu-libvirt-stackit-m-w-d-schwarz-digits-p6qv67fq": {
+    "verdict": "review required",
+    "assessment": "Senior OpenStack/virtualization platform work includes production debugging and upstream fixes, fitting infrastructure. Country is Germany; flexible hours do not establish remote work. Original URL is an aggregator.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-data-ai-platform-engineer-remote-orderyoyo-w4ngdkdf": {
+    "verdict": "plausible relevant with caveat",
+    "assessment": "Hands-on Python/SQL data platform migration and production ownership are substantial; remote with quarterly gatherings. Fabric/BI and applied ML dominate more than backend services. Prose caps pay at GBP 80k or local equivalent; source page confirms scope.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-java-engineer-accso-accelerated-solutions-gmbh-2rywwwk4": {
+    "verdict": "corrected exclusion",
+    "assessment": "Initial possibly-relevant result was a consulting false positive: core duties explicitly place the engineer in consulting/software projects for clients. Final rules reject it without relying on missing company_type metadata.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-software-engineer-m-w-d-mit-schwerpunkt-backend-cloud-java-kotlin-device-insight-2fpceoyd": {
+    "verdict": "corrected hybrid",
+    "assessment": "Initial relevant classification was a remote false positive. The original Breezy description confirms hybrid work and Munich-area residence or relocation. Backend architecture is strong, but this is only a separate local hybrid lead.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-it-system-engineer-m-w-d-data-center-infrastructure-loxxess-ag-qoftxbc3": {
+    "verdict": "corrected exclusion",
+    "assessment": "Initial possible candidate was an engineering-domain false positive: VMware, Windows/AS400, storage, cabling and backups define an IT operations role, with no substantial software development. Two home-office days are hybrid.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-software-engineer-backend-go-distributed-systems-core-talent-finder-qp4mccvn": {
+    "verdict": "plausible relevant",
+    "assessment": "Senior Go distributed backend ownership, scalable network security services, production lifecycle and remote work fit well. Germany comes from source location; the named company is a recruiter and the actual employer remains undisclosed.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-forward-deployed-ai-engineer-m-f-d-sportradar-if2a4rxi": {
+    "verdict": "correct rejection",
+    "assessment": "Internal AI delivery has real technical strategy and Python production ownership, rather than external sales advisory. Nevertheless, the description requires five office days in Leipzig, so rejection from the remote/hybrid target is correct.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-go-backend-developer-f-m-d-adjoe-jg7b6hk6": {
+    "verdict": "correct separate hybrid",
+    "assessment": "Strong Staff scope: 200M daily interactions, org-wide event streaming standards, data architecture and mentoring. Hamburg hybrid is collected separately; relocation support is not permission to assume the candidate will move.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-software-engineer-zenrows-i5scdfnr": {
+    "verdict": "plausible relevant",
+    "assessment": "Staff IC product ownership and high-load developer infrastructure fit despite Go rather than Java. Prose explicitly allows work anywhere and mentions Deel employment; source country list includes Germany. Customer interaction supports product ownership, not consulting.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-software-engineer-jet-hr-z6ldn6z7": {
+    "verdict": "potential false negative",
+    "assessment": "Italian description gives real architecture and full-cycle product ownership, Python/Django and AWS. It permits working anywhere with Italian-compatible time zones, but German employment legality is unstated; unknown is appropriate pending verification. Multilingual rules miss some ownership evidence.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-platform-engineer-jobgether-x3lqztyn": {
+    "verdict": "corrected geography uncertainty",
+    "assessment": "Initial relevant result was a geography false positive: source facets include Germany, but the original Lever page names a role based in Canada with Americas support hours. Final rules retain unknown rather than asserting German hiring or definite exclusion.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-backend-engineer-remote-sotalent-orpducz5": {
+    "verdict": "correct rejection",
+    "assessment": "Senior Kotlin/Python microservice ownership fits technically, but both the description and eligibility sentence require UK residence. German remote eligibility is explicitly incompatible.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-software-engineer-booksy-r266t7aw": {
+    "verdict": "corrected geography rejection",
+    "assessment": "The role mixes developer tooling with substantial Vue web ownership. More decisively, the description requires residence in the advertised country/region, which is Poland/Spain. Initial unknown is tightened to ineligible.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-software-engineer-backend-onboarding-jobgether-ve3ouu44": {
+    "verdict": "plausible relevant",
+    "assessment": "Senior JVM/PostgreSQL/Kafka onboarding services have clear engineering ownership. Posting says based in Germany and offers hybrid or remote options. The link is an intermediary repost; employer and remote contract terms still need confirmation.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-platform-software-engineer-clera-5t44p3zs": {
+    "verdict": "corrected potential false negative",
+    "assessment": "Initial unknown geography missed explicit fully remote within Europe and residence within three hours of CET, which includes Germany. AWS/PostgreSQL/Terraform platform ownership fits. Final classification accepts the stated geographic scope, subject to employer verification.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-site-reliability-engineer-connectivity-n26-zmnpyfwi": {
+    "verdict": "corrected hybrid; URL stale",
+    "assessment": "Initial relevant result was a remote false positive: description requires a dedicated office day each week plus another chosen day. Service-mesh/SRE ownership is strong. Original N26 URL returned HTTP 404; this does not automatically close the stored vacancy.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "lead-software-engineer-m-w-d-aufinity-zc5wijcj": {
+    "verdict": "correct rejection",
+    "assessment": "Technical leadership is hands-on: programming, reviews, architecture and seven years experience. Source work mode is onsite Cologne, and prose does not establish fully remote work; rejection is conservative. Location requirement has not been independently confirmed.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "lead-cloud-software-architect-fur-microsoft-azure-w-m-x-in-ettlingen-ntt-data-deutschland-se-von-jobs-daheim-de-uscszpbl": {
+    "verdict": "insufficient description",
+    "assessment": "Aggregator fragment describes NTT DATA rather than role duties, then ends with an ellipsis. Lead Architect title cannot establish hands-on technical leadership. Consulting is plausible but not proven by this fragment, so unknown role is safer than inventing duties.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-software-engineer-technical-lead-m-w-d-mit-schwerpunkt-cloud-azure-device-insight-adtmqtx3": {
+    "verdict": "corrected level and hybrid",
+    "assessment": "Original stored description explicitly combines technical team guidance and implementing concepts to production: Tech Lead is more accurate than Senior. Munich hybrid/residence wording prevents a fully remote classification. Source is the same employer as the separately reviewed backend vacancy; distinct slugs remain separate.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "salesforce-technical-lead-solution-architect-wire-it-utllw6m6": {
+    "verdict": "correct rejection",
+    "assessment": "Salesforce Solution Architect at a self-described IT consulting partner is outside the target. Remote is Portugal-scoped; Germany is unconfirmed. Relevant Apex coding does not turn customer consulting into the desired product engineering role.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "ingeniero-devops-sre-platform-support-lead-tecdata-engineering-7s7atmxa": {
+    "verdict": "review required",
+    "assessment": "Spanish Platform Support Lead is mainly operations/support with meaningful scripting and IaC. Technical leadership may be real, but target career level and German employment are unconfirmed. Do not infer Tech Lead from Lead alone.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "tech-lead-backend-billing-fees-jobgether-nkeuuwfr": {
+    "verdict": "plausible relevant",
+    "assessment": "Backend Tech Lead owns billing architecture, idempotency, Java/Kotlin/Spring and production operations, with explicit hands-on code and mentoring. Germany and hybrid/remote choices are stated. Intermediary hides the employer; direct HTTP check returned 502, so availability is unverified.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-software-engineer-aws-native-serverless-typescript-m-w-d-schufa-holding-ag-l3rzdxqo": {
+    "verdict": "insufficient description",
+    "assessment": "SCHUFA title suggests serverless software work, but the body is a clipped company introduction. No usable duties or remote terms are supplied. Retain for review without treating AWS in the title as proof of engineering ownership.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-ai-platform-architect-m-w-d-cloud-architect-hoerbiger-deutschland-holding-gmbh-mrbqy6kq": {
+    "verdict": "corrected ambiguous role",
+    "assessment": "AI platform architecture and governance are real, but the posting emphasizes strategic target states, recommendations and PoCs rather than substantial hands-on delivery. Architect-only title is now unknown; work mode and German remote terms also remain unconfirmed.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-devops-engineer-jobgether-iqb2ipyl": {
+    "verdict": "plausible relevant with caveat",
+    "assessment": "Senior DevOps duties are genuine provisioning, access and lifecycle automation with IaC and scripting, not customer advisory. Germany and remote options are stated. Scope is sandbox operations rather than broad platform architecture; actual employer is undisclosed.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-business-architect-developer-m-w-d-java-integrationslosungen-im-team-engineering-visua-x1f-gmbh-iw5kh2ou": {
+    "verdict": "insufficient description",
+    "assessment": "X1F aggregator snippet contains a services-company introduction and no job duties. Consulting is likely but unproven in the retained text; Senior title alone cannot confirm relevant engineering ownership or remote access.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-software-engineer-query-engine-database-systems-celonis-u5oy3nzr": {
+    "verdict": "correct separate hybrid",
+    "assessment": "Excellent distributed query/database-engine work with modern C++/Java and technical roadmaps. Original Greenhouse page confirms hybrid Munich and asks about residence/relocation. Different systems language does not disqualify; remote incompatibility is kept explicit.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-ai-engineer-jobgether-xgdzhcqp": {
+    "verdict": "corrected geography uncertainty",
+    "assessment": "Initial top-ranked Staff AI candidate has substantial Python/Django backend and shared AI-platform ownership. Yet the posting names Norway while the source facets list dozens of countries including Germany; final rules require clarification instead of asserting German hiring.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-backend-engineer-operations-jobgether-4dizghoq": {
+    "verdict": "corrected geography uncertainty",
+    "assessment": "Initial top-ranked Staff backend/LLM role names the United States and publishes US/Canada pay bands. A statement about existing European employees does not authorize German hiring for this role. Final geography is unknown despite DE in source facets.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-software-engineer-field-engineering-jobgether-f6nenky2": {
+    "verdict": "corrected exclusion",
+    "assessment": "Initial top-ranked Staff Field Engineering result focuses on strategic enterprise accounts, account management and customer-specific solutions. Backend coding is real, but the primarily customer-facing function is excluded by the candidate requirements.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-backend-engineer-all-genders-remote-within-the-eu-f11-y7g4jlxu": {
+    "verdict": "plausible relevant",
+    "assessment": "Staff backend technical authority over order workflows, Kafka, idempotency and integrations is an excellent specialization match. Source title specifies remote within the EU and source country is Germany; actual application is an Arc repost, so employer terms should be confirmed.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "staff-software-engineer-firefox-enterprise-mozilla-axneb5bf": {
+    "verdict": "plausible relevant with caveat",
+    "assessment": "Firefox Enterprise Staff scope explicitly owns remote services and infrastructure, administration tools and robust services, rather than pure UI development. Rust/JavaScript is acceptable; Remote Germany is explicit. EUR 81–108k disclosed range is below the preference and base versus TC remains unspecified.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  },
+  "senior-software-engineer-networking-go-distributed-systems-core-talent-finder-twgq6mt5": {
+    "verdict": "plausible relevant",
+    "assessment": "Senior Go distributed networking components and production performance ownership fit systems engineering. Remote Europe or hybrid flexibility is stated, with Germany in source geography. Occasional technical customer discussions are ancillary to core product work; employer is an unnamed recruiter client.",
+    "reviewer": "Codex description-based qualitative review",
+    "reviewed_at": "2026-11-07",
+    "basis": "stored full description; original-source checks where recorded"
+  }
+}
