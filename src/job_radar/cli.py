@@ -1,0 +1,98 @@
+import argparse
+import json
+import logging
+import os
+import sys
+
+from job_radar.api.client import APIError, FreehireClient
+from job_radar.config import build_params, load_profile, load_searches
+from job_radar.filtering.classifier import classify
+from job_radar.ingestion.pipeline import ingest
+from job_radar.reporting.quality import generate_report, statistics_for
+from job_radar.storage.repository import Repository
+
+
+def parser():
+    root = argparse.ArgumentParser(prog="job-radar")
+    root.add_argument("--db", default=os.getenv("JOB_RADAR_DB", "data/job-radar.sqlite3"))
+    root.add_argument("--search-config", default="config/searches.yaml")
+    root.add_argument("--profile", default="config/profile.yaml")
+    root.add_argument("--verbose", action="store_true")
+    commands = root.add_subparsers(dest="command", required=True)
+    collect = commands.add_parser("ingest")
+    collect.add_argument("--search")
+    collect.add_argument("--dry-run", action="store_true")
+    collect.add_argument("--max-per-search", type=int)
+    commands.add_parser("stats")
+    report = commands.add_parser("report")
+    report.add_argument("--output", default="reports/ingestion-quality.md")
+    jobs = commands.add_parser("jobs")
+    jobs.add_argument("--role", choices=["senior", "staff", "tech_lead", "excluded", "unknown"])
+    jobs.add_argument("--relevance", choices=["relevant", "possibly_relevant", "irrelevant"])
+    jobs.add_argument("--limit", type=int, default=20)
+    jobs.add_argument("--json", action="store_true")
+    commands.add_parser("classify")
+    backup = commands.add_parser("backup")
+    backup.add_argument("destination")
+    return root
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    # HTTP debug logs can include details outside our control. Never log auth headers.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
+    try:
+        if args.command == "ingest":
+            config = load_searches(args.search_config)
+            profile = load_profile(args.profile)
+            if args.max_per_search is not None:
+                config.max_records_per_search = args.max_per_search
+                if not 1 <= args.max_per_search <= 10000:
+                    raise ValueError("max-per-search must be 1..10000")
+            selected = [s for s in config.searches if not args.search or s.id == args.search]
+            if not selected:
+                raise ValueError(f"unknown search: {args.search}")
+            if args.dry_run:
+                print(json.dumps([{ "id": s.id, "params": build_params(s, config, q), "max_records": s.max_records or config.max_records_per_search }
+                                  for s in selected for q in s.queries], indent=2))
+                return 0
+            with Repository(args.db) as repo, FreehireClient(interval=config.request_interval_seconds) as client:
+                runs = ingest(repo, client, config, profile, args.search)
+                print(json.dumps(runs, indent=2))
+                return int(any(r["status"] != "complete" for r in runs))
+        with Repository(args.db) as repo:
+            if args.command == "stats":
+                print(json.dumps(statistics_for(repo), indent=2))
+            elif args.command == "report":
+                print(generate_report(repo, args.output).resolve())
+            elif args.command == "jobs":
+                jobs = repo.jobs(args.role)
+                if args.relevance:
+                    jobs = [j for j in jobs if j["relevance"] == args.relevance]
+                jobs = jobs[:args.limit]
+                if args.json:
+                    print(json.dumps(jobs, indent=2, ensure_ascii=False))
+                else:
+                    for j in jobs:
+                        print(f"{j['role']:10} {j['relevance']:18} {j['geography']:10} {j['company']} — {j['title']}\n  {j['original_url'] or '(no original URL)'}")
+            elif args.command == "classify":
+                profile = load_profile(args.profile)
+                rows = [dict(r) for r in repo.db.execute("SELECT * FROM jobs")]
+                with repo.db:
+                    for row in rows:
+                        repo.save_classification(row["id"], classify(row, profile))
+                print(f"Classified {len(rows)} stored vacancies without API requests.")
+            elif args.command == "backup":
+                repo.backup(args.destination)
+                print(args.destination)
+        return 0
+    except (APIError, ValueError, OSError) as exc:
+        print(f"job-radar: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

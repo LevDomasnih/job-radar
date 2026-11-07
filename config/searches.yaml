@@ -1,0 +1,67 @@
+# Title quotes require every word, in any order; OR has at most five alternatives.
+# No mandatory language/skill facet; no country+region combination (they OR).
+open_within_days: 60
+page_size: 20
+max_records_per_search: 30
+request_interval_seconds: 1.1
+searches:
+  - id: S01
+    name: Senior Backend Engineer — Germany
+    geography: germany
+    seniority: senior
+    category: [backend, software_engineering, fullstack, architecture]
+    queries: ['title:"senior backend" OR title:"senior back-end" OR title:"senior software"']
+  - id: S02
+    name: Senior Platform / Infrastructure Engineer — Germany
+    geography: germany
+    seniority: senior
+    category: [devops, sre, software_engineering, backend, architecture]
+    queries: ['title:"senior platform" OR title:"senior infrastructure" OR title:"senior devops"']
+  - id: S03
+    name: Senior Java / Spring Engineer — Germany
+    geography: germany
+    seniority: senior
+    category: [backend, software_engineering, fullstack, architecture]
+    queries: ['title:"senior java" OR title:"senior spring"']
+  - id: S04
+    name: Senior Distributed Systems Engineer — Germany
+    geography: germany
+    seniority: senior
+    category: [backend, software_engineering, data_engineering, sre, architecture]
+    queries: ['title:"senior distributed" OR title:"senior database" OR title:"senior data infrastructure"']
+  - id: S05
+    name: Staff Software / Backend Engineer — Germany
+    geography: germany
+    seniority: staff
+    category: [backend, software_engineering, fullstack, architecture, ai_engineering]
+    queries: ['title:"staff software" OR title:"staff backend" OR title:"staff engineer"']
+  - id: S06
+    name: Staff Platform / Infrastructure Engineer — Europe remote
+    geography: eu_remote
+    seniority: staff
+    category: [devops, sre, software_engineering, backend, data_engineering, architecture]
+    queries: ['title:"staff platform" OR title:"staff infrastructure" OR title:"staff reliability" OR title:"staff engineer"']
+  - id: S07
+    name: Senior Backend / Distributed Systems Engineer — Europe remote
+    geography: eu_remote
+    seniority: senior
+    category: [backend, software_engineering, data_engineering, architecture]
+    queries: ['title:"senior backend" OR title:"senior distributed" OR title:"senior software"']
+  - id: S08
+    name: Senior Platform / Reliability Engineer — Europe remote
+    geography: eu_remote
+    seniority: senior
+    category: [devops, sre, software_engineering, backend, architecture]
+    queries: ['title:"senior platform" OR title:"senior reliability" OR title:"senior infrastructure" OR title:"senior sre"']
+  - id: S09
+    name: Tech Lead / Technical Lead Backend — Germany
+    geography: germany
+    seniority: lead
+    category: [backend, software_engineering, devops, architecture, ai_engineering, fullstack]
+    queries: ['title:"tech lead" OR title:"technical lead" OR title:"lead backend" OR title:"lead software" OR title:"lead platform"']
+  - id: S10
+    name: Tech Lead / Lead Software Engineer — Europe remote
+    geography: eu_remote
+    seniority: lead
+    category: [backend, software_engineering, devops, architecture, ai_engineering, fullstack]
+    queries: ['title:"tech lead" OR title:"technical lead" OR title:"lead software" OR title:"lead backend" OR title:"lead platform"']

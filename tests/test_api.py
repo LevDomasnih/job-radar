@@ -1,0 +1,123 @@
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+
+import httpx
+import pytest
+
+from job_radar.api.client import APIError, FreehireClient, retry_after
+
+
+def response(request, payload, **meta):
+    params = request.url.params
+    return httpx.Response(200, json={"data": [payload], "meta": {
+        "total": 1, "limit": int(params.get("limit", 1)), "offset": int(params.get("offset", 0)), **meta}})
+
+
+def test_live_shape_parsing(payload):
+    with FreehireClient(transport=httpx.MockTransport(lambda r: response(r, payload)), interval=0) as client:
+        page, raw = client.page({"limit": 1, "offset": 0})
+    assert page.data[0].company == "Acme"
+    assert raw["data"][0]["description"].startswith("<p>")
+
+
+@pytest.mark.parametrize("invalid", [{"title": None}, {"created_at": "not-a-date"}, {"countries": "DE"}, {"company": ""}])
+def test_invalid_schema_fails(payload, invalid):
+    payload.update(invalid)
+    with FreehireClient(transport=httpx.MockTransport(lambda r: response(r, payload)), interval=0) as client:
+        with pytest.raises(APIError, match="schema_error"):
+            client.page({"limit": 1, "offset": 0})
+
+
+@pytest.mark.parametrize("warning", [{"ignored_params": [{"param": "country", "did_you_mean": "countries"}]},
+                                     {"ignored_params": ["category"]}, {"ignored_values": [{"param": "seniority", "value": "bogus"}]}])
+def test_ignored_filters_fail_visibly(payload, warning):
+    with FreehireClient(transport=httpx.MockTransport(lambda r: response(r, payload, **warning)), interval=0) as client:
+        with pytest.raises(APIError, match="ignored_filter"):
+            list(client.pages({"countries": "DE"}, max_records=1))
+
+
+@pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
+def test_retry_status_and_retry_after(payload, status):
+    calls, waits = [], []
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(status, headers={"Retry-After": "2"}) if len(calls) == 1 else response(request, payload)
+    with FreehireClient(transport=httpx.MockTransport(handler), interval=0, sleep=waits.append) as client:
+        client.page({"limit": 1, "offset": 0})
+        assert client.requests == 2
+    assert 2 in waits
+
+
+def test_exponential_backoff_and_failure():
+    waits = []
+    with FreehireClient(transport=httpx.MockTransport(lambda r: httpx.Response(503)), interval=0, retries=2, sleep=waits.append) as client:
+        with pytest.raises(APIError, match="HTTP 503"):
+            client.page({"limit": 1, "offset": 0})
+        assert client.requests == 3
+    assert 1 <= waits[0] < 1.3
+    assert any(2 <= w < 2.3 for w in waits)
+
+
+def test_transport_timeout_retry():
+    def handler(request):
+        raise httpx.ReadTimeout("mock", request=request)
+    with FreehireClient(transport=httpx.MockTransport(handler), retries=1, interval=0, sleep=lambda _: None) as client:
+        with pytest.raises(APIError, match="transport_error"):
+            client.page({"limit": 1, "offset": 0})
+        assert client.requests == 2
+
+
+def test_non_retryable_error():
+    with FreehireClient(transport=httpx.MockTransport(lambda r: httpx.Response(400, json={"error": "bad request"})), interval=0) as client:
+        with pytest.raises(APIError, match="HTTP 400"):
+            client.page({"limit": 1, "offset": 0})
+        assert client.requests == 1
+
+
+def test_retry_after_dates():
+    assert retry_after("-1") == 0
+    assert retry_after("nonsense") is None
+    assert retry_after(None) is None
+    assert 1 <= retry_after(format_datetime(datetime.now(UTC) + timedelta(seconds=3))) <= 3
+
+
+def test_pagination_and_exact_endpoint(payload):
+    offsets = []
+    def handler(request):
+        assert request.url.path == "/api/v1/agent/jobs/search"
+        limit, offset = int(request.url.params["limit"]), int(request.url.params["offset"])
+        offsets.append((limit, offset))
+        return httpx.Response(200, json={"data": [dict(payload, public_slug=f"job-{i}") for i in range(offset, offset + limit)],
+                                       "meta": {"total": 12, "limit": limit, "offset": offset}})
+    with FreehireClient(transport=httpx.MockTransport(handler), interval=0) as client:
+        pages = list(client.pages({"countries": "DE"}, page_size=2, max_records=5))
+    assert offsets == [(2, 0), (2, 2), (1, 4)]
+    assert sum(len(p.data) for p, _, _ in pages) == 5
+
+
+def test_empty_results_stop():
+    with FreehireClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json={"data": [], "meta": {"total": 0, "limit": 20, "offset": 0}})), interval=0) as client:
+        assert len(list(client.pages({}, page_size=20))) == 1
+        assert client.requests == 1
+
+
+def test_mismatched_pagination(payload):
+    with FreehireClient(transport=httpx.MockTransport(lambda r: response(r, payload, offset=1)), interval=0) as client:
+        with pytest.raises(APIError, match="pagination_mismatch"):
+            list(client.pages({}))
+
+
+@pytest.mark.parametrize("page_size,max_records", [(101, 10), (0, 10), (20, 10001)])
+def test_pagination_bound(page_size, max_records):
+    with FreehireClient(interval=0) as client:
+        with pytest.raises(ValueError):
+            list(client.pages({}, page_size=page_size, max_records=max_records))
+
+
+def test_optional_bearer_not_required_or_logged(monkeypatch, payload):
+    monkeypatch.setenv("FREEHIRE_API_TOKEN", "test-only-placeholder")
+    def handler(request):
+        assert request.headers["Authorization"] == "Bearer test-only-placeholder"
+        return response(request, payload)
+    with FreehireClient(transport=httpx.MockTransport(handler)) as client:
+        client.page({"limit": 1, "offset": 0})
