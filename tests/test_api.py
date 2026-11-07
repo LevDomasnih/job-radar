@@ -121,3 +121,13 @@ def test_optional_bearer_not_required_or_logged(monkeypatch, payload):
         return response(request, payload)
     with FreehireClient(transport=httpx.MockTransport(handler)) as client:
         client.page({"limit": 1, "offset": 0})
+
+
+def test_request_pacing_uses_elapsed_time(payload):
+    times = iter([0.0, 0.3, 1.1])
+    waits = []
+    with FreehireClient(transport=httpx.MockTransport(lambda r: response(r, payload)), interval=1.1,
+                        clock=lambda: next(times), sleep=waits.append) as client:
+        client.page({"limit": 1, "offset": 0})
+        client.page({"limit": 1, "offset": 0})
+    assert waits == pytest.approx([0.8])

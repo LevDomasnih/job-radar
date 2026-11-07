@@ -28,7 +28,7 @@ searches:
     geography: germany
     seniority: senior
     category: [backend, software_engineering, data_engineering, sre, architecture]
-    queries: ['title:"senior distributed" OR title:"senior database" OR title:"senior data infrastructure"']
+    queries: ['title:"senior distributed" OR title:"senior database" OR title:"senior query engine" OR title:"senior database systems"']
   - id: S05
     name: Staff Software / Backend Engineer — Germany
     geography: germany

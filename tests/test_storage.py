@@ -69,3 +69,25 @@ def test_migrations_and_backup_reopen(repo, row, tmp_path):
         assert restored.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert restored.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
         assert restored.db.execute("SELECT COUNT(*) FROM schema_migrations").fetchone()[0] == 1
+
+
+def test_cli_reprocesses_changed_rules_without_api(repo, row, monkeypatch):
+    from job_radar import cli
+    identity, _ = repo.upsert(row, "S01")
+    repo.save_classification(identity, classify(row))
+    repo.db.commit()
+    db_path = repo.db.execute("PRAGMA database_list").fetchone()[2]
+    def revised_rules(job, profile):
+        result = classify(job, profile)
+        result.classifier_version = "future-rule-test"
+        result.relevance = "possibly_relevant"
+        result.reasons.append("new_evidence_requirement")
+        return result
+    def no_network(*args, **kwargs):
+        raise AssertionError("reclassification must not create an API client")
+    monkeypatch.setattr(cli, "classify", revised_rules)
+    monkeypatch.setattr(cli, "FreehireClient", no_network)
+    assert cli.main(["--db", db_path, "classify"]) == 0
+    assert repo.jobs()[0]["classifier_version"] == "future-rule-test"
+    assert repo.jobs()[0]["raw_payload"] == row["raw_payload"]
+    assert repo.db.execute("SELECT COUNT(*) FROM job_classifications").fetchone()[0] == 2

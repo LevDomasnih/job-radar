@@ -67,3 +67,17 @@ def test_upstream_update_through_pipeline(repo, payload):
         runs = ingest(repo, client, config(), Profile(), "S01")
     assert runs[0]["updated"] == 1 and runs[0]["new"] == 0
     assert json.loads(repo.jobs()[0]["raw_payload"])["description"] == payload["description"]
+
+
+def test_page_transaction_rolls_back_on_processing_failure(repo, payload, monkeypatch):
+    from job_radar.ingestion import pipeline
+    def handler(request):
+        return httpx.Response(200, json={"data": [payload], "meta": {"total": 1, "limit": 2, "offset": 0}})
+    def fail(*args):
+        raise RuntimeError("simulated processing failure")
+    monkeypatch.setattr(pipeline, "classify", fail)
+    with FreehireClient(transport=httpx.MockTransport(handler), interval=0) as client:
+        runs = ingest(repo, client, config(), Profile(), "S01")
+    assert runs[0]["status"] == "failed" and runs[0]["retrieved"] == 0
+    assert repo.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 0
+    assert repo.db.execute("SELECT COUNT(*) FROM ingestion_pages").fetchone()[0] == 0

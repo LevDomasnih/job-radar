@@ -5,7 +5,7 @@ import re
 from job_radar.config import Profile
 from job_radar.models import Classification
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 
 
 def evidence(pattern: str, text: str) -> str | None:
@@ -16,7 +16,7 @@ def evidence(pattern: str, text: str) -> str | None:
 def classify(job: dict, profile: Profile | None = None) -> Classification:
     profile = profile or Profile()
     title = job["title"].lower()
-    description = job.get("description") or ""
+    description = " ".join((job.get("description") or "").split())
     text = title + "\n" + description.lower()
     reasons, proof = [], {}
     role = "unknown"
@@ -37,20 +37,21 @@ def classify(job: dict, profile: Profile | None = None) -> Classification:
         r"entwickl\w*|gestalt\w*|verantwort\w*)\b", description)
     hands_on = evidence(
         r"\b(hands[- ]on|coding|write (?:production |clean )?code|code reviews?|"
-        r"implement\w*|build(?:ing)?|develop(?:ing)?|programmier\w*|mitentwick\w*)\b", description)
+        r"implement\w*|build(?:ing)?|develop(?:ing)?|programmier\w*|mitentwick\w*|"
+        r"selbst am code|setzt.{0,25}(?:selbst um|produktionsreif))\b", description)
     engineering = bool(re.search(
         r"\b(software|backend|back-end|platform|infrastructure|distributed|database|devops|"
         r"sre|reliability|java|python|engineer|developer|entwickler)\b", title))
     if role != "excluded":
-        if re.search(r"\b(senior|sr\.?)\b", title) and engineering:
-            role = "senior"
-        elif re.search(r"\bstaff\b", title) and engineering:
-            role = "staff"
-        elif re.search(r"\b(tech(?:nical)?[- ]lead|lead[- ](?:software|backend|platform|infrastructure|engineer|developer))\b", title):
+        if re.search(r"\b(tech(?:nical)?[- ]lead|lead[- ](?:software|backend|platform|infrastructure|engineer|developer))\b", title):
             if hands_on and (engineering or re.search(r"\b(software|backend|platform|api|code)\b", text)):
                 role = "tech_lead"
             else:
                 reasons.append("lead_without_hands_on_evidence")
+        elif re.search(r"\bstaff\b", title) and engineering:
+            role = "staff"
+        elif re.search(r"\b(senior|sr\.?)\b", title) and engineering:
+            role = "senior"
         if role == "unknown":
             reasons.append("target_level_unconfirmed")
         else:
@@ -58,6 +59,9 @@ def classify(job: dict, profile: Profile | None = None) -> Classification:
     proof["role_title"] = job["title"]
     proof["ownership"] = ownership
     proof["hands_on"] = hands_on
+    if role not in {"excluded", "tech_lead"} and "architect" in title and not re.search(r"engineer|developer|entwickler", title) and not hands_on:
+        role = "unknown"
+        reasons.append("architect_without_implementation_evidence")
 
     specs = []
     patterns = {
@@ -81,10 +85,19 @@ def classify(job: dict, profile: Profile | None = None) -> Classification:
     primary_consulting = evidence(
         r"(?:consulting (?:services|engagements)|(?:our|external) clients.{0,70}(?:consulting|advisory)|"
         r"(?:berat\w*|consult\w*).{0,60}(?:kunden|clients))", description)
-    if primary_consulting and job.get("company_type") in {"outsource", "outstaff", "agency"}:
+    consulting_duties = evidence(
+        r"(?:du arbeitest in beratungs.{0,80}(?:projekten|kunden)|"
+        r"(?:deliver|provide|lead) (?:technical |software )?consulting (?:services|engagements))", description)
+    if consulting_duties or (primary_consulting and job.get("company_type") in {"outsource", "outstaff", "agency"}):
         role = "excluded"
         reasons.append("customer_facing_or_consulting")
-        proof["consulting"] = primary_consulting
+        proof["consulting"] = consulting_duties or primary_consulting
+    if re.search(r"\bfield engineering\b", title) and re.search(r"account management|strategic enterprise (?:customers|accounts)", description, re.I):
+        role = "excluded"
+        reasons.append("customer_facing_or_consulting")
+        proof["consulting"] = evidence(r"account management|strategic enterprise (?:customers|accounts)", description)
+    if re.search(r"\bit system engineer\b", title) and not re.search(r"\b(software development|programmierung|python|java|golang|kubernetes)\b", description, re.I):
+        reasons.append("it_operations_without_software_engineering")
 
     country = profile.country.upper()
     countries = job.get("countries") or []
@@ -92,22 +105,38 @@ def classify(job: dict, profile: Profile | None = None) -> Classification:
         countries = json.loads(countries)
     countries = {c.upper() for c in countries}
     location = job.get("location") or ""
-    geo_text = location + "\n" + description
+    geo_text = title + " " + location + " " + description
     negative = evidence(
         r"(?:not (?:hire|hiring|available|employ\w*|open).{0,60}(?:germany|deutschland)|"
         r"(?:excluding|except|outside of).{0,12}(?:germany|deutschland)|"
         r"(?:must|need to|required to) (?:be |currently )?(?:based|reside|live|located).{0,45}(?:united states|united kingdom|uk\b|poland|spain|france|netherlands)|"
-        r"(?:us|uk|poland|spain|france)[- ]only|relocation (?:is )?(?:required|mandatory))", geo_text)
+        r"(?:us|uk|poland|spain|france)[- ]only|remote[- ,:]+(?:uk|united kingdom)\b|"
+        r"relocation (?:is )?(?:required|mandatory))", geo_text)
     positive = evidence(
         r"(?:remote.{0,50}(?:within|from|in|across).{0,15}(?:germany|deutschland)|"
         r"(?:work|based|hire|hiring|employ\w*).{0,30}(?:anywhere|any country).{0,20}(?:europe|european union|\beu\b)|"
         r"(?:germany|deutschland).{0,35}(?:remote|fully remote)|"
-        r"(?:remote[- ]first|fully remote).{0,25}(?:across|throughout) europe)", geo_text)
+        r"(?:remote[- ]first|fully remote).{0,25}(?:across|throughout|within) europe|"
+        r"(?:work|working|work remotely).{0,20}anywhere (?:in|within) (?:europe|the eu)|"
+        r"remote (?:role )?(?:within|across) the (?:eu|european union))", geo_text)
+    foreign_role_location = evidence(
+        r"(?:partner is looking for.{0,120}based in (?:the )?(?:canada|united states|norway|united kingdom|poland|spain|france|netherlands)|"
+        r"(?:must|need to|required to) (?:be |currently )?(?:based|reside|live|located).{0,30}(?:canada|norway)|"
+        r"based in the country/region this role is advertised in)", description)
     local_germany = bool(re.search(r"\b(germany|deutschland)\b", location, re.I))
-    if negative:
+    advertised_residence = evidence(r"based in the country/region this role is advertised in", description)
+    if advertised_residence and countries and country not in countries:
+        geography = "ineligible"
+        reasons.append("advertised_residence_required_outside_germany")
+        proof["geography"] = advertised_residence + f"; countries={sorted(countries)}"
+    elif negative:
         geography = "ineligible"
         reasons.append("germany_explicitly_excluded_or_relocation")
         proof["geography"] = negative
+    elif foreign_role_location and not positive:
+        geography = "unknown"
+        reasons.append("conflicting_or_foreign_role_location")
+        proof["geography"] = foreign_role_location
     elif country in countries or positive or (country == "DE" and local_germany):
         geography = "eligible"
         reasons.append("germany_location_evidence")
@@ -128,13 +157,28 @@ def classify(job: dict, profile: Profile | None = None) -> Classification:
         reasons.append("relocation_required")
 
     mode = job.get("work_mode")
+    # The source facet remains untouched; stronger description evidence determines the pool.
+    hybrid = evidence(
+        r"(?:du arbeitest.{0,25}hybrid|hybrid (?:work(?:ing)? (?:model|arrangement)|role)|"
+        r"(?:office|in-office).{0,70}(?:each|per|a) week|"
+        r"(?:zwei|drei|2|3) tage.{0,25}(?:homeoffice|büro))", description)
+    onsite = evidence(r"(?:fully on-site model|office five days a week|location on-site in)", description)
+    if onsite:
+        mode = "onsite"
+        proof["work_mode_override"] = onsite
+        reasons.append("description_requires_onsite")
+    elif hybrid:
+        mode = "hybrid"
+        proof["work_mode_override"] = hybrid
+        reasons.append("description_requires_hybrid")
+    proof["effective_work_mode"] = mode
     opportunity = {"remote": "remote", "onsite": "onsite"}.get(mode, "unknown")
     if mode == "hybrid" and geography == "eligible":
         opportunity = "germany_hybrid"
         reasons.append("hybrid_separate_from_remote")
     if mode is None:
         reasons.append("work_mode_unconfirmed")
-    if role == "excluded" or geography == "ineligible" or non_target and "non_target_specialization" in reasons:
+    if role == "excluded" or geography == "ineligible" or "non_target_specialization" in reasons or "it_operations_without_software_engineering" in reasons:
         relevance = "irrelevant"
     elif mode == "onsite":
         relevance = "irrelevant"
@@ -148,6 +192,17 @@ def classify(job: dict, profile: Profile | None = None) -> Classification:
         relevance = "relevant"
     if not ownership:
         reasons.append("engineering_ownership_unconfirmed")
+    if len(description) < 1000 and re.search(r"(?:…|\.\.\.)$", description):
+        reasons.append("source_description_appears_truncated")
+        if relevance == "relevant":
+            relevance = "possibly_relevant"
+    intermediary = evidence(r"(?:listed on behalf of a partner company|recruiting on behalf)", description)
+    if intermediary:
+        reasons.append("intermediary_employer_unverified")
+        proof["intermediary"] = intermediary
+    if opportunity == "germany_hybrid" and not profile.collect_germany_hybrid:
+        relevance = "irrelevant"
+        reasons.append("hybrid_collection_disabled")
     if job.get("employment_type") not in {None, profile.preferred_employment}:
         reasons.append("non_preferred_employment")
         if relevance == "relevant":
