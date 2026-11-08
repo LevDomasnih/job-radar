@@ -1,0 +1,37 @@
+{
+  "date": "2026-11-08",
+  "scope": "Monochrome console UI; isolated local/development verification before reviewed release",
+  "reference": {
+    "repository": "ValeriiZhyla/personal-infra",
+    "commit": "bc75d7ac232f5972be3704366e8101f6d99122d0",
+    "path": "visuals/"
+  },
+  "checks": {
+    "offline_tests_passed": 125,
+    "offline_opt_in_skips": 5,
+    "browser_tests_passed": 4,
+    "browser_widths": [375, 768, 1440],
+    "browser_workflows": [
+      "Login, preferences and weights, write-only credential replacement, job notes and shortlist",
+      "Populated inbox with high, medium, low and unknown ratings",
+      "All authenticated pages without page-level horizontal overflow",
+      "Mobile Account navigation and logout, including logout from an error page",
+      "Invitation acceptance form and keyboard skip navigation",
+      "Local font/icon loading, no external resource requests and no JavaScript page errors",
+      "One AI usage table in Runs content and no table in navigation chrome"
+    ],
+    "packaging": "Wheel and sdist built; fonts, OFL license, theme, SVG assets and component macros included",
+    "configuration": "Separate branch Compose project on loopback port 8807, independent database/key/image"
+  },
+  "fixes_observed_in_qa": [
+    "SVG sprite instances need explicit inherited stroke/fill styles",
+    "Table scroll regions need positioning to contain offscreen accessible labels on narrow screens"
+  ],
+  "limits": [
+    "Screenshots and authenticated browser flows use synthetic temporary accounts/data",
+    "No production credentials or account data used in browser tests",
+    "No live AI provider or Telegram calls made",
+    "Real-device Safari and Android checks not performed",
+    "Production rollout is verified separately after review and main merge"
+  ]
+}

@@ -1,4 +1,19 @@
-{% extends "base.html" %}{% block title %}{{ 'Join' if joining else 'Sign in' }} · Job Radar{% endblock %}
-{% block content %}<div class="auth-grid"><section class="auth-intro"><div class="eyebrow">JOB RADAR / A MORE INTENTIONAL SEARCH</div><h1>Good opportunities.<br><em>In clearer focus.</em></h1><p>A place to find the work that fits your skills, ambitions and next chapter.</p><div class="auth-pill">Discover → Understand → Decide</div></section><section class="panel auth-panel"><div class="eyebrow">YOUR WORKSPACE</div><h2>{{ 'Create your account' if joining else 'Welcome back' }}</h2><p class="muted">{{ 'Your invitation gives you a separate, private workspace.' if joining else 'Sign in to your opportunities and preferences.' }}</p>
-{% if empty %}<div class="notice">Create the first administrator from the server terminal:<code>uv run job-radar create-user your@email --admin</code></div>{% endif %}
-<form method="post" action="{{ '/join/'+token if joining else '/login' }}"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Email address<input name="email" type="email" autocomplete="username" required value="{{ email or '' }}" {{ 'readonly' if joining else '' }}></label><label>Password<input name="password" type="password" autocomplete="{{ 'new-password' if joining else 'current-password' }}" required minlength="12" maxlength="256"></label>{% if joining %}<small>Use at least 12 characters.</small>{% endif %}<button class="button primary full">{{ 'Create account' if joining else 'Sign in' }} <span>↗</span></button></form><p class="small muted">Accounts are invitation-only. Your profile, credentials and assessments belong to your account.</p></section></div>{% endblock %}
+{% extends "base.html" %}{% from "_components.html" import icon %}
+{% block title %}{{ 'Join' if joining else 'Sign in' }} · Job Radar{% endblock %}
+{% block content %}
+<section class="auth-panel" aria-labelledby="auth-title">
+  <div class="auth-mark">{{ icon('radar') }}</div>
+  <div class="eyebrow">{{ '/access/create-account' if joining else '/access/sign-in' }}</div>
+  <h1 id="auth-title">Job Radar<span class="heading-dot">.</span></h1>
+  <p class="auth-description">{{ 'Create your private workspace.' if joining else 'Find the work worth your next move.' }}</p>
+  {% if empty %}<div class="notice notice-warning">The first administrator account needs to be created by the server operator. Contact the person hosting this workspace.</div>{% endif %}
+  <form method="post" action="{{ '/join/'+token if joining else '/login' }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Email address<input name="email" type="email" autocomplete="username" required value="{{ email or '' }}" {{ 'readonly' if joining else '' }} placeholder="you@example.com"></label>
+    <label>Password<input name="password" type="password" autocomplete="{{ 'new-password' if joining else 'current-password' }}" required minlength="12" maxlength="256" placeholder="{{ 'At least 12 characters' if joining else 'Your password' }}"></label>
+    {% if joining %}<p class="small muted">Use at least 12 characters. Your invitation is for your own account.</p>{% endif %}
+    <button class="button primary full">{{ 'Create account' if joining else 'Sign in' }} {{ icon('arrow') }}</button>
+  </form>
+  <div class="auth-footnote">{{ icon('lock') }}<p>Invitation-only. Your preferences, connections and assessments stay in your account.</p></div>
+</section>
+{% endblock %}

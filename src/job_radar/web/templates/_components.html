@@ -1,0 +1,11 @@
+{% macro icon(name) -%}
+<svg class="icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="/static/icons.svg#{{ name }}"></use></svg>
+{%- endmacro %}
+
+{% macro status_class(value) -%}
+{{ 'tag-green' if value in ['match','complete','sent','met','active','connected','settled'] else 'tag-red' if value in ['excluded','failed','unmet','disabled'] else 'tag-yellow' if value in ['review','queued','running','cancel_requested','partial','uncertain','interrupted','pending','sending','reserved'] else 'tag-muted' }}
+{%- endmacro %}
+
+{% macro score_class(value) -%}
+{{ 'score-green' if value is number and value >= 8 else 'score-yellow' if value is number and value >= 5 else 'score-red' if value is number else 'score-neutral' }}
+{%- endmacro %}

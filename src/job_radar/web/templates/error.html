@@ -1,1 +1,1 @@
-{% extends "base.html" %}{% block content %}<section class="panel error-panel"><div class="eyebrow">REQUEST {{ code }}</div><h1>Let’s check that.</h1><p>{{ error }}</p><a class="button" href="{{ '/' if user else '/login' }}">Return to workspace</a></section>{% endblock %}
+{% extends "base.html" %}{% block content %}<section class="panel error-panel"><div class="eyebrow">REQUEST {{ code }}</div><h1>Request could not be completed.</h1><p>{{ error }}</p><a class="button" href="{{ '/' if user else '/login' }}">Return to workspace</a></section>{% endblock %}

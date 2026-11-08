@@ -1,5 +1,6 @@
 """Opt-in browser check: RUN_BROWSER=1 uv run pytest -q -m browser."""
 import os
+from contextlib import contextmanager
 import socket
 import threading
 import time
@@ -12,11 +13,8 @@ from job_radar.web.app import create_app
 from test_dashboard import platform
 
 
-@pytest.mark.browser
-@pytest.mark.skipif(os.getenv("RUN_BROWSER") != "1", reason="Explicit browser smoke test")
-def test_dashboard_browser_flow(platform):
-    from playwright.sync_api import sync_playwright
-
+@contextmanager
+def dashboard_server(platform):
     db, key, *_ = platform
     app = create_app(db, key)
     sock = socket.socket()
@@ -25,21 +23,34 @@ def test_dashboard_browser_flow(platform):
     server = uvicorn.Server(uvicorn.Config(app, access_log=False, log_level="error"))
     thread = threading.Thread(target=server.run, kwargs={"sockets": [sock]}, daemon=True)
     thread.start()
-    for _ in range(200):
-        if server.started:
-            break
-        time.sleep(.025)
-    assert server.started
+    try:
+        for _ in range(200):
+            if server.started:
+                break
+            time.sleep(.025)
+        assert server.started
+        yield f"http://127.0.0.1:{port}"
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+        sock.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv("RUN_BROWSER") != "1", reason="Explicit browser smoke test")
+def test_dashboard_browser_flow(platform):
+    from playwright.sync_api import sync_playwright
+
     directory = Path("/tmp/job-radar-browser-check")
     directory.mkdir(exist_ok=True)
-    try:
+    with dashboard_server(platform) as origin:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
             page = browser.new_page(viewport={"width": 1440, "height": 1000})
             page.set_default_timeout(10000)
             errors = []
             page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(f"http://127.0.0.1:{port}/")
+            page.goto(origin)
             page.get_by_label("Email address").fill("alice@example.test")
             page.get_by_label("Password", exact=True).fill("a-long-test-password-only")
             page.get_by_role("button", name="Sign in").click()
@@ -72,7 +83,94 @@ def test_dashboard_browser_flow(platform):
             page.screenshot(path=str(directory / "inbox-mobile.png"), full_page=True)
             assert not errors, errors
             browser.close()
-    finally:
-        server.should_exit = True
-        thread.join(timeout=10)
-        sock.close()
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv("RUN_BROWSER") != "1", reason="Explicit browser smoke test")
+@pytest.mark.parametrize("width", [375, 768, 1440])
+def test_dashboard_responsive_surfaces(platform, payload, width):
+    """Exercise real pages with mixed evidence states, local assets and mobile access."""
+    from copy import deepcopy
+    from playwright.sync_api import sync_playwright
+    from job_radar.ingestion.normalize import normalize
+    from job_radar.models import WireJob
+    from job_radar.platform.evaluation import evaluation_key
+    from job_radar.platform.models import Assessment, Finding
+    from job_radar.platform.service import save_evaluation
+    from job_radar.platform.store import Store
+
+    db, _, alice, _ = platform
+    with Store(db) as store:
+        for index, (company, title) in enumerate([
+            ("Northstar", "Staff Platform Engineer"),
+            ("Atlas", "Senior Distributed Systems Engineer"),
+            ("Orbit", "Senior Product Engineer"),
+            ("Fieldwork", "Tech Lead, Data Infrastructure"),
+            ("Example Company With A Deliberately Long Name", "Senior Software Engineer, Reliability and Distributed Database Infrastructure"),
+        ], start=1):
+            raw = deepcopy(payload)
+            raw.update(public_slug=f"browser-fixture-{index}", title=title, company=company)
+            store.upsert(normalize(WireJob.model_validate(raw), raw), "S01")
+        store.db.commit()
+        settings = store.settings(alice)
+        for index, raw in enumerate(store.db.execute("SELECT * FROM jobs ORDER BY id").fetchall()):
+            if index == 0:
+                continue  # Keep an unevaluated job alongside numeric ratings.
+            job = dict(raw)
+            rating = [9.1, 6.3, 3.8, None, 8.4][index - 1]
+            findings = [Finding(criterion_id=c.id, value=("met" if c.kind == "requirement" else rating if c.kind == "rating" else c.options[0]), confidence=.9, reason="Synthetic browser fixture.") for c in settings.criteria]
+            assessment = Assessment(provider="browser fixture", model="synthetic", findings=findings,
+                                    summary="Own backend services and platform reliability. Review scope, growth opportunities and the supporting evidence.")
+            save_evaluation(store, alice, job, evaluation_key(job, settings, []), assessment, settings)
+        invite = store.invite(alice, "invited@example.test")
+
+    directory = Path("/tmp/job-radar-browser-check")
+    directory.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={"width": width, "height": 1000})
+        errors, external = [], []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("request", lambda request: external.append(request.url) if not request.url.startswith(origin) else None)
+        page.goto(origin)
+        page.evaluate("document.fonts.ready")
+        assert page.evaluate("document.fonts.check('13px \"JetBrains Mono\"')")
+        page.screenshot(path=str(directory / f"login-{width}.png"), full_page=True)
+        page.get_by_label("Email address").fill("alice@example.test")
+        page.get_by_label("Password", exact=True).fill("a-long-test-password-only")
+        page.get_by_role("button", name="Sign in").click()
+        page.wait_for_load_state("networkidle")
+        assert page.locator(".job-card").count() == 6
+        for color in ("score-green", "score-yellow", "score-red", "score-neutral"):
+            assert page.locator(f".match-number.{color}").count() > 0
+        assert page.locator(".icon").first.evaluate("e => getComputedStyle(e).stroke") != "none"
+        page.screenshot(path=str(directory / f"populated-inbox-{width}.png"), full_page=True)
+        for path in ("/", "/jobs/1", "/preferences", "/criteria", "/connections", "/runs", "/account"):
+            response = page.goto(origin + path, wait_until="networkidle")
+            assert response.status == 200
+            overflow = page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
+            if overflow:
+                page.screenshot(path=str(directory / f"overflow-{width}.png"), full_page=True)
+            assert not overflow, (width, path, page.evaluate("Array.from(document.querySelectorAll('main *')).filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => ({tag:e.tagName, cls:e.className, width:e.getBoundingClientRect().width})).slice(0,20)"))
+            assert page.get_by_role("button", name="Sign out", exact=True).is_visible()
+            assert page.locator(".window-bar table").count() == 0
+            if path == "/runs":
+                assert page.get_by_role("heading", name="Recent AI usage", exact=True).count() == 1
+            if path in ("/jobs/1", "/connections", "/runs"):
+                page.screenshot(path=str(directory / f"{path.strip('/').replace('/', '-')}-{width}.png"), full_page=True)
+        # Account navigation and logout must work even on a narrow screen and error page.
+        page.get_by_role("link", name="Account", exact=True).click()
+        assert page.url == origin + "/account"
+        page.goto(origin + "/jobs/999999")
+        assert page.locator(".error-panel").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.get_by_role("button", name="Sign out", exact=True).click()
+        assert page.url.endswith("/login")
+        page.goto(origin + f"/join/{invite}")
+        assert page.get_by_role("button", name="Create account").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.goto(origin)
+        page.keyboard.press("Tab")
+        assert page.get_by_role("link", name="Skip to content").evaluate("e => e === document.activeElement")
+        assert not errors, errors
+        assert not external, external
+        browser.close()

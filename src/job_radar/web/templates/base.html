@@ -1,12 +1,47 @@
+{% from "_components.html" import icon %}
+{% set active = active|default('') %}
+{% set csrf = csrf|default(user.csrf if user else '') %}
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>{% block title %}Job Radar{% endblock %}</title><link rel="stylesheet" href="/static/app.css"><script defer src="/static/app.js"></script></head>
-<body>{% if user %}<aside class="sidebar"><a class="brand" href="/"><span class="radar-mark">◉</span> job radar<span class="brand-dot">.</span></a><div class="sidebar-caption">YOUR NEXT CHAPTER</div><nav aria-label="Main navigation">
-<a href="/" class="{{ 'selected' if active in ['inbox','detail'] else '' }}"><span aria-hidden="true">▦</span> Opportunity inbox</a>
-<a href="/preferences" class="{{ 'selected' if active == 'preferences' else '' }}"><span aria-hidden="true">◎</span> Preferences & weights</a>
-<a href="/criteria" class="{{ 'selected' if active == 'criteria' else '' }}"><span aria-hidden="true">≡</span> Evaluation criteria</a>
-<a href="/connections" class="{{ 'selected' if active == 'connections' else '' }}"><span aria-hidden="true">⌁</span> Connections & budget</a>
-<a href="/runs" class="{{ 'selected' if active == 'runs' else '' }}"><span aria-hidden="true">↻</span> Runs & delivery</a>
-</nav><div class="sidebar-bottom"><div class="private-label"><span class="online-dot"></span> Your private workspace</div><a href="/account" class="account-link">{{ user.email }}</a><form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Sign out ↗</button></form></div></aside>{% endif %}
-<main class="{{ 'workspace' if user else 'auth-workspace' }}">{% if user %}<header class="topbar"><span>WORKSPACE <span class="slash">/</span> {% block breadcrumb %}Overview{% endblock %}</span><a href="/export" class="muted-link">Export shortlist ↗</a></header>{% endif %}
-{% if request.query_params.get('saved') %}<div role="status" class="notice">Saved. Your preferences are up to date.</div>{% endif %}
-{% block content %}{% endblock %}<footer class="page-footer">JOB RADAR <span>Evidence first. Your judgment always.</span></footer></main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#101010">
+  <title>{% block title %}Job Radar{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <link rel="stylesheet" href="/static/theme.css">
+  <link rel="stylesheet" href="/static/app.css">
+  <script defer src="/static/app.js"></script>
+</head>
+<body>
+<a class="skip-link" href="#main-content">Skip to content</a>
+{% if user %}
+<aside class="sidebar">
+  <a class="brand" href="/" aria-label="Job Radar home">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a>
+  <div class="sidebar-caption">DISCOVERY WORKSPACE</div>
+  <nav aria-label="Main navigation">
+  {% for path,name,symbol,section in [('/', 'Opportunity inbox', 'inbox', 'inbox'),('/preferences', 'Preferences & weights', 'sliders', 'preferences'),('/criteria', 'Evaluation criteria', 'criteria', 'criteria'),('/connections', 'Connections & budget', 'key', 'connections'),('/runs', 'Runs & delivery', 'runs', 'runs'),('/account', 'Account', 'user', 'account')] %}
+    {% set selected = active == section or section == 'inbox' and active == 'detail' or section == 'account' and active == 'invitation' %}
+    <a href="{{ path }}" class="{{ 'selected' if selected else '' }}" {{ 'aria-current=page' if selected else '' }}>{{ icon(symbol) }}<span>{{ name }}</span></a>
+  {% endfor %}
+  </nav>
+  <div class="sidebar-bottom">
+    <div class="session-details"><div class="private-label">{{ icon('lock') }} Private workspace</div><span class="account-email">{{ user.email }}</span></div>
+    <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button logout-button">{{ icon('logout') }} Sign out</button></form>
+  </div>
+</aside>
+{% endif %}
+<div class="{{ 'workspace' if user else 'auth-workspace' }}">
+  <header class="window-bar">
+    <a class="window-brand" href="https://valeriizhyla.com" aria-label="Valerii Zhyla home">vz</a>
+    <span>/job-radar</span>{% if user %}<span class="slash">/</span><span class="breadcrumb">{% block breadcrumb %}Opportunity inbox{% endblock %}</span><a href="/export" class="export-link">Export shortlist {{ icon('external') }}</a>{% else %}<span class="window-label">{{ icon('lock') }} Invite-only access</span>{% endif %}
+  </header>
+  <main id="main-content" tabindex="-1" class="main-content">
+    {% if request.query_params.get('saved') %}<div role="status" class="notice notice-success">Changes saved.</div>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="page-footer"><span>JOB RADAR <span class="footer-separator">/</span> YOUR NEXT MOVE</span><span>Private by default.</span></footer>
+</div>
+</body>
+</html>

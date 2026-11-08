@@ -19,6 +19,9 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/platform/service.py` | Personal inbox, cached evaluation pipeline and durable Telegram delivery. |
 | `src/job_radar/platform/worker.py` | Exclusive single-worker lock, heartbeat, run processing and interruption handling. |
 | `src/job_radar/web/` | FastAPI routes, authenticated server-rendered Jinja templates and local static assets. |
+| `src/job_radar/web/static/theme.css`, `app.css`, `fonts/`, `icons.svg` | Monochrome tokens, responsive components, bundled OFL console typography and local SVG icons. |
+| `src/job_radar/web/templates/_components.html` | Decorative icons and presentation-only status/score color macros. |
+| `visuals/` | Adapted personal-infra visual guide and local reference using the real application CSS. |
 | `compose.yaml`, `Dockerfile` | Unprivileged web/worker services, loopback binding, health checks and persistent data. |
 | `compose.public.yaml` | Production HTTPS origin/hosts/cookies and web-only `proxy` network alias; removes the host port. |
 | `compose.development.yaml`, `scripts/develop.sh` | Branch-specific Compose projects, images and data; loopback-only development. |
@@ -104,6 +107,8 @@ For relevant code changes, run the affected tests and required checks. Routine d
 A real ingestion changes local observations and consumes public API requests; use it when validating ingestion behavior, not as a documentation check. Never overwrite a backup destination. Migration and restore procedures are in [docs/operations.md](docs/operations.md).
 
 ## Branches, review and deployment
+
+UI follows [visuals/design-guide.md](visuals/design-guide.md): dark monochrome surfaces, local console fonts, white primary actions, and green/yellow/red only for meaningful states. Color must supplement explicit labels/numbers and must not change ranking semantics. Unknowns remain gray and unscored. Keep font licenses, mobile account/logout access, focus/skip navigation, responsive forms and independently scrolling tables. Do not introduce CDNs or a frontend build pipeline for presentation changes.
 
 - Work on `codex/*` development branches and merge through pull requests into `main`. Never develop in `/opt/job-radar/current`; it points to an immutable release snapshot.
 - Use `sudo ./scripts/develop.sh` for a branch container stack. Do not copy production data, encryption keys or account credentials into development. Choose `JOB_RADAR_DEV_PORT` for simultaneous stacks.
