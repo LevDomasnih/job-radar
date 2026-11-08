@@ -4,14 +4,22 @@
 
 Maintain a Python CLI that discovers, persists and deterministically filters freehire vacancies for a Germany-based engineer with approximately eight years of experience. Target levels are Senior Software Engineer, Staff Software Engineer and hands-on Tech Lead. Backend, distributed systems, platform and infrastructure ownership are preferred; Java/Spring, Python, SQL, PostgreSQL, NATS/Kafka and Kubernetes/Docker are background preferences, not universal search requirements.
 
-This iteration has no LLM integration, notifications, dashboard, application automation, extra crawlers or deployed service. Preserve the small, single-process architecture. Follow the user's current task when changing scope.
+The application now includes an authenticated multi-user dashboard, configurable criteria/weights, account-owned encrypted credentials, budgeted AI evaluation and Telegram run digests. Preserve the CLI and the small Python/SQLite architecture. Web and a single durable worker run through Docker Compose on loopback. Automatic applications, incoming bot commands, scheduling and extra crawlers remain outside the implemented scope.
 
 ## Structure and responsibilities
 
 | Path | Responsibility |
 | --- | --- |
-| `src/job_radar/cli.py` | `argparse` entry point; dispatches ingest, jobs, stats, classify, report and backup. |
+| `src/job_radar/cli.py` | `argparse` entry point; legacy CLI, dashboard server, worker, account provisioning and password recovery. |
 | `src/job_radar/config.py` | Pydantic search/profile configuration and API query construction. |
+| `src/job_radar/platform/models.py` | User settings, extendible criteria, validated assessments, semantic hashes and local weighted ranking. |
+| `src/job_radar/platform/security.py` | Argon2 passwords, token digests and tenant/purpose-bound Fernet credentials. |
+| `src/job_radar/platform/store.py` | Account-owned persistence, sessions, invitations, queue claims and atomic cost reservations. |
+| `src/job_radar/platform/evaluation.py` | Fixed Jev/Gemini adapters, source-passage validation and rules baseline. |
+| `src/job_radar/platform/service.py` | Personal inbox, cached evaluation pipeline and durable Telegram delivery. |
+| `src/job_radar/platform/worker.py` | Exclusive single-worker lock, heartbeat, run processing and interruption handling. |
+| `src/job_radar/web/` | FastAPI routes, authenticated server-rendered Jinja templates and local static assets. |
+| `compose.yaml`, `Dockerfile` | Unprivileged web/worker services, loopback binding, health checks and persistent data. |
 | `src/job_radar/models.py` | External wire schemas and the internal `Classification` result. Unknown upstream fields are retained. |
 | `src/job_radar/api/client.py` | `FreehireClient`: fixed API origin, HTTP timeouts, pacing, retries, validation and pagination. |
 | `src/job_radar/ingestion/normalize.py` | HTML-to-text normalization, source/date mapping, raw JSON preservation and material content hashing. |
@@ -45,6 +53,22 @@ A page's job upserts, classifications and request/response audit metadata commit
 | `job_classifications` | Results keyed by `(job_id, classifier_version)`. Same-version reprocessing replaces that version's result. |
 | `current_classifications` | View selecting the most recently classified result for each job. |
 | `schema_migrations` | Applied SQL migration filenames and timestamps. |
+| `users`, `sessions`, `invitations`, `login_attempts` | Invite-only identities, hashed sessions, single-use invitations and login throttling. |
+| `user_settings`, `user_secrets` | Account profiles/rubrics/weights and owner/purpose-bound encrypted provider credentials. |
+| `user_jobs`, `company_evidence` | Private shortlist states, notes, labels, overrides and sourced employer context. |
+| `evaluations` | Account/job semantic cache, assessment result, configuration snapshot and originating run. |
+| `app_runs`, `usage_ledger`, `worker_state` | Durable work, progress, atomic cost reservations/usage and worker heartbeat. |
+| `deliveries`, `notified_jobs` | Durable Telegram intents/results and per-account notification deduplication. |
+
+## Account and side-effect invariants
+
+- Share only vacancy/source data. Scope settings, assessments, company evidence, notes, overrides, runs, usage and deliveries by authenticated user ID. Never trust a posted user ID. Administrator UI access is for account management only.
+- Keep credentials write-only in the dashboard. Store encrypted values with authenticated owner/purpose binding; keep `data/master.key` persistent, 0600 and out of Git/images/logs. Back up the key with the database. Never echo upstream bodies, credential values or exception URLs.
+- Every mutation requires CSRF and an allowed origin. Account creation is by invitation or the server CLI. Disable API docs and access logs that could expose invite URLs. Use Secure cookies and configured Host/public-origin values behind public HTTPS.
+- Cache by semantic inputs and evaluator/model/rule versions, not weights. Preserve separate user corrections and retain assessment/configuration history. Weight changes must not make paid calls.
+- Reserve estimated cost atomically before paid requests; account for thinking output and retain reservations on ambiguous failures. Budgets are application estimates, not provider billing guarantees. Do not automatically replay paid calls or uncertain Telegram sends.
+- Keep automatic exclusion off until evaluated on reviewed cases. Unknown, malformed, timed-out and budget-deferred work stays pending/reviewable. Provider confidence and evidence provenance are not verified accuracy.
+- Own one durable worker per database. On restart, interrupt active runs rather than replaying them. Keep delivery intent/status durable; acknowledge possible duplicates before uncertain retries.
 
 ## Invariants to preserve
 
@@ -68,9 +92,11 @@ Run from the repository root with `uv`. On the current VM it is also available a
 uv sync --frozen
 uv run job-radar ingest --dry-run
 uv run --offline --frozen pytest -q
+# Optional local browser flow after installing Chromium:
+RUN_BROWSER=1 uv run pytest -q -m browser
 ```
 
-For relevant code changes, run the affected tests and required checks. Routine documentation edits need link/content checks, not live ingestion. Tests use mocks and temporary databases. A live smoke test is explicit: `RUN_LIVE_API=1 uv run pytest -q -m live`. Packaging check: `uv build`.
+For relevant code changes, run the affected tests and required checks. Routine documentation edits need link/content checks, not live ingestion. AI and Telegram tests use mock transports; never consume real account credits or send messages as a routine test. Dashboard usage is in [docs/dashboard.md](docs/dashboard.md). Tests use mocks and temporary databases. A live smoke test is explicit: `RUN_LIVE_API=1 uv run pytest -q -m live`. Packaging check: `uv build`.
 
 A real ingestion changes local observations and consumes public API requests; use it when validating ingestion behavior, not as a documentation check. Never overwrite a backup destination. Migration and restore procedures are in [docs/operations.md](docs/operations.md).
 

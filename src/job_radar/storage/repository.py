@@ -30,11 +30,20 @@ class Repository:
         self.db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
         self.db.commit()
         for migration in sorted(Path(__file__).with_name("migrations").glob("*.sql")):
-            if not self.db.execute("SELECT 1 FROM schema_migrations WHERE version=?", (migration.name,)).fetchone():
-                # Migration bodies and version marker commit atomically, including DDL.
-                self.db.executescript("BEGIN IMMEDIATE;\n" + migration.read_text())
+            # Web and worker can start together. Recheck while holding the write lock.
+            with self.db:
+                self.db.execute("BEGIN IMMEDIATE")
+                if self.db.execute("SELECT 1 FROM schema_migrations WHERE version=?", (migration.name,)).fetchone():
+                    continue
+                statement = ""
+                for line in migration.read_text().splitlines(keepends=True):
+                    statement += line
+                    if sqlite3.complete_statement(statement):
+                        self.db.execute(statement)
+                        statement = ""
+                if statement.strip():
+                    raise ValueError(f"Incomplete migration: {migration.name}")
                 self.db.execute("INSERT INTO schema_migrations VALUES (?,?)", (migration.name, now()))
-                self.db.commit()
 
     def search(self, search):
         self.db.execute("""INSERT INTO searches VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET

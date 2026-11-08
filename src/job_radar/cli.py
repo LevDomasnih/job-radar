@@ -18,6 +18,7 @@ def parser():
     root.add_argument("--search-config", default="config/searches.yaml")
     root.add_argument("--profile", default="config/profile.yaml")
     root.add_argument("--verbose", action="store_true")
+    root.add_argument("--master-key-file", default=os.getenv("JOB_RADAR_MASTER_KEY_FILE", "data/master.key"))
     commands = root.add_subparsers(dest="command", required=True)
     collect = commands.add_parser("ingest")
     collect.add_argument("--search")
@@ -34,6 +35,17 @@ def parser():
     commands.add_parser("classify")
     backup = commands.add_parser("backup")
     backup.add_argument("destination")
+    serve = commands.add_parser("serve", help="Run the authenticated dashboard")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8805)
+    worker = commands.add_parser("worker", help="Process queued evaluation and collection runs")
+    worker.add_argument("--once", action="store_true")
+    worker.add_argument("--check", action="store_true")
+    account = commands.add_parser("create-user", help="Create an account; prompts securely for a password")
+    account.add_argument("email")
+    account.add_argument("--admin", action="store_true")
+    reset = commands.add_parser("reset-password", help="Reset a local account password and revoke sessions")
+    reset.add_argument("email")
     return root
 
 
@@ -45,6 +57,41 @@ def main(argv=None):
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     try:
+        if args.command == "serve":
+            import uvicorn
+            from job_radar.web.app import create_app
+            uvicorn.run(create_app(args.db, args.master_key_file), host=args.host, port=args.port, access_log=False, proxy_headers=False)
+            return 0
+        if args.command == "worker":
+            from job_radar.platform.store import Store
+            from job_radar.platform.worker import worker
+            if args.check:
+                import time
+                with Store(args.db) as store:
+                    row = store.db.execute("SELECT heartbeat FROM worker_state WHERE id=1").fetchone()
+                return int(not row or time.time()-row[0] > 180)
+            worker(args.db, args.master_key_file, args.search_config, args.once)
+            return 0
+        if args.command in {"create-user", "reset-password"}:
+            import getpass
+            from job_radar.platform.security import password_hash
+            from job_radar.platform.store import Store
+            password = getpass.getpass("Password (12+ characters): ")
+            if password != getpass.getpass("Confirm password: "):
+                raise ValueError("Passwords did not match")
+            with Store(args.db) as store:
+                if args.command == "create-user":
+                    store.create_user(args.email, password, args.admin)
+                else:
+                    row = store.db.execute("SELECT id FROM users WHERE email=?", (args.email.lower().strip(),)).fetchone()
+                    if not row:
+                        raise ValueError("Account not found")
+                    encoded = password_hash(password)
+                    with store.db:
+                        store.db.execute("UPDATE users SET password_hash=? WHERE id=?", (encoded, row[0]))
+                        store.db.execute("DELETE FROM sessions WHERE user_id=?", (row[0],))
+            print("Account updated. Sign in through the dashboard.")
+            return 0
         if args.command == "ingest":
             config = load_searches(args.search_config)
             profile = load_profile(args.profile)
@@ -56,7 +103,7 @@ def main(argv=None):
             if not selected:
                 raise ValueError(f"unknown search: {args.search}")
             if args.dry_run:
-                print(json.dumps([{ "id": s.id, "params": build_params(s, config, q), "max_records": s.max_records or config.max_records_per_search }
+                print(json.dumps([{ "id": s.id, "params": build_params(s, config, q, country=profile.country), "max_records": s.max_records or config.max_records_per_search }
                                   for s in selected for q in s.queries], indent=2))
                 return 0
             with Repository(args.db) as repo, FreehireClient(interval=config.request_interval_seconds) as client:

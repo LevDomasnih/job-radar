@@ -1,5 +1,7 @@
 # 0004: Evaluate discovery quality before adding AI
 
+The AI deferral is superseded by [decision 0006](0006-durable-budgeted-ai-and-delivery.md). The distinction between calibration and independent validation remains applicable.
+
 - Status: Accepted
 - Recorded: 2026-11-08
 

@@ -1,0 +1,478 @@
+import json
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from job_radar.config import Search
+from job_radar.platform.evaluation import context, evaluation_key, rule_assessment, validated
+from job_radar.platform.models import Assessment, Criterion, Finding, Settings, score
+from job_radar.platform.security import Vault, digest
+from job_radar.platform.service import execute_run, inbox, notify, save_evaluation, send_delivery
+from job_radar.platform.store import Store
+from job_radar.web.app import create_app
+
+PASSWORD = "a-long-test-password-only"
+
+
+@pytest.fixture
+def platform(tmp_path, row):
+    path, key = tmp_path / "app.sqlite3", tmp_path / "master.key"
+    with Store(path) as store:
+        alice = store.create_user("alice@example.test", PASSWORD, True)
+        bob = store.create_user("bob@example.test", PASSWORD)
+        store.search(Search(id="S01", name="Backend", geography="germany", seniority="senior", category=["backend"], queries=['title:"senior backend"']))
+        store.upsert(row, "S01")
+        store.db.commit()
+    return path, key, alice, bob
+
+
+def sign_in(client, email="alice@example.test"):
+    page = client.get("/login")
+    csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)[1]
+    response = client.post("/login", data={"email": email, "password": PASSWORD, "csrf": csrf})
+    assert response.status_code == 200
+    with Store(client.app.state.db_path) as store:
+        return store.session(client.cookies["jr_session"])["csrf"]
+
+
+def fake_gemini(request):
+    assert request.url.host == "generativelanguage.googleapis.com"
+    payload = json.loads(request.content)
+    prompt = json.loads(payload["contents"][0]["parts"][0]["text"])
+    summary_only = "findings" not in payload["generationConfig"]["responseJsonSchema"]["properties"]
+    result = {"summary": "Build backend services and own distributed systems.", "concerns": ["Confirm compensation"], "questions": ["What is the on-call rotation?"]}
+    if not summary_only:
+        findings = []
+        for c in prompt["criteria"]:
+            value = "met" if c["kind"] == "requirement" else 8 if c["kind"] == "rating" else c["options"][0]
+            findings.append({"criterion_id": c["id"], "value": value, "confidence": .99, "evidence": ["p0"], "reason": "Supported by supplied posting."})
+        result["findings"] = findings
+    return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(result)}]}}], "usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 300, "thoughtsTokenCount": 50}})
+
+
+def run_job(store, vault, user, client=None):
+    store.enqueue(user, "evaluate")
+    run = store.claim()
+    result = execute_run(store, vault, run, client=client)
+    return result, run
+
+
+@pytest.mark.parametrize("path", ["/", "/preferences", "/criteria", "/connections", "/runs", "/account", "/export", "/jobs/1"])
+def test_private_routes_require_login(platform, path):
+    db, key, *_ = platform
+    with TestClient(create_app(db, key)) as client:
+        response = client.get(path, follow_redirects=False)
+        assert response.status_code == 303 and response.headers["location"] == "/login"
+
+
+def test_dashboard_pages_render_and_escape(platform):
+    db, key, alice, _ = platform
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        for path in ["/", "/preferences", "/criteria", "/connections", "/runs", "/account", "/jobs/1"]:
+            assert client.get(path).status_code == 200, path
+        response = client.post("/jobs/1", data={"csrf": csrf, "notes": "<script>alert('x')</script>", "state": "saved"})
+        assert response.status_code == 200
+        assert "&lt;script&gt;" in response.text and "<script>alert" not in response.text
+        assert client.get("/export").json()[0]["notes"].startswith("<script>")
+
+
+def test_csrf_and_cross_origin_protection(platform):
+    db, key, *_ = platform
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        assert client.post("/runs", data={"mode": "evaluate"}).status_code == 403
+        assert client.post("/runs", data={"mode": "evaluate", "csrf": csrf}, headers={"origin": "https://attacker.example"}).status_code == 403
+        assert client.get("/", headers={"host": "attacker.example"}).status_code == 400
+        assert client.post("/runs", content=b"x"*128001).status_code == 413
+
+
+def test_credentials_are_write_only_and_tenant_bound(platform):
+    db, key, alice, bob = platform
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        value = "not-a-real-api-credential"
+        response = client.post("/connections/credentials/gemini", data={"csrf": csrf, "token": value, "user_id": bob})
+        assert value not in response.text
+        with Store(db) as store:
+            row = store.db.execute("SELECT * FROM user_secrets").fetchone()
+            assert row["user_id"] == alice and value not in row["ciphertext"]
+            assert store.secret(alice, "gemini", client.app.state.vault) == value
+            assert store.secret(bob, "gemini", client.app.state.vault) is None
+            with pytest.raises(ValueError):
+                client.app.state.vault.decrypt(bob, "gemini", row["ciphertext"])
+        client.post("/connections/credentials/gemini", data={"csrf": csrf, "token": ""})
+        with Store(db) as store:
+            assert store.secret(alice, "gemini", client.app.state.vault) == value
+        client.post("/connections/credentials/gemini", data={"csrf": csrf, "action": "delete"})
+        with Store(db) as store:
+            assert store.secret_status(alice) == {}
+
+
+def test_private_feedback_and_sources_do_not_cross_accounts(platform):
+    db, key, alice, bob = platform
+    with TestClient(create_app(db, key)) as a, TestClient(create_app(db, key)) as b:
+        ac, bc = sign_in(a), sign_in(b, "bob@example.test")
+        a.post("/jobs/1", data={"csrf": ac, "state": "saved", "notes": "private-alice-note", "override_technical_fit": "9"})
+        a.post("/jobs/1/sources", data={"csrf": ac, "url": "https://example.com/about", "text": "private-alice-company-evidence"})
+        assert "private-alice-note" not in b.get("/jobs/1").text
+        assert "private-alice-company-evidence" not in b.get("/jobs/1").text
+        assert b.get("/export").json()[0]["overrides"] == {}
+        b.post("/jobs/1/sources/1/delete", data={"csrf": bc})
+        assert "private-alice-company-evidence" in a.get("/jobs/1").text
+        assert b.post("/account/invite", data={"csrf": bc, "email": "other@example.test"}).status_code == 403
+
+
+def test_other_users_cannot_cancel_runs_or_retry_deliveries(platform):
+    db, key, alice, bob = platform
+    with Store(db) as store:
+        run = store.enqueue(alice, "evaluate")
+        with store.db:
+            store.db.execute("INSERT INTO deliveries (user_id,run_id,fingerprint,payload_json,status,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", (alice, run, "one", "{}", "failed", "now", "now"))
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client, "bob@example.test")
+        client.post(f"/runs/{run}/cancel", data={"csrf": csrf})
+        assert client.post("/deliveries/1/retry", data={"csrf": csrf}).status_code == 400
+        with Store(db) as store:
+            assert store.db.execute("SELECT status FROM app_runs WHERE id=?", (run,)).fetchone()[0] == "queued"
+        assert run not in client.get("/runs").text
+
+
+def test_invitation_single_use_and_password_revokes_sessions(platform):
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        token = store.invite(alice, "new@example.test")
+    with TestClient(create_app(db, key)) as client:
+        page = client.get(f"/join/{token}")
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)[1]
+        assert client.post(f"/join/{token}", data={"csrf": csrf, "password": PASSWORD}).status_code == 200
+        assert client.get(f"/join/{token}").status_code == 404
+        csrf = sign_in(client, "new@example.test")
+        cookie = client.cookies["jr_session"]
+        assert client.post("/account/password", data={"csrf": csrf, "current": PASSWORD, "password": "another-long-test-password"}).status_code == 200
+        with Store(db) as store:
+            assert store.session(cookie) is None
+
+
+def test_criteria_and_weights_edit_through_dashboard(platform):
+    db, key, alice, _ = platform
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        response = client.post("/criteria/new", data={"csrf": csrf, "id": "on_call", "name": "On-call burden", "kind": "rating", "instructions": "Rate the documented on-call burden.", "weight": 2, "enabled": "on", "low": "Constant overnight pages", "middle": "Weekly shared rotation", "high": "No on-call required"})
+        assert response.status_code == 200
+        with Store(db) as store:
+            settings = store.settings(alice)
+            assert settings.criteria[-1].id == "on_call"
+            before = settings.evaluation_config()
+        data = {k: getattr(settings, k) for k in ["background", "country", "currency", "product_interests", "salary_min", "salary_max", "minimum_coverage"]}
+        data.update(csrf=csrf, weight_on_call=9)
+        assert client.post("/preferences", data=data).status_code == 200
+        with Store(db) as store:
+            changed = store.settings(alice)
+            assert changed.criteria[-1].weight == 9
+            assert changed.evaluation_config() == before
+            assert store.db.execute("SELECT COUNT(*) FROM usage_ledger").fetchone()[0] == 0
+
+
+def test_unknown_coverage_and_requirement_gates():
+    settings = Settings(criteria=[Criterion(id="eligible", name="Eligible", kind="requirement", instructions="The role is eligible"), Criterion(id="fit", name="Fit", kind="rating", instructions="Rate skill fit", weight=2), Criterion(id="growth", name="Growth", kind="rating", instructions="Rate learning opportunities", weight=2)])
+    assessment = Assessment(findings=[Finding(criterion_id="eligible", value="unmet", confidence=.99, evidence=["source"]), Finding(criterion_id="fit", value=10, evidence=["source"])])
+    result = score(assessment.model_dump(), settings)
+    assert result["match"] == 10 and result["coverage"] == .5 and result["status"] == "review"
+    settings.auto_reject = True
+    assert score(assessment.model_dump(), settings)["status"] == "excluded"
+    assert score(assessment.model_dump(), settings)["match"] is None
+    settings.minimum_coverage = .8
+    settings.auto_reject = False
+    assert score(assessment.model_dump(), settings)["match"] is None
+    result = score(assessment.model_dump(), settings, {"eligible": "met", "growth": 0})
+    assert result["match"] == 5 and result["coverage"] == 1
+
+
+def test_evidence_references_are_validated_and_product_needs_preferences(row):
+    settings = Settings()
+    result = Assessment(findings=[Finding(criterion_id="technical_fit", value=9, evidence=["invented"]), Finding(criterion_id="product_interest", value=9, evidence=["p0"])])
+    result = validated(result, settings, context(row, settings, [])["passages"])
+    values = {f.criterion_id: f.value for f in result.findings}
+    assert values["technical_fit"] is None and values["product_interest"] is None
+
+
+def test_gemini_evaluation_cache_and_feedback_survive(platform):
+    db, key, alice, bob = platform
+    vault = Vault(key)
+    calls = []
+    def transport(request):
+        calls.append(request)
+        return fake_gemini(request)
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        settings = store.settings(alice)
+        settings.screening = "gemini"
+        store.save_settings(alice, settings)
+        store.save_secret(alice, "gemini", "fake-key", vault)
+        assert run_job(store, vault, alice, client)[0] == "complete"
+        assert len(calls) == 1
+        first = inbox(store, alice)[0]
+        assert not first["pending"] and first["ranking"]["match"] == 8
+        assert first["criterion_values"]["product_interest"] is None
+        assert inbox(store, bob)[0]["pending"]
+        settings.criteria[2].weight = 10
+        store.save_settings(alice, settings)
+        assert not inbox(store, alice)[0]["stale"]
+        assert run_job(store, vault, alice, client)[0] == "complete" and len(calls) == 1
+        assert store.spending(alice) == pytest.approx(.000775)
+        settings.product_interests = "Infrastructure tools"
+        store.save_settings(alice, settings)
+        assert inbox(store, alice)[0]["stale"]
+        assert run_job(store, vault, alice, client)[0] == "complete" and len(calls) == 2
+        settings.product_interests = ""
+        store.save_settings(alice, settings)
+        run_job(store, vault, alice, client)
+        assert len(calls) == 2 and not inbox(store, alice)[0]["stale"]
+
+
+def test_no_network_when_budget_exhausted(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.run_budget = 0
+        store.save_settings(alice, settings)
+        store.save_secret(alice, "gemini", "fake-key", vault)
+        def forbidden(request):
+            raise AssertionError("Budget must be checked before network")
+        with httpx.Client(transport=httpx.MockTransport(forbidden)) as client:
+            status, run = run_job(store, vault, alice, client)
+        assert status == "partial" and inbox(store, alice)[0]["pending"]
+        assert store.db.execute("SELECT COUNT(*) FROM usage_ledger").fetchone()[0] == 0
+
+
+def test_uncertain_provider_cost_is_reserved_and_error_sanitized(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    secret = "never-echo-this-test-key"
+    with Store(db) as store:
+        store.save_secret(alice, "gemini", secret, vault)
+        def timeout(request):
+            raise httpx.ReadTimeout(secret, request=request)
+        with httpx.Client(transport=httpx.MockTransport(timeout)) as client:
+            status, run = run_job(store, vault, alice, client)
+        assert status == "partial" and store.spending(alice) > 0
+        row = store.db.execute("SELECT * FROM app_runs WHERE id=?", (run["id"],)).fetchone()
+        assert secret not in row["error"] and "ReadTimeout" in row["error"]
+        assert store.db.execute("SELECT status FROM usage_ledger").fetchone()[0] == "uncertain"
+
+
+def test_atomic_budget_reservations(platform):
+    db, _, alice, _ = platform
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.run_budget = .1
+        store.save_settings(alice, settings)
+        run_id = store.enqueue(alice, "evaluate")
+    def reserve(_):
+        with Store(db) as store:
+            return store.reserve(alice, run_id, "gemini", .03, settings)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        result = list(pool.map(reserve, range(8)))
+    assert sum(v is not None for v in result) == 3
+
+
+def test_jev_then_summary_uses_typed_evidence_and_reuses_screen(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    calls = []
+    def response(request):
+        calls.append(request.url.host)
+        if request.url.host != "api.typesafe.ai":
+            return fake_gemini(request)
+        body = json.loads(request.content)
+        answers = {}
+        for cid, question in body["questions"].items():
+            if cid.endswith("__evidence"):
+                answers[cid] = {"choice": "p0", "confidence": .99}
+            elif question["type"] == "score":
+                answers[cid] = {"score": 1.5, "confidence": .9}
+            else:
+                answers[cid] = {"choice": "met" if "met" in question["criteria"] else "o0", "confidence": .99}
+        return httpx.Response(200, json={"answers": answers, "model": "jev-1.13.0", "usage": {"input_tokens": 1000, "output_tokens": 200}})
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(response)) as client:
+        settings = store.settings(alice)
+        settings.screening = "jev"
+        store.save_settings(alice, settings)
+        store.save_secret(alice, "jev", "fake-jev", vault)
+        # First run can screen, but cannot summarize without a Gemini key.
+        assert run_job(store, vault, alice, client)[0] == "partial"
+        assert inbox(store, alice)[0]["assessment"]["stage"] == "screened"
+        store.save_secret(alice, "gemini", "fake-gemini", vault)
+        assert run_job(store, vault, alice, client)[0] == "complete"
+        assert calls == ["api.typesafe.ai", "generativelanguage.googleapis.com"]
+        assert inbox(store, alice)[0]["ranking"]["match"] == 7.5
+
+
+def test_telegram_deduplication_and_delivery_uncertainty(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.notify_review = True
+        settings.telegram_enabled = True
+        settings.telegram_chat = "123456"
+        store.save_secret(alice, "telegram", "fake-bot-token", vault)
+        job = dict(store.db.execute("SELECT * FROM jobs").fetchone())
+        result = Assessment(findings=[Finding(criterion_id=c.id, value="met" if c.kind == "requirement" else 9 if c.kind == "rating" else c.options[0], evidence=["posting"], confidence=.99) for c in settings.criteria], summary="Strong backend responsibilities.")
+        save_evaluation(store, alice, job, evaluation_key(job, settings, []), result)
+        run_id = store.enqueue(alice, "notify")
+        calls = []
+        def sent(request):
+            calls.append(request)
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
+        with httpx.Client(transport=httpx.MockTransport(sent)) as client:
+            notify(store, vault, alice, run_id, settings, {"new": 1}, "complete", client)
+            notify(store, vault, alice, run_id, settings, {"new": 0}, "complete", client)
+        assert len(calls) == 1
+        assert store.db.execute("SELECT COUNT(*) FROM notified_jobs").fetchone()[0] == 1
+        with store.db:
+            store.db.execute("UPDATE deliveries SET status='queued'")
+        delivery = dict(store.db.execute("SELECT * FROM deliveries").fetchone())
+        def timeout(request):
+            raise httpx.ReadTimeout("ambiguous", request=request)
+        with httpx.Client(transport=httpx.MockTransport(timeout)) as client:
+            send_delivery(store, vault, delivery, client)
+        assert store.db.execute("SELECT status FROM deliveries").fetchone()[0] == "uncertain"
+
+
+def test_no_ai_mode_and_missing_key_do_not_reject_jobs(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.summaries = False
+        store.save_settings(alice, settings)
+        assert run_job(store, vault, alice)[0] == "complete"
+        assert store.spending(alice) == 0
+        settings.summaries = True
+        store.save_settings(alice, settings)
+        assert run_job(store, vault, alice)[0] == "partial"
+        assert inbox(store, alice)[0]["ranking"]["status"] != "excluded"
+
+
+def test_master_key_survives_restart_and_refuses_loose_permissions(platform):
+    _, key, alice, _ = platform
+    first = Vault(key)
+    encrypted = first.encrypt(alice, "gemini", "fake-key")
+    assert Vault(key).decrypt(alice, "gemini", encrypted) == "fake-key"
+    key.chmod(0o644)
+    with pytest.raises(ValueError, match="permissions"):
+        Vault(key)
+
+
+def test_master_key_is_not_regenerated_for_existing_secrets(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    with Store(db) as store:
+        store.save_secret(alice, "gemini", "fake-key", vault)
+    key.rename(key.with_suffix(".backup"))
+    with pytest.raises(ValueError, match="restore"):
+        create_app(db, key)
+    assert not key.exists()
+
+
+def test_assessment_history_is_private_and_keeps_configuration(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.summaries = False
+        store.save_settings(alice, settings)
+        run_job(store, vault, alice)
+        evaluation = store.latest_evaluation(alice, 1)
+        endpoint = f"/jobs/1/evaluations/{evaluation['id']}"
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        result = client.get(endpoint)
+        assert result.status_code == 200 and result.json()["configuration"]["background"] == settings.background
+        assert result.json()["run_id"]
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client, "bob@example.test")
+        assert client.get(endpoint).status_code == 404
+
+
+def test_login_rate_limit_and_secure_cookie_flags(platform):
+    db, key, *_ = platform
+    with TestClient(create_app(db, key, secure_cookies=True), base_url="https://testserver") as client:
+        csrf = sign_in(client)
+        session = next(c for c in client.cookies.jar if c.name == "jr_session")
+        assert session.secure and session._rest.get("HttpOnly") is None
+        assert client.get("/").headers["strict-transport-security"]
+    with TestClient(create_app(db, key)) as client:
+        client.get("/login")
+        token = client.cookies["jr_login_csrf"]
+        for _ in range(10):
+            assert client.post("/login", data={"csrf": token, "email": "nobody@example.test", "password": PASSWORD}).status_code == 400
+        assert client.post("/login", data={"csrf": token, "email": "nobody@example.test", "password": PASSWORD}).status_code == 429
+
+
+def test_model_cannot_cancel_an_explicit_principal_exclusion(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    with Store(db) as store:
+        with store.db:
+            store.db.execute("UPDATE jobs SET title='Principal Backend Engineer',content_hash='changed'")
+        settings = store.settings(alice)
+        settings.screening = "gemini"
+        settings.auto_reject = True
+        store.save_settings(alice, settings)
+        store.save_secret(alice, "gemini", "fake-key", vault)
+        with httpx.Client(transport=httpx.MockTransport(fake_gemini)) as client:
+            run_job(store, vault, alice, client)
+        assert inbox(store, alice)[0]["ranking"]["status"] == "excluded"
+
+
+def test_dry_estimate_makes_no_network_calls(platform):
+    from job_radar.platform.service import estimate_work
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        result = estimate_work(store, alice, store.settings(alice))
+        assert result["pending"] == result["planned_jobs"] == 1
+        assert result["estimated_usd"] > 0
+        assert store.db.execute("SELECT COUNT(*) FROM usage_ledger").fetchone()[0] == 0
+
+
+def test_long_telegram_digest_does_not_mark_omitted_jobs_notified(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.telegram_chat = "123"
+        settings.notification_limit = 10
+        store.save_secret(alice, "telegram", "fake-token", vault)
+        first = dict(store.db.execute("SELECT * FROM jobs").fetchone())
+        for i in range(3):
+            row = {k: v for k, v in first.items() if k not in {"id", "first_seen_at", "last_seen_at", "last_updated_at"}}
+            row["public_slug"], row["original_url"] = f"job-{i}", "https://example.com/" + "x"*1850
+            identity, _ = store.upsert(row, "S01")
+            store.db.commit()
+            job = dict(store.db.execute("SELECT * FROM jobs WHERE id=?", (identity,)).fetchone())
+            result = Assessment(findings=[Finding(criterion_id=c.id, value="met" if c.kind == "requirement" else 9 if c.kind == "rating" else c.options[0], evidence=["posting"], confidence=.99) for c in settings.criteria])
+            save_evaluation(store, alice, job, evaluation_key(job, settings, []), result)
+        run_id = store.enqueue(alice, "notify")
+        def sent(request):
+            assert len(json.loads(request.content)["text"]) <= 4000
+            return httpx.Response(200, json={"ok": True, "result": {"message_id": 7}})
+        with httpx.Client(transport=httpx.MockTransport(sent)) as client:
+            notify(store, vault, alice, run_id, settings, {}, "complete", client)
+        count = store.db.execute("SELECT COUNT(*) FROM notified_jobs").fetchone()[0]
+        assert 0 < count < 3
+
+
+def test_cli_dry_run_uses_profile_country(tmp_path, capsys):
+    from job_radar.cli import main
+    profile = tmp_path / "profile.yaml"
+    profile.write_text("country: FR\n")
+    assert main(["--profile", str(profile), "ingest", "--search", "S01", "--dry-run"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result[0]["params"]["countries"] == "FR"

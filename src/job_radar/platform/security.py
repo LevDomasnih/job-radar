@@ -1,0 +1,70 @@
+import hashlib
+import json
+import os
+import secrets
+import stat
+from pathlib import Path
+
+from argon2 import PasswordHasher
+from argon2.exceptions import VerificationError
+from cryptography.fernet import Fernet, InvalidToken
+
+PASSWORDS = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2)
+DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(24))
+SECRET_KINDS = {"gemini", "jev", "telegram", "freehire"}
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def password_hash(password: str) -> str:
+    if not 12 <= len(password) <= 256:
+        raise ValueError("Use a password of 12–256 characters")
+    return PASSWORDS.hash(password)
+
+
+def password_matches(encoded: str, password: str) -> bool:
+    if len(password) > 256:
+        return False
+    try:
+        return PASSWORDS.verify(encoded, password)
+    except VerificationError:
+        return False
+
+
+class Vault:
+    """Authenticated encryption with tenant/purpose binding and a persistent local key."""
+
+    def __init__(self, key_file: str | Path):
+        path = Path(key_file)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        except FileExistsError:
+            pass
+        else:
+            with os.fdopen(fd, "wb") as stream:
+                stream.write(Fernet.generate_key())
+                stream.flush()
+                os.fsync(stream.fileno())
+        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(path, flags)
+        with os.fdopen(fd, "rb") as stream:
+            if stat.S_IMODE(os.fstat(stream.fileno()).st_mode) & 0o077:
+                raise ValueError("Master key permissions must be 0600")
+            self.fernet = Fernet(stream.read().strip())
+
+    def encrypt(self, user_id: str, kind: str, value: str) -> str:
+        if kind not in SECRET_KINDS or not 1 <= len(value) <= 4000:
+            raise ValueError("Invalid credential")
+        return self.fernet.encrypt(json.dumps([user_id, kind, value]).encode()).decode()
+
+    def decrypt(self, user_id: str, kind: str, encrypted: str) -> str:
+        try:
+            owner, purpose, value = json.loads(self.fernet.decrypt(encrypted.encode()))
+            if owner != user_id or purpose != kind:
+                raise ValueError
+            return value
+        except (InvalidToken, ValueError, TypeError):
+            raise ValueError("Credential could not be unlocked") from None

@@ -1,5 +1,7 @@
 # 0001: A local Python CLI with SQLite
 
+The CLI-only scope was superseded by [decision 0007](0007-python-dashboard-and-private-compose.md). Python, SQLite and the existing CLI remain in use.
+
 - Status: Accepted
 - Recorded: 2026-11-08
 

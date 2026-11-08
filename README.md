@@ -1,19 +1,17 @@
 # Job Radar
 
-Find software engineering jobs for a Germany-based Senior, Staff or Tech Lead candidate. Job Radar searches freehire, removes duplicates and keeps uncertain matches for review.
+Find engineering opportunities, understand the fit and keep a personal shortlist. Job Radar combines freehire collection, configurable AI evaluation and Telegram digests in a dashboard with separate user accounts.
 
 ## Get started
 
-Requires Python 3.12+ and [uv](https://docs.astral.sh/uv/getting-started/installation/). Run from the project directory:
+With Docker Compose, run from the project directory:
 
 ```bash
-uv sync --frozen
-uv run job-radar ingest
-uv run job-radar jobs --relevance relevant
-uv run job-radar stats
-uv run job-radar report
+mkdir -p data
+docker compose up --build -d
+docker compose exec web job-radar create-user you@example.com --admin
 ```
 
-Searches and preferences live in [config/](config/). Results are stored locally in SQLite; no API key is required for personal, noncommercial reads.
+Open [the dashboard](http://localhost:8805), sign in and configure your interests, rating weights and connections. Credentials are encrypted and private to your account. The dashboard binds to the server's loopback interface.
 
-See the [usage guide](docs/usage.md), [quality report](reports/ingestion-quality.md) or [documentation index](docs/index.md). Project guidance for coding agents is in [AGENTS.md](AGENTS.md).
+See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md) or [operations](docs/operations.md). Machine guidance: [AGENTS.md](AGENTS.md).

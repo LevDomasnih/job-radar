@@ -1,5 +1,7 @@
 # Usage
 
+For the dashboard, user accounts, AI credentials and Telegram configuration, see [Dashboard](dashboard.md). The commands below remain available for source ingestion and the legacy deterministic reports. Personal AI rankings are shown in the dashboard and its JSON export.
+
 ## Installation
 
 Use Python 3.12+ and [uv](https://docs.astral.sh/uv/getting-started/installation/). From the repository root:

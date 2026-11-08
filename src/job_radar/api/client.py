@@ -35,10 +35,11 @@ def retry_after(value: str | None) -> float | None:
 
 class FreehireClient:
     def __init__(self, *, interval: float = 1.1, retries: int = 3,
+                 token: str | None = None, use_environment_token: bool = True,
                  transport: httpx.BaseTransport | None = None,
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic):
-        token = os.environ.get("FREEHIRE_API_TOKEN")
+        token = token or (os.environ.get("FREEHIRE_API_TOKEN") if use_environment_token else None)
         headers = {"Accept": "application/json", "User-Agent": "JobRadar/0.1 personal-research"}
         if token:
             headers["Authorization"] = f"Bearer {token}"

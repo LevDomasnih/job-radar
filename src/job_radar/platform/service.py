@@ -1,0 +1,230 @@
+import json
+import time
+from urllib.parse import urlparse
+
+import httpx
+
+from job_radar.api.client import FreehireClient
+from job_radar.config import Profile, load_searches
+from job_radar.ingestion.pipeline import ingest
+from job_radar.platform.evaluation import BudgetReached, Evaluator, ProviderError, context, evaluation_key, rule_assessment
+from job_radar.platform.models import Assessment, Settings, fingerprint, score
+from job_radar.storage.repository import now
+
+
+def safe_url(value):
+    return value if value and urlparse(value).scheme in {"http", "https"} else None
+
+
+def inbox(store, user_id, settings=None):
+    settings = settings or store.settings(user_id)
+    rows = store.db.execute("""SELECT j.*,e.result_json,e.evaluation_key,e.input_hash,e.created_at AS evaluated_at,
+        u.state,u.notes,u.labels_json,u.overrides_json,u.snoozed_until
+        FROM jobs j LEFT JOIN evaluations e ON e.id=(SELECT x.id FROM evaluations x WHERE x.user_id=? AND x.job_id=j.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1)
+        LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=? ORDER BY j.first_seen_at DESC,j.id DESC""", (user_id, user_id))
+    items = []
+    for raw in rows:
+        job = dict(raw)
+        job["state"] = job["state"] or "new"
+        job["notes"] = job["notes"] or ""
+        job["labels"] = json.loads(job["labels_json"] or "[]")
+        job["overrides"] = json.loads(job["overrides_json"] or "{}")
+        job["assessment"] = json.loads(job["result_json"]) if job["result_json"] else rule_assessment(job, settings).model_dump()
+        job["ranking"] = score(job["assessment"], settings, job["overrides"])
+        job["pending"] = not job["result_json"] or job["assessment"].get("stage") != "complete"
+        job["stale"] = bool(job["result_json"]) and (job["evaluation_key"] != evaluation_key(job, settings, store.company_sources(user_id, job["company"])))
+        job["url"] = safe_url(job["original_url"])
+        job["criterion_values"] = {f["criterion_id"]: f.get("value") for f in job["assessment"]["findings"]}
+        company = [(job["overrides"].get(c.id, job["criterion_values"].get(c.id)), c.weight) for c in settings.criteria if c.enabled and c.id.startswith("company_") and c.kind == "rating"]
+        company = [(v, w) for v, w in company if isinstance(v, (int, float)) and w > 0]
+        job["company_tier"] = round(sum(v*w for v, w in company) / sum(w for _, w in company), 1) if company else None
+        items.append(job)
+    return items
+
+
+def save_evaluation(store, user_id, job, key, assessment, settings=None, run_id=None):
+    with store.db:
+        store.db.execute("""INSERT INTO evaluations (user_id,job_id,evaluation_key,input_hash,result_json,created_at,config_json,run_id) VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(user_id,job_id,evaluation_key) DO UPDATE SET result_json=excluded.result_json,created_at=excluded.created_at,
+            config_json=excluded.config_json,run_id=COALESCE(evaluations.run_id,excluded.run_id)""",
+                         (user_id, job["id"], key, job["content_hash"], assessment.model_dump_json(), now(), json.dumps(settings.evaluation_config() if settings else {}), run_id))
+
+
+def estimate_work(store, user_id, settings):
+    """Offline planning estimate; the exact atomic reservation still happens before each call."""
+    pending, estimate = 0, 0.0
+    for row in store.db.execute("SELECT * FROM jobs ORDER BY first_seen_at DESC,id DESC"):
+        job = dict(row)
+        sources = store.company_sources(user_id, job["company"])
+        key = evaluation_key(job, settings, sources)
+        cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
+        if cached and json.loads(cached[0]).get("stage") == "complete":
+            continue
+        pending += 1
+        if pending <= settings.max_jobs:
+            size = len(json.dumps(context(job, settings, sources)).encode()) + len(json.dumps(settings.evaluation_config()["criteria"]).encode()) + 16000
+            if settings.screening == "jev" and not cached:
+                estimate += (size + len(settings.criteria)*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
+            if settings.screening == "gemini" or settings.summaries:
+                estimate += (size * .25 + 6000 * 1.5) / 1_000_000
+    return {"pending": pending, "planned_jobs": min(pending, settings.max_jobs), "estimated_usd": round(estimate, 4), "run_limit": settings.run_budget,
+            "monthly_remaining": round(max(0, settings.monthly_budget-store.spending(user_id)), 4)}
+
+
+def execute_run(store, vault, run, search_config="config/searches.yaml", client=None, telegram_client=None):
+    user_id, run_id = run["user_id"], run["id"]
+    settings = Settings.model_validate_json(run["settings_json"])
+    progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "failed": 0}
+    status, error = "complete", None
+    evaluator = Evaluator(store, vault, user_id, run_id, settings, client=client)
+    try:
+        if run["mode"] in {"collect", "pipeline"}:
+            config = load_searches(search_config)
+            config.max_records_per_search = settings.collection_limit
+            # The legacy shared rule table keeps its default profile; personal results live in evaluations.
+            profile = Profile()
+            token = store.secret(user_id, "freehire", vault)
+            with FreehireClient(interval=config.request_interval_seconds, token=token, use_environment_token=False) as source:
+                results = ingest(store, source, config, profile, discovery_country=settings.country)
+            progress.update(collected=sum(r["retrieved"] for r in results), new=sum(r["new"] for r in results), updated=sum(r["updated"] for r in results))
+            if any(r["status"] != "complete" for r in results):
+                status, error = "partial", "Some collection segments failed; available jobs were retained."
+        if run["mode"] in {"evaluate", "pipeline"}:
+            rows = store.db.execute("SELECT * FROM jobs WHERE (? IS NULL OR id=?) ORDER BY first_seen_at DESC,id DESC", (run["target_job_id"], run["target_job_id"]))
+            work = []
+            for row in rows:
+                job = dict(row)
+                sources = store.company_sources(user_id, job["company"])
+                key = evaluation_key(job, settings, sources)
+                cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
+                if cached and json.loads(cached[0]).get("stage") == "complete":
+                    save_evaluation(store, user_id, job, key, Assessment.model_validate_json(cached[0]), settings, run_id)
+                    progress["cached"] += 1
+                else:
+                    work.append((job, sources, key, cached))
+            progress["pending"] = len(work)
+            store.progress(run_id, progress)
+            for job, sources, key, cached in work[:settings.max_jobs]:
+                current = store.db.execute("SELECT status FROM app_runs WHERE id=?", (run_id,)).fetchone()[0]
+                if current == "cancel_requested":
+                    status = "cancelled"
+                    break
+                if not store.db.execute("SELECT active FROM users WHERE id=?", (user_id,)).fetchone()[0]:
+                    status = "cancelled"
+                    break
+                try:
+                    state = context(job, settings, sources)
+                    result = Assessment.model_validate_json(cached[0]) if cached else rule_assessment(job, settings)
+                    if not cached and settings.screening == "jev":
+                        result = evaluator.jev(state)
+                        save_evaluation(store, user_id, job, key, result, settings, run_id)
+                    if settings.screening == "gemini":
+                        result = evaluator.gemini(state)
+                    elif settings.summaries and score(result.model_dump(), settings)["status"] != "excluded":
+                        result = evaluator.gemini(state, result)
+                    # Strong legacy exclusions remain visible even if a model overlooks them.
+                    guards = {f.criterion_id: f for f in rule_assessment(job, settings).findings if f.value == "unmet"}
+                    for index, finding in enumerate(result.findings):
+                        if finding.criterion_id in guards:
+                            result.findings[index] = guards[finding.criterion_id]
+                    result.stage = "complete"
+                    save_evaluation(store, user_id, job, key, result, settings, run_id)
+                    progress["evaluated"] += 1
+                    progress["pending"] -= 1
+                    progress["excluded"] += score(result.model_dump(), settings)["status"] == "excluded"
+                except BudgetReached as exc:
+                    status, error = "partial", str(exc)
+                    break
+                except ProviderError as exc:
+                    progress["failed"] += 1
+                    status, error = "partial", str(exc)
+                    # Configuration/credit failures affect subsequent jobs; stop rather than multiplying calls.
+                    break
+                store.progress(run_id, progress)
+            if progress["pending"] and status == "complete":
+                status = "partial"
+                error = "Job limit reached; remaining evaluations are pending."
+        store.progress(run_id, progress)
+        if run["mode"] == "notify":
+            for delivery in store.db.execute("SELECT * FROM deliveries WHERE user_id=? AND status='queued' ORDER BY id", (user_id,)).fetchall():
+                send_delivery(store, vault, dict(delivery), telegram_client)
+        if settings.telegram_enabled and run["mode"] != "collect" and status != "cancelled":
+            notify(store, vault, user_id, run_id, settings, progress, status, telegram_client)
+    except Exception as exc:
+        # Error types only: third-party exceptions can contain credentials and request URLs.
+        status, error = "failed", f"Run stopped ({type(exc).__name__}). Check settings and service health."
+    finally:
+        evaluator.close()
+        with store.db:
+            store.db.execute("UPDATE app_runs SET status=?,ended_at=?,heartbeat=?,progress_json=?,error=? WHERE id=?", (status, now(), time.time(), json.dumps(progress), error, run_id))
+    return status
+
+
+def notify(store, vault, user_id, run_id, settings, progress, status, client=None):
+    selected = []
+    for job in sorted(inbox(store, user_id, settings), key=lambda j: j["ranking"]["match"] or -1, reverse=True):
+        rank = job["ranking"]
+        snoozed = job["state"] == "snoozed" and (not job["snoozed_until"] or job["snoozed_until"] > now()[:10])
+        if job["state"] == "dismissed" or snoozed or job["pending"] or job["stale"] or rank["match"] is None or rank["match"] < settings.notification_min:
+            continue
+        if rank["status"] == "excluded" or rank["status"] == "review" and not settings.notify_review:
+            continue
+        previous = store.db.execute("SELECT signature,match FROM notified_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
+        if previous and previous["signature"] == job["content_hash"] and rank["match"] < (previous["match"] or 0) + 1:
+            continue
+        selected.append({"id": job["id"], "signature": job["content_hash"], "match": rank["match"], "title": job["title"][:100], "company": job["company"][:80], "url": job["url"], "review": rank["status"] == "review", "summary": job["assessment"]["summary"][:140]})
+        if len(selected) >= settings.notification_limit:
+            break
+    if not selected and not settings.notify_quiet:
+        return
+    lines = [f"Job Radar · run {status}", " · ".join(f"{k}: {v}" for k, v in progress.items() if k in {"new", "evaluated", "pending", "failed"})]
+    included = []
+    for j in selected:
+        link = j["url"] or ""
+        if len(link) > 2000:
+            link = "The original posting link is available in your dashboard."
+        addition = [f"\n{j['match']}/10 · {j['title']} — {j['company']}" + (" · NEEDS REVIEW" if j["review"] else ""), j["summary"], link]
+        if len("\n".join(lines + addition)) > 4000:
+            break
+        lines += addition
+        included.append(j)
+    payload = {"text": "\n".join(lines), "jobs": included, "chat_id": settings.telegram_chat}
+    signature = fingerprint({"run": run_id, "jobs": included})
+    with store.db:
+        store.db.execute("INSERT OR IGNORE INTO deliveries (user_id,run_id,fingerprint,payload_json,created_at,updated_at) VALUES (?,?,?,?,?,?)", (user_id, run_id, signature, json.dumps(payload), now(), now()))
+    delivery = store.db.execute("SELECT * FROM deliveries WHERE user_id=? AND fingerprint=?", (user_id, signature)).fetchone()
+    if delivery["status"] == "queued":
+        send_delivery(store, vault, dict(delivery), client)
+
+
+def send_delivery(store, vault, delivery, client=None):
+    user_id = delivery["user_id"]
+    token = store.secret(user_id, "telegram", vault)
+    payload = json.loads(delivery["payload_json"])
+    if not token or not payload["chat_id"]:
+        with store.db:
+            store.db.execute("UPDATE deliveries SET status='failed',updated_at=? WHERE id=?", (now(), delivery["id"]))
+        return
+    with store.db:
+        claim = store.db.execute("UPDATE deliveries SET status='sending',updated_at=? WHERE id=? AND status='queued'", (now(), delivery["id"]))
+    if not claim.rowcount:
+        return
+    owned = client is None
+    client = client or httpx.Client(timeout=20, follow_redirects=False, trust_env=False)
+    try:
+        response = client.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": payload["chat_id"], "text": payload["text"], "link_preview_options": {"is_disabled": True}})
+        data = response.json()
+        if response.status_code != 200 or not data.get("ok"):
+            state, message_id = "failed", None
+        else:
+            state, message_id = "sent", str(data["result"]["message_id"])
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        state, message_id = "uncertain", None
+    finally:
+        if owned:
+            client.close()
+    with store.db:
+        store.db.execute("UPDATE deliveries SET status=?,message_id=?,updated_at=? WHERE id=? AND user_id=?", (state, message_id, now(), delivery["id"], user_id))
+        if state == "sent":
+            for job in payload["jobs"]:
+                store.db.execute("INSERT INTO notified_jobs VALUES (?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET signature=excluded.signature,match=excluded.match,updated_at=excluded.updated_at", (user_id, job["id"], job["signature"], job["match"], now()))

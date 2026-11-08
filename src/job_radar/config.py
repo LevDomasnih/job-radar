@@ -54,7 +54,7 @@ def load_profile(path: str | Path) -> Profile:
     return Profile.model_validate(yaml.safe_load(Path(path).read_text()))
 
 
-def build_params(search: Search, config: SearchConfig, query: str) -> dict[str, str | int]:
+def build_params(search: Search, config: SearchConfig, query: str, country: str = "DE") -> dict[str, str | int]:
     params = {
         "q": query, "q_fields": "title", "description_format": "html",
         "seniority": search.seniority, "seniority_include_unspecified": "true",
@@ -63,7 +63,7 @@ def build_params(search: Search, config: SearchConfig, query: str) -> dict[str, 
         "sort": "created_at", "order": "desc",
     }
     if search.geography == "germany":
-        params["countries"] = "DE"
+        params["countries"] = country
     else:
         params.update(regions="eu", work_mode="remote")
     return params

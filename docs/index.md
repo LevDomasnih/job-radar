@@ -2,7 +2,8 @@
 
 ## Guides
 
-- [Functionality plan](functionality-plan.md): draft proposal for cheap AI evaluation, extendible criteria, multiple ratings, Telegram digests and an authenticated dashboard; not implemented.
+- [Dashboard](dashboard.md): accounts, configurable criteria and weights, encrypted connections, AI runs and Telegram digests.
+- [Functionality plan](functionality-plan.md): original scope and implementation status, including later extensions.
 - [Usage](usage.md): installation, CLI commands, configuration and public API behavior.
 - [Operations](operations.md): persistence, migrations, backups, tests, packaging and GitHub setup.
 - [Project guide for agents](../AGENTS.md): module map, data flow, entities and maintenance invariants.
@@ -15,6 +16,9 @@
 | [0002](0002-vacancy-identity-and-ingestion-history.md) | Source identity, idempotent ingestion and audit history | Accepted |
 | [0003](0003-evidence-based-classification.md) | Deterministic classification with explicit uncertainty | Accepted |
 | [0004](0004-quality-evaluation-before-ai.md) | Evaluate discovery quality before adding AI | Accepted |
+| [0005](0005-account-owned-evaluation-and-secrets.md) | Account ownership and encrypted credentials | Accepted |
+| [0006](0006-durable-budgeted-ai-and-delivery.md) | Durable, budgeted AI evaluation and delivery | Accepted |
+| [0007](0007-python-dashboard-and-private-compose.md) | Python dashboard and private Compose services | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 

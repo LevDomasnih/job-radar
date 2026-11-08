@@ -10,7 +10,7 @@ from job_radar.storage.repository import now
 logger = logging.getLogger(__name__)
 
 
-def ingest(repo, client, config, profile, search_id=None):
+def ingest(repo, client, config, profile, search_id=None, discovery_country=None):
     selected = [s for s in config.searches if search_id is None or s.id == search_id]
     if not selected:
         raise ValueError(f"unknown search: {search_id}")
@@ -21,7 +21,7 @@ def ingest(repo, client, config, profile, search_id=None):
         repo.search(search)
         repo.db.execute("""INSERT INTO ingestion_runs
             (id,batch_id,search_id,config_json,started_at,status) VALUES (?,?,?,?,?,'running')""",
-                        (run_id, batch_id, search.id, json.dumps({"search": search.model_dump(), "settings": config.model_dump(exclude={"searches"})}), now()))
+                        (run_id, batch_id, search.id, json.dumps({"search": search.model_dump(), "settings": config.model_dump(exclude={"searches"}), "discovery_country": discovery_country or profile.country}), now()))
         repo.db.commit()
         start_requests = client.requests
         counts = {"new": 0, "updated": 0, "duplicate": 0, "retrieved": 0}
@@ -33,7 +33,7 @@ def ingest(repo, client, config, profile, search_id=None):
                 quota = budget // len(search.queries) + (index < budget % len(search.queries))
                 if not quota:
                     continue
-                params = build_params(search, config, query)
+                params = build_params(search, config, query, country=discovery_country or profile.country)
                 for page, raw, request in client.pages(params, page_size=config.page_size, max_records=quota):
                     page_counts = {"new": 0, "updated": 0, "duplicate": 0, "retrieved": 0}
                     with repo.db:

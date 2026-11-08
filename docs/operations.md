@@ -2,9 +2,21 @@
 
 ## Runtime and persistent data
 
-Job Radar is a single-process CLI using SQLite on demand. No application port, scheduler, Docker Compose service or VPS deployment was introduced for this MVP. If deployment becomes a task, follow the surrounding infrastructure instructions and record the new design decision.
+Job Radar retains its CLI and now has a web service and one durable worker, sharing SQLite and a persistent encryption key. Docker Compose publishes only `127.0.0.1:8805`. Services run as an unprivileged UID with restart policies and health checks. Setup, accounts and public HTTPS configuration are described in [the dashboard guide](dashboard.md). No scheduler is installed.
 
 The default database is `data/job-radar.sqlite3`; `--db` or `JOB_RADAR_DB` selects another path. Keep live data, backups and full-description review packs excluded from Git. [AGENTS.md](../AGENTS.md) maps modules and tables; [decision 0002](0002-vacancy-identity-and-ingestion-history.md) explains identity and audit history.
+
+## Service operations
+
+```bash
+docker compose config --quiet
+docker compose up --build -d
+docker compose ps
+docker compose exec worker job-radar worker --check
+docker compose stats --no-stream
+```
+
+On this VM use `sudo` for Docker. Avoid dumping container environments or database secret columns. Web readiness is `http://127.0.0.1:8805/healthz`; worker readiness is its durable heartbeat. Test restarts with `docker compose restart`, then check health and data/key persistence. The first administrator is created with the interactive `create-user` command; there is no default password.
 
 ## Schema changes
 
@@ -22,7 +34,9 @@ uv run job-radar backup data/backup-$(date -u +%Y%m%dT%H%M%SZ).sqlite3
 
 The command uses SQLite's online backup API and refuses to overwrite an existing file. Validate a copy through SQLite or the repository interface with `PRAGMA integrity_check`, `PRAGMA foreign_key_check` and row-count comparisons. The original experiment's backup validation is recorded in [verification.json](../reports/verification.json).
 
-To restore, close CLI writers and preserve the current database and any WAL sidecars. Copy the selected backup to a **new** database path and inspect it using `--db` first. Avoid replacing active files or deleting persistent data and backups.
+The dashboard additionally requires `data/master.key`, generated once with mode 0600 and shared by web and worker. Copy it without printing its contents into a private backup location with restricted permissions. The database backup contains encrypted credentials, private profiles and session hashes; protect it accordingly. Keep the matching key when moving/restoring the database. Do not regenerate the key for existing secrets. There is no key-rotation command yet.
+
+To restore, stop web and worker and close CLI writers and preserve the current database and any WAL sidecars. Copy the selected backup to a **new** database path and inspect it using `--db` first. Avoid replacing active files or deleting persistent data and backups.
 
 ## Tests and packaging
 
@@ -30,9 +44,12 @@ To restore, close CLI writers and preserve the current database and any WAL side
 uv sync --frozen
 uv run --offline --frozen pytest -q
 uv build
+# Optional local browser check:
+uv run playwright install chromium
+RUN_BROWSER=1 uv run pytest -q -m browser
 ```
 
-Regular tests use mocked HTTP and temporary databases. Coverage includes parsing, query construction, ignored filters/values, retry and pacing behavior, pagination, upserts, deduplication, associations, transaction rollback, closure safety, classification, reclassification, migrations, backup reopen and reporting. The optional live smoke test makes one public search request:
+Regular tests use mocked HTTP and temporary databases. Dashboard coverage includes access checks, tenant isolation, CSRF/origin protection, write-only encrypted secrets, invitation/password flows, cache reuse, provider validation, atomic budgets and delivery deduplication/uncertainty. Browser checks use a temporary local server and test-only accounts, never production credentials. Coverage includes parsing, query construction, ignored filters/values, retry and pacing behavior, pagination, upserts, deduplication, associations, transaction rollback, closure safety, classification, reclassification, migrations, backup reopen and reporting. The optional live smoke test makes one public search request:
 
 ```bash
 RUN_LIVE_API=1 uv run pytest -q -m live

@@ -1,0 +1,48 @@
+name: job-radar
+x-common: &common
+  image: job-radar:local
+  build: .
+  user: "${JOB_RADAR_UID:-1002}:${JOB_RADAR_GID:-1002}"
+  restart: unless-stopped
+  init: true
+  read_only: true
+  tmpfs:
+    - /tmp:size=32m,mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  volumes:
+    - ./data:/app/data
+  environment:
+    JOB_RADAR_DB: /app/data/job-radar.sqlite3
+    JOB_RADAR_MASTER_KEY_FILE: /app/data/master.key
+    JOB_RADAR_ALLOWED_HOSTS: ${JOB_RADAR_ALLOWED_HOSTS:-localhost,127.0.0.1}
+    JOB_RADAR_PUBLIC_ORIGIN: ${JOB_RADAR_PUBLIC_ORIGIN:-}
+    JOB_RADAR_SECURE_COOKIES: ${JOB_RADAR_SECURE_COOKIES:-false}
+  mem_limit: 512m
+  cpus: 1
+  pids_limit: 128
+services:
+  web:
+    <<: *common
+    command: [serve, --host, 0.0.0.0, --port, "8805"]
+    ports:
+      - "127.0.0.1:8805:8805"
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8805/healthz', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+  worker:
+    <<: *common
+    command: [worker]
+    depends_on:
+      web:
+        condition: service_healthy
+    stop_grace_period: 90s
+    healthcheck:
+      test: [CMD, job-radar, worker, --check]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s

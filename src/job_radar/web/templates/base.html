@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>{% block title %}Job Radar{% endblock %}</title><link rel="stylesheet" href="/static/app.css"><script defer src="/static/app.js"></script></head>
+<body>{% if user %}<aside class="sidebar"><a class="brand" href="/"><span class="radar-mark">◉</span> job radar<span class="brand-dot">.</span></a><div class="sidebar-caption">YOUR NEXT CHAPTER</div><nav aria-label="Main navigation">
+<a href="/" class="{{ 'selected' if active in ['inbox','detail'] else '' }}"><span aria-hidden="true">▦</span> Opportunity inbox</a>
+<a href="/preferences" class="{{ 'selected' if active == 'preferences' else '' }}"><span aria-hidden="true">◎</span> Preferences & weights</a>
+<a href="/criteria" class="{{ 'selected' if active == 'criteria' else '' }}"><span aria-hidden="true">≡</span> Evaluation criteria</a>
+<a href="/connections" class="{{ 'selected' if active == 'connections' else '' }}"><span aria-hidden="true">⌁</span> Connections & budget</a>
+<a href="/runs" class="{{ 'selected' if active == 'runs' else '' }}"><span aria-hidden="true">↻</span> Runs & delivery</a>
+</nav><div class="sidebar-bottom"><div class="private-label"><span class="online-dot"></span> Your private workspace</div><a href="/account" class="account-link">{{ user.email }}</a><form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Sign out ↗</button></form></div></aside>{% endif %}
+<main class="{{ 'workspace' if user else 'auth-workspace' }}">{% if user %}<header class="topbar"><span>WORKSPACE <span class="slash">/</span> {% block breadcrumb %}Overview{% endblock %}</span><a href="/export" class="muted-link">Export shortlist ↗</a></header>{% endif %}
+{% if request.query_params.get('saved') %}<div role="status" class="notice">Saved. Your preferences are up to date.</div>{% endif %}
+{% block content %}{% endblock %}<footer class="page-footer">JOB RADAR <span>Evidence first. Your judgment always.</span></footer></main></body></html>

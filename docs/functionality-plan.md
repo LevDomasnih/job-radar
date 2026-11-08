@@ -1,8 +1,10 @@
 # Job Radar: functionality plan
 
-- Status: Draft proposal for discussion; not implemented
+- Status: Core functionality implemented; optional later extensions remain planned
 - Updated: 2026-11-08
-- Scope: User-facing capabilities and rollout order. Technical design follows separately.
+- Scope: Original functionality proposal and delivery order. Implemented architecture is recorded in decisions 0005–0007.
+
+Implementation update: the user requested multiple accounts and dashboard configuration of product interests, rating weights and credentials. Those capabilities, criteria editing, private feedback, AI adapters, budgeted durable runs, company evidence notes, assessment history and Telegram run digests are implemented. Live AI quality and Telegram delivery await user credentials. Automatic company research, bot actions/commands and scheduled runs remain later extensions. See [Dashboard](dashboard.md) for current behavior.
 
 ## Outcome
 

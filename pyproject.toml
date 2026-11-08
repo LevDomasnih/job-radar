@@ -3,7 +3,17 @@ name = "job-radar"
 version = "0.1.0"
 description = "Deterministic vacancy discovery and quality analysis for a Germany-based engineer"
 requires-python = ">=3.12"
-dependencies = ["httpx>=0.28,<1", "pydantic>=2.10,<3", "pyyaml>=6,<7"]
+dependencies = [
+    "argon2-cffi>=23,<26",
+    "cryptography>=44,<48",
+    "fastapi>=0.115,<1",
+    "httpx>=0.28,<1",
+    "jinja2>=3.1,<4",
+    "pydantic>=2.10,<3",
+    "python-multipart>=0.0.20,<1",
+    "pyyaml>=6,<7",
+    "uvicorn>=0.34,<1",
+]
 
 [project.scripts]
 job-radar = "job_radar.cli:main"
@@ -13,8 +23,11 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [dependency-groups]
-dev = ["pytest>=8,<10"]
+dev = [
+    "playwright>=1.50,<2",
+    "pytest>=8,<10",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["live: opt-in network smoke test (RUN_LIVE_API=1)"]
+markers = ["live: opt-in network smoke test (RUN_LIVE_API=1)", "browser: opt-in local browser smoke test (RUN_BROWSER=1)"]

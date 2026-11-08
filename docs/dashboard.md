@@ -1,0 +1,87 @@
+# Dashboard and personal evaluation
+
+## Start and sign in
+
+The application has a FastAPI/Jinja dashboard and a separate durable worker. Both use the same SQLite database and persistent encryption key. Compose publishes only `127.0.0.1:8805`; it does not expose an internet service.
+
+```bash
+mkdir -p data
+docker compose up --build -d
+docker compose exec web job-radar create-user you@example.com --admin
+```
+
+The account command prompts for a password twice without echoing it. There is no default account or password. Open `http://localhost:8805` on the server, or forward its loopback port over your existing SSH connection. Set `JOB_RADAR_UID` and `JOB_RADAR_GID` to the owner of `data/` if different from the VM's default 1002. On this VM Docker commands require `sudo`.
+
+For local development with Python 3.12+ and uv, use two terminals:
+
+```bash
+uv sync --frozen
+uv run job-radar create-user you@example.com --admin
+uv run job-radar serve
+```
+
+```bash
+uv run job-radar worker
+```
+
+`--db`, `--master-key-file` and `--search-config` are global options, before the subcommand. Both processes must use the same database and key. `worker --once` processes at most one queued run; `worker --check` checks its heartbeat.
+
+## Configure your workspace
+
+**Preferences & weights:** edit your background, country, annual base-pay target, product interests and rating weights. Product interest stays unknown until interests are supplied. Weights are relative; zero removes a rating's contribution to match. A weight change recalculates ranking without an AI request. Profile, product-interest or rubric changes mark previous assessments stale.
+
+Company tier is the weighted average of supported company-engineering, career-value, compensation-reputation and prestige ratings. The four factors also contribute individually to overall match, with defaults summing to one ordinary dimension's weight. Unknown factors reduce overall evidence coverage. Career growth concerns the specific role's learning, ownership and progression.
+
+**Evaluation criteria:** add, edit, disable or remove requirements, ratings and labels. Give ratings concrete low/middle/high descriptions. Labels need a finite list of options. Requirements return met/unmet/unknown. Changing criterion meaning requires reevaluation; the old assessment remains in history.
+
+**Connections & budget:** save each provider's credential in its own form, then select the evaluation mode and limits. Blank credential inputs preserve an existing value. Remove explicitly deletes that account's saved credential. Saved values are not returned to the browser, including masked suffixes.
+
+| Mode | Credentials | Behavior |
+| --- | --- | --- |
+| Rules, summaries off | None | Deterministic requirements and work-mode flags; unsupported ratings stay unknown. |
+| Rules, summaries on | Gemini | Rules supply the baseline; Gemini produces evidence-based dimensions and a brief. |
+| Jev | TypeSafe; Gemini if summaries enabled | Jev supplies structured rubric results and selected source passages. Gemini writes the brief without changing those results. |
+| Gemini | Gemini | One structured assessment containing dimensions, brief, concerns and questions. |
+
+Models are pinned to `jev-1.13.0` and `gemini-3.1-flash-lite`. The fixed adapters use TypeSafe's system-one endpoint and Gemini's generateContent endpoint. Keys are sent in headers, not query strings. There are no user-configurable upstream URLs or model-controlled tools. Availability and quality still need a live pilot with the user's credentials.
+
+The default per-run allowance is USD 0.50, monthly allowance USD 5, and 30 new/changed jobs evaluated per run. These are editable starting values, not a paid subscription. Application accounting uses estimated provider rates, conservative reservations before calls, and token usage afterward. It is not a provider-enforced billing cap. Interrupted or ambiguous calls retain their reservation. No paid request is retried automatically. Remaining work stays pending when limits are reached. Current prices and vendor billing remain authoritative.
+
+Automatic exclusion is **off by default** while quality is being reviewed. A requirement failure remains a review flag. If enabled, exclusion needs an evidenced unmet requirement at or above the configured confidence threshold; a high preference score cannot undo it. Explicit legacy engineering and Germany exclusions remain visible when an AI overlooks them. Legacy geography conclusions are not reused for other countries.
+
+## Work through opportunities
+
+- The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Hybrid and excluded jobs have separate views.
+- Job details show the brief, component ratings, model confidence, source passages, original stored description and application link. Passage references establish provenance, not semantic correctness or employer verification.
+- Save, dismiss or snooze a vacancy. Add private labels, notes and corrections. A blank correction uses the model; `unknown` can clear an unsupported numerical rating. Your feedback survives reevaluation.
+- Add sourced company evidence on a job detail page. Notes are dated, private and reused for that company's vacancies. This version uses user-supplied sources rather than an automatic web-research crawler. A source URL is stored for inspection, not fetched by the server.
+- Assessment history opens the saved result, semantic configuration, input hash and originating run. Export downloads your current assessments and feedback as JSON.
+
+Vacancies themselves are shared source data. Profiles, criteria, assessments, company evidence, spending, run history, delivery state, saved jobs, notes and credentials are account-owned. Administrators can invite or disable users, but the dashboard does not grant administrators a view of another user's private workspace. Operators with database and encryption-key access can decrypt credentials; this is encryption at rest, not end-to-end encryption.
+
+## Run the pipeline
+
+Use the inbox's **Run job radar** button, or individual controls in **Runs & delivery**:
+
+1. Collect public source vacancies using the current country and Europe-remote segments.
+2. Reuse unchanged complete assessments; evaluate pending jobs up to the job and spending limits.
+3. Persist progress and partial results. Source/model failures do not reject vacancies.
+4. Optionally send a Telegram digest of new or updated eligible results.
+
+One queued/running run per user is allowed. A single worker serializes runs across accounts. Runs snapshot preferences; later changes make the result stale when appropriate. A reduced spending limit is respected even by an already queued run. Cancelling stops between evaluation jobs; an in-flight upstream request may complete. Collection completes its current bounded batch before evaluation cancellation takes effect.
+
+There is no automatic scheduler, bot-command polling, automatic application submission or CV tailoring in this version. They remain later extensions. The manual run controls, dashboard and run-triggered bot digests are implemented.
+
+## Telegram and accounts
+
+Create a bot through BotFather, start a conversation with it, then save its token and your chat ID under Connections. Enable digests and choose the match threshold, maximum items, review inclusion and quiet-run behavior. Each account owns its destination and token. Bot tokens/chat IDs must belong to the destination the user intends; this version sends digests and does not process incoming bot commands.
+
+Unchanged already-announced jobs are suppressed. Changed vacancy content or a match increase of at least one point can trigger a new alert. Dismissed and currently snoozed jobs are skipped. Pending/stale assessments are skipped. Unknown eligibility is included only when review notifications are enabled and is visibly marked.
+
+Failures and uncertain delivery outcomes appear in Runs & delivery. Retrying an uncertain result requires acknowledging a possible duplicate. Retrying delivery does not rerun AI. Delivery is not guaranteed exactly once across network failures.
+
+Administrators create one-use, email-bound invitations under Account. Invitations expire after 24 hours; there is no open registration. Users change passwords under Account, which revokes existing sessions. A server operator can recover an account with `job-radar reset-password email@example.com`; it prompts securely and revokes sessions. Disabling an account revokes sessions and cancels queued work.
+
+## Public access later
+
+To put this service behind an authenticated public HTTPS deployment, configure a chosen hostname and a TLS reverse proxy, preserve its Host header, and set `JOB_RADAR_PUBLIC_ORIGIN=https://chosen-hostname`, `JOB_RADAR_ALLOWED_HOSTS=chosen-hostname` and `JOB_RADAR_SECURE_COOKIES=true`. Keep application ports bound to loopback. Use the configured origin for browser-form checks and invitation links. The current VM deployment remains private; Tailscale, SSH and firewall configuration is unchanged.

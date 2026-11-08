@@ -1,0 +1,67 @@
+{
+  "verified_at": "2026-11-08T08:45:08.563942+00:00",
+  "tests": {
+    "offline_passed": 119,
+    "regular_skipped": [
+      "live API smoke",
+      "opt-in browser"
+    ],
+    "browser_smoke": "passed; desktop and mobile; temporary test accounts",
+    "packaging": "wheel and sdist built; required runtime assets present"
+  },
+  "runtime": {
+    "endpoint": "http://127.0.0.1:8805",
+    "binding": "loopback only",
+    "service_recreation": "passed",
+    "master_key_persistence": "passed",
+    "master_key_mode": "0600",
+    "database_integrity": "ok",
+    "foreign_key_violations": 0,
+    "counts": {
+      "jobs": 232,
+      "job_classifications": 464,
+      "users": 0,
+      "evaluations": 0,
+      "app_runs": 0,
+      "usage_ledger": 0
+    },
+    "backup": "data/dashboard-backup-20261108T084508Z.sqlite3",
+    "key_backup": "data/dashboard-backup-20261108T084508Z.key",
+    "health": {
+      "web": "healthy",
+      "worker": "healthy"
+    },
+    "source_matches_checkout": true,
+    "idle_resources": {
+      "job-radar-worker-1": {
+        "memory": "27.45MiB / 512MiB",
+        "cpu": "0.00%"
+      },
+      "job-radar-web-1": {
+        "memory": "42.59MiB / 512MiB",
+        "cpu": "0.40%"
+      }
+    }
+  },
+  "integration_limits": [
+    "Real AI/Telegram calls not made; user credentials are required",
+    "AI quality not independently validated; automatic exclusion defaults off",
+    "First administrator must be provisioned interactively"
+  ],
+  "scope": [
+    "Invite-only multiple users",
+    "Dashboard-managed criteria, weights, product interests and encrypted credentials",
+    "Durable evaluation queue and accounting",
+    "Rules/Jev/Gemini adapters",
+    "Private notes, corrections and company evidence",
+    "Run-triggered Telegram digests",
+    "Authenticated responsive inbox"
+  ],
+  "later_extensions": [
+    "Public hostname/TLS configuration",
+    "Automatic company web research",
+    "Incoming Telegram commands/actions",
+    "Scheduled runs",
+    "Application automation"
+  ]
+}
