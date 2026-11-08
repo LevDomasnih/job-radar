@@ -60,11 +60,8 @@ class Settings(BaseModel):
     currency: str = Field(default="EUR", pattern=r"^[A-Z]{3}$")
     product_interests: str = Field(default="", max_length=3000)
     criteria: list[Criterion] = Field(default_factory=default_criteria, max_length=30)
-    screening: Literal["rules", "jev", "gemini"] = "rules"
+    screening: Literal["rules", "jev", "llm"] = "rules"
     summaries: bool = True
-    jev_model: Literal["jev-1.13.0"] = "jev-1.13.0"
-    gemini_model: Literal["gemini-3.1-flash-lite"] = "gemini-3.1-flash-lite"
-    ai_provider: Literal["direct", "openrouter"] = "direct"
     openrouter_model: str = "openai/gpt-6-luna"
     openrouter_jev_model: str = "typesafe/jev-1.14"
     run_budget: float = Field(default=.5, ge=0, le=100)
@@ -92,9 +89,7 @@ class Settings(BaseModel):
         return self
 
     def evaluation_config(self):
-        result = self.model_dump(include={"background", "country", "salary_min", "salary_max", "currency", "product_interests", "screening", "summaries", "jev_model", "gemini_model"})
-        if self.ai_provider == "openrouter":
-            result.update(ai_provider=self.ai_provider, openrouter_model=self.openrouter_model, openrouter_jev_model=self.openrouter_jev_model)
+        result = self.model_dump(include={"background", "country", "salary_min", "salary_max", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
         result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.criteria if c.enabled]
         return result
 

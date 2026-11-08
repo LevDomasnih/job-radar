@@ -11,7 +11,6 @@ JOB_RADAR_DEV_BOOTSTRAP=true
 TEST_USER_EMAIL=dev@example.test
 TEST_USER_PASSWORD='choose-a-unique-development-password'
 TEST_OPENROUTER_API_KEY='your-development-key'
-TEST_AI_PROVIDER=openrouter
 TEST_SCREENING=jev
 TEST_JEV_MODEL=typesafe/jev-1.14
 TEST_LLM_MODEL=openai/gpt-6-luna
@@ -23,7 +22,7 @@ TEST_TELEGRAM_BOT_TOKEN=
 TEST_TELEGRAM_CHAT_ID=
 ```
 
-These examples are placeholders, not installed credentials. The checked-in example disables bootstrap and has no password or tokens. `TEST_JEV_API_KEY`, `TEST_GEMINI_API_KEY` and `TEST_FREEHIRE_API_TOKEN` optionally configure direct providers/source access. A Telegram token/chat ID is stored but does not automatically enable delivery.
+These examples are placeholders, not installed credentials. The checked-in example disables bootstrap and has no password or tokens. OpenRouter is the only AI credential. `TEST_FREEHIRE_API_TOKEN` is optional source authentication; public vacancy reads need no key. A Telegram token/chat ID is stored but does not automatically enable delivery.
 
 From a development branch:
 
@@ -60,6 +59,12 @@ Run serve/worker with the same DB/key arguments afterward. Public origin/Secure-
 
 Start with Jev 1.14 and GPT-6 Luna. [Official OpenAI documentation](https://developers.openai.com/api/docs/models/gpt-6-luna) describes Luna as intended for focused, high-volume tasks. The dashboard also offers DeepSeek V4 Flash 0731, GLM 5.3 Flash and Qwen3.8 Flash for comparison on the same reviewed vacancies. This is an initial selection, not a measured quality winner.
 
-Model choices and price ceilings live in `platform/providers.py`, reviewed against the [OpenRouter catalog](https://openrouter.ai/api/v1/models?output_modalities=all) on 2026-11-08. Versions are explicit rather than `latest`/automatic model routing. Text calls require schema support, disable provider fallbacks and apply maximum per-token prices plus zero per-request fees. Unsupported/overpriced routes fail rather than silently switching to a different model. Jev uses the separate documented System One endpoint and its estimated input rate.
+Choose the screening strategy (`rules`, `jev` or `llm`) and text model in the dashboard. No AI provider selection is needed. Model choices and price ceilings live in `platform/providers.py`, reviewed against the [OpenRouter catalog](https://openrouter.ai/api/v1/models?output_modalities=all) on 2026-11-08. Versions are explicit rather than `latest`/automatic model routing. Text calls require schema support, disable provider fallbacks and apply maximum per-token prices plus zero per-request fees. Unsupported/overpriced routes fail rather than silently switching to a different model. Jev uses the separate documented System One endpoint and its estimated input rate.
 
 Reserve estimated cost before every request. OpenRouter-reported usage cost settles the ledger when available; otherwise known token counts use conservative ceiling rates. Unknown/ambiguous usage retains a reservation. Reasoning tokens are included in reported completion counts. Application allowances are estimates, not provider-enforced total spending caps; provider billing remains authoritative. Use separate provider/key limits where available. No automatic paid retries are made. Live availability, billing and quality still need a user-authorized pilot with a real key.
+
+## Upgrading from multiple AI providers
+
+Migration 003 removes the retired provider/model settings and maps the old `gemini` screening mode to `llm` in current preferences and queued work. Existing model choices, criteria, weights and budgets are retained. Completed run/configuration history, assessments, notes, accounts and encrypted secret rows are preserved. Retired direct-provider tokens are inaccessible through credential routes and never used as an OpenRouter fallback. Users need their own OpenRouter key before making AI calls.
+
+Evaluator version 2 marks old assessments stale. They remain visible in history; upgrades and bootstrap do not automatically reevaluate them or create paid work. `.env` no longer accepts `TEST_JEV_API_KEY`, `TEST_GEMINI_API_KEY` or `TEST_AI_PROVIDER`; remove those obsolete entries. An old `TEST_SCREENING=gemini` should be changed to `TEST_SCREENING=llm`.

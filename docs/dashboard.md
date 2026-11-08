@@ -28,7 +28,7 @@ uv run job-radar worker
 
 ## Configure your workspace
 
-**One AI provider:** choose OpenRouter under Connections & budget and save one OpenRouter key for both Jev screening and the selected text model. Luna, DeepSeek, GLM and Qwen choices are available. Direct TypeSafe/Gemini mode remains the default for existing users. Provider/model changes mark assessments stale; credentials remain per account. See [provider/model and development setup](development-credentials.md).
+**AI connection:** save your OpenRouter key under Connections & budget. It covers Jev screening and the selected text model; Luna, DeepSeek, GLM and Qwen choices are available. Model changes mark assessments stale; credentials remain per account. See [model and development setup](development-credentials.md).
 
 **Preferences & weights:** edit your background, country, annual base-pay target, product interests and rating weights. Product interest stays unknown until interests are supplied. Weights are relative; zero removes a rating's contribution to match. A weight change recalculates ranking without an AI request. Profile, product-interest or rubric changes mark previous assessments stale.
 
@@ -36,16 +36,16 @@ Company tier is the weighted average of supported company-engineering, career-va
 
 **Evaluation criteria:** add, edit, disable or remove requirements, ratings and labels. Give ratings concrete low/middle/high descriptions. Labels need a finite list of options. Requirements return met/unmet/unknown. Changing criterion meaning requires reevaluation; the old assessment remains in history.
 
-**Connections & budget:** save each provider's credential in its own form, then select the evaluation mode and limits. Blank credential inputs preserve an existing value. Remove explicitly deletes that account's saved credential. Saved values are not returned to the browser, including masked suffixes.
+**Connections & budget:** save your OpenRouter credential and optional Telegram/source credentials in their own forms, then select the evaluation mode and limits. Blank credential inputs preserve an existing value. Remove explicitly deletes that account's saved credential. Saved values are not returned to the browser, including masked suffixes.
 
 | Mode | Credentials | Behavior |
 | --- | --- | --- |
 | Rules, summaries off | None | Deterministic requirements and work-mode flags; unsupported ratings stay unknown. |
-| Rules, summaries on | Gemini | Rules supply the baseline; Gemini produces evidence-based dimensions and a brief. |
-| Jev | TypeSafe; Gemini if summaries enabled | Jev supplies structured rubric results and selected source passages. Gemini writes the brief without changing those results. |
-| Gemini | Gemini | One structured assessment containing dimensions, brief, concerns and questions. |
+| Rules, summaries on | OpenRouter | Rules supply the baseline; the selected text model produces evidence-based dimensions and a brief. |
+| Jev | OpenRouter | Jev supplies structured rubric results and selected source passages. With summaries enabled, the text model writes the brief without changing those results. |
+| Text model | OpenRouter | One structured assessment containing dimensions, brief, concerns and questions. |
 
-Models are pinned to `jev-1.13.0` and `gemini-3.1-flash-lite`. The fixed adapters use TypeSafe's system-one endpoint and Gemini's generateContent endpoint. Keys are sent in headers, not query strings. There are no user-configurable upstream URLs or model-controlled tools. Availability and quality still need a live pilot with the user's credentials.
+The initial model choices are Jev 1.14 and GPT-6 Luna. Both call fixed OpenRouter endpoints with a single account-owned key in the Authorization header. There are no user-configurable upstream URLs or model-controlled tools. Availability and quality still need a live pilot with the user's credentials. Direct TypeSafe/Gemini support has been removed; existing assessments and completed configuration history remain available, with old assessments marked stale for explicit reevaluation.
 
 The default per-run allowance is USD 0.50, monthly allowance USD 5, and 30 new/changed jobs evaluated per run. These are editable starting values, not a paid subscription. Application accounting uses estimated provider rates, conservative reservations before calls, and token usage afterward. It is not a provider-enforced billing cap. Interrupted or ambiguous calls retain their reservation. No paid request is retried automatically. Remaining work stays pending when limits are reached. Current prices and vendor billing remain authoritative.
 

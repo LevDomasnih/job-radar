@@ -66,8 +66,8 @@ def estimate_work(store, user_id, settings):
             size = len(json.dumps(context(job, settings, sources)).encode()) + len(json.dumps(settings.evaluation_config()["criteria"]).encode()) + 16000
             if settings.screening == "jev" and not cached:
                 estimate += (size + len(settings.criteria)*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
-            if settings.screening == "gemini" or settings.summaries:
-                prices = OPENROUTER_MODELS[settings.openrouter_model][1:] if settings.ai_provider == "openrouter" else (.25, 1.5)
+            if settings.screening == "llm" or settings.summaries:
+                prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
                 estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000
     return {"pending": pending, "planned_jobs": min(pending, settings.max_jobs), "estimated_usd": round(estimate, 4), "run_limit": settings.run_budget,
             "monthly_remaining": round(max(0, settings.monthly_budget-store.spending(user_id)), 4)}
@@ -120,10 +120,10 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     if not cached and settings.screening == "jev":
                         result = evaluator.jev(state)
                         save_evaluation(store, user_id, job, key, result, settings, run_id)
-                    if settings.screening == "gemini":
-                        result = evaluator.gemini(state)
+                    if settings.screening == "llm":
+                        result = evaluator.text(state)
                     elif settings.summaries and score(result.model_dump(), settings)["status"] != "excluded":
-                        result = evaluator.gemini(state, result)
+                        result = evaluator.text(state, result)
                     # Strong legacy exclusions remain visible even if a model overlooks them.
                     guards = {f.criterion_id: f for f in rule_assessment(job, settings).findings if f.value == "unmet"}
                     for index, finding in enumerate(result.findings):

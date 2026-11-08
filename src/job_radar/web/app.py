@@ -381,7 +381,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             values = store.settings(user["id"]).model_dump()
             for key in ["screening", "telegram_chat"]:
                 values[key] = str(data.get(key, ""))
-            for key in ["ai_provider", "openrouter_model", "openrouter_jev_model"]:
+            for key in ["openrouter_model", "openrouter_jev_model"]:
                 values[key] = str(data.get(key, values[key]))
             for key in ["summaries", "auto_reject", "telegram_enabled", "notify_review", "notify_quiet"]:
                 values[key] = data.get(key) == "on"

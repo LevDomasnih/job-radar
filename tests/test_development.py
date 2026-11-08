@@ -17,7 +17,7 @@ def development(tmp_path, monkeypatch):
     env = tmp_path / ".env"
     values = {"JOB_RADAR_DEV_BOOTSTRAP": "true", "TEST_USER_EMAIL": "developer@example.test",
               "TEST_USER_PASSWORD": "test-password-only-$123#", "TEST_OPENROUTER_API_KEY": "fake-development-openrouter",
-              "TEST_AI_PROVIDER": "openrouter", "TEST_SCREENING": "jev", "TEST_RUN_BUDGET": "0.1"}
+              "TEST_SCREENING": "jev", "TEST_RUN_BUDGET": "0.1"}
 
     def write(**changes):
         values.update(changes)
@@ -42,7 +42,7 @@ def test_bootstrap_is_idempotent_and_encrypts_literal_tokens(development):
         before = dict(store.db.execute("SELECT * FROM user_secrets").fetchone())
         assert user["is_admin"] == 1
         assert password_matches(user["password_hash"], "test-password-only-$123#")
-        assert store.settings(user["id"]).ai_provider == "openrouter"
+        assert store.settings(user["id"]).openrouter_model == "openai/gpt-6-luna"
         assert store.secret(user["id"], "openrouter", Vault(key)) == "fake-$KEY-${UNSET_VARIABLE}-#token"
         assert "fake-" not in before["ciphertext"]
     assert bootstrap_test_user(db, key, env)

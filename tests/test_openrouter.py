@@ -34,7 +34,7 @@ def reply(request):
     return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}], "usage": {"prompt_tokens": 1000, "completion_tokens": 300, "cost": .0002}})
 
 
-@pytest.mark.parametrize("screening", ["jev", "gemini"])
+@pytest.mark.parametrize("screening", ["jev", "llm"])
 def test_one_key_runs_screening_and_text_with_cache_and_isolated_usage(platform, screening):
     db, key, alice, bob = platform
     vault, requests = Vault(key), []
@@ -43,7 +43,7 @@ def test_one_key_runs_screening_and_text_with_cache_and_isolated_usage(platform,
         return reply(request)
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(transport)) as client:
         settings = store.settings(alice)
-        settings.ai_provider, settings.screening = "openrouter", screening
+        settings.screening = screening
         store.save_settings(alice, settings)
         store.save_secret(alice, "openrouter", "fake-openrouter-only", vault)
         assert run_job(store, vault, alice, client)[0] == "complete"
@@ -65,7 +65,7 @@ def test_supported_text_model_choices(platform, model):
     vault = Vault(key)
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(reply)) as client:
         settings = store.settings(alice)
-        settings.ai_provider, settings.screening, settings.openrouter_model = "openrouter", "gemini", model
+        settings.screening, settings.openrouter_model = "llm", model
         store.save_settings(alice, settings)
         store.save_secret(alice, "openrouter", "fake-openrouter-only", vault)
         assert run_job(store, vault, alice, client)[0] == "complete"
@@ -85,7 +85,7 @@ def test_failures_keep_work_pending_and_never_retry_or_echo_tokens(platform, fai
         return httpx.Response(200, json={"choices": [{"finish_reason": "length" if failure == "length" else "stop", "message": {"refusal": "refused", "content": "{}"}}], "usage": {"prompt_tokens": 10, "completion_tokens": 1, "cost": .00001}})
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(transport)) as client:
         settings = store.settings(alice)
-        settings.ai_provider, settings.screening = "openrouter", "gemini"
+        settings.screening = "llm"
         store.save_settings(alice, settings)
         store.save_secret(alice, "openrouter", "fake-openrouter-only", vault)
         status, run = run_job(store, vault, alice, client)
@@ -94,15 +94,13 @@ def test_failures_keep_work_pending_and_never_retry_or_echo_tokens(platform, fai
         assert "fake-openrouter-only" not in store.db.execute("SELECT error FROM app_runs WHERE id=?", (run["id"],)).fetchone()[0]
 
 
-def test_provider_model_cache_semantics_preserve_direct_and_ignore_weights():
+def test_model_changes_invalidate_cache_but_weight_changes_do_not():
     settings = Settings()
-    old = settings.evaluation_config()
+    original = settings.evaluation_config()
     settings.openrouter_model = "z-ai/glm-5.3-flash"
-    assert settings.evaluation_config() == old
-    settings.ai_provider = "openrouter"
-    routed = settings.evaluation_config()
-    assert routed != old
+    changed = settings.evaluation_config()
+    assert changed != original
     settings.criteria[2].weight = 10
-    assert settings.evaluation_config() == routed
-    settings.openrouter_model = "openai/gpt-6-luna"
-    assert settings.evaluation_config() != routed
+    assert settings.evaluation_config() == changed
+    settings.openrouter_jev_model = "typesafe/jev-1.13"
+    assert settings.evaluation_config() != changed

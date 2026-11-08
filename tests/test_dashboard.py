@@ -39,11 +39,11 @@ def sign_in(client, email="alice@example.test"):
         return store.session(client.cookies["jr_session"])["csrf"]
 
 
-def fake_gemini(request):
-    assert request.url.host == "generativelanguage.googleapis.com"
+def fake_text(request):
+    assert request.url.host == "openrouter.ai"
     payload = json.loads(request.content)
-    prompt = json.loads(payload["contents"][0]["parts"][0]["text"])
-    summary_only = "findings" not in payload["generationConfig"]["responseJsonSchema"]["properties"]
+    prompt = json.loads(payload["messages"][0]["content"])
+    summary_only = "findings" not in payload["response_format"]["json_schema"]["schema"]["properties"]
     result = {"summary": "Build backend services and own distributed systems.", "concerns": ["Confirm compensation"], "questions": ["What is the on-call rotation?"]}
     if not summary_only:
         findings = []
@@ -51,7 +51,7 @@ def fake_gemini(request):
             value = "met" if c["kind"] == "requirement" else 8 if c["kind"] == "rating" else c["options"][0]
             findings.append({"criterion_id": c["id"], "value": value, "confidence": .99, "evidence": ["p0"], "reason": "Supported by supplied posting."})
         result["findings"] = findings
-    return httpx.Response(200, json={"candidates": [{"finishReason": "STOP", "content": {"parts": [{"text": json.dumps(result)}]}}], "usageMetadata": {"promptTokenCount": 1000, "candidatesTokenCount": 300, "thoughtsTokenCount": 50}})
+    return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}], "usage": {"prompt_tokens": 1000, "completion_tokens": 350, "completion_tokens_details": {"reasoning_tokens": 50}, "cost": .0002}})
 
 
 def run_job(store, vault, user, client=None):
@@ -96,19 +96,19 @@ def test_credentials_are_write_only_and_tenant_bound(platform):
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
         value = "not-a-real-api-credential"
-        response = client.post("/connections/credentials/gemini", data={"csrf": csrf, "token": value, "user_id": bob})
+        response = client.post("/connections/credentials/openrouter", data={"csrf": csrf, "token": value, "user_id": bob})
         assert value not in response.text
         with Store(db) as store:
             row = store.db.execute("SELECT * FROM user_secrets").fetchone()
             assert row["user_id"] == alice and value not in row["ciphertext"]
-            assert store.secret(alice, "gemini", client.app.state.vault) == value
-            assert store.secret(bob, "gemini", client.app.state.vault) is None
+            assert store.secret(alice, "openrouter", client.app.state.vault) == value
+            assert store.secret(bob, "openrouter", client.app.state.vault) is None
             with pytest.raises(ValueError):
-                client.app.state.vault.decrypt(bob, "gemini", row["ciphertext"])
-        client.post("/connections/credentials/gemini", data={"csrf": csrf, "token": ""})
+                client.app.state.vault.decrypt(bob, "openrouter", row["ciphertext"])
+        client.post("/connections/credentials/openrouter", data={"csrf": csrf, "token": ""})
         with Store(db) as store:
-            assert store.secret(alice, "gemini", client.app.state.vault) == value
-        client.post("/connections/credentials/gemini", data={"csrf": csrf, "action": "delete"})
+            assert store.secret(alice, "openrouter", client.app.state.vault) == value
+        client.post("/connections/credentials/openrouter", data={"csrf": csrf, "action": "delete"})
         with Store(db) as store:
             assert store.secret_status(alice) == {}
 
@@ -201,18 +201,18 @@ def test_evidence_references_are_validated_and_product_needs_preferences(row):
     assert values["technical_fit"] is None and values["product_interest"] is None
 
 
-def test_gemini_evaluation_cache_and_feedback_survive(platform):
+def test_text_evaluation_cache_and_feedback_survive(platform):
     db, key, alice, bob = platform
     vault = Vault(key)
     calls = []
     def transport(request):
         calls.append(request)
-        return fake_gemini(request)
+        return fake_text(request)
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(transport)) as client:
         settings = store.settings(alice)
-        settings.screening = "gemini"
+        settings.screening = "llm"
         store.save_settings(alice, settings)
-        store.save_secret(alice, "gemini", "fake-key", vault)
+        store.save_secret(alice, "openrouter", "fake-key", vault)
         assert run_job(store, vault, alice, client)[0] == "complete"
         assert len(calls) == 1
         first = inbox(store, alice)[0]
@@ -223,7 +223,7 @@ def test_gemini_evaluation_cache_and_feedback_survive(platform):
         store.save_settings(alice, settings)
         assert not inbox(store, alice)[0]["stale"]
         assert run_job(store, vault, alice, client)[0] == "complete" and len(calls) == 1
-        assert store.spending(alice) == pytest.approx(.000775)
+        assert store.spending(alice) == pytest.approx(.0002)
         settings.product_interests = "Infrastructure tools"
         store.save_settings(alice, settings)
         assert inbox(store, alice)[0]["stale"]
@@ -241,7 +241,7 @@ def test_no_network_when_budget_exhausted(platform):
         settings = store.settings(alice)
         settings.run_budget = 0
         store.save_settings(alice, settings)
-        store.save_secret(alice, "gemini", "fake-key", vault)
+        store.save_secret(alice, "openrouter", "fake-key", vault)
         def forbidden(request):
             raise AssertionError("Budget must be checked before network")
         with httpx.Client(transport=httpx.MockTransport(forbidden)) as client:
@@ -255,7 +255,7 @@ def test_uncertain_provider_cost_is_reserved_and_error_sanitized(platform):
     vault = Vault(key)
     secret = "never-echo-this-test-key"
     with Store(db) as store:
-        store.save_secret(alice, "gemini", secret, vault)
+        store.save_secret(alice, "openrouter", secret, vault)
         def timeout(request):
             raise httpx.ReadTimeout(secret, request=request)
         with httpx.Client(transport=httpx.MockTransport(timeout)) as client:
@@ -275,20 +275,22 @@ def test_atomic_budget_reservations(platform):
         run_id = store.enqueue(alice, "evaluate")
     def reserve(_):
         with Store(db) as store:
-            return store.reserve(alice, run_id, "gemini", .03, settings)
+            return store.reserve(alice, run_id, "openrouter", .03, settings)
     with ThreadPoolExecutor(max_workers=4) as pool:
         result = list(pool.map(reserve, range(8)))
     assert sum(v is not None for v in result) == 3
 
 
-def test_jev_then_summary_uses_typed_evidence_and_reuses_screen(platform):
+def test_jev_then_summary_uses_one_key_and_reuses_screen_after_manual_retry(platform):
     db, key, alice, _ = platform
-    vault = Vault(key)
-    calls = []
+    vault, calls = Vault(key), []
     def response(request):
-        calls.append(request.url.host)
-        if request.url.host != "api.typesafe.ai":
-            return fake_gemini(request)
+        assert request.url.host == "openrouter.ai"
+        assert request.headers["Authorization"] == "Bearer fake-openrouter"
+        calls.append(request.url.path)
+        if request.url.path == "/api/v1/chat/completions":
+            # A later explicit run retries only the summary, not Jev screening.
+            return httpx.Response(503) if len(calls) == 2 else fake_text(request)
         body = json.loads(request.content)
         answers = {}
         for cid, question in body["questions"].items():
@@ -298,18 +300,16 @@ def test_jev_then_summary_uses_typed_evidence_and_reuses_screen(platform):
                 answers[cid] = {"score": 1.5, "confidence": .9}
             else:
                 answers[cid] = {"choice": "met" if "met" in question["criteria"] else "o0", "confidence": .99}
-        return httpx.Response(200, json={"answers": answers, "model": "jev-1.13.0", "usage": {"input_tokens": 1000, "output_tokens": 200}})
+        return httpx.Response(200, json={"answers": answers, "model": body["model"], "usage": {"input_tokens": 1000, "output_tokens": 200}})
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(response)) as client:
         settings = store.settings(alice)
         settings.screening = "jev"
         store.save_settings(alice, settings)
-        store.save_secret(alice, "jev", "fake-jev", vault)
-        # First run can screen, but cannot summarize without a Gemini key.
+        store.save_secret(alice, "openrouter", "fake-openrouter", vault)
         assert run_job(store, vault, alice, client)[0] == "partial"
         assert inbox(store, alice)[0]["assessment"]["stage"] == "screened"
-        store.save_secret(alice, "gemini", "fake-gemini", vault)
         assert run_job(store, vault, alice, client)[0] == "complete"
-        assert calls == ["api.typesafe.ai", "generativelanguage.googleapis.com"]
+        assert calls == ["/api/v1/systemone", "/api/v1/chat/completions", "/api/v1/chat/completions"]
         assert inbox(store, alice)[0]["ranking"]["match"] == 7.5
 
 
@@ -363,8 +363,8 @@ def test_no_ai_mode_and_missing_key_do_not_reject_jobs(platform):
 def test_master_key_survives_restart_and_refuses_loose_permissions(platform):
     _, key, alice, _ = platform
     first = Vault(key)
-    encrypted = first.encrypt(alice, "gemini", "fake-key")
-    assert Vault(key).decrypt(alice, "gemini", encrypted) == "fake-key"
+    encrypted = first.encrypt(alice, "openrouter", "fake-key")
+    assert Vault(key).decrypt(alice, "openrouter", encrypted) == "fake-key"
     key.chmod(0o644)
     with pytest.raises(ValueError, match="permissions"):
         Vault(key)
@@ -374,7 +374,7 @@ def test_master_key_is_not_regenerated_for_existing_secrets(platform):
     db, key, alice, _ = platform
     vault = Vault(key)
     with Store(db) as store:
-        store.save_secret(alice, "gemini", "fake-key", vault)
+        store.save_secret(alice, "openrouter", "fake-key", vault)
     key.rename(key.with_suffix(".backup"))
     with pytest.raises(ValueError, match="restore"):
         create_app(db, key)
@@ -423,11 +423,11 @@ def test_model_cannot_cancel_an_explicit_principal_exclusion(platform):
         with store.db:
             store.db.execute("UPDATE jobs SET title='Principal Backend Engineer',content_hash='changed'")
         settings = store.settings(alice)
-        settings.screening = "gemini"
+        settings.screening = "llm"
         settings.auto_reject = True
         store.save_settings(alice, settings)
-        store.save_secret(alice, "gemini", "fake-key", vault)
-        with httpx.Client(transport=httpx.MockTransport(fake_gemini)) as client:
+        store.save_secret(alice, "openrouter", "fake-key", vault)
+        with httpx.Client(transport=httpx.MockTransport(fake_text)) as client:
             run_job(store, vault, alice, client)
         assert inbox(store, alice)[0]["ranking"]["status"] == "excluded"
 

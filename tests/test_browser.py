@@ -67,16 +67,16 @@ def test_dashboard_browser_flow(platform):
             assert not page.locator(".error-panel").count(), page.locator(".error-panel").inner_text()
             assert page.get_by_label("Product interests", exact=True).input_value() == "Developer tools, infrastructure and databases"
             page.get_by_role("link", name="Connections & budget").click()
-            page.locator("section").filter(has=page.get_by_role("heading", name="Gemini", exact=True)).get_by_label("API key / bot token").fill("browser-test-not-a-real-key")
-            page.locator("section").filter(has=page.get_by_role("heading", name="Gemini", exact=True)).get_by_role("button", name="Save securely").click()
-            assert "browser-test-not-a-real-key" not in page.content()
             page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_label("API key / bot token").fill("browser-openrouter-fake-key")
             page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_role("button", name="Save securely").click()
-            page.get_by_label("AI provider", exact=True).select_option("openrouter")
-            page.get_by_label("OpenRouter text model", exact=True).select_option("deepseek/deepseek-v4-flash-0731")
+            page.get_by_label("Text model", exact=True).select_option("deepseek/deepseek-v4-flash-0731")
+            page.locator('select[name="screening"]').select_option("llm")
             page.get_by_role("button", name="Save connections & limits").click()
-            assert page.get_by_label("AI provider", exact=True).input_value() == "openrouter"
-            assert page.get_by_label("OpenRouter text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
+            assert page.get_by_label("AI provider", exact=True).count() == 0
+            assert page.get_by_role("heading", name="Gemini", exact=True).count() == 0
+            assert page.get_by_role("heading", name="Jev / TypeSafe", exact=True).count() == 0
+            assert page.get_by_label("Text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
+            assert page.locator('select[name="screening"]').input_value() == "llm"
             assert "browser-openrouter-fake-key" not in page.content()
             page.get_by_role("link", name="Opportunity inbox", exact=True).click()
             page.get_by_role("link", name="Senior Backend Engineer", exact=True).click()

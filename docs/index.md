@@ -20,11 +20,12 @@
 | [0003](0003-evidence-based-classification.md) | Deterministic classification with explicit uncertainty | Accepted |
 | [0004](0004-quality-evaluation-before-ai.md) | Evaluate discovery quality before adding AI | Accepted |
 | [0005](0005-account-owned-evaluation-and-secrets.md) | Account ownership and encrypted credentials | Accepted |
-| [0006](0006-durable-budgeted-ai-and-delivery.md) | Durable, budgeted AI evaluation and delivery | Accepted |
+| [0006](0006-durable-budgeted-ai-and-delivery.md) | Durable, budgeted AI evaluation and delivery | Provider selection superseded by 0011 |
 | [0007](0007-python-dashboard-and-private-compose.md) | Python dashboard and private Compose services | Accepted |
 | [0008](0008-reviewed-public-deployment.md) | Public HTTPS, isolated development and subscription-reviewed releases | Accepted |
 | [0009](0009-monochrome-console-interface.md) | Monochrome console interface and semantic accents | Accepted |
-| [0010](0010-development-bootstrap-and-openrouter.md) | Explicit development account bootstrap and unified AI provider | Accepted |
+| [0010](0010-development-bootstrap-and-openrouter.md) | Explicit development account bootstrap and unified AI provider | Routing superseded by 0011 |
+| [0011](0011-openrouter-only.md) | OpenRouter as the sole AI provider | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 

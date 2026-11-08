@@ -83,11 +83,11 @@ Keep the first pass conservative: exclude clear, evidenced violations; retain mi
 
 For company tier and product, use the posting first, then optional user notes and identified company sources. Record the source and observation date. Keep company facts reusable across jobs, with a freshness indicator. Unknown employer identity or insufficient evidence must yield unknown ratings. A model's remembered reputation or an employer's marketing claim alone should not become a verified fact. External research is a separately budgeted capability, initially limited to promising employers.
 
-Before choosing providers, compare Jev plus a small summary model against one small text model performing the same tasks. At personal volumes, the simpler option may be adequate. Gemini Flash-Lite is one candidate; final model versions and access requirements belong in technical design and a measured trial.
+Compare Jev plus a small summary model against one small text model performing the same tasks. At personal volumes, the simpler option may be adequate. OpenRouter is now the sole AI provider; current model choices and access requirements are in [development credentials](development-credentials.md), with a measured trial still needed.
 
 ### Illustrative cost, not a forecast
 
-Prices researched on 2026-11-08: TypeSafe lists Jev at **$0.042 per million input tokens**, with free output tokens. Google's indexed official pricing lists Gemini 3.1 Flash-Lite text at **$0.25 input / $1.50 output per million tokens**. Check prices and availability again before implementation. [Jev pricing](https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost), [Gemini pricing](https://ai.google.dev/gemini-api/docs/pricing).
+Current model choices and conservative reservation/route price ceilings are recorded in [development credentials](development-credentials.md). Recheck provider pricing and availability before a live pilot; application estimates are not a provider billing cap.
 
 Assume 1,000 new jobs, 3,000 input tokens per assessment including instructions/profile, and 400 billed output tokens per text-model assessment:
 

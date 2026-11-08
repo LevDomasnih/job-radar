@@ -2,7 +2,7 @@
 
 Open the invite-only [dashboard](https://jobs.valeriizhyla.com). Development runs separately; reviewed PRs merged into `main` deploy automatically. See [deployment](docs/deployment.md) for setup and recovery.
 
-Find engineering opportunities, understand the fit and keep a personal shortlist. Job Radar combines freehire collection, configurable AI evaluation and Telegram digests in a dashboard with separate user accounts.
+Find engineering opportunities, understand the fit and keep a personal shortlist. Job Radar combines freehire collection, configurable AI evaluation through OpenRouter and Telegram digests in a dashboard with separate user accounts.
 
 ## Get started
 
@@ -18,4 +18,4 @@ Open [the dashboard](http://localhost:8805), sign in and configure your interest
 
 See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md) or [operations](docs/operations.md). Machine guidance: [AGENTS.md](AGENTS.md).
 
-For a separate test account and provider keys from `.env`, see [development credentials](docs/development-credentials.md).
+For a separate test account and OpenRouter/Telegram credentials from `.env`, see [development credentials](docs/development-credentials.md).

@@ -1,6 +1,6 @@
 # 0006: Durable, budgeted evaluation and delivery
 
-- Status: Accepted
+- Status: AI-provider selection superseded by [0011](0011-openrouter-only.md); other decisions remain accepted.
 - Recorded: 2026-11-08
 - Supersedes the AI deferral in [0004](0004-quality-evaluation-before-ai.md); its quality requirements remain applicable.
 
