@@ -1,0 +1,17 @@
+# Production only. Only web joins Caddy's network; worker/data remain private.
+services:
+  web:
+    ports: !reset []
+    environment:
+      JOB_RADAR_ALLOWED_HOSTS: jobs.valeriizhyla.com,localhost,127.0.0.1
+      JOB_RADAR_PUBLIC_ORIGIN: https://jobs.valeriizhyla.com
+      JOB_RADAR_SECURE_COOKIES: "true"
+      JOB_RADAR_TRUSTED_PROXIES: ${JOB_RADAR_TRUSTED_PROXIES:?Set the proxy network CIDR}
+    networks:
+      default: {}
+      proxy:
+        aliases: [job-radar]
+networks:
+  proxy:
+    external: true
+    name: proxy

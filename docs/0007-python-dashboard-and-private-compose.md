@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Recorded: 2026-11-08
+- Private-only production topology superseded by [0008](0008-reviewed-public-deployment.md); the private default remains supported.
 - Extends and supersedes the CLI-only scope in [0001](0001-python-cli-and-sqlite.md).
 
 ## Context

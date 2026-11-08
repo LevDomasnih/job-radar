@@ -1,6 +1,6 @@
 name: job-radar
 x-common: &common
-  image: job-radar:local
+  image: ${JOB_RADAR_IMAGE:-job-radar:local}
   build: .
   user: "${JOB_RADAR_UID:-1002}:${JOB_RADAR_GID:-1002}"
   restart: unless-stopped
@@ -18,9 +18,15 @@ x-common: &common
     JOB_RADAR_ALLOWED_HOSTS: ${JOB_RADAR_ALLOWED_HOSTS:-localhost,127.0.0.1}
     JOB_RADAR_PUBLIC_ORIGIN: ${JOB_RADAR_PUBLIC_ORIGIN:-}
     JOB_RADAR_SECURE_COOKIES: ${JOB_RADAR_SECURE_COOKIES:-false}
+    JOB_RADAR_TRUSTED_PROXIES: ${JOB_RADAR_TRUSTED_PROXIES:-}
   mem_limit: 512m
   cpus: 1
   pids_limit: 128
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
 services:
   web:
     <<: *common

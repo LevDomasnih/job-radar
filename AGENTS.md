@@ -4,7 +4,7 @@
 
 Maintain a Python CLI that discovers, persists and deterministically filters freehire vacancies for a Germany-based engineer with approximately eight years of experience. Target levels are Senior Software Engineer, Staff Software Engineer and hands-on Tech Lead. Backend, distributed systems, platform and infrastructure ownership are preferred; Java/Spring, Python, SQL, PostgreSQL, NATS/Kafka and Kubernetes/Docker are background preferences, not universal search requirements.
 
-The application now includes an authenticated multi-user dashboard, configurable criteria/weights, account-owned encrypted credentials, budgeted AI evaluation and Telegram run digests. Preserve the CLI and the small Python/SQLite architecture. Web and a single durable worker run through Docker Compose on loopback. Automatic applications, incoming bot commands, scheduling and extra crawlers remain outside the implemented scope.
+The application now includes an authenticated multi-user dashboard, configurable criteria/weights, account-owned encrypted credentials, budgeted AI evaluation and Telegram run digests. Preserve the CLI and the small Python/SQLite architecture. Web and a single durable worker run through Docker Compose. Private deployments use loopback; production uses authenticated HTTPS through the independent Caddy infrastructure. Automatic applications, incoming bot commands, scheduling and extra crawlers remain outside the implemented scope.
 
 ## Structure and responsibilities
 
@@ -20,6 +20,9 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/platform/worker.py` | Exclusive single-worker lock, heartbeat, run processing and interruption handling. |
 | `src/job_radar/web/` | FastAPI routes, authenticated server-rendered Jinja templates and local static assets. |
 | `compose.yaml`, `Dockerfile` | Unprivileged web/worker services, loopback binding, health checks and persistent data. |
+| `compose.public.yaml` | Production HTTPS origin/hosts/cookies and web-only `proxy` network alias; removes the host port. |
+| `compose.development.yaml`, `scripts/develop.sh` | Branch-specific Compose projects, images and data; loopback-only development. |
+| `.github/workflows/` | Offline PR checks and main-push request to the VM's restricted production release entrypoint. |
 | `src/job_radar/models.py` | External wire schemas and the internal `Classification` result. Unknown upstream fields are retained. |
 | `src/job_radar/api/client.py` | `FreehireClient`: fixed API origin, HTTP timeouts, pacing, retries, validation and pagination. |
 | `src/job_radar/ingestion/normalize.py` | HTML-to-text normalization, source/date mapping, raw JSON preservation and material content hashing. |
@@ -99,6 +102,15 @@ RUN_BROWSER=1 uv run pytest -q -m browser
 For relevant code changes, run the affected tests and required checks. Routine documentation edits need link/content checks, not live ingestion. AI and Telegram tests use mock transports; never consume real account credits or send messages as a routine test. Dashboard usage is in [docs/dashboard.md](docs/dashboard.md). Tests use mocks and temporary databases. A live smoke test is explicit: `RUN_LIVE_API=1 uv run pytest -q -m live`. Packaging check: `uv build`.
 
 A real ingestion changes local observations and consumes public API requests; use it when validating ingestion behavior, not as a documentation check. Never overwrite a backup destination. Migration and restore procedures are in [docs/operations.md](docs/operations.md).
+
+## Branches, review and deployment
+
+- Work on `codex/*` development branches and merge through pull requests into `main`. Never develop in `/opt/job-radar/current`; it points to an immutable release snapshot.
+- Use `sudo ./scripts/develop.sh` for a branch container stack. Do not copy production data, encryption keys or account credentials into development. Choose `JOB_RADAR_DEV_PORT` for simultaneous stacks.
+- Before merging, run a thorough **subscription-authenticated Codex** review covering fault tolerance, security, tenant boundaries, interfaces, persistence/migrations and deployment. Use the existing ChatGPT login; never provision an AI API key or API-billed review action. Fix blocking findings and review the final exact head. Record the report using personal-infra's `scripts/record-codex-review.py`; this uses GitHub only to publish metadata.
+- PR checks and the `codex-review` status must pass on the exact PR head. Production validates every new first-parent main commit against its merged PR, head review and latest successful PR check workflow before building anything. GitHub's current private-repository plan does not support branch protection: production rejects bypasses, but GitHub's merge button is not protected. The repository owner and existing GitHub credential are trusted administrators.
+- Production deployment is triggered by a push to `main`. The VM uses a root-owned guard from personal-infra, not PR code on a self-hosted runner. Only web joins `proxy`; worker stays on its private project network. Trust forwarded headers only from configured proxy CIDRs; no wildcard trust.
+- Keep the database and master key in the original ignored `data/`; releases mount that directory. The deployer refuses to interrupt queued/active runs, backs up DB+key before replacement and waits for both services. It does not restore data automatically after a failed migration. See [deployment](docs/deployment.md).
 
 ## Documentation conventions
 

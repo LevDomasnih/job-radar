@@ -3,6 +3,7 @@ import json
 import logging
 import os
 import sys
+from ipaddress import ip_network
 
 from job_radar.api.client import APIError, FreehireClient
 from job_radar.config import build_params, load_profile, load_searches
@@ -10,6 +11,18 @@ from job_radar.filtering.classifier import classify
 from job_radar.ingestion.pipeline import ingest
 from job_radar.reporting.quality import generate_report, statistics_for
 from job_radar.storage.repository import Repository
+
+
+def trusted_proxies(value: str) -> str:
+    """Only explicitly configured addresses/networks may supply forwarded IPs."""
+    networks = []
+    for item in value.split(","):
+        if item.strip():
+            network = ip_network(item.strip(), strict=False)
+            if network.prefixlen == 0:
+                raise ValueError("Trusted proxies cannot include every address")
+            networks.append(str(network))
+    return ",".join(networks)
 
 
 def parser():
@@ -60,7 +73,9 @@ def main(argv=None):
         if args.command == "serve":
             import uvicorn
             from job_radar.web.app import create_app
-            uvicorn.run(create_app(args.db, args.master_key_file), host=args.host, port=args.port, access_log=False, proxy_headers=False)
+            proxies = trusted_proxies(os.getenv("JOB_RADAR_TRUSTED_PROXIES", ""))
+            uvicorn.run(create_app(args.db, args.master_key_file), host=args.host, port=args.port,
+                        access_log=False, proxy_headers=bool(proxies), forwarded_allow_ips=proxies)
             return 0
         if args.command == "worker":
             from job_radar.platform.store import Store

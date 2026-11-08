@@ -1,0 +1,59 @@
+# Deployment
+
+Production: <https://jobs.valeriizhyla.com>. Accounts are invite-only; API keys, Telegram tokens, criteria and rating weights are configured in each account's dashboard.
+
+## Development
+
+Create a branch, then start an isolated stack:
+
+```bash
+git switch -c codex/my-change
+sudo ./scripts/develop.sh
+sudo ./scripts/develop.sh ps
+sudo ./scripts/develop.sh exec web job-radar create-user you@example.com --admin
+sudo ./scripts/develop.sh stop
+```
+
+Open `http://127.0.0.1:8806` through an SSH tunnel or existing private access. Set `JOB_RADAR_DEV_PORT=8807` for another branch stack. Each branch gets its own image, Compose project and persistent `.development/<branch-hash>/` directory. These stacks have no Caddy network and no production data or credentials. The helper ignores the production `.env`. Stop retains development data.
+
+## Review and automatic release
+
+1. Push the development branch and open a PR into `main`.
+2. GitHub runs mocked/offline tests, packaging and Compose validation. Live ingestion, paid AI and Telegram sends are excluded.
+3. Run a thorough Codex review through the ChatGPT subscription. `codex login status` must say ChatGPT. Do not use an AI API key or a GitHub Actions AI review job. Review security, interfaces, fault tolerance, persistence and isolation; fix blocking findings and repeat on the final commit.
+4. Publish the completed review using the infrastructure helper:
+
+```bash
+python3 /opt/personal-infra/scripts/record-codex-review.py \
+  --repo ValeriiZhyla/job-radar --pr NUMBER --head FULL_REVIEWED_SHA \
+  --report /path/to/completed-codex-review.txt --approve
+```
+
+5. Merge the PR (squash recommended). The main-push workflow connects through a restricted deployment key. The VM independently verifies that every commit since the last accepted release belongs to a merged PR with an exact-head Codex report and passing PR checks. Direct pushes, stale reviews, failed checks and rewritten release history fail closed.
+
+The review itself is subscription-backed. GitHub metadata, CI and deployment use GitHub's normal services; no AI API credential is configured. Review recording is an explicit attestation by the trusted repository owner, not an autonomous proof of model execution. Changes to the PR head require another review. On the current private-repository plan, GitHub refuses branch protection/rulesets; the VM enforces the production gate, while merge-button protection requires a supporting plan. Keep the repository private.
+
+## Production layout and operations
+
+- Application source/development checkout: `/home/agent/infra/apps/job-radar`.
+- Immutable release snapshots: `/opt/job-radar/releases/<main-sha>`; current symlink: `/opt/job-radar/current`.
+- Persistent production data/key: original checkout's `data/`, mounted into both containers. Do not move/delete this checkout or directory without a migration.
+- Proxy config, release guard source and installer: independent `/opt/personal-infra` repository. Installed executable `/usr/local/libexec/job-radar-release` is root-owned and must be updated explicitly after reviewing infrastructure changes.
+- Only Caddy publishes public ports. Job Radar web has no host port in production; only it joins `proxy` as `job-radar:8805`. Secure cookies, fixed HTTPS origin and allowed hosts are mandatory.
+- Actions uses a dedicated forced-command SSH key, pinned host key and `job-radar-deploy` account with no interactive command/forwarding access. Existing administrator SSH and Tailscale are unchanged. No self-hosted Actions runner executes PR code on this VM.
+
+```bash
+cd /opt/job-radar/current
+sudo docker compose ps
+sudo docker compose exec web job-radar create-user you@example.com --admin
+# Interactive password prompt; never put passwords in command arguments.
+sudo docker compose exec web job-radar reset-password you@example.com
+```
+
+Use the first command to provision the first administrator; subsequent accounts can be invited from Account. No default production account/password is installed.
+
+The release builds before stopping production. It briefly stops web, checks there are no queued/running runs, then stops worker, creates a new private DB+master-key backup and replaces containers. Existing persistent data and sessions survive. This single-VM deployment has a short maintenance interruption. If runs are active, it restarts the existing web and fails the release; rerun **Deploy production** on `main` after the runs finish. This avoids interrupting paid work.
+
+Readiness failure leaves data and the pre-release backup intact. Inspect service health and migration compatibility before recovering; no automatic database downgrade or restore occurs. Do not delete backups, release directories/images or data as routine cleanup. An image rollback may be incompatible with a newer schema; restore only with explicit approval and after preserving the failed state. For a code fix, use a new reviewed PR.
+
+Release credential rotation: rerun the reviewed infrastructure installer after replacing the restricted key securely. It uploads the private key directly into the repository's encrypted Actions secret and pins the VM host key; secrets are never printed or committed. GitHub secrets are `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`; variable `DEPLOY_HOST` is nonsecret. There are no AI review secrets.

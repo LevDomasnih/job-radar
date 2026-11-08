@@ -1,0 +1,20 @@
+# scripts/develop.sh selects a separate project, image and persistent directory.
+services:
+  web:
+    ports: !override
+      - "127.0.0.1:${JOB_RADAR_DEV_PORT:-8806}:8805"
+    volumes:
+      - ${JOB_RADAR_DEV_DATA:?Use scripts/develop.sh}:/app/data
+    environment:
+      JOB_RADAR_ALLOWED_HOSTS: localhost,127.0.0.1
+      JOB_RADAR_PUBLIC_ORIGIN: ""
+      JOB_RADAR_SECURE_COOKIES: "false"
+      JOB_RADAR_TRUSTED_PROXIES: ""
+  worker:
+    volumes:
+      - ${JOB_RADAR_DEV_DATA:?Use scripts/develop.sh}:/app/data
+    environment:
+      JOB_RADAR_ALLOWED_HOSTS: localhost,127.0.0.1
+      JOB_RADAR_PUBLIC_ORIGIN: ""
+      JOB_RADAR_SECURE_COOKIES: "false"
+      JOB_RADAR_TRUSTED_PROXIES: ""
