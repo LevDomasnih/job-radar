@@ -1,0 +1,61 @@
+# Operations and maintenance
+
+## Runtime and persistent data
+
+Job Radar is a single-process CLI using SQLite on demand. No application port, scheduler, Docker Compose service or VPS deployment was introduced for this MVP. If deployment becomes a task, follow the surrounding infrastructure instructions and record the new design decision.
+
+The default database is `data/job-radar.sqlite3`; `--db` or `JOB_RADAR_DB` selects another path. Keep live data, backups and full-description review packs excluded from Git. [AGENTS.md](../AGENTS.md) maps modules and tables; [decision 0002](0002-vacancy-identity-and-ingestion-history.md) explains identity and audit history.
+
+## Schema changes
+
+SQL files under `src/job_radar/storage/migrations/` are applied in filename order on database open. Each migration and its `schema_migrations` record commit atomically. Add a forward-only numbered migration; do not edit one already applied. WAL and foreign keys are enabled. Page-level transactions keep job upserts, classifications and ingestion-page audit rows together.
+
+Back up the database before applying a schema change, then verify the migration against an isolated copy. Check SQLite integrity, foreign keys and expected row counts. A hard interruption can leave a `running` ingestion audit entry; previously committed pages remain durable.
+
+## Backup and restore
+
+From the repository root, create a new timestamped destination:
+
+```bash
+uv run job-radar backup data/backup-$(date -u +%Y%m%dT%H%M%SZ).sqlite3
+```
+
+The command uses SQLite's online backup API and refuses to overwrite an existing file. Validate a copy through SQLite or the repository interface with `PRAGMA integrity_check`, `PRAGMA foreign_key_check` and row-count comparisons. The original experiment's backup validation is recorded in [verification.json](../reports/verification.json).
+
+To restore, close CLI writers and preserve the current database and any WAL sidecars. Copy the selected backup to a **new** database path and inspect it using `--db` first. Avoid replacing active files or deleting persistent data and backups.
+
+## Tests and packaging
+
+```bash
+uv sync --frozen
+uv run --offline --frozen pytest -q
+uv build
+```
+
+Regular tests use mocked HTTP and temporary databases. Coverage includes parsing, query construction, ignored filters/values, retry and pacing behavior, pagination, upserts, deduplication, associations, transaction rollback, closure safety, classification, reclassification, migrations, backup reopen and reporting. The optional live smoke test makes one public search request:
+
+```bash
+RUN_LIVE_API=1 uv run pytest -q -m live
+```
+
+Use affected tests and appropriate checks for code changes. Documentation-only changes need content/link verification without ingestion or a live smoke test. Historic counts and checks belong in dated reports; see the [verification snapshot](../reports/verification.json).
+
+## Change workflows
+
+For a search change, update `config/searches.yaml`, inspect `ingest --dry-run`, then use a bounded real run when evaluating discovery behavior. Historical associations remain even when a refined query stops finding a job; run configuration snapshots explain the change. Distinguish current query results from historical segment counts.
+
+For a semantic classifier change, update rules and meaningful regression coverage, bump `VERSION`, run `classify` against the stored dataset and regenerate the report. Compare prior and current versions; do not overwrite raw source facts with interpretations. A new rule version keeps its own classification result, while reprocessing the same version replaces that version's result.
+
+Keep the frozen calibration sample and written review notes distinct from fresh held-out evaluation labels. Report generation cannot manufacture review conclusions. Document significant architectural changes in the next numbered decision and update [the index](index.md).
+
+## GitHub setup
+
+The project is an independent Git repository. With GitHub CLI installed, sign in to the account that should own the repository, then create a private remote if one does not already exist:
+
+```bash
+gh auth login --hostname github.com --git-protocol https --web
+gh auth setup-git
+gh repo create job-radar --private --source=. --remote=origin --push
+```
+
+Run these from the repository root. Inspect `git remote -v` before creating a remote. Future pushes use the configured remote and authentication. The SQLite dataset and backups are not part of the push. Keep authentication credentials outside project files and Git.
