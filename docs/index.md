@@ -2,6 +2,7 @@
 
 ## Guides
 
+- [Functionality plan](functionality-plan.md): draft proposal for cheap AI evaluation, extendible criteria, multiple ratings, Telegram digests and an authenticated dashboard; not implemented.
 - [Usage](usage.md): installation, CLI commands, configuration and public API behavior.
 - [Operations](operations.md): persistence, migrations, backups, tests, packaging and GitHub setup.
 - [Project guide for agents](../AGENTS.md): module map, data flow, entities and maintenance invariants.
