@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from job_radar.platform.models import Criterion, Settings, fingerprint
+from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
 from job_radar.platform.service import estimate_work, inbox, safe_url
 from job_radar.platform.store import Store
@@ -356,7 +357,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         with Store(db_path) as store:
             settings, credentials = store.settings(user["id"]), store.secret_status(user["id"])
-        return render(request, "connections.html", settings=settings, credentials=credentials)
+        return render(request, "connections.html", settings=settings, credentials=credentials, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS)
 
     @app.post("/connections/credentials/{kind}")
     async def credential(request: Request, kind: str):
@@ -380,6 +381,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             values = store.settings(user["id"]).model_dump()
             for key in ["screening", "telegram_chat"]:
                 values[key] = str(data.get(key, ""))
+            for key in ["ai_provider", "openrouter_model", "openrouter_jev_model"]:
+                values[key] = str(data.get(key, values[key]))
             for key in ["summaries", "auto_reject", "telegram_enabled", "notify_review", "notify_quiet"]:
                 values[key] = data.get(key) == "on"
             for key in ["max_jobs", "collection_limit", "notification_limit"]:

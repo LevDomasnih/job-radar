@@ -1,5 +1,28 @@
 # scripts/develop.sh selects a separate project, image and persistent directory.
 services:
+  bootstrap:
+    image: ${JOB_RADAR_IMAGE:-job-radar:local}
+    build: .
+    profiles: [tools]
+    user: "${JOB_RADAR_UID:-1002}:${JOB_RADAR_GID:-1002}"
+    command: [bootstrap-test-user, --env-file, /run/secrets/development_env]
+    restart: "no"
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 512m
+    pids_limit: 64
+    volumes:
+      - ${JOB_RADAR_DEV_DATA:?Use scripts/develop.sh}:/app/.development
+    secrets: [development_env]
+    environment:
+      JOB_RADAR_ENV: development
+      JOB_RADAR_DB: /app/.development/job-radar.sqlite3
+      JOB_RADAR_MASTER_KEY_FILE: /app/.development/master.key
+      JOB_RADAR_PUBLIC_ORIGIN: ""
+      JOB_RADAR_SECURE_COOKIES: "false"
   web:
     ports: !override
       - "127.0.0.1:${JOB_RADAR_DEV_PORT:-8806}:8805"
@@ -18,3 +41,6 @@ services:
       JOB_RADAR_PUBLIC_ORIGIN: ""
       JOB_RADAR_SECURE_COOKIES: "false"
       JOB_RADAR_TRUSTED_PROXIES: ""
+secrets:
+  development_env:
+    file: ${JOB_RADAR_DEV_ENV_FILE:-.env.example}

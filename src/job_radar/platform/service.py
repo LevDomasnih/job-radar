@@ -9,6 +9,7 @@ from job_radar.config import Profile, load_searches
 from job_radar.ingestion.pipeline import ingest
 from job_radar.platform.evaluation import BudgetReached, Evaluator, ProviderError, context, evaluation_key, rule_assessment
 from job_radar.platform.models import Assessment, Settings, fingerprint, score
+from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.storage.repository import now
 
 
@@ -66,7 +67,8 @@ def estimate_work(store, user_id, settings):
             if settings.screening == "jev" and not cached:
                 estimate += (size + len(settings.criteria)*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
             if settings.screening == "gemini" or settings.summaries:
-                estimate += (size * .25 + 6000 * 1.5) / 1_000_000
+                prices = OPENROUTER_MODELS[settings.openrouter_model][1:] if settings.ai_provider == "openrouter" else (.25, 1.5)
+                estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000
     return {"pending": pending, "planned_jobs": min(pending, settings.max_jobs), "estimated_usd": round(estimate, 4), "run_limit": settings.run_budget,
             "monthly_remaining": round(max(0, settings.monthly_budget-store.spending(user_id)), 4)}
 

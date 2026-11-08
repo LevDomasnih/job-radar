@@ -4,6 +4,7 @@
 
 - [Dashboard](dashboard.md): accounts, configurable criteria and weights, encrypted connections, AI runs and Telegram digests.
 - [Deployment](deployment.md): public HTTPS, isolated branch containers, subscription Codex review and automatic main releases.
+- [Development credentials](development-credentials.md): test account/password/tokens from .env and OpenRouter model selection.
 - [Visual guide](../visuals/README.md): monochrome design, console typography, semantic accents and component reference.
 - [Functionality plan](functionality-plan.md): original scope and implementation status, including later extensions.
 - [Usage](usage.md): installation, CLI commands, configuration and public API behavior.
@@ -23,6 +24,7 @@
 | [0007](0007-python-dashboard-and-private-compose.md) | Python dashboard and private Compose services | Accepted |
 | [0008](0008-reviewed-public-deployment.md) | Public HTTPS, isolated development and subscription-reviewed releases | Accepted |
 | [0009](0009-monochrome-console-interface.md) | Monochrome console interface and semantic accents | Accepted |
+| [0010](0010-development-bootstrap-and-openrouter.md) | Explicit development account bootstrap and unified AI provider | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 

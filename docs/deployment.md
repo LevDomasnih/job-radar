@@ -4,6 +4,8 @@ Production: <https://jobs.valeriizhyla.com>. Accounts are invite-only; API keys,
 
 ## Development
 
+Optional test-user email/password/tokens can be provisioned from ignored `.env` without touching production. See [development credentials](development-credentials.md).
+
 Create a branch, then start an isolated stack:
 
 ```bash

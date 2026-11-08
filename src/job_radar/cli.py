@@ -59,6 +59,8 @@ def parser():
     account.add_argument("--admin", action="store_true")
     reset = commands.add_parser("reset-password", help="Reset a local account password and revoke sessions")
     reset.add_argument("email")
+    bootstrap = commands.add_parser("bootstrap-test-user", help="Provision an isolated development account from a private .env")
+    bootstrap.add_argument("--env-file", default=".env")
     return root
 
 
@@ -70,6 +72,11 @@ def main(argv=None):
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     try:
+        if args.command == "bootstrap-test-user":
+            from job_radar.platform.development import bootstrap_test_user
+            enabled = bootstrap_test_user(args.db, args.master_key_file, args.env_file)
+            print("Development account provisioned." if enabled else "Development bootstrap is disabled.")
+            return 0
         if args.command == "serve":
             import uvicorn
             from job_radar.web.app import create_app

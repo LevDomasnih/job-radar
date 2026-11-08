@@ -17,3 +17,5 @@ docker compose exec web job-radar create-user you@example.com --admin
 Open [the dashboard](http://localhost:8805), sign in and configure your interests, rating weights and connections. Credentials are encrypted and private to your account. The dashboard binds to the server's loopback interface.
 
 See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md) or [operations](docs/operations.md). Machine guidance: [AGENTS.md](AGENTS.md).
+
+For a separate test account and provider keys from `.env`, see [development credentials](docs/development-credentials.md).

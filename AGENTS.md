@@ -15,7 +15,9 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/platform/models.py` | User settings, extendible criteria, validated assessments, semantic hashes and local weighted ranking. |
 | `src/job_radar/platform/security.py` | Argon2 passwords, token digests and tenant/purpose-bound Fernet credentials. |
 | `src/job_radar/platform/store.py` | Account-owned persistence, sessions, invitations, queue claims and atomic cost reservations. |
-| `src/job_radar/platform/evaluation.py` | Fixed Jev/Gemini adapters, source-passage validation and rules baseline. |
+| `src/job_radar/platform/evaluation.py` | Fixed direct and OpenRouter Jev/text adapters, source-passage validation and rules baseline. |
+| `src/job_radar/platform/providers.py` | Reviewed OpenRouter model allowlist, price ceilings and strict schema normalization. |
+| `src/job_radar/platform/development.py` | Explicit, transactional .env test-account bootstrap; owned identity and development guards. |
 | `src/job_radar/platform/service.py` | Personal inbox, cached evaluation pipeline and durable Telegram delivery. |
 | `src/job_radar/platform/worker.py` | Exclusive single-worker lock, heartbeat, run processing and interruption handling. |
 | `src/job_radar/web/` | FastAPI routes, authenticated server-rendered Jinja templates and local static assets. |
@@ -70,6 +72,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 
 - Share only vacancy/source data. Scope settings, assessments, company evidence, notes, overrides, runs, usage and deliveries by authenticated user ID. Never trust a posted user ID. Administrator UI access is for account management only.
 - Keep credentials write-only in the dashboard. Store encrypted values with authenticated owner/purpose binding; keep `data/master.key` persistent, 0600 and out of Git/images/logs. Back up the key with the database. Never echo upstream bodies, credential values or exception URLs.
+- Development `.env` credentials are imported only by the opt-in tools container/CLI, never normal startup or production. Require private development mode, `.development` DB/key paths, mode 0600, ownership mapping and no active work. Never overwrite/adopt normal users. Preserve blank/unchanged tokens; password/email changes revoke only managed-user sessions. Do not source `.env` as shell code or interpolate secret values. See [development credentials](docs/development-credentials.md).
+- OpenRouter is per account, not a shared environment fallback. Keep fixed origins, reviewed explicit model choices, schema validation, safe errors, reservations and no automatic paid retries. Text routing requires supported parameters and price ceilings; direct-provider cache keys remain compatible. Real API calls require an explicit pilot, not routine tests.
 - Every mutation requires CSRF and an allowed origin. Account creation is by invitation or the server CLI. Disable API docs and access logs that could expose invite URLs. Use Secure cookies and configured Host/public-origin values behind public HTTPS.
 - Cache by semantic inputs and evaluator/model/rule versions, not weights. Preserve separate user corrections and retain assessment/configuration history. Weight changes must not make paid calls.
 - Reserve estimated cost atomically before paid requests; account for thinking output and retain reservations on ambiguous failures. Budgets are application estimates, not provider billing guarantees. Do not automatically replay paid calls or uncertain Telegram sends.

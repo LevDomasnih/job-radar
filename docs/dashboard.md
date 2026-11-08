@@ -28,6 +28,8 @@ uv run job-radar worker
 
 ## Configure your workspace
 
+**One AI provider:** choose OpenRouter under Connections & budget and save one OpenRouter key for both Jev screening and the selected text model. Luna, DeepSeek, GLM and Qwen choices are available. Direct TypeSafe/Gemini mode remains the default for existing users. Provider/model changes mark assessments stale; credentials remain per account. See [provider/model and development setup](development-credentials.md).
+
 **Preferences & weights:** edit your background, country, annual base-pay target, product interests and rating weights. Product interest stays unknown until interests are supplied. Weights are relative; zero removes a rating's contribution to match. A weight change recalculates ranking without an AI request. Profile, product-interest or rubric changes mark previous assessments stale.
 
 Company tier is the weighted average of supported company-engineering, career-value, compensation-reputation and prestige ratings. The four factors also contribute individually to overall match, with defaults summing to one ordinary dimension's weight. Unknown factors reduce overall evidence coverage. Career growth concerns the specific role's learning, ownership and progression.

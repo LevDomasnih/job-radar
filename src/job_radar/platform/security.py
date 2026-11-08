@@ -11,7 +11,7 @@ from cryptography.fernet import Fernet, InvalidToken
 
 PASSWORDS = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2)
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(24))
-SECRET_KINDS = {"gemini", "jev", "telegram", "freehire"}
+SECRET_KINDS = {"gemini", "jev", "openrouter", "telegram", "freehire"}
 
 
 def digest(value: str) -> str:

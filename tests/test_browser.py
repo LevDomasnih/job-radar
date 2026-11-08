@@ -70,6 +70,14 @@ def test_dashboard_browser_flow(platform):
             page.locator("section").filter(has=page.get_by_role("heading", name="Gemini", exact=True)).get_by_label("API key / bot token").fill("browser-test-not-a-real-key")
             page.locator("section").filter(has=page.get_by_role("heading", name="Gemini", exact=True)).get_by_role("button", name="Save securely").click()
             assert "browser-test-not-a-real-key" not in page.content()
+            page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_label("API key / bot token").fill("browser-openrouter-fake-key")
+            page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_role("button", name="Save securely").click()
+            page.get_by_label("AI provider", exact=True).select_option("openrouter")
+            page.get_by_label("OpenRouter text model", exact=True).select_option("deepseek/deepseek-v4-flash-0731")
+            page.get_by_role("button", name="Save connections & limits").click()
+            assert page.get_by_label("AI provider", exact=True).input_value() == "openrouter"
+            assert page.get_by_label("OpenRouter text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
+            assert "browser-openrouter-fake-key" not in page.content()
             page.get_by_role("link", name="Opportunity inbox", exact=True).click()
             page.get_by_role("link", name="Senior Backend Engineer", exact=True).click()
             page.get_by_label("Private notes").fill("Ask about team ownership")

@@ -1,0 +1,21 @@
+"""Reviewed OpenRouter model choices; prices are USD/MTok routing ceilings."""
+OPENROUTER_MODELS = {
+    "openai/gpt-6-luna": ("GPT-6 Luna", .20, .75),
+    "deepseek/deepseek-v4-flash-0731": ("DeepSeek V4 Flash 0731", .14, .50),
+    "z-ai/glm-5.3-flash": ("GLM 5.3 Flash", .15, .50),
+    "qwen/qwen3.8-flash": ("Qwen3.8 Flash", .20, .60),
+}
+OPENROUTER_JEV_MODELS = ("typesafe/jev-1.14", "typesafe/jev-1.13")
+
+
+def strict_schema(schema):
+    """Make Pydantic defaults explicit for strict JSON-schema providers."""
+    if isinstance(schema, list):
+        return [strict_schema(item) for item in schema]
+    if not isinstance(schema, dict):
+        return schema
+    result = {key: strict_schema(value) for key, value in schema.items()}
+    if result.get("type") == "object":
+        result["additionalProperties"] = False
+        result["required"] = list(result.get("properties", {}))
+    return result
