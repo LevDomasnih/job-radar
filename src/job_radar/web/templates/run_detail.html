@@ -15,6 +15,7 @@
 <article class="panel run-result" id="job-{{ job.id }}">
   <div class="section-bar"><span class="tag {{ 'tag-yellow' if job.pending else status_class(job.ranking.status) }}">{{ 'Pending' if job.pending else 'Provisional match' if job.ranking.status == 'match' and job.ranking.provisional else job.ranking.status|capitalize }}</span><span class="match-number {{ score_class(job.match) }}">{{ job.match if job.match is not none else '—' }}<span>/ 10 match</span></span></div>
   <h2>{{ job.title }}</h2><p class="small muted">{{ job.company }}{% if job.location %} · {{ job.location }}{% endif %}{% if job.work_mode %} · {{ job.work_mode|capitalize }}{% endif %}</p>
+  {% if job.error %}<p class="run-error">Assessment incomplete: {{ job.error }}</p>{% endif %}
   <p class="run-summary">{{ job.summary or 'No summary available yet.' }}</p>
   <p class="small muted">{{ (job.ranking.coverage*100)|round|int }}% evidence coverage{% if job.ranking.unmet or job.ranking.unknown %} · Check: {{ (job.ranking.unmet + job.ranking.unknown)|join(', ') }}{% endif %}</p>
   {% if job.assessment.concerns %}<h3>Concerns</h3><ul>{% for item in job.assessment.concerns %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}

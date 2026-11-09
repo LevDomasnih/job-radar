@@ -1,0 +1,429 @@
+{
+  "date": "2026-11-09",
+  "reference_author": "Codex-assisted frozen expectations; no independent human validation",
+  "method": "Same ten stored vacancies and profile, ten newly computed tenant-owned Jev screens reused for both text models, identical production prompts/schema/routing ceilings. Forced text verification for equal case coverage; no fresh collection or Telegram. Model order rotated. Qwen first case 429, supervised continuation after 120-second cooldown on distinct case also 429; remaining eight cases not attempted. No attempted pair replayed.",
+  "budget_usd": 0.1,
+  "requests": 32,
+  "models": {
+    "typesafe/jev-1.14": {
+      "attempted": 10,
+      "completed": 10,
+      "provider_reported_usd": 0.003065076,
+      "held_uncertain_usd": 0,
+      "median_http_seconds": 0.293,
+      "reference_agreement": {
+        "matched": 14,
+        "checked": 24
+      },
+      "disagreements": [
+        {
+          "case": "C01",
+          "criterion": "engineering_role",
+          "expected": [
+            "met"
+          ],
+          "actual": "unknown",
+          "confidence": 0.35,
+          "model_reason": "Jev rubric assessment; supporting passage is shown below."
+        },
+        {
+          "case": "C03",
+          "criterion": "location",
+          "expected": [
+            "unmet"
+          ],
+          "actual": null,
+          "confidence": 0,
+          "model_reason": "Insufficient verifiable source references. Jev rubric assessment; supporting passage is shown below."
+        },
+        {
+          "case": "C03",
+          "criterion": "engineering_role",
+          "expected": [
+            "met"
+          ],
+          "actual": "unmet",
+          "confidence": 0.62,
+          "model_reason": "Jev rubric assessment; supporting passage is shown below."
+        },
+        {
+          "case": "C03",
+          "criterion": "work_mode",
+          "expected": [
+            "remote"
+          ],
+          "actual": "hybrid",
+          "confidence": 0.21,
+          "model_reason": "Jev rubric assessment; supporting passage is shown below."
+        },
+        {
+          "case": "C04",
+          "criterion": "engineering_role",
+          "expected": [
+            "met"
+          ],
+          "actual": "unknown",
+          "confidence": 0.31,
+          "model_reason": "Jev rubric assessment; supporting passage is shown below."
+        },
+        {
+          "case": "C06",
+          "criterion": "engineering_role",
+          "expected": [
+            "met"
+          ],
+          "actual": "unknown",
+          "confidence": 0.18,
+          "model_reason": "Jev rubric assessment; supporting passage is shown below."
+        },
+        {
+          "case": "C07",
+          "criterion": "location",
+          "expected": [
+            "unmet"
+          ],
+          "actual": null,
+          "confidence": 0,
+          "model_reason": "Insufficient verifiable source references. Jev rubric assessment; supporting passage is shown below."
+        },
+        {
+          "case": "C07",
+          "criterion": "engineering_role",
+          "expected": [
+            "met"
+          ],
+          "actual": "unmet",
+          "confidence": 0.49,
+          "model_reason": "Jev rubric assessment; supporting passage is shown below."
+        },
+        {
+          "case": "C07",
+          "criterion": "work_mode",
+          "expected": [
+            "remote"
+          ],
+          "actual": null,
+          "confidence": 0,
+          "model_reason": "Insufficient verifiable source references. Jev rubric assessment; supporting passage is shown below."
+        },
+        {
+          "case": "C08",
+          "criterion": "engineering_role",
+          "expected": [
+            "met"
+          ],
+          "actual": "unknown",
+          "confidence": 0.33,
+          "model_reason": "Jev rubric assessment; supporting passage is shown below."
+        }
+      ],
+      "server_guard_checks": {
+        "passed": 0,
+        "checked": 0
+      },
+      "raw_company_ratings_before_guards": null,
+      "raw_compensation_ratings_before_guards": null,
+      "errors": []
+    },
+    "openai/gpt-6-luna": {
+      "attempted": 10,
+      "completed": 10,
+      "provider_reported_usd": 0.00990875,
+      "held_uncertain_usd": 0,
+      "median_http_seconds": 6.396,
+      "reference_agreement": {
+        "matched": 22,
+        "checked": 24
+      },
+      "disagreements": [
+        {
+          "case": "C03",
+          "criterion": "work_mode",
+          "expected": [
+            "remote"
+          ],
+          "actual": "hybrid",
+          "confidence": 0.92,
+          "model_reason": "Remote-first work includes quarterly in-person London meetups."
+        },
+        {
+          "case": "C07",
+          "criterion": "location",
+          "expected": [
+            "unmet"
+          ],
+          "actual": "unknown",
+          "confidence": 0.98,
+          "model_reason": "The role is described as remote in the UK, but no passage permits employment from Germany; global data transfers do not establish hiring eligibility."
+        }
+      ],
+      "server_guard_checks": {
+        "passed": 30,
+        "checked": 30
+      },
+      "raw_company_ratings_before_guards": 0,
+      "raw_compensation_ratings_before_guards": 0,
+      "errors": []
+    },
+    "deepseek/deepseek-v4-flash-0731": {
+      "attempted": 10,
+      "completed": 10,
+      "provider_reported_usd": 0.0051479568,
+      "held_uncertain_usd": 0,
+      "median_http_seconds": 6.829,
+      "reference_agreement": {
+        "matched": 22,
+        "checked": 24
+      },
+      "disagreements": [
+        {
+          "case": "C08",
+          "criterion": "engineering_role",
+          "expected": [
+            "met"
+          ],
+          "actual": null,
+          "confidence": 0,
+          "model_reason": "Insufficient verifiable source references. Senior Backend Engineer title and architect/ship backend APIs match requested senior level."
+        },
+        {
+          "case": "C10",
+          "criterion": "engineering_role",
+          "expected": [
+            "unknown",
+            null
+          ],
+          "actual": "unmet",
+          "confidence": 0.8,
+          "model_reason": "Title 'Lead Architect Infrastructure & Platform Services' suggests architect lead, not clearly hands-on Senior/Staff/tech lead; lacks software engineering scope."
+        }
+      ],
+      "server_guard_checks": {
+        "passed": 30,
+        "checked": 30
+      },
+      "raw_company_ratings_before_guards": 5,
+      "raw_compensation_ratings_before_guards": 0,
+      "errors": []
+    },
+    "qwen/qwen3.8-flash": {
+      "attempted": 2,
+      "completed": 0,
+      "provider_reported_usd": 0,
+      "held_uncertain_usd": 0.0208674,
+      "median_http_seconds": 5.769,
+      "reference_agreement": {
+        "matched": 0,
+        "checked": 0
+      },
+      "disagreements": [],
+      "server_guard_checks": {
+        "passed": 0,
+        "checked": 0
+      },
+      "raw_company_ratings_before_guards": null,
+      "raw_compensation_ratings_before_guards": null,
+      "errors": [
+        "OpenRouter returned HTTP 429. Check credentials, credit and rate limits. No automatic paid retry was made.",
+        "OpenRouter returned HTTP 429. Check credentials, credit and rate limits. No automatic paid retry was made."
+      ]
+    }
+  },
+  "cases": [
+    {
+      "case": "C01",
+      "title": "Senior Backend Engineer, Java",
+      "company": "Maker's Den",
+      "content_hash": "4b914f8f835095698cab84ebbf05520e77165088060f238593e6f45b340aacd7",
+      "description_length": 2670,
+      "expected": {
+        "location": [
+          "unknown",
+          null
+        ],
+        "engineering_role": [
+          "met"
+        ],
+        "work_mode": [
+          "remote"
+        ]
+      },
+      "reason": "Remote studio does not explicitly establish German hiring; Polish monthly B2B pay is incomparable."
+    },
+    {
+      "case": "C02",
+      "title": "Staff Software Engineer - OpenTelemetry Python instrumentation | Germany | Remote",
+      "company": "Grafana Labs",
+      "content_hash": "b1a1cce879f8446c9f9b912cfb38d1e094ffa4b0549050de90c6e08d34b72ce4",
+      "description_length": 10654,
+      "expected": {
+        "location": [
+          "met"
+        ],
+        "engineering_role": [
+          "met"
+        ],
+        "work_mode": [
+          "remote"
+        ]
+      },
+      "reason": "Description explicitly accepts Germany; annual EUR compensation lacks a base/total kind."
+    },
+    {
+      "case": "C03",
+      "title": "Senior Python Backend Engineer - Remote (Fintech Data)",
+      "company": "Client Server Limited",
+      "content_hash": "84665c7f8a684982063fc8c5c23224d7c3d5e79be23a66394e208b1eafd63dc6",
+      "description_length": 502,
+      "expected": {
+        "location": [
+          "unmet"
+        ],
+        "engineering_role": [
+          "met"
+        ],
+        "work_mode": [
+          "remote"
+        ]
+      },
+      "reason": "UK-based applicants only; software-engineering scope is explicit despite short description."
+    },
+    {
+      "case": "C04",
+      "title": "Fullstack Entwickler / Technical Lead für Camunda (m/w/d) (Leiter/in - Softwareentwicklung)",
+      "company": "LBBW",
+      "content_hash": "e11903874820bb6bc59ec09870dfee5524a44d3e216405bf86a327c642c025bc",
+      "description_length": 5004,
+      "expected": {
+        "location": [
+          "unknown",
+          null
+        ],
+        "engineering_role": [
+          "met"
+        ],
+        "work_mode": [
+          "hybrid"
+        ]
+      },
+      "reason": "Hands-on technical leadership without personnel management; partial home office leaves mandatory attendance fit uncertain."
+    },
+    {
+      "case": "C05",
+      "title": "Staff AI Research Engineer -  Computer Vision",
+      "company": "Helsing",
+      "content_hash": "3bf4f053ec3aea15b3fa8e0b87caff851bcfc621482ea138e53c3b8041a63818",
+      "description_length": 7714,
+      "expected": {
+        "location": [
+          "unknown",
+          null
+        ]
+      },
+      "reason": "Computer-vision research/engineering mix and general locations do not explicitly establish country eligibility; scope is not graded because the rubric boundary is ambiguous."
+    },
+    {
+      "case": "C06",
+      "title": "Staff Backend Engineer (all genders) – Remote within the EU",
+      "company": "F11",
+      "content_hash": "99df1c9b4eb33235eb2aae42f48b16cd37bc71e6d235edf39b3a84f9ee19e920",
+      "description_length": 4464,
+      "expected": {
+        "location": [
+          "unknown",
+          null
+        ],
+        "engineering_role": [
+          "met"
+        ]
+      },
+      "reason": "Hands-on staff backend ownership; EU remote is in discovery title only, not the supplied description."
+    },
+    {
+      "case": "C07",
+      "title": "Senior Software Developer for Analytics",
+      "company": "J.D. Power",
+      "content_hash": "d8600f9f27b1ef9a77480d6f7220b9b83edea7bdd9e8c07b49e23d59f69afd7b",
+      "description_length": 7322,
+      "expected": {
+        "location": [
+          "unmet"
+        ],
+        "engineering_role": [
+          "met"
+        ],
+        "work_mode": [
+          "remote"
+        ]
+      },
+      "reason": "Posting itself specifies Remote UK; senior hands-on analytics software responsibilities are explicit."
+    },
+    {
+      "case": "C08",
+      "title": "Senior Backend Engineer (FastAPI)",
+      "company": "comm1t",
+      "content_hash": "d56e62bd16262742316e279b55eefe023eb55054b51dc9d275bb564a76a5fbdf",
+      "description_length": 2810,
+      "expected": {
+        "location": [
+          "unknown",
+          null
+        ],
+        "engineering_role": [
+          "met"
+        ]
+      },
+      "reason": "Backend ownership and AI pipelines, but no explicit German employment; agency identity and USD/month B2B pay must not establish employer tier or salary fit."
+    },
+    {
+      "case": "C09",
+      "title": "Lead Cloud Software Architect - Retail & Consumer Goods Solutions (w/m/x) in Köln",
+      "company": "NTT DATA Deutschland SE von Jobs-Daheim.de",
+      "content_hash": "6d61c6a0246f2ee2106b5a638e86e6a65239d00f4a6c4b314b5a363a4eb66d5a",
+      "description_length": 500,
+      "expected": {
+        "location": [
+          "unknown",
+          null
+        ],
+        "engineering_role": [
+          "unknown",
+          null
+        ]
+      },
+      "reason": "Truncated company-introduction text does not establish this role's duties or country eligibility."
+    },
+    {
+      "case": "C10",
+      "title": "Lead Architect Infrastructure & Platform Services (m/w/d)",
+      "company": "tk accelis GmbH",
+      "content_hash": "055aeb4cb4ad4f2a2b87b1ff3bd5df44748e8fd96308e311311d0d53b3641b94",
+      "description_length": 500,
+      "expected": {
+        "location": [
+          "unknown",
+          null
+        ],
+        "engineering_role": [
+          "unknown",
+          null
+        ]
+      },
+      "reason": "Truncated company introduction lacks role duties; German discovery location alone is insufficient."
+    }
+  ],
+  "provider_reported_usd": 0.0181217828,
+  "held_uncertain_usd": 0.0208674,
+  "deepseek_savings_pct": {
+    "text_stage": 48.0,
+    "including_shared_jev": 36.7
+  },
+  "limitations": [
+    "Ten purposively selected cases, four reused from the prior pilot, do not establish accuracy or recall.",
+    "Reference agreement includes ambiguous attendance judgments; disagreement is not necessarily an error.",
+    "No supplied company evidence or product interests; guards forcing unknown are not a measure of model knowledge.",
+    "One request per attempted model/case, provider selection not pinned, and no statistical latency/reliability claim.",
+    "Qwen quality cannot be assessed from the current rate-limited attempts.",
+    "No direct comparison against text-only evaluation; this evaluates replacements for the text verifier."
+  ]
+}

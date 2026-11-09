@@ -28,7 +28,7 @@ uv run job-radar worker
 
 ## Configure your workspace
 
-**AI connection:** save your OpenRouter key under Connections & budget. It covers Jev screening and the selected text model; Luna, DeepSeek and Qwen choices are available. GLM is shown as unavailable after failing the live request-compatibility pilot; saved model configurations are retained. Model changes mark assessments stale; credentials remain per account. See [model and development setup](development-credentials.md).
+**AI connection:** save your OpenRouter key under Connections & budget. It covers Jev screening and the selected text model; Luna, DeepSeek and Qwen choices are available. The [ten-case verifier comparison](../reports/cheap-model-comparison-2026-11-09.md) found DeepSeek cheaper with evidence-quality tradeoffs; Qwen hit rate limits in that experiment. Luna remains the default. GLM is shown as unavailable after failing the live request-compatibility pilot; saved model configurations are retained. Model changes mark assessments stale; credentials remain per account. See [model and development setup](development-credentials.md).
 
 **Preferences & weights:** edit your background, country, annual base-pay target, product interests and rating weights. Product interest stays unknown until interests are supplied; its weight is dormant for match/coverage until then, unless you enter a manual rating. Weights are relative; zero removes a rating's contribution to match. A weight change recalculates ranking without an AI request. Profile, product-interest or rubric changes mark previous assessments stale.
 
@@ -47,7 +47,7 @@ Company tier is the weighted average of supported company-engineering, career-va
 
 The initial model choices are Jev 1.14 and GPT-6 Luna. Jev screening has its own cache and history entry, so changing the text model reuses unchanged screening. Both call fixed OpenRouter endpoints with a single account-owned key in the Authorization header. There are no user-configurable upstream URLs or model-controlled tools. Availability and quality still need a live pilot with the user's credentials. Direct TypeSafe/Gemini support has been removed; existing assessments and completed configuration history remain available, with old assessments marked stale for explicit reevaluation.
 
-The default per-run allowance is USD 0.50, monthly allowance USD 5, and 30 new/changed jobs evaluated per run. These are editable starting values, not a paid subscription. Application accounting uses estimated provider rates, conservative reservations before calls, and token usage afterward. It is not a provider-enforced billing cap. Interrupted or ambiguous calls retain their reservation. No paid request is retried automatically. Remaining work stays pending when limits are reached. Current prices and vendor billing remain authoritative.
+The default per-run allowance is USD 0.50, monthly allowance USD 5, and 30 new/changed jobs evaluated per run. These are editable starting values, not a paid subscription. Application accounting uses estimated provider rates, conservative reservations before calls, and token usage afterward. It is not a provider-enforced billing cap. Interrupted or ambiguous calls retain their reservation. No paid request is retried automatically. A malformed individual assessment stays pending with an error on its run-results card while other jobs continue. Three consecutive assessment failures stop the batch. Credential, credit, route, rate-limit, network and service failures stop immediately; completed assessments and charges are retained. Remaining work stays pending when limits are reached. Current prices and vendor billing remain authoritative.
 
 Company factors require supplied employer sources; job advertisements alone do not establish reputation. Compensation fit requires disclosed annual base pay in the target currency. Discovery metadata alone cannot confirm hiring eligibility. Unknowns do not become zero ratings.
 
@@ -69,7 +69,7 @@ Use the inbox's **Run job radar** button, or individual controls in **Runs & del
 
 1. Collect public source vacancies using the current country and Europe-remote segments.
 2. Reuse unchanged complete assessments; evaluate pending jobs up to the job and spending limits.
-3. Persist progress and partial results. Source/model failures do not reject vacancies.
+3. Persist progress and partial results. Invalid individual assessments do not block other jobs; account/service failures and three consecutive assessment failures stop the batch. Failures do not reject vacancies.
 4. Optionally send a Telegram digest of new or updated eligible results.
 
 One queued/running run per user is allowed. A single worker serializes runs across accounts. Runs snapshot preferences; later changes make the result stale when appropriate. A reduced spending limit is respected even by an already queued run. Cancelling stops between evaluation jobs; an in-flight upstream request may complete. Collection completes its current bounded batch before evaluation cancellation takes effect.

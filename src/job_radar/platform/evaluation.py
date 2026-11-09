@@ -17,7 +17,11 @@ JEV_INPUT_PRICE = .042
 
 
 class ProviderError(Exception):
-    """Messages are safe for the dashboard; never include requests or response bodies."""
+    """Systemic failure: stop the batch. Messages never contain upstream bodies."""
+
+
+class JobAssessmentError(ProviderError):
+    """This vacancy's input/output is unusable; other vacancies may proceed."""
 
 
 class BudgetReached(Exception):
@@ -86,7 +90,7 @@ def rule_assessment(job: dict, settings: Settings) -> Assessment:
 def validated(assessment: Assessment, settings: Settings, passages: dict) -> Assessment:
     by_id = {f.criterion_id: f for f in assessment.findings}
     if len(by_id) != len(assessment.findings):
-        raise ProviderError("AI returned duplicate criteria; assessment was not accepted.")
+        raise JobAssessmentError("AI returned duplicate criteria; assessment was not accepted.")
     try:
         metadata = json.loads(passages.get("p0", "{}"))
         if not isinstance(metadata, dict):
@@ -141,13 +145,35 @@ class Evaluator:
         if self.owned_client:
             self.client.close()
 
+    def settle_usage(self, ledger, stage, usage, input_price, output_price):
+        if not isinstance(usage, dict):
+            raise ValueError("Invalid usage envelope")
+        inp = usage.get("input_tokens" if stage == "jev" else "prompt_tokens")
+        out = usage.get("output_tokens" if stage == "jev" else "completion_tokens")
+        # SQLite stores counters as signed 64-bit integers. Bad counters must
+        # never prevent us from retaining an otherwise valid reported charge.
+        valid_input = type(inp) is int and 0 <= inp <= 2**63-1
+        valid_output = type(out) is int and 0 <= out <= 2**63-1
+        cost = usage.get("cost")
+        if cost is not None:
+            if type(cost) not in {int, float} or not 0 <= cost <= 1.7976931348623157e308:
+                raise ValueError("Invalid reported cost")
+            # A reported charge is authoritative even when token counters
+            # are missing. Never replace it with a smaller reservation.
+            self.store.settle(ledger, float(cost), inp if valid_input else None, out if valid_output else None,
+                              "complete" if valid_input and valid_output else "usage_partial")
+        elif valid_input and valid_output:
+            self.store.settle(ledger, (inp * input_price + out * output_price) / 1_000_000, inp, out)
+        else:
+            self.store.settle(ledger, None, None, None, "usage_unknown")
+
     def request(self, stage, payload):
         secret = self.store.secret(self.user_id, "openrouter", self.vault)
         if not secret:
             raise ProviderError("Add your OpenRouter API credential in Connections.")
         encoded = json.dumps(payload, ensure_ascii=False).encode()
         if len(encoded) > 180000:
-            raise ProviderError("Evaluation context is too large; shorten criteria or company notes.")
+            raise JobAssessmentError("Evaluation context is too large; shorten criteria or company notes.")
         # A byte-count upper estimate is deliberately conservative; retain reservations on ambiguous failures.
         upper_input = len(encoded) + 4000
         input_price, output_price = OPENROUTER_MODELS[self.settings.openrouter_model][1:] if stage == "text" else (JEV_INPUT_PRICE, 0)
@@ -155,33 +181,54 @@ class Evaluator:
         ledger = self.store.reserve(self.user_id, self.run_id, f"openrouter:{payload['model']}", reserved, self.settings)
         if ledger is None:
             raise BudgetReached("Run or monthly budget reached; remaining work is pending.")
+        settled = False
         try:
             endpoint = "systemone" if stage == "jev" else "chat/completions"
             response = self.client.post(f"https://openrouter.ai/api/v1/{endpoint}", headers={"Authorization": f"Bearer {secret}"}, json=payload)
             if response.status_code != 200:
+                # Some failed requests still report billable usage. Parse only
+                # accounting data; upstream messages are never exposed.
+                try:
+                    failure = response.json()
+                except ValueError:
+                    failure = None
+                if isinstance(failure, dict) and isinstance(failure.get("usage"), dict):
+                    self.settle_usage(ledger, stage, failure["usage"], input_price, output_price)
+                    settled = True
                 if response.status_code in {400, 404, 422}:
                     raise ProviderError(f"OpenRouter rejected this model request (HTTP {response.status_code}). Check model availability and structured-output support. No automatic paid retry was made.")
                 raise ProviderError(f"OpenRouter returned HTTP {response.status_code}. Check credentials, credit and rate limits. No automatic paid retry was made.")
             data = response.json()
             if not isinstance(data, dict):
                 raise ValueError("Invalid response object")
-            usage = data.get("usage", {})
-            inp = usage.get("input_tokens" if stage == "jev" else "prompt_tokens")
-            out = usage.get("output_tokens" if stage == "jev" else "completion_tokens")
-            if type(inp) is int and type(out) is int and inp >= 0 and out >= 0:
-                actual = (inp * input_price + out * output_price) / 1_000_000
-                cost = usage.get("cost")
-                if type(cost) in {int, float} and math.isfinite(cost) and cost >= 0:
-                    actual = cost
-                self.store.settle(ledger, actual, inp, out)
+            self.settle_usage(ledger, stage, data.get("usage", {}), input_price, output_price)
+            settled = True
+            # A provider can return an error envelope with HTTP 200. Treat this
+            # as systemic, not as malformed model content on each vacancy.
+            choices = data.get("choices")
+            choice_error = isinstance(choices, list) and any(
+                isinstance(choice, dict) and (choice.get("error") is not None or choice.get("finish_reason") == "error")
+                for choice in choices)
+            if data.get("error") is not None or choice_error:
+                raise ProviderError("OpenRouter reported a provider error; check service health and connection settings. No automatic paid retry was made.")
+            if stage == "jev":
+                valid_envelope = isinstance(data.get("answers"), dict)
             else:
-                self.store.settle(ledger, None, None, None, "usage_unknown")
+                candidate = choices[0] if isinstance(choices, list) and choices else None
+                message = candidate.get("message") if isinstance(candidate, dict) else None
+                valid_envelope = (isinstance(message, dict) and isinstance(candidate.get("finish_reason"), str)
+                                  and (isinstance(message.get("content"), str) or message.get("refusal")
+                                       or candidate["finish_reason"] == "length"))
+            if not valid_envelope:
+                raise ProviderError("OpenRouter returned an unusable response envelope; check the model route. No automatic paid retry was made.")
             return data
         except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
-            self.store.settle(ledger, None, None, None, "uncertain")
+            if not settled:
+                self.store.settle(ledger, None, None, None, "uncertain")
             raise ProviderError(f"OpenRouter request failed ({type(exc).__name__}); cost reservation retained.") from None
         except ProviderError:
-            self.store.settle(ledger, None, None, None, "uncertain")
+            if not settled:
+                self.store.settle(ledger, None, None, None, "uncertain")
             raise
 
     def jev(self, state):
@@ -217,7 +264,7 @@ class Evaluator:
                 findings.append(Finding(criterion_id=c.id, value=value, confidence=confidence, evidence=[ref], reason="Jev rubric assessment; supporting passage is shown below."))
             return validated(Assessment(findings=findings, provider="jev", model=raw.get("model", model), stage="screened"), self.settings, state["passages"])
         except (KeyError, ValueError, TypeError, AttributeError):
-            raise ProviderError("Jev returned an invalid assessment; no result was accepted.") from None
+            raise JobAssessmentError("Jev returned an invalid assessment; no result was accepted.") from None
 
     def text(self, state, prior: Assessment | None = None):
         schema = Assessment.model_json_schema()
@@ -237,9 +284,9 @@ class Evaluator:
         try:
             candidate = data["choices"][0]
             if candidate.get("finish_reason") == "length":
-                raise ProviderError("Text model reached its output limit; work remains pending. No automatic paid retry was made.")
+                raise JobAssessmentError("Text model reached its output limit; work remains pending. No automatic paid retry was made.")
             if candidate["message"].get("refusal"):
-                raise ProviderError("Text model declined the assessment; work remains pending.")
+                raise JobAssessmentError("Text model declined the assessment; work remains pending.")
             if candidate.get("finish_reason") != "stop":
                 raise ValueError
             text = candidate["message"]["content"]
@@ -256,6 +303,6 @@ class Evaluator:
             fields = {"findings", "criterion_id", "value", "confidence", "evidence", "reason", "summary", "concerns", "questions", "provider", "model", "stage"}
             location = ".".join(str(x) for x in error["loc"] if type(x) is int or x in fields) or "response"
             code = error["type"] if re.fullmatch(r"[a-z_]{1,50}", error["type"]) else "schema_error"
-            raise ProviderError(f"Text model assessment failed validation ({code} at {location}); no result was accepted.") from None
+            raise JobAssessmentError(f"Text model assessment failed validation ({code} at {location}); no result was accepted.") from None
         except (KeyError, IndexError, ValueError, TypeError, AttributeError):
-            raise ProviderError("Text model returned an incomplete or invalid assessment; no result was accepted.") from None
+            raise JobAssessmentError("Text model returned an incomplete or invalid assessment; no result was accepted.") from None

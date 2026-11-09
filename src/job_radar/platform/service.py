@@ -7,7 +7,7 @@ import httpx
 from job_radar.api.client import FreehireClient
 from job_radar.config import Profile, load_searches
 from job_radar.ingestion.pipeline import ingest
-from job_radar.platform.evaluation import BudgetReached, Evaluator, ProviderError, context, evaluation_key, rule_assessment, screening_key, screening_config
+from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, context, evaluation_key, rule_assessment, screening_key, screening_config
 from job_radar.platform.models import Assessment, Settings, fingerprint, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.telegram import digest_messages, http_url, run_url
@@ -26,11 +26,13 @@ def run_snapshot(job, assessment, ranking, pending=False, overrides=None):
             "review": ranking["status"] == "review", "pending": pending, "overrides": overrides if overrides is not None else job.get("overrides", {})}
 
 
-def record_result(store, user_id, run_id, job, assessment, settings, pending=False):
+def record_result(store, user_id, run_id, job, assessment, settings, pending=False, error=None):
     row = store.db.execute("SELECT overrides_json FROM user_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
     raw = assessment.model_dump()
     overrides = json.loads(row[0]) if row else {}
     snapshot = run_snapshot(job, raw, score(raw, settings, overrides), pending, overrides)
+    if error:
+        snapshot["error"] = error
     store.save_run_result(user_id, run_id, job["id"], snapshot)
 
 
@@ -127,6 +129,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     record_result(store, user_id, run_id, job, Assessment.model_validate_json(cached[0]) if cached else rule_assessment(job, settings), settings, pending=True)
             progress["pending"] = len(work)
             store.progress(run_id, progress)
+            consecutive_job_errors = 0
             for job, sources, key, cached in work[:settings.max_jobs]:
                 current = store.db.execute("SELECT status FROM app_runs WHERE id=?", (run_id,)).fetchone()[0]
                 if current == "cancel_requested":
@@ -165,12 +168,25 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     progress["evaluated"] += 1
                     progress["pending"] -= 1
                     progress["excluded"] += score(result.model_dump(), settings)["status"] == "excluded"
+                    consecutive_job_errors = 0
                 except BudgetReached as exc:
                     record_result(store, user_id, run_id, job, result, settings, pending=True)
                     status, error = "partial", str(exc)
                     break
+                except JobAssessmentError as exc:
+                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc))
+                    progress["failed"] += 1
+                    consecutive_job_errors += 1
+                    status, error = "partial", f"{progress['failed']} assessment(s) failed and remain pending. Latest failure: {exc}"
+                    store.progress(run_id, progress)
+                    # Do not multiply bills if the route is systematically
+                    # incompatible. Never retry this vacancy in the same run.
+                    if consecutive_job_errors >= 3:
+                        error = "Stopped after three consecutive assessment failures; check the model route. " + error
+                        break
+                    continue
                 except ProviderError as exc:
-                    record_result(store, user_id, run_id, job, result, settings, pending=True)
+                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc))
                     progress["failed"] += 1
                     status, error = "partial", str(exc)
                     # Configuration/credit failures affect subsequent jobs; stop rather than multiplying calls.
