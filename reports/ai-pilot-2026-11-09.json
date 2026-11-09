@@ -1,0 +1,185 @@
+{
+  "date": "2026-11-09",
+  "status": "AI pilot complete; Telegram delivery blocked by destination configuration",
+  "review_method": "Codex-assisted expectations frozen before model calls; no independent human validation",
+  "sample": {
+    "collection_requests": 4,
+    "retrieved": 20,
+    "distinct_vacancies": 19,
+    "evaluated_cases": 5,
+    "distinct_employer_contexts": 4,
+    "country_variants_of_one_role": 2,
+    "languages": [
+      "English",
+      "Polish/English",
+      "German"
+    ]
+  },
+  "default_model": "openai/gpt-6-luna",
+  "screening_model": "typesafe/jev-1.14",
+  "automatic_rejection_enabled": false,
+  "costs": {
+    "usage_requests": 34,
+    "jev_requests": 11,
+    "glm_requests": 2,
+    "provider_reported_usd": 0.0261588712,
+    "held_uncertain_usd": 0.01226655,
+    "accounted_usd": 0.0384254212
+  },
+  "comparisons": {
+    "openai/gpt-6-luna": {
+      "final_text_usd": 0.00736125,
+      "screening_usd": 0.001693986,
+      "median_run_seconds": 9.420118,
+      "cases": [
+        {
+          "location": "unknown",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C1"
+        },
+        {
+          "location": "met",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C2"
+        },
+        {
+          "location": "met",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C3"
+        },
+        {
+          "location": "unmet",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C4"
+        },
+        {
+          "location": "unknown",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C5"
+        }
+      ]
+    },
+    "deepseek/deepseek-v4-flash-0731": {
+      "final_text_usd": 0.0027704342,
+      "screening_usd": 0.001693986,
+      "median_run_seconds": 6.403279,
+      "cases": [
+        {
+          "location": "unknown",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C1"
+        },
+        {
+          "location": "met",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C2"
+        },
+        {
+          "location": "met",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C3"
+        },
+        {
+          "location": "unmet",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C4"
+        },
+        {
+          "location": null,
+          "engineering_role": null,
+          "stage": "complete",
+          "case": "C5"
+        }
+      ]
+    },
+    "qwen/qwen3.8-flash": {
+      "final_text_usd": 0.006550044,
+      "screening_usd": 0.001693986,
+      "median_run_seconds": 9.902614,
+      "cases": [
+        {
+          "location": "unknown",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C1"
+        },
+        {
+          "location": "met",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C2"
+        },
+        {
+          "location": "met",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C3"
+        },
+        {
+          "location": "unmet",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C4"
+        },
+        {
+          "location": "met",
+          "engineering_role": "met",
+          "stage": "complete",
+          "case": "C5"
+        }
+      ]
+    }
+  },
+  "final_luna": {
+    "complete": 5,
+    "matches": 2,
+    "review": 3,
+    "excluded": 0,
+    "coverage_each": 0.5,
+    "cached_restoration_additional_paid_requests": 0
+  },
+  "glm": {
+    "attempts": 2,
+    "outcomes": [
+      "HTTP 400 default route",
+      "HTTP 400 constrained DeepInfra route"
+    ],
+    "new_dashboard_selections_disabled": true,
+    "saved_configurations_preserved": true,
+    "fallback": false
+  },
+  "telegram": {
+    "accepted_messages": 0,
+    "delivery_intents": 1,
+    "attempts": 2,
+    "last_http_status": 403,
+    "destination_is_bot_itself": true,
+    "requires_personal_chat_id": true,
+    "additional_ai_requests": 0
+  },
+  "verification": {
+    "offline_passed": 168,
+    "offline_skipped": 5,
+    "browser_passed": 4,
+    "packaging": "source distribution and wheel built",
+    "compose": "production and development configurations validated"
+  },
+  "limitations": [
+    "Small development sample with two country variants of one role",
+    "Reference judgments are agent-assisted and include ambiguous hybrid eligibility",
+    "No verified company evidence supplied; employer ratings forced unknown",
+    "Compensation kind/currency/period not comparable; pay fit forced unknown",
+    "No text-only versus Jev-plus-text cost/quality comparison",
+    "No automatic company research or scheduling tested",
+    "Pilot data and credentials stay in ignored development storage"
+  ]
+}

@@ -39,7 +39,7 @@ def dashboard_server(platform):
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv("RUN_BROWSER") != "1", reason="Explicit browser smoke test")
 def test_dashboard_browser_flow(platform):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
 
     directory = Path("/tmp/job-radar-browser-check")
     directory.mkdir(exist_ok=True)
@@ -75,6 +75,8 @@ def test_dashboard_browser_flow(platform):
             assert page.get_by_label("AI provider", exact=True).count() == 0
             assert page.get_by_role("heading", name="Gemini", exact=True).count() == 0
             assert page.get_by_role("heading", name="Jev / TypeSafe", exact=True).count() == 0
+            glm_option = page.locator('select[name="openrouter_model"] option[value="z-ai/glm-5.3-flash"]')
+            expect(glm_option).to_have_attribute("disabled", "")
             assert page.get_by_label("Text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
             assert page.locator('select[name="screening"]').input_value() == "llm"
             assert "browser-openrouter-fake-key" not in page.content()

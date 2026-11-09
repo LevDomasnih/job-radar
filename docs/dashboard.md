@@ -28,9 +28,9 @@ uv run job-radar worker
 
 ## Configure your workspace
 
-**AI connection:** save your OpenRouter key under Connections & budget. It covers Jev screening and the selected text model; Luna, DeepSeek, GLM and Qwen choices are available. Model changes mark assessments stale; credentials remain per account. See [model and development setup](development-credentials.md).
+**AI connection:** save your OpenRouter key under Connections & budget. It covers Jev screening and the selected text model; Luna, DeepSeek and Qwen choices are available. GLM is shown as unavailable after failing the live request-compatibility pilot; saved model configurations are retained. Model changes mark assessments stale; credentials remain per account. See [model and development setup](development-credentials.md).
 
-**Preferences & weights:** edit your background, country, annual base-pay target, product interests and rating weights. Product interest stays unknown until interests are supplied. Weights are relative; zero removes a rating's contribution to match. A weight change recalculates ranking without an AI request. Profile, product-interest or rubric changes mark previous assessments stale.
+**Preferences & weights:** edit your background, country, annual base-pay target, product interests and rating weights. Product interest stays unknown until interests are supplied; its weight is dormant for match/coverage until then, unless you enter a manual rating. Weights are relative; zero removes a rating's contribution to match. A weight change recalculates ranking without an AI request. Profile, product-interest or rubric changes mark previous assessments stale.
 
 Company tier is the weighted average of supported company-engineering, career-value, compensation-reputation and prestige ratings. The four factors also contribute individually to overall match, with defaults summing to one ordinary dimension's weight. Unknown factors reduce overall evidence coverage. Career growth concerns the specific role's learning, ownership and progression.
 
@@ -42,12 +42,14 @@ Company tier is the weighted average of supported company-engineering, career-va
 | --- | --- | --- |
 | Rules, summaries off | None | Deterministic requirements and work-mode flags; unsupported ratings stay unknown. |
 | Rules, summaries on | OpenRouter | Rules supply the baseline; the selected text model produces evidence-based dimensions and a brief. |
-| Jev | OpenRouter | Jev supplies structured rubric results and selected source passages. With summaries enabled, the text model writes the brief without changing those results. |
+| Jev | OpenRouter | Jev supplies preliminary findings and source passages. With text verification enabled, the text model checks all dimensions against the source, corrects screening mistakes, and writes the brief. Confirmed requirement failures can skip that paid step while remaining reviewable. |
 | Text model | OpenRouter | One structured assessment containing dimensions, brief, concerns and questions. |
 
-The initial model choices are Jev 1.14 and GPT-6 Luna. Both call fixed OpenRouter endpoints with a single account-owned key in the Authorization header. There are no user-configurable upstream URLs or model-controlled tools. Availability and quality still need a live pilot with the user's credentials. Direct TypeSafe/Gemini support has been removed; existing assessments and completed configuration history remain available, with old assessments marked stale for explicit reevaluation.
+The initial model choices are Jev 1.14 and GPT-6 Luna. Jev screening has its own cache and history entry, so changing the text model reuses unchanged screening. Both call fixed OpenRouter endpoints with a single account-owned key in the Authorization header. There are no user-configurable upstream URLs or model-controlled tools. Availability and quality still need a live pilot with the user's credentials. Direct TypeSafe/Gemini support has been removed; existing assessments and completed configuration history remain available, with old assessments marked stale for explicit reevaluation.
 
 The default per-run allowance is USD 0.50, monthly allowance USD 5, and 30 new/changed jobs evaluated per run. These are editable starting values, not a paid subscription. Application accounting uses estimated provider rates, conservative reservations before calls, and token usage afterward. It is not a provider-enforced billing cap. Interrupted or ambiguous calls retain their reservation. No paid request is retried automatically. Remaining work stays pending when limits are reached. Current prices and vendor billing remain authoritative.
+
+Company factors require supplied employer sources; job advertisements alone do not establish reputation. Compensation fit requires disclosed annual base pay in the target currency. Discovery metadata alone cannot confirm hiring eligibility. Unknowns do not become zero ratings.
 
 Automatic exclusion is **off by default** while quality is being reviewed. A requirement failure remains a review flag. If enabled, exclusion needs an evidenced unmet requirement at or above the configured confidence threshold; a high preference score cannot undo it. Explicit legacy engineering and Germany exclusions remain visible when an AI overlooks them. Legacy geography conclusions are not reused for other countries.
 

@@ -1,6 +1,7 @@
 # 0010: Explicit development bootstrap and unified AI routing
 
 - Status: Partially superseded by [0011](0011-openrouter-only.md) (AI routing); development bootstrap remains accepted.
+- The unchanged-screening-summary policy is superseded by [0012](0012-verified-assessments-and-stage-caches.md).
 - Date: 2026-11-08
 - Extends [0005](0005-account-owned-evaluation-and-secrets.md), [0006](0006-durable-budgeted-ai-and-delivery.md) and [0008](0008-reviewed-public-deployment.md).
 

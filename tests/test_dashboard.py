@@ -310,7 +310,7 @@ def test_jev_then_summary_uses_one_key_and_reuses_screen_after_manual_retry(plat
         assert inbox(store, alice)[0]["assessment"]["stage"] == "screened"
         assert run_job(store, vault, alice, client)[0] == "complete"
         assert calls == ["/api/v1/systemone", "/api/v1/chat/completions", "/api/v1/chat/completions"]
-        assert inbox(store, alice)[0]["ranking"]["match"] == 7.5
+        assert inbox(store, alice)[0]["ranking"]["match"] == 8
 
 
 def test_telegram_deduplication_and_delivery_uncertainty(platform):

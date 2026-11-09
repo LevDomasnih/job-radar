@@ -1,6 +1,7 @@
 # 0006: Durable, budgeted evaluation and delivery
 
 - Status: AI-provider selection superseded by [0011](0011-openrouter-only.md); other decisions remain accepted.
+- The unchanged-screening-summary policy is superseded by [0012](0012-verified-assessments-and-stage-caches.md).
 - Recorded: 2026-11-08
 - Supersedes the AI deferral in [0004](0004-quality-evaluation-before-ai.md); its quality requirements remain applicable.
 

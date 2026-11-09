@@ -7,7 +7,7 @@ import httpx
 from job_radar.api.client import FreehireClient
 from job_radar.config import Profile, load_searches
 from job_radar.ingestion.pipeline import ingest
-from job_radar.platform.evaluation import BudgetReached, Evaluator, ProviderError, context, evaluation_key, rule_assessment
+from job_radar.platform.evaluation import BudgetReached, Evaluator, ProviderError, context, evaluation_key, rule_assessment, screening_key, screening_config
 from job_radar.platform.models import Assessment, Settings, fingerprint, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.storage.repository import now
@@ -43,12 +43,12 @@ def inbox(store, user_id, settings=None):
     return items
 
 
-def save_evaluation(store, user_id, job, key, assessment, settings=None, run_id=None):
+def save_evaluation(store, user_id, job, key, assessment, settings=None, run_id=None, config=None):
     with store.db:
         store.db.execute("""INSERT INTO evaluations (user_id,job_id,evaluation_key,input_hash,result_json,created_at,config_json,run_id) VALUES (?,?,?,?,?,?,?,?)
             ON CONFLICT(user_id,job_id,evaluation_key) DO UPDATE SET result_json=excluded.result_json,created_at=excluded.created_at,
             config_json=excluded.config_json,run_id=COALESCE(evaluations.run_id,excluded.run_id)""",
-                         (user_id, job["id"], key, job["content_hash"], assessment.model_dump_json(), now(), json.dumps(settings.evaluation_config() if settings else {}), run_id))
+                         (user_id, job["id"], key, job["content_hash"], assessment.model_dump_json(), now(), json.dumps(config if config is not None else settings.evaluation_config() if settings else {}), run_id))
 
 
 def estimate_work(store, user_id, settings):
@@ -64,7 +64,8 @@ def estimate_work(store, user_id, settings):
         pending += 1
         if pending <= settings.max_jobs:
             size = len(json.dumps(context(job, settings, sources)).encode()) + len(json.dumps(settings.evaluation_config()["criteria"]).encode()) + 16000
-            if settings.screening == "jev" and not cached:
+            screened = store.db.execute("SELECT 1 FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screening_key(job, settings, sources))).fetchone() if settings.screening == "jev" else None
+            if settings.screening == "jev" and not cached and not screened:
                 estimate += (size + len(settings.criteria)*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
             if settings.screening == "llm" or settings.summaries:
                 prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
@@ -118,12 +119,21 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     state = context(job, settings, sources)
                     result = Assessment.model_validate_json(cached[0]) if cached else rule_assessment(job, settings)
                     if not cached and settings.screening == "jev":
-                        result = evaluator.jev(state)
+                        stage_key = screening_key(job, settings, sources)
+                        screened = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], stage_key)).fetchone()
+                        result = Assessment.model_validate_json(screened[0]) if screened else evaluator.jev(state)
+                        if not screened:
+                            save_evaluation(store, user_id, job, stage_key, result, settings, run_id, config=screening_config(settings))
                         save_evaluation(store, user_id, job, key, result, settings, run_id)
+                    rank = score(result.model_dump(), settings)
+                    confirmed_failure = settings.screening == "jev" and any(f.value == "unmet" and f.confidence >= settings.reject_threshold and f.evidence
+                                            for f in result.findings if any(c.id == f.criterion_id and c.enabled and c.kind == "requirement" for c in settings.criteria))
                     if settings.screening == "llm":
                         result = evaluator.text(state)
-                    elif settings.summaries and score(result.model_dump(), settings)["status"] != "excluded":
+                    elif settings.summaries and not confirmed_failure and rank["status"] != "excluded":
                         result = evaluator.text(state, result)
+                    elif rank["unmet"] and settings.screening == "jev":
+                        result.summary = "Review required: " + ", ".join(rank["unmet"]) + ". The paid brief was skipped because source evidence indicates an unmet requirement."
                     # Strong legacy exclusions remain visible even if a model overlooks them.
                     guards = {f.criterion_id: f for f in rule_assessment(job, settings).findings if f.value == "unmet"}
                     for index, finding in enumerate(result.findings):

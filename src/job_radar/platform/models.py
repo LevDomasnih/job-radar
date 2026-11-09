@@ -90,6 +90,8 @@ class Settings(BaseModel):
 
     def evaluation_config(self):
         result = self.model_dump(include={"background", "country", "salary_min", "salary_max", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
+        if self.screening == "jev" and self.summaries:
+            result["reject_threshold"] = self.reject_threshold
         result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.criteria if c.enabled]
         return result
 
@@ -125,6 +127,11 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
             continue
         finding = findings.get(c.id, {})
         value = overrides.get(c.id, finding.get("value"))
+        # A personal preference without a configured rubric is dormant, rather
+        # than missing employer evidence. An explicit manual rating still counts.
+        manual_product = overrides.get(c.id)
+        if c.id == "product_interest" and not settings.product_interests.strip() and not (type(manual_product) in {int, float} and 0 <= manual_product <= 10):
+            continue
         if c.kind == "requirement":
             if value == "unmet":
                 unmet.append(c.name)

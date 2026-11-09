@@ -26,10 +26,13 @@
 | [0009](0009-monochrome-console-interface.md) | Monochrome console interface and semantic accents | Accepted |
 | [0010](0010-development-bootstrap-and-openrouter.md) | Explicit development account bootstrap and unified AI provider | Routing superseded by 0011 |
 | [0011](0011-openrouter-only.md) | OpenRouter as the sole AI provider | Accepted |
+| [0012](0012-verified-assessments-and-stage-caches.md) | Verified assessments, evidence gates and independent stage caches | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [AI pilot](../reports/ai-pilot-2026-11-09.md): five-vacancy Jev/text comparison, evidence fixes, measured costs and Telegram configuration findings; [JSON observations](../reports/ai-pilot-2026-11-09.json).
 
 - [UI verification](../reports/ui-verification-2026-11-08.json): monochrome refactor, isolated responsive browser workflows and packaged local assets.
 - [Ingestion quality report](../reports/ingestion-quality.md): statistics, reviewed examples, shortlist and recommendation.

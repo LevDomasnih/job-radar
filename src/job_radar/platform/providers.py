@@ -6,6 +6,9 @@ OPENROUTER_MODELS = {
     "qwen/qwen3.8-flash": ("Qwen3.8 Flash", .20, .60),
 }
 OPENROUTER_JEV_MODELS = ("typesafe/jev-1.14", "typesafe/jev-1.13")
+# Preserve saved configurations, but do not offer a route that failed the live
+# schema pilot for new UI selections. Revalidate before making it selectable.
+UNAVAILABLE_TEXT_MODELS = {"z-ai/glm-5.3-flash"}
 
 
 def strict_schema(schema):

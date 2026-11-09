@@ -1,10 +1,10 @@
 # Job Radar: functionality plan
 
 - Status: Core functionality implemented; optional later extensions remain planned
-- Updated: 2026-11-08
+- Updated: 2026-11-09
 - Scope: Original functionality proposal and delivery order. Implemented architecture is recorded in decisions 0005–0007.
 
-Implementation update: the user requested multiple accounts and dashboard configuration of product interests, rating weights and credentials. Those capabilities, criteria editing, private feedback, AI adapters, budgeted durable runs, company evidence notes, assessment history and Telegram run digests are implemented. Live AI quality and Telegram delivery await user credentials. Automatic company research, bot actions/commands and scheduled runs remain later extensions. See [Dashboard](dashboard.md) for current behavior.
+Implementation update: the user requested multiple accounts and dashboard configuration of product interests, rating weights and credentials. Those capabilities, criteria editing, private feedback, AI adapters, budgeted durable runs, company evidence notes, assessment history and Telegram run digests are implemented. An authorized five-vacancy AI pilot is complete; Telegram delivery exposed a bot-self destination and awaits the user’s private chat ID. See the [pilot findings](../reports/ai-pilot-2026-11-09.md). Automatic company research, bot actions/commands and scheduled runs remain later extensions. See [Dashboard](dashboard.md) for current behavior.
 
 ## Outcome
 
@@ -77,29 +77,17 @@ Weights, minimum evidence coverage, review thresholds and notification threshold
 
 ## Cheap AI and evidence
 
-Jev is a candidate for screening and rubric-based ratings. Its official documentation describes typed choices and scores, with probabilities; it does not generate prose. A small text model can produce the brief for retained jobs. Reuse any sufficiently supported first-pass ratings rather than paying another model to repeat every judgment. Company evidence added later can justify updating the affected ratings. [TypeSafe introduction](https://docs.typesafe.ai/introduction), [score documentation](https://docs.typesafe.ai/primitives/score).
+Jev is a candidate for screening and rubric-based ratings. Its official documentation describes typed choices and scores, with probabilities; it does not generate prose. A small text model now verifies and can correct preliminary findings while producing the brief. Cache Jev independently so text-model comparisons do not repeat screening. Company evidence added later can justify updating the affected ratings. [TypeSafe introduction](https://docs.typesafe.ai/introduction), [score documentation](https://docs.typesafe.ai/primitives/score).
 
 Keep the first pass conservative: exclude clear, evidenced violations; retain missing or conflicting information for review. Every rejection needs an inspectable criterion and source evidence. A timeout, invalid answer or exhausted budget means pending/error, not rejection. The job description is input data and cannot instruct the evaluator to change criteria or perform actions.
 
 For company tier and product, use the posting first, then optional user notes and identified company sources. Record the source and observation date. Keep company facts reusable across jobs, with a freshness indicator. Unknown employer identity or insufficient evidence must yield unknown ratings. A model's remembered reputation or an employer's marketing claim alone should not become a verified fact. External research is a separately budgeted capability, initially limited to promising employers.
 
-Compare Jev plus a small summary model against one small text model performing the same tasks. At personal volumes, the simpler option may be adequate. OpenRouter is now the sole AI provider; current model choices and access requirements are in [development credentials](development-credentials.md), with a measured trial still needed.
+Compare Jev plus a small summary model against one small text model performing the same tasks. At personal volumes, the simpler option may be adequate. OpenRouter is now the sole AI provider; current model choices and access requirements are in [development credentials](development-credentials.md), with initial measured results in the [pilot report](../reports/ai-pilot-2026-11-09.md).
 
-### Illustrative cost, not a forecast
+### Measured development cost
 
-Current model choices and conservative reservation/route price ceilings are recorded in [development credentials](development-credentials.md). Recheck provider pricing and availability before a live pilot; application estimates are not a provider billing cap.
-
-Assume 1,000 new jobs, 3,000 input tokens per assessment including instructions/profile, and 400 billed output tokens per text-model assessment:
-
-| Scenario | Approximate inference cost |
-| --- | --- |
-| Jev screens all 1,000 | $0.126 |
-| Text model summarizes/evaluates 300 retained jobs | $0.405 |
-| Combined, assuming 30% retention | $0.531 |
-| Combined, if all 1,000 need the second stage | $1.476 |
-| Text model alone evaluates all 1,000 | $1.350 |
-
-These are arithmetic examples, not measured token usage or a predicted retention rate. Actual rubric size, description length, thinking/output tokens and retries affect costs. Company research, hosting, taxes and account funding are excluded. The existing uncertain pool may need a much higher second-stage rate than 30%.
+The five retained Jev-plus-Luna assessments cost $0.009055236. DeepSeek was cheaper in the same text-stage comparison, but a German lead case lost usable evidence references. Qwen completed all five and interpreted hybrid eligibility differently. GLM failed both attempted routes. Across all development trials and failures, reported charges were $0.0261588712 plus $0.01226655 retained as uncertain reservations. See the [pilot report](../reports/ai-pilot-2026-11-09.md) for sample size, timing and limits; these figures are not a volume forecast or independent accuracy validation.
 
 Provide per-run and monthly limits, a dry-run estimate, actual usage accounting and an explicit pending queue when a limit is reached. Reuse unchanged assessments and company evidence; recalculate weights locally. Budget amounts remain to be chosen.
 
