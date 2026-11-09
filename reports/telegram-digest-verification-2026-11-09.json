@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-09",
+  "scope": "Formatted Telegram digests and authenticated run snapshots",
+  "verification": {
+    "offline_passed": 194,
+    "offline_skipped": 5,
+    "browser_passed": 4,
+    "browser_widths": [
+      375,
+      768,
+      1440
+    ],
+    "package_build": "source distribution and wheel",
+    "compose": "production and development validated"
+  },
+  "covered": [
+    "Full summaries and escaped source/model HTML",
+    "Visible UTF-16 limits, Unicode and oversized metadata",
+    "Named original-posting links and exact-run URL buttons",
+    "Snapshot retention for cached results, notifications and reweighting",
+    "Run-owner isolation, safe sign-in returns and page-aware job links",
+    "Per-page checkpoint resume, explicit uncertain retries, no second digest",
+    "HTTP 403/503 delivery failures remain visible",
+    "Backward-compatible plain-text payloads and legacy run settings",
+    "Cancellation pauses before the next page and keeps the accepted checkpoint"
+  ],
+  "preview": {
+    "html": "telegram-digest-preview.html",
+    "payloads": "telegram-digest-preview.json",
+    "data": "synthetic vacancies, not real user assessments"
+  },
+  "live_ai_requests": 0,
+  "live_telegram_messages": 0,
+  "limitations": [
+    "Preview is an HTML illustration, not a Telegram client screenshot",
+    "Existing Telegram messages are unchanged",
+    "Development links require access to the private development instance",
+    "Ambiguous Telegram requests can still duplicate on an acknowledged retry"
+  ]
+}

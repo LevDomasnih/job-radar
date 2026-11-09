@@ -105,7 +105,7 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
     from job_radar.models import WireJob
     from job_radar.platform.evaluation import evaluation_key
     from job_radar.platform.models import Assessment, Finding
-    from job_radar.platform.service import save_evaluation
+    from job_radar.platform.service import record_result, save_evaluation
     from job_radar.platform.store import Store
 
     db, _, alice, _ = platform
@@ -132,6 +132,14 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
                                     summary="Own backend services and platform reliability. Review scope, growth opportunities and the supporting evidence.")
             save_evaluation(store, alice, job, evaluation_key(job, settings, []), assessment, settings)
         invite = store.invite(alice, "invited@example.test")
+        run_id = store.enqueue(alice, "evaluate")
+        for raw in store.db.execute("SELECT * FROM jobs").fetchall():
+            job = dict(raw)
+            result = Assessment(findings=[Finding(criterion_id=c.id, value="met" if c.kind == "requirement" else 8 if c.kind == "rating" else c.options[0]) for c in settings.criteria],
+                                summary="Own backend services and distributed systems.\n\nThis complete summary remains readable in the run snapshot, alongside ratings and source evidence.")
+            record_result(store, alice, run_id, job, result, settings)
+        with store.db:
+            store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?", (run_id,))
 
     directory = Path("/tmp/job-radar-browser-check")
     directory.mkdir(exist_ok=True)
@@ -154,7 +162,7 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
             assert page.locator(f".match-number.{color}").count() > 0
         assert page.locator(".icon").first.evaluate("e => getComputedStyle(e).stroke") != "none"
         page.screenshot(path=str(directory / f"populated-inbox-{width}.png"), full_page=True)
-        for path in ("/", "/jobs/1", "/preferences", "/criteria", "/connections", "/runs", "/account"):
+        for path in ("/", "/jobs/1", "/preferences", "/criteria", "/connections", "/runs", f"/runs/{run_id}", "/account"):
             response = page.goto(origin + path, wait_until="networkidle")
             assert response.status == 200
             overflow = page.evaluate("document.documentElement.scrollWidth > window.innerWidth")
@@ -167,6 +175,10 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
                 assert page.get_by_role("heading", name="Recent AI usage", exact=True).count() == 1
             if path in ("/jobs/1", "/connections", "/runs"):
                 page.screenshot(path=str(directory / f"{path.strip('/').replace('/', '-')}-{width}.png"), full_page=True)
+            if path == f"/runs/{run_id}":
+                assert page.locator('.run-result').count() == 6
+                assert "This complete summary remains readable" in page.locator('.run-summary').first.inner_text()
+                page.screenshot(path=str(directory / f"run-results-{width}.png"), full_page=True)
         # Account navigation and logout must work even on a narrow screen and error page.
         page.get_by_role("link", name="Account", exact=True).click()
         assert page.url == origin + "/account"

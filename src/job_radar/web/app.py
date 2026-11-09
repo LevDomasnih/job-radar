@@ -1,9 +1,11 @@
 import json
 import os
+import re
 import secrets
 import sqlite3
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -21,6 +23,16 @@ from job_radar.platform.store import Store
 from job_radar.storage.repository import now
 
 ROOT = Path(__file__).parent
+
+
+def login_destination(value):
+    # Only known local run links survive authentication; never accept arbitrary
+    # redirect URLs, encoded separators, backslashes or protocol-relative hosts.
+    if not isinstance(value, str) or not re.fullmatch(r"/runs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\?(?:job|page)=[0-9]{1,10})?(?:#job-[0-9]+)?", value):
+        return "/"
+    if "?job=" in value and "#" not in value:
+        value += "#job-" + str(int(value.split("?job=")[1]))
+    return value
 
 
 def create_app(db_path=None, key_path=None, secure_cookies=None):
@@ -82,6 +94,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     @app.exception_handler(HTTPException)
     async def http_error(request, exc):
         if exc.status_code == 401:
+            destination = login_destination(request.url.path + ("?" + request.url.query if request.url.query else ""))
+            if request.method == "GET" and destination != "/":
+                return RedirectResponse("/login?" + urlencode({"next": destination}), status_code=303)
             return RedirectResponse("/login", status_code=303)
         return templates.TemplateResponse(request=request, name="error.html", context={"user": request.state.user, "error": exc.detail, "code": exc.status_code}, status_code=exc.status_code)
 
@@ -108,12 +123,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
 
     @app.get("/login")
     async def login_page(request: Request):
+        destination = login_destination(request.query_params.get("next"))
         if request.state.user:
-            return RedirectResponse("/", 303)
+            return RedirectResponse(destination, 303)
         token = secrets.token_urlsafe(32)
         with Store(db_path) as store:
             empty = not store.db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
-        response = render(request, "login.html", csrf=token, empty=empty)
+        response = render(request, "login.html", csrf=token, empty=empty, destination=destination)
         response.set_cookie("jr_login_csrf", token, httponly=True, secure=secure_cookies, samesite="strict", max_age=3600)
         return response
 
@@ -140,7 +156,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 store.db.execute("DELETE FROM login_attempts WHERE key=?", (key,))
                 store.db.execute("DELETE FROM sessions WHERE expires_at<?", (time.time(),))
                 store.db.execute("INSERT INTO sessions VALUES (?,?,?,?)", (digest(token), row["id"], csrf, time.time()+604800))
-        response = RedirectResponse("/", 303)
+        response = RedirectResponse(login_destination(data.get("next")), 303)
         response.set_cookie("jr_session", token, httponly=True, secure=secure_cookies, samesite="lax", max_age=604800)
         response.delete_cookie("jr_login_csrf")
         return response
@@ -399,7 +415,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             runs = [dict(r) for r in store.db.execute("SELECT r.*,COALESCE((SELECT SUM(COALESCE(charged_usd,reserved_usd)) FROM usage_ledger l WHERE l.run_id=r.id AND l.user_id=?),0) AS cost FROM app_runs r WHERE user_id=? ORDER BY created_at DESC LIMIT 50", (user["id"], user["id"]))]
             for r in runs:
                 r["progress"] = json.loads(r["progress_json"])
-            deliveries = [dict(r) for r in store.db.execute("SELECT id,status,created_at,message_id FROM deliveries WHERE user_id=? ORDER BY id DESC LIMIT 20", (user["id"],))]
+            deliveries = [dict(r) for r in store.db.execute("SELECT d.id,d.status,d.created_at,d.message_id,r.status AS run_status FROM deliveries d JOIN app_runs r ON r.id=d.run_id WHERE d.user_id=? ORDER BY d.id DESC LIMIT 20", (user["id"],))]
             heartbeat = store.db.execute("SELECT heartbeat FROM worker_state WHERE id=1").fetchone()
             estimate = estimate_work(store, user["id"], store.settings(user["id"]))
             usage = [dict(r) for r in store.db.execute("SELECT provider,status,reserved_usd,charged_usd,input_tokens,output_tokens,created_at FROM usage_ledger WHERE user_id=? ORDER BY id DESC LIMIT 25", (user["id"],))]
@@ -416,6 +432,37 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             store.enqueue(user["id"], str(data.get("mode", "evaluate")), target)
         return RedirectResponse("/runs", 303)
 
+    @app.get("/runs/{run_id}")
+    async def run_detail(request: Request, run_id: str):
+        user = auth(request)
+        with Store(db_path) as store:
+            raw = store.db.execute("SELECT * FROM app_runs WHERE id=? AND user_id=?", (run_id, user["id"])).fetchone()
+            if not raw:
+                raise HTTPException(404, "Run not found")
+            run = dict(raw)
+            run["progress"] = json.loads(run["progress_json"])
+            results = store.run_results(user["id"], run_id)
+            results.sort(key=lambda j: (not j["pending"], j["match"] if j["match"] is not None else -1), reverse=True)
+            deliveries = []
+            for raw in store.db.execute("SELECT id,status,payload_json FROM deliveries WHERE run_id=? AND user_id=? ORDER BY id", (run_id, user["id"])):
+                payload = json.loads(raw["payload_json"])
+                deliveries.append({"id": raw["id"], "status": raw["status"], "sent": payload.get("sent_count", 1 if raw["status"] == "sent" else 0), "total": len(payload.get("messages") or [None])})
+            original_run = None
+            if run["retry_delivery_id"]:
+                row = store.db.execute("SELECT run_id FROM deliveries WHERE id=? AND user_id=?", (run["retry_delivery_id"], user["id"])).fetchone()
+                original_run = row[0] if row else None
+        page_param = request.query_params.get("page", "1")
+        page = max(1, min(int(page_param) if page_param.isdigit() and len(page_param) < 6 else 1, max(1, (len(results)+23)//24)))
+        target = request.query_params.get("job", "")
+        if target.isdigit() and len(target) <= 10:
+            position = next((i for i, j in enumerate(results) if j["id"] == int(target)), None)
+            if position is not None:
+                page = position // 24 + 1
+        historical = json.loads(run["settings_json"])
+        return render(request, "run_detail.html", run=run, results=results[(page-1)*24:page*24], total=len(results), page=page,
+                      pages=max(1, (len(results)+23)//24), deliveries=deliveries, original_run=original_run,
+                      criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
+
     @app.post("/runs/{run_id}/cancel")
     async def cancel_run(request: Request, run_id: str):
         user = auth(request)
@@ -429,13 +476,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         data = await form(request)
         with Store(db_path) as store:
-            allowed = ["failed", "uncertain"] if data.get("accept_duplicate") == "on" else ["failed"]
-            row = store.db.execute("SELECT status FROM deliveries WHERE id=? AND user_id=?", (delivery_id, user["id"])).fetchone()
-            if not row or row[0] not in allowed:
+            allowed = ["failed", "queued", "uncertain"] if data.get("accept_duplicate") == "on" else ["failed", "queued"]
+            row = store.db.execute("SELECT d.status,r.status AS run_status FROM deliveries d JOIN app_runs r ON r.id=d.run_id WHERE d.id=? AND d.user_id=?", (delivery_id, user["id"])).fetchone()
+            if not row or row["status"] not in allowed or row["run_status"] in {"queued", "running", "cancel_requested"}:
                 raise HTTPException(400, "For an uncertain delivery, acknowledge that retrying may send a duplicate.")
-            store.enqueue(user["id"], "notify")
-            with store.db:
-                store.db.execute("UPDATE deliveries SET status='queued',updated_at=? WHERE id=? AND user_id=?", (now(), delivery_id, user["id"]))
+            store.enqueue(user["id"], "notify", retry_delivery_id=delivery_id, accept_duplicate=data.get("accept_duplicate") == "on")
         return RedirectResponse("/runs", 303)
 
     @app.get("/export")

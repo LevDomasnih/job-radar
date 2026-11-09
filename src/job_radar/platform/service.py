@@ -1,6 +1,6 @@
 import json
+import os
 import time
-from urllib.parse import urlparse
 
 import httpx
 
@@ -10,11 +10,28 @@ from job_radar.ingestion.pipeline import ingest
 from job_radar.platform.evaluation import BudgetReached, Evaluator, ProviderError, context, evaluation_key, rule_assessment, screening_key, screening_config
 from job_radar.platform.models import Assessment, Settings, fingerprint, score
 from job_radar.platform.providers import OPENROUTER_MODELS
+from job_radar.platform.telegram import digest_messages, http_url, run_url
 from job_radar.storage.repository import now
 
 
 def safe_url(value):
-    return value if value and urlparse(value).scheme in {"http", "https"} else None
+    return http_url(value)
+
+
+def run_snapshot(job, assessment, ranking, pending=False, overrides=None):
+    values = {f["criterion_id"]: f.get("value") for f in assessment["findings"]}
+    return {"id": job["id"], "signature": job["content_hash"], "title": job["title"], "company": job["company"],
+            "location": job.get("location"), "url": safe_url(job.get("original_url")), "work_mode": values.get("work_mode"),
+            "assessment": assessment, "summary": assessment["summary"], "ranking": ranking, "match": ranking["match"],
+            "review": ranking["status"] == "review", "pending": pending, "overrides": overrides if overrides is not None else job.get("overrides", {})}
+
+
+def record_result(store, user_id, run_id, job, assessment, settings, pending=False):
+    row = store.db.execute("SELECT overrides_json FROM user_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
+    raw = assessment.model_dump()
+    overrides = json.loads(row[0]) if row else {}
+    snapshot = run_snapshot(job, raw, score(raw, settings, overrides), pending, overrides)
+    store.save_run_result(user_id, run_id, job["id"], snapshot)
 
 
 def inbox(store, user_id, settings=None):
@@ -101,10 +118,13 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                 key = evaluation_key(job, settings, sources)
                 cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
                 if cached and json.loads(cached[0]).get("stage") == "complete":
-                    save_evaluation(store, user_id, job, key, Assessment.model_validate_json(cached[0]), settings, run_id)
+                    result = Assessment.model_validate_json(cached[0])
+                    save_evaluation(store, user_id, job, key, result, settings, run_id)
+                    record_result(store, user_id, run_id, job, result, settings)
                     progress["cached"] += 1
                 else:
                     work.append((job, sources, key, cached))
+                    record_result(store, user_id, run_id, job, Assessment.model_validate_json(cached[0]) if cached else rule_assessment(job, settings), settings, pending=True)
             progress["pending"] = len(work)
             store.progress(run_id, progress)
             for job, sources, key, cached in work[:settings.max_jobs]:
@@ -141,13 +161,16 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                             result.findings[index] = guards[finding.criterion_id]
                     result.stage = "complete"
                     save_evaluation(store, user_id, job, key, result, settings, run_id)
+                    record_result(store, user_id, run_id, job, result, settings)
                     progress["evaluated"] += 1
                     progress["pending"] -= 1
                     progress["excluded"] += score(result.model_dump(), settings)["status"] == "excluded"
                 except BudgetReached as exc:
+                    record_result(store, user_id, run_id, job, result, settings, pending=True)
                     status, error = "partial", str(exc)
                     break
                 except ProviderError as exc:
+                    record_result(store, user_id, run_id, job, result, settings, pending=True)
                     progress["failed"] += 1
                     status, error = "partial", str(exc)
                     # Configuration/credit failures affect subsequent jobs; stop rather than multiplying calls.
@@ -157,11 +180,18 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                 status = "partial"
                 error = "Job limit reached; remaining evaluations are pending."
         store.progress(run_id, progress)
-        if run["mode"] == "notify":
-            for delivery in store.db.execute("SELECT * FROM deliveries WHERE user_id=? AND status='queued' ORDER BY id", (user_id,)).fetchall():
-                send_delivery(store, vault, dict(delivery), telegram_client)
-        if settings.telegram_enabled and run["mode"] != "collect" and status != "cancelled":
-            notify(store, vault, user_id, run_id, settings, progress, status, telegram_client)
+        delivery = None
+        if run.get("retry_delivery_id"):
+            row = store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (run["retry_delivery_id"], user_id)).fetchone()
+            if row:
+                send_delivery(store, vault, dict(row), telegram_client, active_run_id=run_id)
+                delivery = dict(store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (row["id"], user_id)).fetchone())
+        elif settings.telegram_enabled and run["mode"] != "collect" and status != "cancelled":
+            delivery = notify(store, vault, user_id, run_id, settings, progress, status, telegram_client)
+        if store.db.execute("SELECT status FROM app_runs WHERE id=? AND user_id=?", (run_id, user_id)).fetchone()[0] == "cancel_requested":
+            status, error = "cancelled", None
+        elif delivery and delivery["status"] != "sent":
+            status, error = "partial", "Telegram delivery did not finish. Review its status before retrying in Runs & delivery."
     except Exception as exc:
         # Error types only: third-party exceptions can contain credentials and request URLs.
         status, error = "failed", f"Run stopped ({type(exc).__name__}). Check settings and service health."
@@ -173,6 +203,9 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
 
 
 def notify(store, vault, user_id, run_id, settings, progress, status, client=None):
+    existing = store.db.execute("SELECT * FROM deliveries WHERE user_id=? AND run_id=? ORDER BY id LIMIT 1", (user_id, run_id)).fetchone()
+    if existing:
+        return dict(existing)  # Never regenerate a partially sent digest or replay it implicitly.
     selected = []
     for job in sorted(inbox(store, user_id, settings), key=lambda j: j["ranking"]["match"] or -1, reverse=True):
         rank = job["ranking"]
@@ -184,59 +217,84 @@ def notify(store, vault, user_id, run_id, settings, progress, status, client=Non
         previous = store.db.execute("SELECT signature,match FROM notified_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
         if previous and previous["signature"] == job["content_hash"] and rank["match"] < (previous["match"] or 0) + 1:
             continue
-        selected.append({"id": job["id"], "signature": job["content_hash"], "match": rank["match"], "title": job["title"][:100], "company": job["company"][:80], "url": job["url"], "review": rank["status"] == "review", "summary": job["assessment"]["summary"][:140]})
+        selected.append(run_snapshot(job, job["assessment"], rank))
         if len(selected) >= settings.notification_limit:
             break
     if not selected and not settings.notify_quiet:
         return
-    lines = [f"Job Radar · run {status}", " · ".join(f"{k}: {v}" for k, v in progress.items() if k in {"new", "evaluated", "pending", "failed"})]
-    included = []
-    for j in selected:
-        link = j["url"] or ""
-        if len(link) > 2000:
-            link = "The original posting link is available in your dashboard."
-        addition = [f"\n{j['match']}/10 · {j['title']} — {j['company']}" + (" · NEEDS REVIEW" if j["review"] else ""), j["summary"], link]
-        if len("\n".join(lines + addition)) > 4000:
-            break
-        lines += addition
-        included.append(j)
-    payload = {"text": "\n".join(lines), "jobs": included, "chat_id": settings.telegram_chat}
-    signature = fingerprint({"run": run_id, "jobs": included})
+    run = store.db.execute("SELECT mode,created_at FROM app_runs WHERE id=? AND user_id=?", (run_id, user_id)).fetchone()
+    if not run:
+        raise ValueError("Run not found")
+    url = run_url(os.getenv("JOB_RADAR_PUBLIC_ORIGIN") or "http://localhost:8805", run_id)
+    messages = digest_messages(selected, url=url, status=status, progress=progress, mode=run["mode"], created_at=run["created_at"])
+    payload = {"messages": messages, "jobs": selected, "chat_id": settings.telegram_chat, "sent_count": 0, "message_ids": []}
+    signature = fingerprint({"run": run_id, "jobs": selected})
     with store.db:
+        for job in selected:
+            store.save_run_result(user_id, run_id, job["id"], job, replace=False)
         store.db.execute("INSERT OR IGNORE INTO deliveries (user_id,run_id,fingerprint,payload_json,created_at,updated_at) VALUES (?,?,?,?,?,?)", (user_id, run_id, signature, json.dumps(payload), now(), now()))
     delivery = store.db.execute("SELECT * FROM deliveries WHERE user_id=? AND fingerprint=?", (user_id, signature)).fetchone()
     if delivery["status"] == "queued":
-        send_delivery(store, vault, dict(delivery), client)
+        send_delivery(store, vault, dict(delivery), client, active_run_id=run_id)
+    return dict(store.db.execute("SELECT * FROM deliveries WHERE user_id=? AND id=?", (user_id, delivery["id"])).fetchone())
 
 
-def send_delivery(store, vault, delivery, client=None):
+def send_delivery(store, vault, delivery, client=None, active_run_id=None):
     user_id = delivery["user_id"]
-    token = store.secret(user_id, "telegram", vault)
-    payload = json.loads(delivery["payload_json"])
+    with store.db:
+        claim = store.db.execute("UPDATE deliveries SET status='sending',updated_at=? WHERE id=? AND user_id=? AND status='queued'", (now(), delivery["id"], user_id))
+        if not claim.rowcount:
+            return
+        delivery = dict(store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (delivery["id"], user_id)).fetchone())
+    try:
+        token = store.secret(user_id, "telegram", vault)
+        payload = json.loads(delivery["payload_json"])
+        if not isinstance(payload, dict) or "chat_id" not in payload:
+            raise ValueError
+    except (ValueError, TypeError):
+        with store.db:
+            store.db.execute("UPDATE deliveries SET status='failed',updated_at=? WHERE id=? AND user_id=?", (now(), delivery["id"], user_id))
+        return
     if not token or not payload["chat_id"]:
         with store.db:
             store.db.execute("UPDATE deliveries SET status='failed',updated_at=? WHERE id=?", (now(), delivery["id"]))
         return
-    with store.db:
-        claim = store.db.execute("UPDATE deliveries SET status='sending',updated_at=? WHERE id=? AND status='queued'", (now(), delivery["id"]))
-    if not claim.rowcount:
-        return
     owned = client is None
     client = client or httpx.Client(timeout=20, follow_redirects=False, trust_env=False)
+    state, message_id = "sent", delivery.get("message_id")
     try:
-        response = client.post(f"https://api.telegram.org/bot{token}/sendMessage", json={"chat_id": payload["chat_id"], "text": payload["text"], "link_preview_options": {"is_disabled": True}})
-        data = response.json()
-        if response.status_code != 200 or not data.get("ok"):
-            state, message_id = "failed", None
-        else:
-            state, message_id = "sent", str(data["result"]["message_id"])
+        messages = payload.get("messages") or [{"text": payload["text"], "jobs": payload["jobs"]}]
+        for index in range(payload.get("sent_count", 0), len(messages)):
+            if active_run_id:
+                active = store.db.execute("SELECT r.status,u.active FROM app_runs r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=?", (active_run_id, user_id)).fetchone()
+                if not active or not active["active"] or active["status"] in {"cancel_requested", "cancelled", "interrupted"}:
+                    state = "queued"
+                    break
+            message = messages[index]
+            body = {"chat_id": payload["chat_id"], "text": message["text"], "link_preview_options": {"is_disabled": True}}
+            body.update({k: message[k] for k in ("parse_mode", "reply_markup") if k in message})
+            response = client.post(f"https://api.telegram.org/bot{token}/sendMessage", json=body)
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError
+            if response.status_code != 200 or not data.get("ok"):
+                state = "uncertain" if response.status_code >= 500 or data.get("error_code", 0) >= 500 else "failed"
+                break
+            received = data["result"]["message_id"]
+            if type(received) is not int or received <= 0:
+                raise ValueError
+            message_id = str(received)
+            payload["sent_count"] = index + 1
+            payload.setdefault("message_ids", []).append(message_id)
+            with store.db:
+                store.db.execute("UPDATE deliveries SET payload_json=?,message_id=?,updated_at=? WHERE id=? AND user_id=?", (json.dumps(payload), message_id, now(), delivery["id"], user_id))
+                store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (time.time(),))
+                for job in message["jobs"]:
+                    store.db.execute("INSERT INTO notified_jobs VALUES (?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET signature=excluded.signature,match=excluded.match,updated_at=excluded.updated_at", (user_id, job["id"], job["signature"], job["match"], now()))
     except (httpx.HTTPError, ValueError, KeyError, TypeError):
-        state, message_id = "uncertain", None
+        state = "uncertain"
     finally:
         if owned:
             client.close()
     with store.db:
         store.db.execute("UPDATE deliveries SET status=?,message_id=?,updated_at=? WHERE id=? AND user_id=?", (state, message_id, now(), delivery["id"], user_id))
-        if state == "sent":
-            for job in payload["jobs"]:
-                store.db.execute("INSERT INTO notified_jobs VALUES (?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET signature=excluded.signature,match=excluded.match,updated_at=excluded.updated_at", (user_id, job["id"], job["signature"], job["match"], now()))

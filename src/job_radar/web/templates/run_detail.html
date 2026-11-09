@@ -1,0 +1,28 @@
+{% extends "base.html" %}{% from "_components.html" import status_class, score_class, icon %}
+{% block title %}Run results · Job Radar{% endblock %}
+{% block breadcrumb %}Run results{% endblock %}
+{% block content %}
+<div class="page-heading"><div><div class="eyebrow">/runs/{{ run.id[:8] }}</div><h1>Run results<span class="heading-dot">.</span></h1><p class="muted">{{ run.mode|capitalize }} · {{ run.created_at[:16]|replace('T',' ') }} UTC · {{ total }} vacancies</p></div><a class="button" href="/runs">All runs {{ icon('arrow') }}</a></div>
+<div class="panel" {{ 'data-refresh=true' if run.status in ['queued','running','cancel_requested'] else '' }}>
+  <div class="section-bar"><span class="tag {{ status_class(run.status) }}">{{ run.status|capitalize }}</span><span class="small muted">{% for k,v in run.progress.items() if v %}{{ k }}: {{ v }}{{ ' · ' if not loop.last else '' }}{% endfor %}</span></div>
+  {% if run.error %}<p class="run-error">{{ run.error }}</p>{% endif %}
+  <p class="small muted">Assessments captured for this run, including reused results and digest selections. Later evaluations and preference changes do not change these snapshots.</p>
+  {% if original_run %}<a class="button" href="/runs/{{ original_run }}">Open original digest results {{ icon('arrow') }}</a>{% endif %}
+  {% for d in deliveries %}<p class="small">Telegram: <span class="tag {{ status_class(d.status) }}">{{ d.status }}</span> {{ d.sent }} of {{ d.total }} messages accepted</p>{% endfor %}
+</div>
+<div class="run-results">
+{% for job in results %}
+<article class="panel run-result" id="job-{{ job.id }}">
+  <div class="section-bar"><span class="tag {{ 'tag-yellow' if job.pending else status_class(job.ranking.status) }}">{{ 'Pending' if job.pending else 'Provisional match' if job.ranking.status == 'match' and job.ranking.provisional else job.ranking.status|capitalize }}</span><span class="match-number {{ score_class(job.match) }}">{{ job.match if job.match is not none else '—' }}<span>/ 10 match</span></span></div>
+  <h2>{{ job.title }}</h2><p class="small muted">{{ job.company }}{% if job.location %} · {{ job.location }}{% endif %}{% if job.work_mode %} · {{ job.work_mode|capitalize }}{% endif %}</p>
+  <p class="run-summary">{{ job.summary or 'No summary available yet.' }}</p>
+  <p class="small muted">{{ (job.ranking.coverage*100)|round|int }}% evidence coverage{% if job.ranking.unmet or job.ranking.unknown %} · Check: {{ (job.ranking.unmet + job.ranking.unknown)|join(', ') }}{% endif %}</p>
+  {% if job.assessment.concerns %}<h3>Concerns</h3><ul>{% for item in job.assessment.concerns %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+  {% if job.assessment.questions %}<h3>Questions to clarify</h3><ul>{% for item in job.assessment.questions %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
+  <details class="spacing-top"><summary>Ratings and evidence</summary><div class="table-scroll"><table><thead><tr><th>Criterion</th><th>Value</th><th>Explanation</th></tr></thead><tbody>{% for f in job.assessment.findings %}<tr><td>{{ criteria[f.criterion_id].name if f.criterion_id in criteria else f.criterion_id }}</td><td>{% set value = job.overrides.get(f.criterion_id, f.value) %}{{ value if value is not none else 'Unknown' }}{% if f.criterion_id in job.overrides %} (manual){% endif %}</td><td>{{ f.reason }}{% if f.evidence %}<details><summary>Source passages</summary>{% for source in f.evidence %}<p class="run-summary">{{ source }}</p>{% endfor %}</details>{% endif %}</td></tr>{% endfor %}</tbody></table></div></details>
+  <div class="run-buttons spacing-top"><a class="button" href="/jobs/{{ job.id }}">Current vacancy {{ icon('arrow') }}</a>{% if job.url %}<a class="button" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">Original posting {{ icon('arrow') }}</a>{% endif %}</div>
+</article>
+{% else %}<div class="panel empty-state"><h2>No saved assessments for this run.</h2><p class="muted">Collection-only runs and older runs may not have result snapshots. Open your inbox to see current assessments.</p><a class="button" href="/">Opportunity inbox {{ icon('arrow') }}</a></div>{% endfor %}
+</div>
+<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page > 1 %}<a class="button" href="?page={{ page-1 }}">← Previous</a>{% endif %}{% if page < pages %}<a class="button" href="?page={{ page+1 }}">Next →</a>{% endif %}</div>
+{% endblock %}

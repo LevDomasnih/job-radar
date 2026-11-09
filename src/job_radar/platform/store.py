@@ -60,17 +60,36 @@ class Store(Repository):
         with self.db:
             self.db.execute("INSERT INTO user_secrets VALUES (?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at", (user_id, kind, encrypted, now()))
 
-    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None):
+    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False):
         if mode not in {"evaluate", "collect", "pipeline", "notify"}:
             raise ValueError("Unknown run mode")
         run_id = str(uuid.uuid4())
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            if retry_delivery_id is not None:
+                delivery = self.db.execute("SELECT d.status,r.status AS run_status FROM deliveries d JOIN app_runs r ON r.id=d.run_id WHERE d.id=? AND d.user_id=?", (retry_delivery_id, user_id)).fetchone()
+                allowed = {"failed", "queued", "uncertain"} if accept_duplicate else {"failed", "queued"}
+                if mode != "notify" or not delivery or delivery["status"] not in allowed or delivery["run_status"] in {"queued", "running", "cancel_requested"}:
+                    raise ValueError("Invalid delivery retry")
             active = self.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('queued','running')", (user_id,)).fetchone()
             if active:
                 raise ValueError("An active run is already queued for your account")
-            self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at) VALUES (?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now()))
+            if retry_delivery_id is not None:
+                self.db.execute("UPDATE deliveries SET status='queued',updated_at=? WHERE id=? AND user_id=?", (now(), retry_delivery_id, user_id))
+            self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at,retry_delivery_id) VALUES (?,?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now(), retry_delivery_id))
         return run_id
+
+    def save_run_result(self, user_id, run_id, job_id, snapshot, replace=True):
+        with self.db:
+            if not self.db.execute("SELECT 1 FROM app_runs WHERE id=? AND user_id=?", (run_id, user_id)).fetchone():
+                raise ValueError("Run not found")
+            conflict = "DO UPDATE SET snapshot_json=excluded.snapshot_json" if replace else "DO NOTHING"
+            self.db.execute("INSERT INTO run_results VALUES (?,?,?) ON CONFLICT(run_id,job_id) " + conflict,
+                            (run_id, job_id, json.dumps(snapshot)))
+
+    def run_results(self, user_id, run_id):
+        return [json.loads(r[0]) for r in self.db.execute("""SELECT x.snapshot_json FROM run_results x JOIN app_runs r ON r.id=x.run_id
+            WHERE r.user_id=? AND x.run_id=? ORDER BY x.job_id""", (user_id, run_id))]
 
     def claim(self):
         with self.db:

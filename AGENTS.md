@@ -19,6 +19,7 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/platform/providers.py` | Reviewed OpenRouter model allowlist, price ceilings and strict schema normalization. |
 | `src/job_radar/platform/development.py` | Explicit, transactional .env test-account bootstrap; owned identity and development guards. |
 | `src/job_radar/platform/service.py` | Personal inbox, cached evaluation pipeline and durable Telegram delivery. |
+| `src/job_radar/platform/telegram.py` | Pure escaped Telegram HTML, bounded message pages, safe links and complete summaries. |
 | `src/job_radar/platform/worker.py` | Exclusive single-worker lock, heartbeat, run processing and interruption handling. |
 | `src/job_radar/web/` | FastAPI routes, authenticated server-rendered Jinja templates and local static assets. |
 | `src/job_radar/web/static/theme.css`, `app.css`, `fonts/`, `icons.svg` | Monochrome tokens, responsive components, bundled OFL console typography and local SVG icons. |
@@ -66,7 +67,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 | `user_jobs`, `company_evidence` | Private shortlist states, notes, labels, overrides and sourced employer context. |
 | `evaluations` | Account/job semantic cache, assessment result, configuration snapshot and originating run. |
 | `app_runs`, `usage_ledger`, `worker_state` | Durable work, progress, atomic cost reservations/usage and worker heartbeat. |
-| `deliveries`, `notified_jobs` | Durable Telegram intents/results and per-account notification deduplication. |
+| `deliveries`, `notified_jobs` | Durable Telegram intents, accepted-page checkpoints and per-account notification deduplication. |
+| `run_results` | Owner-scoped run snapshots, including cached/pending assessments and digest-only selections. |
 
 ## Account and side-effect invariants
 
@@ -80,6 +82,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 - Cache by semantic inputs and evaluator/model/rule versions, not weights. Preserve separate user corrections and retain assessment/configuration history. Weight changes must not make paid calls.
 - Reserve estimated cost atomically before paid requests; account for thinking output and retain reservations on ambiguous failures. Budgets are application estimates, not provider billing guarantees. Do not automatically replay paid calls or uncertain Telegram sends.
 - Keep automatic exclusion off until evaluated on reviewed cases. Unknown, malformed, timed-out and budget-deferred work stays pending/reviewable. Provider confidence and evidence provenance are not verified accuracy.
+- Keep run snapshots independent of evaluation origin IDs and current weights. Scope reads/writes through the run owner. Preserve only validated local run destinations through login. Worker links use its deployment origin; development IDs must never link to production.
+- Render escaped Telegram HTML and complete summaries across bounded pages. Checkpoint accepted pages; mark jobs notified only at their final page. Retry the original delivery explicitly without generating another digest. Preserve old plain-text payloads; never replay uncertain sends without acknowledgement. See [Telegram digests](docs/telegram-digests.md).
 - Own one durable worker per database. On restart, interrupt active runs rather than replaying them. Keep delivery intent/status durable; acknowledge possible duplicates before uncertain retries.
 
 ## Invariants to preserve

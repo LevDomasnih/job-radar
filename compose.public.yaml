@@ -11,6 +11,9 @@ services:
       default: {}
       proxy:
         aliases: [job-radar]
+  worker:
+    environment:
+      JOB_RADAR_PUBLIC_ORIGIN: https://jobs.valeriizhyla.com
 networks:
   proxy:
     external: true

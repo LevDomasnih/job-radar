@@ -1,0 +1,18 @@
+{
+  "example_messages": [
+    {
+      "text": "<b>JOB RADAR</b> · 1 match · 1 for review\nRun complete · 09 Nov 2026 · 07:15 UTC\n5 evaluated · 2 cached\n\n<b>🟢 8.2/10 · Provisional match</b>\n<b>Staff Backend Engineer · Distributed Systems</b>\nNorthstar · Remote\n\nOwn the architecture and reliability of a distributed data platform, with hands-on Python and Java work and influence across several engineering teams. The scope fits your backend and platform experience while adding opportunities to mentor engineers and shape technical direction.\n\nThe posting supports remote employment from Germany. Confirm on-call expectations and the compensation package; employer reputation has not been independently established.\n\n<i>Technical fit 8.5/10 · Career growth 8/10</i>\n<i>65% evidence coverage</i>\n\n<a href=\"https://jobs.example.test/runs/12345678-1234-1234-1234-123456789abc?job=1#job-1\">View assessment</a> · <a href=\"https://example.com/careers\">Original posting ↗</a>\n\n<b>🟡 7.1/10 · Needs review</b>\n<b>Senior Platform Engineer</b>\nAtlas · Remote\n\nBuild deployment tooling and improve the developer experience for product teams using Kubernetes, PostgreSQL and event-driven services. The role offers meaningful infrastructure ownership and room to grow into broader platform design.\n\nThe posting says Europe remote but does not explicitly confirm hiring from Germany. Clarify employment eligibility before treating it as a match.\n\n<i>Technical fit 8.5/10 · Career growth 8/10</i>\n<i>65% evidence coverage</i>\n<i>Check: Hiring eligibility</i>\n\n<a href=\"https://jobs.example.test/runs/12345678-1234-1234-1234-123456789abc?job=2#job-2\">View assessment</a> · <a href=\"https://example.com/careers\">Original posting ↗</a>",
+      "parse_mode": "HTML",
+      "reply_markup": {
+        "inline_keyboard": [
+          [
+            {
+              "text": "Open run results →",
+              "url": "https://jobs.example.test/runs/12345678-1234-1234-1234-123456789abc"
+            }
+          ]
+        ]
+      }
+    }
+  ]
+}

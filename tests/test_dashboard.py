@@ -336,7 +336,11 @@ def test_telegram_deduplication_and_delivery_uncertainty(platform):
         assert len(calls) == 1
         assert store.db.execute("SELECT COUNT(*) FROM notified_jobs").fetchone()[0] == 1
         with store.db:
-            store.db.execute("UPDATE deliveries SET status='queued'")
+            # A pending first attempt, rather than replaying an accepted page.
+            payload = json.loads(store.db.execute("SELECT payload_json FROM deliveries").fetchone()[0])
+            payload["sent_count"] = 0
+            payload["message_ids"] = []
+            store.db.execute("UPDATE deliveries SET status='queued',payload_json=?", (json.dumps(payload),))
         delivery = dict(store.db.execute("SELECT * FROM deliveries").fetchone())
         def timeout(request):
             raise httpx.ReadTimeout("ambiguous", request=request)
@@ -442,7 +446,7 @@ def test_dry_estimate_makes_no_network_calls(platform):
         assert store.db.execute("SELECT COUNT(*) FROM usage_ledger").fetchone()[0] == 0
 
 
-def test_long_telegram_digest_does_not_mark_omitted_jobs_notified(platform):
+def test_link_labels_keep_long_urls_from_crowding_out_digest_jobs(platform):
     db, key, alice, _ = platform
     vault = Vault(key)
     with Store(db) as store:
@@ -461,12 +465,14 @@ def test_long_telegram_digest_does_not_mark_omitted_jobs_notified(platform):
             save_evaluation(store, alice, job, evaluation_key(job, settings, []), result)
         run_id = store.enqueue(alice, "notify")
         def sent(request):
-            assert len(json.loads(request.content)["text"]) <= 4000
+            from html import unescape
+            text = unescape(re.sub(r"<[^>]*>", "", json.loads(request.content)["text"]))
+            assert len(text.encode("utf-16-le")) // 2 <= 4096
             return httpx.Response(200, json={"ok": True, "result": {"message_id": 7}})
         with httpx.Client(transport=httpx.MockTransport(sent)) as client:
             notify(store, vault, alice, run_id, settings, {}, "complete", client)
         count = store.db.execute("SELECT COUNT(*) FROM notified_jobs").fetchone()[0]
-        assert 0 < count < 3
+        assert count == 3
 
 
 def test_cli_dry_run_uses_profile_country(tmp_path, capsys):

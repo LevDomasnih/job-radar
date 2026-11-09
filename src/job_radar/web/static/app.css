@@ -124,6 +124,10 @@ p { margin: 8px 0 16px; }
 .panel { min-width: 0; padding: 26px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .two-column { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .spacing-top { margin-top: 20px; }
+.run-results { display: grid; gap: 20px; margin-top: 20px; }
+.run-result { scroll-margin-top: 24px; }
+.run-result h2, .run-summary { overflow-wrap: anywhere; }
+.run-summary { white-space: pre-wrap; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 15px; }
 .form-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 label { display: block; color: var(--secondary); font-size: 12px; margin: 17px 0; }

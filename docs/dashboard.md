@@ -89,3 +89,5 @@ Administrators create one-use, email-bound invitations under Account. Invitation
 ## Public access later
 
 To put this service behind an authenticated public HTTPS deployment, configure a chosen hostname and a TLS reverse proxy, preserve its Host header, and set `JOB_RADAR_PUBLIC_ORIGIN=https://chosen-hostname`, `JOB_RADAR_ALLOWED_HOSTS=chosen-hostname` and `JOB_RADAR_SECURE_COOKIES=true`. Keep application ports bound to loopback. Use the configured origin for browser-form checks and invitation links. The current VM deployment remains private; Tailscale, SSH and firewall configuration is unchanged.
+
+Telegram digests use formatted, complete summaries and link to authenticated [run results](telegram-digests.md). The same run snapshots are available from Results in run history; changing weights or later evaluations does not change them. Large digests can span messages; delivery retries resume after the last accepted page.

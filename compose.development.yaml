@@ -38,7 +38,7 @@ services:
       - ${JOB_RADAR_DEV_DATA:?Use scripts/develop.sh}:/app/data
     environment:
       JOB_RADAR_ALLOWED_HOSTS: localhost,127.0.0.1
-      JOB_RADAR_PUBLIC_ORIGIN: ""
+      JOB_RADAR_PUBLIC_ORIGIN: http://127.0.0.1:${JOB_RADAR_DEV_PORT:-8806}
       JOB_RADAR_SECURE_COOKIES: "false"
       JOB_RADAR_TRUSTED_PROXIES: ""
 secrets:
