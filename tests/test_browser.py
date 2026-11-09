@@ -71,6 +71,8 @@ def test_dashboard_browser_flow(platform):
             page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_role("button", name="Save securely").click()
             page.get_by_label("Text model", exact=True).select_option("deepseek/deepseek-v4-flash-0731")
             page.locator('select[name="screening"]').select_option("llm")
+            page.get_by_label("Enable /run, /links, /history and /help", exact=True).check()
+            page.get_by_label("Private controller ID (optional)", exact=True).fill("123456")
             page.get_by_role("button", name="Save connections & limits").click()
             assert page.get_by_label("AI provider", exact=True).count() == 0
             assert page.get_by_role("heading", name="Gemini", exact=True).count() == 0
@@ -79,6 +81,8 @@ def test_dashboard_browser_flow(platform):
             expect(glm_option).to_have_attribute("disabled", "")
             assert page.get_by_label("Text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
             assert page.locator('select[name="screening"]').input_value() == "llm"
+            assert page.get_by_label("Enable /run, /links, /history and /help", exact=True).is_checked()
+            assert page.get_by_label("Private controller ID (optional)", exact=True).input_value() == "123456"
             assert "browser-openrouter-fake-key" not in page.content()
             page.get_by_role("link", name="Opportunity inbox", exact=True).click()
             page.get_by_role("link", name="Senior Backend Engineer", exact=True).click()

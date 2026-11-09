@@ -73,6 +73,8 @@ class Settings(BaseModel):
     auto_reject: bool = False
     telegram_enabled: bool = False
     telegram_chat: str = Field(default="", pattern=r"^-?\d{0,20}$")
+    telegram_commands_enabled: bool = False
+    telegram_command_user: str = Field(default="", pattern=r"^(?:[1-9]\d{0,19})?$")
     notification_min: float = Field(default=7, ge=0, le=10)
     notification_limit: int = Field(default=5, ge=1, le=10)
     notify_review: bool = False

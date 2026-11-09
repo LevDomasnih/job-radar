@@ -4,7 +4,7 @@
 - Updated: 2026-11-09
 - Scope: Original functionality proposal and delivery order. Implemented architecture is recorded in decisions 0005–0007.
 
-Implementation update: the user requested multiple accounts and dashboard configuration of product interests, rating weights and credentials. Those capabilities, criteria editing, private feedback, AI adapters, budgeted durable runs, company evidence notes, assessment history and Telegram run digests are implemented. An authorized five-vacancy AI pilot is complete; Telegram delivery exposed a bot-self destination and awaits the user’s private chat ID. See the [pilot findings](../reports/ai-pilot-2026-11-09.md). Automatic company research, bot actions/commands and scheduled runs remain later extensions. See [Dashboard](dashboard.md) for current behavior.
+Implementation update: the user requested multiple accounts and dashboard configuration of product interests, rating weights and credentials. Those capabilities, criteria editing, private feedback, AI adapters, budgeted durable runs, company evidence notes, assessment history and Telegram run digests are implemented. An authorized five-vacancy AI pilot is complete; Telegram delivery was configured with the user’s private chat ID and formatted digests were verified. Private /run, /links, /history and /help commands are implemented as an opt-in web listener. See the [pilot findings](../reports/ai-pilot-2026-11-09.md). Automatic company research, shortlist bot actions and scheduled runs remain later extensions. See [Dashboard](dashboard.md) for current behavior.
 
 ## Outcome
 
@@ -97,7 +97,7 @@ The first bot capability is a digest after a manual pipeline run, with counts fo
 
 Allow configurable minimum match, maximum items per digest and whether to include a separate review section. An unchanged rerun should not resend the same jobs. A quiet run can send a compact completion message if enabled. Report a partial or failed run honestly and retry delivery without rerunning paid evaluation. Expose uncertain delivery outcomes rather than promising exactly-once messaging.
 
-Later add Save, Dismiss, Snooze and More details actions, plus an optional command to start a run. Restrict bot commands and delivery to the configured owner/chat. Actions update the same personal shortlist seen in the dashboard. Application submission remains a future discussion.
+Private /run, /links, /history and /help commands are available; see [setup](telegram-commands.md). Later add Save, Dismiss, Snooze and More details actions. Restrict bot commands and delivery to the configured owner/chat. Actions update the same personal shortlist seen in the dashboard. Application submission remains a future discussion.
 
 ## Dashboard
 

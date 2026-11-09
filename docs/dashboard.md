@@ -74,11 +74,11 @@ Use the inbox's **Run job radar** button, or individual controls in **Runs & del
 
 One queued/running run per user is allowed. A single worker serializes runs across accounts. Runs snapshot preferences; later changes make the result stale when appropriate. A reduced spending limit is respected even by an already queued run. Cancelling stops between evaluation jobs; an in-flight upstream request may complete. Collection completes its current bounded batch before evaluation cancellation takes effect.
 
-There is no automatic scheduler, bot-command polling, automatic application submission or CV tailoring in this version. They remain later extensions. The manual run controls, dashboard and run-triggered bot digests are implemented.
+Manual run controls, dashboard, run-triggered digests and optional private bot commands are implemented. Automatic scheduling, application submission and CV tailoring remain later extensions.
 
 ## Telegram and accounts
 
-Create a bot through BotFather, start a conversation with it, then save its token and your chat ID under Connections. Enable digests and choose the match threshold, maximum items, review inclusion and quiet-run behavior. Each account owns its destination and token. Bot tokens/chat IDs must belong to the destination the user intends; this version sends digests and does not process incoming bot commands.
+Create a bot through BotFather, start a conversation with it, then save its token and your chat ID under Connections. Enable digests and choose the match threshold, maximum items, review inclusion and quiet-run behavior. Each account owns its destination and token. Bot tokens/chat IDs must belong to the destination the user intends. Enable [private commands](telegram-commands.md) to use /run, /links, /history and /help. A positive personal chat ID also authorizes commands; group digests need a separate positive private controller ID. Enable polling in one deployment per bot.
 
 Unchanged already-announced jobs are suppressed. Changed vacancy content or a match increase of at least one point can trigger a new alert. Dismissed and currently snoozed jobs are skipped. Pending/stale assessments are skipped. Unknown eligibility is included only when review notifications are enabled and is visibly marked.
 

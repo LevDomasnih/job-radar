@@ -1,0 +1,308 @@
+"""Private Telegram commands with durable offsets, deduplication and reply intents.
+
+One listener belongs to the web entrypoint under an exclusive database lock. It uses a separate SQLite connection
+in its own thread; the async loop polls each distinct bot once, including shared
+account bots. Credentials never leave the encrypted secret store or API headers/URL.
+"""
+import asyncio
+import fcntl
+from contextlib import contextmanager
+from datetime import UTC, datetime
+from html import escape
+import json
+import os
+from pathlib import Path
+import re
+import threading
+import time
+import uuid
+
+import httpx
+
+from job_radar.platform.security import Vault, digest
+from job_radar.platform.store import Store
+from job_radar.platform.telegram import run_url
+from job_radar.storage.repository import now
+
+COMMANDS = [
+    {"command": "run", "description": "Run collection, AI evaluation and a digest"},
+    {"command": "links", "description": "Open your dashboard and settings"},
+    {"command": "history", "description": "Show your last five runs"},
+    {"command": "help", "description": "Show commands and usage"},
+]
+MAX_AGE = 300
+RUN_COOLDOWN = 60
+
+
+def controller(settings):
+    value = settings.telegram_command_user or settings.telegram_chat
+    return value if re.fullmatch(r"[1-9]\d{0,19}", value) else None
+
+
+def enabled_accounts(store, vault):
+    accounts = []
+    rows = store.db.execute("""SELECT u.id FROM users u JOIN user_secrets s ON s.user_id=u.id AND s.kind='telegram'
+        WHERE u.active=1 ORDER BY u.id""").fetchall()
+    for row in rows:
+        settings = store.settings(row[0])
+        if not settings.telegram_commands_enabled:
+            continue
+        target = controller(settings)
+        if not target:
+            continue  # Group delivery needs an explicit private controller ID.
+        try:
+            token = store.secret(row[0], "telegram", vault)
+        except ValueError:
+            continue
+        if token:
+            accounts.append({"user_id": row[0], "bot_key": digest(token), "controller_id": target, "token": token})
+    return accounts
+
+
+def synchronize(store, accounts, clock):
+    """A new/changed binding starts accepting commands now, never from its backlog."""
+    with store.db:
+        active_ids = {a["user_id"] for a in accounts}
+        for row in store.db.execute("SELECT user_id FROM telegram_command_accounts").fetchall():
+            if row[0] not in active_ids:
+                store.db.execute("DELETE FROM telegram_command_accounts WHERE user_id=?", (row[0],))
+        for account in accounts:
+            store.db.execute("INSERT OR IGNORE INTO telegram_bot_state (bot_key) VALUES (?)", (account["bot_key"],))
+            prior = store.db.execute("SELECT * FROM telegram_command_accounts WHERE user_id=?", (account["user_id"],)).fetchone()
+            if not prior or (prior["bot_key"], prior["controller_id"]) != (account["bot_key"], account["controller_id"]):
+                store.db.execute("INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL",
+                                 (account["user_id"], account["bot_key"], account["controller_id"], clock))
+        store.db.execute("UPDATE telegram_command_accounts SET error=NULL")
+        store.db.execute("""UPDATE telegram_command_accounts SET error='ambiguous_account' WHERE (bot_key,controller_id) IN
+            (SELECT bot_key,controller_id FROM telegram_command_accounts GROUP BY bot_key,controller_id HAVING count(*)>1)""")
+
+
+def authorize(store, vault, bot_key, sender):
+    # Re-read account activation, credentials and routing at the point of use.
+    matches = [a for a in enabled_accounts(store, vault) if a["bot_key"] == bot_key and a["controller_id"] == str(sender)]
+    if len(matches) != 1:
+        return None
+    binding = store.db.execute("SELECT * FROM telegram_command_accounts WHERE user_id=? AND bot_key=? AND controller_id=? AND error IS NULL", (matches[0]["user_id"], bot_key, str(sender))).fetchone()
+    return dict(binding) if binding else None
+
+
+def button(text, url):
+    return {"text": text, "url": url}
+
+
+def command_reply(store, user_id, command, origin, clock, sender):
+    root = run_url(origin, "placeholder").rsplit("/runs/", 1)[0]
+    links = [[button("Dashboard →", root + "/"), button("Run history →", root + "/runs")],
+             [button("Preferences →", root + "/preferences"), button("Connections →", root + "/connections")]]
+    run_id = None
+    if command == "run":
+        active = store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1", (user_id,)).fetchone()
+        recent = store.db.execute("SELECT 1 FROM telegram_command_updates WHERE user_id=? AND command='run' AND run_id IS NOT NULL AND received_at>? LIMIT 1", (user_id, clock-RUN_COOLDOWN)).fetchone()
+        if active:
+            return "<b>A run is already active.</b> You can follow its progress below.", [[button("View active run →", run_url(origin, active[0]))]], None
+        if recent:
+            return "Please wait one minute between /run requests. Use /history to check your latest results.", links[:1], None
+        settings = store.settings(user_id).model_copy(update={"telegram_enabled": True, "notify_quiet": True, "telegram_chat": str(sender)})
+        run_id = str(uuid.uuid4())
+        store.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,created_at) VALUES (?,?,?,?,?)", (run_id, user_id, "pipeline", settings.model_dump_json(), now()))
+        text = f"<b>Pipeline queued.</b>\nUp to {settings.max_jobs} new or changed vacancies · ${settings.run_budget:.2f} run limit.\n\nYou will receive a completion digest here, including when there are no new matches."
+        return text, [[button("View run →", run_url(origin, run_id))]], run_id
+    if command == "links":
+        return "<b>Your Job Radar workspace</b>\nSign in with your Job Radar account to open your dashboard, runs and settings.", links, None
+    if command == "history":
+        rows = store.db.execute("""SELECT r.id,r.mode,r.status,r.created_at,r.progress_json,
+            COALESCE((SELECT SUM(COALESCE(charged_usd,reserved_usd)) FROM usage_ledger l WHERE l.run_id=r.id AND l.user_id=r.user_id),0) AS cost
+            FROM app_runs r WHERE r.user_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 5""", (user_id,)).fetchall()
+        lines = ["<b>Your last five runs</b>"]
+        for row in rows:
+            stamp = datetime.fromisoformat(row["created_at"]).astimezone(UTC).strftime("%d %b · %H:%M UTC")
+            progress = json.loads(row["progress_json"])
+            counts = " · ".join(f"{progress.get(k,0)} {k}" for k in ("collected", "evaluated", "cached", "pending", "failed") if progress.get(k))
+            lines.append(f'<a href="{escape(run_url(origin,row["id"]),quote=True)}">{escape(stamp)} · {escape(row["mode"])}</a>\n<b>{escape(row["status"].capitalize())}</b> · ${row["cost"]:.4f} spent/reserved' + ("\n" + escape(counts) if counts else ""))
+        if not rows:
+            lines.append("No runs yet. Send /run to start your first pipeline.")
+        return "\n\n".join(lines), links[:1], None
+    return ("<b>Job Radar commands</b>\n\n/run — collect vacancies, evaluate within your limits and send a digest\n/links — open your dashboard and settings\n/history — show your last five runs\n/help — show this message\n\nCommands work in this authorized private conversation. Your profile, criteria and spending limits come from the dashboard.", links[:1], None)
+
+
+def accept_update(store, vault, bot_key, update, origin, clock):
+    """The dedup record, run and reply intent commit with the cursor advancement."""
+    update_id = update.get("update_id")
+    if type(update_id) is not int or update_id < 0:
+        return
+    with store.db:
+        store.db.execute("BEGIN IMMEDIATE")
+        state = store.db.execute("SELECT username,next_update FROM telegram_bot_state WHERE bot_key=?", (bot_key,)).fetchone()
+        if not state or update_id < state["next_update"]:
+            return
+        store.db.execute("UPDATE telegram_bot_state SET next_update=max(next_update,?) WHERE bot_key=?", (update_id+1, bot_key))
+        message = update.get("message")
+        if not isinstance(message, dict) or any(k in message for k in ("forward_origin", "forward_date", "via_bot")):
+            return
+        chat, sender = message.get("chat"), message.get("from")
+        if not isinstance(chat, dict) or not isinstance(sender, dict):
+            return
+        sent_at = message.get("date")
+        if (chat.get("type") != "private" or type(sender.get("id")) is not int or sender.get("id") != chat.get("id")
+                or sender.get("is_bot") is not False or type(sent_at) is not int or not 0 <= clock-sent_at <= MAX_AGE):
+            return
+        text = message.get("text", "")
+        if not isinstance(text, str) or len(text) > 100:
+            return
+        match = re.fullmatch(r"/([a-zA-Z_]{1,32})(?:@([a-zA-Z0-9_]{1,32}))?\s*", text)
+        entities = message.get("entities", [])
+        if not isinstance(entities, list):
+            return
+        if not match or not any(e.get("type") == "bot_command" and e.get("offset") == 0 and e.get("length") == len(text.strip()) for e in entities if isinstance(e, dict)):
+            return
+        if match[2] and match[2].casefold() != (state["username"] or "").casefold():
+            return
+        owner = authorize(store, vault, bot_key, sender["id"])
+        if not owner or sent_at < int(owner["activated_at"]):
+            return
+        if store.db.execute("SELECT 1 FROM telegram_command_updates WHERE bot_key=? AND update_id=?", (bot_key, update_id)).fetchone():
+            return
+        command = match[1].lower()
+        body, keyboard, run_id = command_reply(store, owner["user_id"], command, origin, clock, sender["id"])
+        payload = {"chat_id": str(sender["id"]), "text": body, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}, "reply_markup": {"inline_keyboard": keyboard}}
+        store.db.execute("INSERT INTO telegram_command_updates (bot_key,update_id,user_id,command,received_at,run_id,reply_json) VALUES (?,?,?,?,?,?,?)", (bot_key, update_id, owner["user_id"], command, clock, run_id, json.dumps(payload)))
+
+
+class BotAPIError(Exception):
+    def __init__(self, code):
+        self.code = code
+
+
+async def api(client, token, method, body):
+    try:
+        response = await client.post(f"https://api.telegram.org/bot{token}/{method}", json=body)
+        if response.status_code != 200:
+            raise BotAPIError("polling_conflict" if response.status_code == 409 else "telegram_http_error")
+        data = response.json()
+        if not isinstance(data, dict) or data.get("ok") is not True:
+            raise BotAPIError("invalid_response")
+        return data["result"]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+        raise BotAPIError("network_or_response_error") from None
+
+
+async def send_replies(store, vault, bot_key, token, client):
+    rows = store.db.execute("SELECT * FROM telegram_command_updates WHERE bot_key=? AND status='queued' ORDER BY update_id LIMIT 3", (bot_key,)).fetchall()
+    for row in rows:
+        payload = json.loads(row["reply_json"])
+        owner = authorize(store, vault, bot_key, payload["chat_id"])
+        if not owner or owner["user_id"] != row["user_id"]:
+            with store.db:
+                store.db.execute("UPDATE telegram_command_updates SET status='failed' WHERE bot_key=? AND update_id=? AND status='queued'", (bot_key, row["update_id"]))
+            continue
+        with store.db:
+            claim = store.db.execute("UPDATE telegram_command_updates SET status='sending' WHERE bot_key=? AND update_id=? AND status='queued'", (bot_key, row["update_id"]))
+        if not claim.rowcount:
+            continue
+        status, message_id = "uncertain", None
+        try:
+            result = await api(client, token, "sendMessage", payload)
+            if not isinstance(result, dict) or type(result.get("message_id")) is not int or result["message_id"] <= 0:
+                raise BotAPIError("invalid_response")
+            status, message_id = "sent", str(result["message_id"])
+        except BotAPIError:
+            pass  # Replies are never replayed automatically; the queued run stays valid.
+        with store.db:
+            store.db.execute("UPDATE telegram_command_updates SET status=?,message_id=? WHERE bot_key=? AND update_id=?", (status, message_id, bot_key, row["update_id"]))
+        if status != "sent":
+            break
+
+
+async def poll_bot(store, vault, bot_key, token, client, origin, clock=None):
+    timestamp = time.time() if clock is None else clock
+    state = store.db.execute("SELECT * FROM telegram_bot_state WHERE bot_key=?", (bot_key,)).fetchone()
+    if state["next_attempt"] > timestamp:
+        return
+    try:
+        if not state["initialized"]:
+            webhook = await api(client, token, "getWebhookInfo", {})
+            if not isinstance(webhook, dict) or webhook.get("url"):
+                raise BotAPIError("webhook_active")
+            identity = await api(client, token, "getMe", {})
+            if not isinstance(identity, dict) or type(identity.get("id")) is not int or not isinstance(identity.get("username"), str) or not re.fullmatch(r"[a-zA-Z0-9_]{1,32}", identity["username"]):
+                raise BotAPIError("invalid_response")
+            await api(client, token, "setMyCommands", {"commands": COMMANDS, "scope": {"type": "all_private_chats"}})
+            with store.db:
+                store.db.execute("UPDATE telegram_bot_state SET initialized=1,bot_id=?,username=? WHERE bot_key=?", (identity["id"], identity["username"], bot_key))
+        updates = await api(client, token, "getUpdates", {"offset": state["next_update"], "limit": 20, "timeout": 5, "allowed_updates": ["message"]})
+        if not isinstance(updates, list):
+            raise BotAPIError("invalid_response")
+        for update in sorted((u for u in updates if isinstance(u, dict) and type(u.get("update_id")) is int), key=lambda u:u["update_id"]):
+            accept_update(store, vault, bot_key, update, origin, time.time() if clock is None else clock)
+        await send_replies(store, vault, bot_key, token, client)
+        with store.db:
+            store.db.execute("UPDATE telegram_bot_state SET error=NULL,last_poll=?,next_attempt=0 WHERE bot_key=?", (time.time(), bot_key))
+    except BotAPIError as exc:
+        with store.db:
+            store.db.execute("UPDATE telegram_bot_state SET error=?,last_poll=?,next_attempt=? WHERE bot_key=?", (exc.code, time.time(), time.time()+30, bot_key))
+
+
+async def listen(db_path, key_path, stopping):
+    origin = os.getenv("JOB_RADAR_PUBLIC_ORIGIN") or "http://localhost:8805"
+    # Validate before any bot can be used for command-triggered work.
+    run_url(origin, "placeholder")
+    with Store(db_path) as store:
+        vault = Vault(key_path)
+        with store.db:
+            store.db.execute("UPDATE telegram_command_updates SET status='uncertain' WHERE status='sending'")
+        async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=5), follow_redirects=False, trust_env=False) as client:
+            while not stopping.is_set():
+                accounts = enabled_accounts(store, vault)
+                synchronize(store, accounts, time.time())
+                bots = {a["bot_key"]: a["token"] for a in accounts}
+                await asyncio.gather(*(poll_bot(store, vault, key, token, client, origin) for key, token in bots.items()))
+                for _ in range(10):
+                    if stopping.is_set():
+                        break
+                    await asyncio.sleep(.1)
+
+
+async def listen_until_stopped(db_path, key_path, stopping):
+    task = asyncio.create_task(listen(db_path, key_path, stopping))
+    try:
+        while not stopping.is_set() and not task.done():
+            await asyncio.sleep(.1)
+        if task.done():
+            await task  # Let the runner safely restart after internal failures.
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+@contextmanager
+def listener_thread(db_path, key_path):
+    stopping = threading.Event()
+    def runner():
+        while not stopping.is_set():
+            try:
+                asyncio.run(listen_until_stopped(db_path, key_path, stopping))
+            except Exception:
+                # Never log third-party exception text: bot URLs contain tokens.
+                stopping.wait(5)
+    thread = threading.Thread(target=runner, name="telegram-commands", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stopping.set()
+        # SQLite can be inside a synchronous busy wait when cancellation is
+        # requested. Keep the listener lock until that connection has closed.
+        thread.join()
+
+
+@contextmanager
+def command_listener(db_path, key_path):
+    """The serving process drains commands before deployment checks active work."""
+    Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    with open(str(db_path) + ".telegram.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise ValueError("A Telegram listener already owns this database") from None
+        with listener_thread(db_path, key_path):
+            yield

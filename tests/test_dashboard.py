@@ -66,7 +66,8 @@ def test_private_routes_require_login(platform, path):
     db, key, *_ = platform
     with TestClient(create_app(db, key)) as client:
         response = client.get(path, follow_redirects=False)
-        assert response.status_code == 303 and response.headers["location"] == "/login"
+        assert response.status_code == 303
+        assert response.headers["location"] == ("/login?next=%2F" + path[1:] if path in {"/runs", "/preferences", "/connections"} else "/login")
 
 
 def test_dashboard_pages_render_and_escape(platform):

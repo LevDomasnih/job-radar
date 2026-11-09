@@ -15,6 +15,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from job_radar.platform.bot import controller
 from job_radar.platform.models import Criterion, Settings, fingerprint
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
@@ -26,8 +27,10 @@ ROOT = Path(__file__).parent
 
 
 def login_destination(value):
-    # Only known local run links survive authentication; never accept arbitrary
+    # Only known local workspace/run links survive authentication; never accept arbitrary
     # redirect URLs, encoded separators, backslashes or protocol-relative hosts.
+    if isinstance(value, str) and value in {"/runs", "/preferences", "/connections"}:
+        return value
     if not isinstance(value, str) or not re.fullmatch(r"/runs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\?(?:job|page)=[0-9]{1,10})?(?:#job-[0-9]+)?", value):
         return "/"
     if "?job=" in value and "#" not in value:
@@ -373,7 +376,20 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         with Store(db_path) as store:
             settings, credentials = store.settings(user["id"]), store.secret_status(user["id"])
-        return render(request, "connections.html", settings=settings, credentials=credentials, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
+            binding = store.db.execute("SELECT a.error AS account_error,b.error,b.last_poll FROM telegram_command_accounts a JOIN telegram_bot_state b ON b.bot_key=a.bot_key WHERE a.user_id=?", (user["id"],)).fetchone()
+            command_status = "Disabled"
+            if settings.telegram_commands_enabled:
+                if "telegram" not in credentials or not controller(settings):
+                    command_status = "Needs a saved bot token and a positive private controller ID"
+                elif binding and binding["account_error"]:
+                    command_status = "This bot and controller belong to multiple accounts; use distinct private controller IDs"
+                elif binding and binding["error"]:
+                    command_status = {"webhook_active": "An existing webhook prevents polling; it was left unchanged", "polling_conflict": "Another listener is using this bot; keep only one active deployment"}.get(binding["error"], "Telegram unavailable; the listener will reconnect")
+                elif binding and binding["last_poll"] and time.time()-binding["last_poll"] < 90:
+                    command_status = "Listening · /run /links /history /help"
+                else:
+                    command_status = "Waiting for the web listener"
+        return render(request, "connections.html", settings=settings, credentials=credentials, command_status=command_status, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
 
     @app.post("/connections/credentials/{kind}")
     async def credential(request: Request, kind: str):
@@ -395,11 +411,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         data = await form(request)
         with Store(db_path) as store:
             values = store.settings(user["id"]).model_dump()
-            for key in ["screening", "telegram_chat"]:
+            for key in ["screening", "telegram_chat", "telegram_command_user"]:
                 values[key] = str(data.get(key, ""))
             for key in ["openrouter_model", "openrouter_jev_model"]:
                 values[key] = str(data.get(key, values[key]))
-            for key in ["summaries", "auto_reject", "telegram_enabled", "notify_review", "notify_quiet"]:
+            for key in ["summaries", "auto_reject", "telegram_enabled", "telegram_commands_enabled", "notify_review", "notify_quiet"]:
                 values[key] = data.get(key) == "on"
             for key in ["max_jobs", "collection_limit", "notification_limit"]:
                 values[key] = int(data.get(key, values[key]))

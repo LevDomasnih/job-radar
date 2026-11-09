@@ -16,6 +16,8 @@ docker compose exec web job-radar create-user you@example.com --admin
 
 Open [the dashboard](http://localhost:8805), sign in and configure your interests, rating weights and connections. Credentials are encrypted and private to your account. The dashboard binds to the server's loopback interface.
 
+Enable [Telegram commands](docs/telegram-commands.md) to run pipelines and check recent results from your bot.
+
 See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md) or [operations](docs/operations.md). Machine guidance: [AGENTS.md](AGENTS.md).
 
 For a separate test account and OpenRouter/Telegram credentials from `.env`, see [development credentials](docs/development-credentials.md).

@@ -80,9 +80,12 @@ def main(argv=None):
         if args.command == "serve":
             import uvicorn
             from job_radar.web.app import create_app
+            from job_radar.platform.bot import command_listener
             proxies = trusted_proxies(os.getenv("JOB_RADAR_TRUSTED_PROXIES", ""))
-            uvicorn.run(create_app(args.db, args.master_key_file), host=args.host, port=args.port,
-                        access_log=False, proxy_headers=bool(proxies), forwarded_allow_ips=proxies)
+            app = create_app(args.db, args.master_key_file)
+            with command_listener(args.db, args.master_key_file):
+                uvicorn.run(app, host=args.host, port=args.port,
+                            access_log=False, proxy_headers=bool(proxies), forwarded_allow_ips=proxies)
             return 0
         if args.command == "worker":
             from job_radar.platform.store import Store
