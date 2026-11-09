@@ -117,7 +117,7 @@ def command_reply(store, user_id, command, origin, clock, sender):
         for row in rows:
             stamp = datetime.fromisoformat(row["created_at"]).astimezone(UTC).strftime("%d %b · %H:%M UTC")
             progress = json.loads(row["progress_json"])
-            counts = " · ".join(f"{progress.get(k,0)} {k}" for k in ("collected", "evaluated", "cached", "pending", "failed") if progress.get(k))
+            counts = " · ".join(f"{progress.get(k,0)} {k}" for k in ("collected", "evaluated", "cached", "pending", "deferred", "failed") if progress.get(k))
             lines.append(f'<a href="{escape(run_url(origin,row["id"]),quote=True)}">{escape(stamp)} · {escape(row["mode"])}</a>\n<b>{escape(row["status"].capitalize())}</b> · ${row["cost"]:.4f} spent/reserved' + ("\n" + escape(counts) if counts else ""))
         if not rows:
             lines.append("No runs yet. Send /run to start your first pipeline.")

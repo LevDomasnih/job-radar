@@ -1,0 +1,123 @@
+"""Account-owned, offline evaluation planning. Queue priority is not a fit rating."""
+import json
+from dataclasses import dataclass
+from datetime import UTC, datetime
+
+from job_radar.platform.evaluation import evaluation_key, rule_assessment, screening_key
+from job_radar.platform.models import Assessment, score
+
+QUEUE_REASONS = {"age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
+                 "dismissed": "Dismissed by you", "snoozed": "Snoozed by you"}
+
+
+def timestamp(value):
+    try:
+        parsed = datetime.fromisoformat(value)
+        return parsed.replace(tzinfo=UTC) if parsed.tzinfo is None else parsed.astimezone(UTC)
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def queue_metadata(job, settings, at=None, explicit=False):
+    at = at or datetime.now(UTC)
+    posted = timestamp(job.get("posted_at"))
+    observed = timestamp(job.get("first_seen_at"))
+    # Discovery/updated/last-seen timestamps must never rejuvenate an old posting.
+    basis = "posted_at" if posted and posted <= at else "first_seen_at"
+    dated = posted if basis == "posted_at" else observed
+    age = max(0, (at - dated).days) if dated else None
+    state = job.get("state") or "new"
+    closed = timestamp(job.get("closed_at"))
+    snooze = job.get("snoozed_until")
+    reason = None
+    if not explicit:
+        if closed and closed <= at:
+            reason = "source_closed"
+        elif state == "dismissed":
+            reason = "dismissed"
+        elif state == "snoozed" and (not snooze or snooze > at.date().isoformat()):
+            reason = "snoozed"
+        elif state != "saved" and age is not None and age > settings.queue_max_age_days:
+            reason = "age_limit"
+    return {"age_days": age, "age_basis": basis if dated else "unknown", "deferred": reason,
+            "lane": "saved" if state == "saved" else "fresh" if age is not None and age <= settings.queue_fresh_days else "backlog"}
+
+
+@dataclass
+class QueueItem:
+    job: dict
+    sources: list
+    key: str
+    assessment: Assessment
+    cached: bool
+    complete: bool
+    queue: dict
+    priority: float
+
+
+@dataclass
+class QueuePlan:
+    items: list[QueueItem]
+    selected: list[QueueItem]
+
+    @property
+    def pending(self):
+        return sum(not item.complete and not item.queue["deferred"] for item in self.items)
+
+    @property
+    def deferred(self):
+        return sum(not item.complete and bool(item.queue["deferred"]) for item in self.items)
+
+
+def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=None):
+    """Use only current owned caches, rules and user corrections; make no paid calls."""
+    at = at or datetime.now(UTC)
+    items = []
+    rows = store.db.execute("""SELECT j.*,u.state,u.snoozed_until,u.overrides_json FROM jobs j
+        LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
+        WHERE (? IS NULL OR j.id=?) ORDER BY j.first_seen_at DESC,j.id DESC""", (user_id, target_job_id, target_job_id))
+    for row in rows:
+        job = dict(row)
+        sources = store.company_sources(user_id, job["company"])
+        key = evaluation_key(job, settings, sources)
+        cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
+        screened = None
+        if not cached and settings.screening == "jev":
+            screened = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screening_key(job, settings, sources))).fetchone()
+        assessment = Assessment.model_validate_json((cached or screened)[0]) if cached or screened else rule_assessment(job, settings)
+        complete = bool(cached) and assessment.stage == "complete"
+        meta = queue_metadata(job, settings, at, explicit=target_job_id is not None)
+        overrides = json.loads(job["overrides_json"] or "{}")
+        rank = score(assessment.model_dump(), settings, overrides)
+        components = rank["components"]
+        weight = sum(c["weight"] for c in components)
+        # Provisional ratings can help order work even before enough coverage
+        # exists to publish a match. Unknowns are a neutral prior, never zero fit.
+        rating = sum(c["value"] * c["weight"] for c in components) / weight if weight else 5
+        known_met = sum(overrides.get(f.criterion_id, f.value) == "met" for f in assessment.findings
+                        if any(c.id == f.criterion_id and c.kind == "requirement" and c.enabled for c in settings.criteria))
+        priority = (rating + known_met) * (.25 if rank["unmet"] else 1) * 2 ** (-(meta["age_days"] or 0) / 30)
+        items.append(QueueItem(job, sources, key, assessment, bool(cached), complete, meta, priority))
+
+    def newest(item):
+        dated = timestamp(item.job.get(item.queue["age_basis"]))
+        return (min(dated, at).timestamp() if dated else 0, item.job["id"])
+
+    available = [item for item in items if not item.complete and not item.queue["deferred"]]
+    fresh = sorted((item for item in available if item.queue["lane"] == "fresh"), key=newest, reverse=True)
+    backlog = sorted((item for item in available if item.queue["lane"] != "fresh"),
+                     key=lambda item: (item.queue["lane"] == "saved", item.priority, newest(item)), reverse=True)
+    # Carry the share across small/budget-limited runs using completed automatic
+    # evaluations, rather than rounding a 20% slot down forever for max_jobs=1.
+    offset = store.db.execute("""SELECT COALESCE(SUM(CAST(json_extract(progress_json,'$.evaluated') AS INTEGER)),0)
+        FROM app_runs WHERE user_id=? AND target_job_id IS NULL AND mode IN ('evaluate','pipeline')
+        AND ended_at IS NOT NULL AND id IS NOT ?""", (user_id, run_id)).fetchone()[0]
+    selected = []
+    for i in range(min(settings.max_jobs, len(available))):
+        position = offset + i
+        use_backlog = (position+1)*settings.queue_backlog_percent//100 > position*settings.queue_backlog_percent//100
+        lane = backlog if use_backlog else fresh
+        if not lane:
+            lane = fresh if fresh else backlog
+        selected.append(lane.pop(0))
+    return QueuePlan(items, selected)

@@ -71,6 +71,9 @@ def test_dashboard_browser_flow(platform):
             page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_role("button", name="Save securely").click()
             page.get_by_label("Text model", exact=True).select_option("deepseek/deepseek-v4-flash-0731")
             page.locator('select[name="screening"]').select_option("llm")
+            page.get_by_label("Fresh posting window, days", exact=True).fill("7")
+            page.get_by_label("Automatic age limit, days", exact=True).fill("90")
+            page.get_by_label("Older / saved jobs share, %", exact=True).fill("30")
             page.get_by_label("Enable /run, /links, /history and /help", exact=True).check()
             page.get_by_label("Private controller ID (optional)", exact=True).fill("123456")
             page.get_by_role("button", name="Save connections & limits").click()
@@ -81,6 +84,10 @@ def test_dashboard_browser_flow(platform):
             expect(glm_option).to_have_attribute("disabled", "")
             assert page.get_by_label("Text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
             assert page.locator('select[name="screening"]').input_value() == "llm"
+            assert page.get_by_label("Automatic age limit, days", exact=True).input_value() == "90"
+            page.set_viewport_size({"width": 390, "height": 844})
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+            page.set_viewport_size({"width": 1440, "height": 1000})
             assert page.get_by_label("Enable /run, /links, /history and /help", exact=True).is_checked()
             assert page.get_by_label("Private controller ID (optional)", exact=True).input_value() == "123456"
             assert "browser-openrouter-fake-key" not in page.content()

@@ -20,6 +20,7 @@ from job_radar.platform.models import Criterion, Settings, fingerprint
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
 from job_radar.platform.service import estimate_work, inbox, safe_url
+from job_radar.platform.queue import QUEUE_REASONS
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
 
@@ -52,6 +53,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.getenv("JOB_RADAR_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(","))
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     templates = Jinja2Templates(directory=ROOT / "templates")
+    templates.env.globals["queue_reasons"] = QUEUE_REASONS
 
     @app.middleware("http")
     async def security(request, call_next):
@@ -236,7 +238,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             items = [j for j in items if j["state"] != "dismissed" and (j["state"] != "snoozed" or j["snoozed_until"] and j["snoozed_until"] <= today)]
         def sort_key(job):
             if order == "newest":
-                return job["first_seen_at"]
+                return -(job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000)
             value = job["ranking"]["match"] if order == "match" else job["overrides"].get(order, job["criterion_values"].get(order))
             return value if isinstance(value, (int, float)) else -1
         items.sort(key=sort_key, reverse=True)
@@ -417,7 +419,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 values[key] = str(data.get(key, values[key]))
             for key in ["summaries", "auto_reject", "telegram_enabled", "telegram_commands_enabled", "notify_review", "notify_quiet"]:
                 values[key] = data.get(key) == "on"
-            for key in ["max_jobs", "collection_limit", "notification_limit"]:
+            for key in ["max_jobs", "collection_limit", "notification_limit", "queue_fresh_days", "queue_max_age_days", "queue_backlog_percent"]:
                 values[key] = int(data.get(key, values[key]))
             for key in ["run_budget", "monthly_budget", "reject_threshold", "notification_min"]:
                 values[key] = float(data.get(key, values[key]))

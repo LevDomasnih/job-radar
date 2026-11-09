@@ -68,6 +68,9 @@ class Settings(BaseModel):
     monthly_budget: float = Field(default=5, ge=0, le=1000)
     max_jobs: int = Field(default=30, ge=1, le=500)
     collection_limit: int = Field(default=10, ge=1, le=100)
+    queue_fresh_days: int = Field(default=14, ge=1, le=365)
+    queue_max_age_days: int = Field(default=60, ge=1, le=365)
+    queue_backlog_percent: int = Field(default=20, ge=0, le=100)
     minimum_coverage: float = Field(default=.5, ge=0, le=1)
     reject_threshold: float = Field(default=.95, ge=.5, le=1)
     auto_reject: bool = False
@@ -88,6 +91,8 @@ class Settings(BaseModel):
             raise ValueError("Criterion IDs must be unique")
         if self.salary_max < self.salary_min:
             raise ValueError("Maximum salary must be at least the minimum")
+        if self.queue_fresh_days > self.queue_max_age_days:
+            raise ValueError("Fresh window must not exceed the automatic age limit")
         return self
 
     def evaluation_config(self):

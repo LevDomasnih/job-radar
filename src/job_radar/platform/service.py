@@ -10,6 +10,7 @@ from job_radar.ingestion.pipeline import ingest
 from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, context, evaluation_key, rule_assessment, screening_key, screening_config
 from job_radar.platform.models import Assessment, Settings, fingerprint, score
 from job_radar.platform.providers import OPENROUTER_MODELS
+from job_radar.platform.queue import plan_queue, queue_metadata
 from job_radar.platform.telegram import digest_messages, http_url, run_url
 from job_radar.storage.repository import now
 
@@ -26,13 +27,15 @@ def run_snapshot(job, assessment, ranking, pending=False, overrides=None):
             "review": ranking["status"] == "review", "pending": pending, "overrides": overrides if overrides is not None else job.get("overrides", {})}
 
 
-def record_result(store, user_id, run_id, job, assessment, settings, pending=False, error=None):
+def record_result(store, user_id, run_id, job, assessment, settings, pending=False, error=None, queue=None):
     row = store.db.execute("SELECT overrides_json FROM user_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
     raw = assessment.model_dump()
     overrides = json.loads(row[0]) if row else {}
     snapshot = run_snapshot(job, raw, score(raw, settings, overrides), pending, overrides)
     if error:
         snapshot["error"] = error
+    if queue is not None:
+        snapshot["queue"] = queue
     store.save_run_result(user_id, run_id, job["id"], snapshot)
 
 
@@ -49,6 +52,7 @@ def inbox(store, user_id, settings=None):
         job["notes"] = job["notes"] or ""
         job["labels"] = json.loads(job["labels_json"] or "[]")
         job["overrides"] = json.loads(job["overrides_json"] or "{}")
+        job["queue"] = queue_metadata(job, settings)
         job["assessment"] = json.loads(job["result_json"]) if job["result_json"] else rule_assessment(job, settings).model_dump()
         job["ranking"] = score(job["assessment"], settings, job["overrides"])
         job["pending"] = not job["result_json"] or job["assessment"].get("stage") != "complete"
@@ -72,37 +76,31 @@ def save_evaluation(store, user_id, job, key, assessment, settings=None, run_id=
 
 def estimate_work(store, user_id, settings):
     """Offline planning estimate; the exact atomic reservation still happens before each call."""
-    pending, estimate = 0, 0.0
-    for row in store.db.execute("SELECT * FROM jobs ORDER BY first_seen_at DESC,id DESC"):
-        job = dict(row)
-        sources = store.company_sources(user_id, job["company"])
-        key = evaluation_key(job, settings, sources)
-        cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
-        if cached and json.loads(cached[0]).get("stage") == "complete":
-            continue
-        pending += 1
-        if pending <= settings.max_jobs:
-            size = len(json.dumps(context(job, settings, sources)).encode()) + len(json.dumps(settings.evaluation_config()["criteria"]).encode()) + 16000
-            screened = store.db.execute("SELECT 1 FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screening_key(job, settings, sources))).fetchone() if settings.screening == "jev" else None
-            if settings.screening == "jev" and not cached and not screened:
-                estimate += (size + len(settings.criteria)*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
-            if settings.screening == "llm" or settings.summaries:
-                prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
-                estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000
-    return {"pending": pending, "planned_jobs": min(pending, settings.max_jobs), "estimated_usd": round(estimate, 4), "run_limit": settings.run_budget,
+    plan, estimate = plan_queue(store, user_id, settings), 0.0
+    for item in plan.selected:
+        job, sources = item.job, item.sources
+        size = len(json.dumps(context(job, settings, sources)).encode()) + len(json.dumps(settings.evaluation_config()["criteria"]).encode()) + 16000
+        screened = store.db.execute("SELECT 1 FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screening_key(job, settings, sources))).fetchone() if settings.screening == "jev" else None
+        if settings.screening == "jev" and not item.cached and not screened:
+            estimate += (size + len(settings.criteria)*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
+        if settings.screening == "llm" or settings.summaries:
+            prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
+            estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000
+    return {"pending": plan.pending, "deferred": plan.deferred, "planned_jobs": len(plan.selected), "estimated_usd": round(estimate, 4), "run_limit": settings.run_budget,
             "monthly_remaining": round(max(0, settings.monthly_budget-store.spending(user_id)), 4)}
 
 
 def execute_run(store, vault, run, search_config="config/searches.yaml", client=None, telegram_client=None):
     user_id, run_id = run["user_id"], run["id"]
     settings = Settings.model_validate_json(run["settings_json"])
-    progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "failed": 0}
+    progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "deferred": 0, "failed": 0}
     status, error = "complete", None
     evaluator = Evaluator(store, vault, user_id, run_id, settings, client=client)
     try:
         if run["mode"] in {"collect", "pipeline"}:
             config = load_searches(search_config)
             config.max_records_per_search = settings.collection_limit
+            config.open_within_days = settings.queue_max_age_days
             # The legacy shared rule table keeps its default profile; personal results live in evaluations.
             profile = Profile()
             token = store.secret(user_id, "freehire", vault)
@@ -112,25 +110,20 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             if any(r["status"] != "complete" for r in results):
                 status, error = "partial", "Some collection segments failed; available jobs were retained."
         if run["mode"] in {"evaluate", "pipeline"}:
-            rows = store.db.execute("SELECT * FROM jobs WHERE (? IS NULL OR id=?) ORDER BY first_seen_at DESC,id DESC", (run["target_job_id"], run["target_job_id"]))
-            work = []
-            for row in rows:
-                job = dict(row)
-                sources = store.company_sources(user_id, job["company"])
-                key = evaluation_key(job, settings, sources)
-                cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
-                if cached and json.loads(cached[0]).get("stage") == "complete":
-                    result = Assessment.model_validate_json(cached[0])
-                    save_evaluation(store, user_id, job, key, result, settings, run_id)
-                    record_result(store, user_id, run_id, job, result, settings)
+            plan = plan_queue(store, user_id, settings, run["target_job_id"], run_id)
+            selected_ids = {item.job["id"] for item in plan.selected}
+            for item in plan.items:
+                item.queue["selected"] = item.job["id"] in selected_ids
+                if item.complete:
+                    save_evaluation(store, user_id, item.job, item.key, item.assessment, settings, run_id)
                     progress["cached"] += 1
-                else:
-                    work.append((job, sources, key, cached))
-                    record_result(store, user_id, run_id, job, Assessment.model_validate_json(cached[0]) if cached else rule_assessment(job, settings), settings, pending=True)
-            progress["pending"] = len(work)
+                record_result(store, user_id, run_id, item.job, item.assessment, settings, pending=not item.complete, queue=item.queue)
+            progress["pending"], progress["deferred"] = plan.pending, plan.deferred
             store.progress(run_id, progress)
             consecutive_job_errors = 0
-            for job, sources, key, cached in work[:settings.max_jobs]:
+            for item in plan.selected:
+                job, sources, key, cached = item.job, item.sources, item.key, item.cached
+                result = item.assessment
                 current = store.db.execute("SELECT status FROM app_runs WHERE id=?", (run_id,)).fetchone()[0]
                 if current == "cancel_requested":
                     status = "cancelled"
@@ -138,9 +131,18 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                 if not store.db.execute("SELECT active FROM users WHERE id=?", (user_id,)).fetchone()[0]:
                     status = "cancelled"
                     break
+                # Shortlist edits made while a run is active must still stop
+                # new paid work. Keep the run's settings and source snapshot.
+                live = store.db.execute("SELECT state,snoozed_until FROM user_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
+                item.queue = queue_metadata(job | (dict(live) if live else {}), settings, explicit=run["target_job_id"] is not None) | {"selected": True}
+                if item.queue["deferred"]:
+                    record_result(store, user_id, run_id, job, result, settings, pending=True, queue=item.queue)
+                    progress["pending"] -= 1
+                    progress["deferred"] += 1
+                    store.progress(run_id, progress)
+                    continue
                 try:
                     state = context(job, settings, sources)
-                    result = Assessment.model_validate_json(cached[0]) if cached else rule_assessment(job, settings)
                     if not cached and settings.screening == "jev":
                         stage_key = screening_key(job, settings, sources)
                         screened = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], stage_key)).fetchone()
@@ -164,17 +166,17 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                             result.findings[index] = guards[finding.criterion_id]
                     result.stage = "complete"
                     save_evaluation(store, user_id, job, key, result, settings, run_id)
-                    record_result(store, user_id, run_id, job, result, settings)
+                    record_result(store, user_id, run_id, job, result, settings, queue=item.queue)
                     progress["evaluated"] += 1
                     progress["pending"] -= 1
                     progress["excluded"] += score(result.model_dump(), settings)["status"] == "excluded"
                     consecutive_job_errors = 0
                 except BudgetReached as exc:
-                    record_result(store, user_id, run_id, job, result, settings, pending=True)
+                    record_result(store, user_id, run_id, job, result, settings, pending=True, queue=item.queue)
                     status, error = "partial", str(exc)
                     break
                 except JobAssessmentError as exc:
-                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc))
+                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     progress["failed"] += 1
                     consecutive_job_errors += 1
                     status, error = "partial", f"{progress['failed']} assessment(s) failed and remain pending. Latest failure: {exc}"
@@ -186,7 +188,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                         break
                     continue
                 except ProviderError as exc:
-                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc))
+                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     progress["failed"] += 1
                     status, error = "partial", str(exc)
                     # Configuration/credit failures affect subsequent jobs; stop rather than multiplying calls.
@@ -226,7 +228,7 @@ def notify(store, vault, user_id, run_id, settings, progress, status, client=Non
     for job in sorted(inbox(store, user_id, settings), key=lambda j: j["ranking"]["match"] or -1, reverse=True):
         rank = job["ranking"]
         snoozed = job["state"] == "snoozed" and (not job["snoozed_until"] or job["snoozed_until"] > now()[:10])
-        if job["state"] == "dismissed" or snoozed or job["pending"] or job["stale"] or rank["match"] is None or rank["match"] < settings.notification_min:
+        if job["queue"]["deferred"] or job["state"] == "dismissed" or snoozed or job["pending"] or job["stale"] or rank["match"] is None or rank["match"] < settings.notification_min:
             continue
         if rank["status"] == "excluded" or rank["status"] == "review" and not settings.notify_review:
             continue

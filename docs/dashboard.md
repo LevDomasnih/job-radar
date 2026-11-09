@@ -68,13 +68,21 @@ Vacancies themselves are shared source data. Profiles, criteria, assessments, co
 Use the inbox's **Run job radar** button, or individual controls in **Runs & delivery**:
 
 1. Collect public source vacancies using the current country and Europe-remote segments.
-2. Reuse unchanged complete assessments; evaluate pending jobs up to the job and spending limits.
+2. Reuse unchanged complete assessments; evaluate eligible pending jobs up to the job and spending limits, preferring the newest postings while reserving capacity for older/saved roles.
 3. Persist progress and partial results. Invalid individual assessments do not block other jobs; account/service failures and three consecutive assessment failures stop the batch. Failures do not reject vacancies.
 4. Optionally send a Telegram digest of new or updated eligible results.
 
 One queued/running run per user is allowed. A single worker serializes runs across accounts. Runs snapshot preferences; later changes make the result stale when appropriate. A reduced spending limit is respected even by an already queued run. Cancelling stops between evaluation jobs; an in-flight upstream request may complete. Collection completes its current bounded batch before evaluation cancellation takes effect.
 
 Manual run controls, dashboard, run-triggered digests and optional private bot commands are implemented. Automatic scheduling, application submission and CV tailoring remain later extensions.
+
+### Queue priorities
+
+Under **Connections & budget → Evaluation queue**, the defaults are a 14-day fresh window, a 60-day automatic age limit and a 20% older/saved share. Fresh slots process newest postings first; older slots favor saved roles and promising existing findings, with priority falling as postings age. Empty lanes lend their capacity, and the older share carries across small runs. This changes processing order, never your match rating, and makes no extra AI calls.
+
+Older jobs stay in your inbox with a deferral explanation. Save a role to bypass its age limit, or use **Evaluate this job** for a direct assessment within your normal budgets. Dismissed, currently snoozed and source-closed vacancies stay out of automatic processing and new digests. The age limit also controls the collection window. Use 30 days for a tighter search or 90 for a wider one. When posting date is missing, the interface labels age as time since first discovery. Age alone never marks a job closed.
+
+Runs & delivery separates eligible pending jobs from deferred jobs and estimates the same selection that the worker will use before collection changes the pool. Run results preserve each vacancy's original age and deferral reason. See [the queue decision](0016-recency-aware-evaluation-queue.md) for the exact policy and limitations.
 
 ## Telegram and accounts
 

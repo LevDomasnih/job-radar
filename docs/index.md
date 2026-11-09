@@ -32,6 +32,7 @@
 | [0013](0013-formatted-digests-and-run-snapshots.md) | Formatted digests, run snapshots and checkpointed delivery | Accepted |
 | [0014](0014-private-telegram-commands.md) | Private Telegram commands with durable polling | Accepted |
 | [0015](0015-isolate-assessment-failures.md) | Isolate assessment failures within a batch | Accepted |
+| [0016](0016-recency-aware-evaluation-queue.md) | Posting-age priority and a fair older-job queue | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 

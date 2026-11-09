@@ -28,9 +28,10 @@
 <div class="job-grid">
 {% for job in jobs %}
   <article class="job-card">
-    <div class="card-top"><span class="company-avatar" aria-hidden="true">{{ job.company[:1]|upper }}</span><span class="company-name">{{ job.company }}</span><span class="tag {{ 'tag-yellow' if job.pending or job.stale else status_class(job.ranking.status) }}">{{ 'Pending AI' if job.pending else 'Needs refresh' if job.stale else 'Eligible' if job.ranking.status == 'match' else job.ranking.status|capitalize }}</span></div>
+    <div class="card-top"><span class="company-avatar" aria-hidden="true">{{ job.company[:1]|upper }}</span><span class="company-name">{{ job.company }}</span><span class="tag {{ 'tag-muted' if job.queue.deferred else 'tag-yellow' if job.pending or job.stale else status_class(job.ranking.status) }}">{{ 'Deferred' if job.queue.deferred else 'Pending AI' if job.pending else 'Needs refresh' if job.stale else 'Eligible' if job.ranking.status == 'match' else job.ranking.status|capitalize }}</span></div>
     <a class="job-title" href="/jobs/{{ job.id }}">{{ job.title }}</a>
     <div class="job-location">{{ job.location or 'Location needs confirmation' }}</div>
+    <p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} days {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since discovery · posting date unknown' }}{% endif %}{% if job.queue.deferred %} · {{ queue_reasons[job.queue.deferred] }}{% endif %}</p>
     <p class="job-excerpt">{{ job.assessment.summary[:190] }}{{ '…' if job.assessment.summary|length > 190 else '' }}</p>
     <div class="job-tags">{% for f in job.assessment.findings if f.value and f.criterion_id in ['specialization','work_mode','product_category'] %}<span class="tag">{{ f.value }}</span>{% endfor %}{% for label in job.labels[:3] %}<span class="tag">{{ label }}</span>{% endfor %}</div>
     <div class="card-bottom"><div class="match-number {{ score_class(job.ranking.match) }}">{{ job.ranking.match if job.ranking.match is not none else '—' }}<span>/ 10 <small>match</small></span></div><div class="coverage">{{ (job.ranking.coverage*100)|round|int }}% evidence{% if job.ranking.provisional %}<small>Provisional</small>{% endif %}</div><a class="card-arrow" href="/jobs/{{ job.id }}" aria-label="Open {{ job.title }}">{{ icon('arrow') }}</a></div>
