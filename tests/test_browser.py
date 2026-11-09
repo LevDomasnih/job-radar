@@ -207,3 +207,50 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
         assert not errors, errors
         assert not external, external
         browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in local browser check')
+def test_company_library_private_forms_and_mobile_layout(platform):
+    from playwright.sync_api import sync_playwright
+    with dashboard_server(platform) as origin:
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch()
+            page = browser.new_page(viewport={'width': 1440, 'height': 1000})
+            page.goto(origin)
+            page.get_by_label('Email address').fill('alice@example.test')
+            page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
+            page.get_by_role('button', name='Sign in').click()
+            page.get_by_role('link', name='Company library', exact=True).click()
+            page.get_by_role('link', name='Company profile').click()
+            page.get_by_label('Evidence field', exact=True).select_option('career_rating')
+            page.get_by_label('Brief observation', exact=True).fill('Engineering reviewers describe strong learning opportunities.')
+            page.get_by_label('Source URL', exact=True).fill('https://www.kununu.com/de/acme')
+            page.get_by_label('Source type', exact=True).select_option('employee_reviews')
+            page.get_by_label('Numeric value (optional)', exact=True).fill('4.1')
+            page.get_by_label('Original scale (5 or 100)', exact=True).fill('5')
+            page.get_by_label('Review count', exact=True).fill('123')
+            page.get_by_label('Scope', exact=True).fill('Germany engineering')
+            page.get_by_role('button', name='Save private observation').click()
+            assert 'Engineering reviewers describe strong learning' in page.content()
+            page.get_by_label('Product name', exact=True).fill('Acme Cloud')
+            page.get_by_label('Brief product description', exact=True).fill('Infrastructure observability for engineering teams.')
+            page.get_by_label('Product labels', exact=True).fill('developer-tools, infrastructure, B2B')
+            page.get_by_label('Product source URL', exact=True).fill('https://acme.example.com/product')
+            page.get_by_role('button', name='Save private product').click()
+            page.get_by_role('link', name='Senior Backend Engineer').click()
+            page.get_by_label('Product for this vacancy', exact=True).select_option(label='Acme Cloud')
+            page.get_by_role('button', name='Save company association', exact=True).click()
+            assert page.get_by_label('Product for this vacancy', exact=True).input_value() != ''
+            page.get_by_role('link', name='Acme · Company library').click()
+            page.set_viewport_size({'width': 390, 'height': 844})
+            assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+            page.get_by_role('button', name='Sign out').click()
+            page.get_by_label('Email address').fill('bob@example.test')
+            page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
+            page.get_by_role('button', name='Sign in').click()
+            page.goto(origin+'/companies/1')
+            assert 'Engineering reviewers describe strong learning' not in page.content()
+            assert 'Acme Cloud' not in page.content()
+            assert page.get_by_role('heading', name='Confirm shared identity').count() == 0
+            browser.close()

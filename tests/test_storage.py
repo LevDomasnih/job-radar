@@ -68,7 +68,7 @@ def test_migrations_and_backup_reopen(repo, row, tmp_path):
     with Repository(destination) as restored:
         assert restored.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert restored.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
-        assert {r[0] for r in restored.db.execute("SELECT version FROM schema_migrations")} == {"001_initial.sql", "002_dashboard.sql", "003_openrouter_only.sql", "004_run_results.sql", "005_telegram_commands.sql"}
+        assert {r[0] for r in restored.db.execute("SELECT version FROM schema_migrations")} == {"001_initial.sql", "002_dashboard.sql", "003_openrouter_only.sql", "004_run_results.sql", "005_telegram_commands.sql", "006_company_library.sql", "007_company_research_version.sql"}
 
 
 def test_cli_reprocesses_changed_rules_without_api(repo, row, monkeypatch):

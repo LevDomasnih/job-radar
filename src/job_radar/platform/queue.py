@@ -78,7 +78,7 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
         WHERE (? IS NULL OR j.id=?) ORDER BY j.first_seen_at DESC,j.id DESC""", (user_id, target_job_id, target_job_id))
     for row in rows:
         job = dict(row)
-        sources = store.company_sources(user_id, job["company"])
+        sources = store.company_sources(user_id, job["company"], job["id"])
         key = evaluation_key(job, settings, sources)
         cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
         screened = None

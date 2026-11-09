@@ -10,6 +10,7 @@
   {% if original_run %}<a class="button" href="/runs/{{ original_run }}">Open original digest results {{ icon('arrow') }}</a>{% endif %}
   {% for d in deliveries %}<p class="small">Telegram: <span class="tag {{ status_class(d.status) }}">{{ d.status }}</span> {{ d.sent }} of {{ d.total }} messages accepted</p>{% endfor %}
 </div>
+{% if research %}<section class="panel spacing-top"><h2>Company research</h2><p class="small muted">Research history and errors are private to your account. Accepted public facts are reused across vacancies and accounts.</p>{% for attempt in research %}<div class="delivery-row"><a href="/companies/{{ attempt.company_id }}">{{ attempt.source_name }}</a><span class="tag {{ status_class(attempt.status) }}">{{ attempt.status }}</span><span class="small">{{ attempt.observations }} facts · {{ attempt.products }} products</span></div>{% if attempt.error %}<p class="run-error">{{ attempt.error }}</p>{% endif %}{% endfor %}</section>{% endif %}
 <div class="run-results">
 {% for job in results %}
 <article class="panel run-result" id="job-{{ job.id }}">

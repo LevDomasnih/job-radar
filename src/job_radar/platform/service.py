@@ -11,6 +11,8 @@ from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmen
 from job_radar.platform.models import Assessment, Settings, fingerprint, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
+from job_radar.platform.companies import for_job, seed
+from job_radar.platform.company_research import enrich
 from job_radar.platform.telegram import digest_messages, http_url, run_url
 from job_radar.storage.repository import now
 
@@ -56,7 +58,8 @@ def inbox(store, user_id, settings=None):
         job["assessment"] = json.loads(job["result_json"]) if job["result_json"] else rule_assessment(job, settings).model_dump()
         job["ranking"] = score(job["assessment"], settings, job["overrides"])
         job["pending"] = not job["result_json"] or job["assessment"].get("stage") != "complete"
-        job["stale"] = bool(job["result_json"]) and (job["evaluation_key"] != evaluation_key(job, settings, store.company_sources(user_id, job["company"])))
+        job["stale"] = bool(job["result_json"]) and (job["evaluation_key"] != evaluation_key(job, settings, store.company_sources(user_id, job["company"], job["id"])))
+        job["company_record"] = for_job(store, user_id, job)
         job["url"] = safe_url(job["original_url"])
         job["criterion_values"] = {f["criterion_id"]: f.get("value") for f in job["assessment"]["findings"]}
         company = [(job["overrides"].get(c.id, job["criterion_values"].get(c.id)), c.weight) for c in settings.criteria if c.enabled and c.id.startswith("company_") and c.kind == "rating"]
@@ -87,16 +90,38 @@ def estimate_work(store, user_id, settings):
             prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
             estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000
     return {"pending": plan.pending, "deferred": plan.deferred, "planned_jobs": len(plan.selected), "estimated_usd": round(estimate, 4), "run_limit": settings.run_budget,
+            "company_allowance": settings.company_research_budget if settings.company_research_enabled else 0,
             "monthly_remaining": round(max(0, settings.monthly_budget-store.spending(user_id)), 4)}
 
 
 def execute_run(store, vault, run, search_config="config/searches.yaml", client=None, telegram_client=None):
     user_id, run_id = run["user_id"], run["id"]
     settings = Settings.model_validate_json(run["settings_json"])
-    progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "deferred": 0, "failed": 0}
+    progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "deferred": 0, "failed": 0,
+                "company_researched": 0, "company_cached": 0, "company_deferred": 0, "company_failed": 0}
     status, error = "complete", None
     evaluator = Evaluator(store, vault, user_id, run_id, settings, client=client)
+    company_evaluator = Evaluator(store, vault, user_id, run_id, settings, client=client)
+    seen_companies, research_stopped = set(), False
     try:
+        seed(store)
+        if run["mode"] == "company_research":
+            company = store.db.execute("SELECT * FROM companies WHERE id=?", (run.get("target_company_id"),)).fetchone()
+            if not company:
+                raise ValueError("Company not found")
+            active = store.db.execute("SELECT active FROM users WHERE id=?", (user_id,)).fetchone()
+            cancelled = store.db.execute("SELECT status FROM app_runs WHERE id=?", (run_id,)).fetchone()
+            if not active or not active[0] or cancelled[0] == "cancel_requested":
+                status = "cancelled"
+            else:
+                try:
+                    outcome = enrich(store, company_evaluator, dict(company), explicit=True)
+                    progress["company_" + outcome] += 1
+                    if outcome == "deferred":
+                        status, error = "partial", "Company identity or sources need review; no unsupported facts were added."
+                except (BudgetReached, ProviderError) as exc:
+                    progress["company_failed"] += 1
+                    status, error = "partial", str(exc)
         if run["mode"] in {"collect", "pipeline"}:
             config = load_searches(search_config)
             config.max_records_per_search = settings.collection_limit
@@ -142,6 +167,20 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     store.progress(run_id, progress)
                     continue
                 try:
+                    # Earlier work in this run may have enriched the same
+                    # employer. Do not carry a stale planned context forward.
+                    current_sources = store.company_sources(user_id, job["company"], job["id"])
+                    current_key = evaluation_key(job, settings, current_sources)
+                    if current_key != key:
+                        sources, key = current_sources, current_key
+                        current_cache = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
+                        cached = bool(current_cache)
+                        result = Assessment.model_validate_json(current_cache[0]) if current_cache else rule_assessment(job, settings)
+                        if cached and result.stage == "complete":
+                            record_result(store, user_id, run_id, job, result, settings, queue=item.queue)
+                            progress["cached"] += 1
+                            progress["pending"] -= 1
+                            continue
                     state = context(job, settings, sources)
                     if not cached and settings.screening == "jev":
                         stage_key = screening_key(job, settings, sources)
@@ -153,6 +192,24 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     rank = score(result.model_dump(), settings)
                     confirmed_failure = settings.screening == "jev" and any(f.value == "unmet" and f.confidence >= settings.reject_threshold and f.evidence
                                             for f in result.findings if any(c.id == f.criterion_id and c.enabled and c.kind == "requirement" for c in settings.criteria))
+                    company = for_job(store, user_id, job)
+                    live_settings = store.settings(user_id)
+                    if (settings.company_research_enabled and live_settings.company_research_enabled and not research_stopped
+                            and company and company["id"] not in seen_companies
+                            and len(seen_companies) < min(settings.company_research_limit, live_settings.company_research_limit)
+                            and not confirmed_failure and not rank["unmet"] and rank["status"] != "excluded"):
+                        seen_companies.add(company["id"])
+                        try:
+                            outcome = enrich(store, company_evaluator, company)
+                            progress["company_" + outcome] += 1
+                        except (BudgetReached, ProviderError):
+                            progress["company_failed"] += 1
+                            research_stopped = True
+                        # Final verification sees accepted new facts. Screening
+                        # remains under its original key and is never relabeled.
+                        sources = store.company_sources(user_id, job["company"], job["id"])
+                        key = evaluation_key(job, settings, sources)
+                        state = context(job, settings, sources)
                     if settings.screening == "llm":
                         result = evaluator.text(state)
                     elif settings.summaries and not confirmed_failure and rank["status"] != "excluded":
@@ -204,7 +261,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             if row:
                 send_delivery(store, vault, dict(row), telegram_client, active_run_id=run_id)
                 delivery = dict(store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (row["id"], user_id)).fetchone())
-        elif settings.telegram_enabled and run["mode"] != "collect" and status != "cancelled":
+        elif settings.telegram_enabled and run["mode"] not in {"collect", "company_research"} and status != "cancelled":
             delivery = notify(store, vault, user_id, run_id, settings, progress, status, telegram_client)
         if store.db.execute("SELECT status FROM app_runs WHERE id=? AND user_id=?", (run_id, user_id)).fetchone()[0] == "cancel_requested":
             status, error = "cancelled", None
@@ -215,6 +272,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
         status, error = "failed", f"Run stopped ({type(exc).__name__}). Check settings and service health."
     finally:
         evaluator.close()
+        company_evaluator.close()
         with store.db:
             store.db.execute("UPDATE app_runs SET status=?,ended_at=?,heartbeat=?,progress_json=?,error=? WHERE id=?", (status, now(), time.time(), json.dumps(progress), error, run_id))
     return status

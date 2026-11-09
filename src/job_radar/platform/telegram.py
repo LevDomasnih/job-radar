@@ -70,7 +70,7 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
     label = {"complete": "Complete", "partial": "Partially complete", "failed": "Failed", "interrupted": "Interrupted"}.get(status, status.capitalize())
     task = "Digest" if mode == "notify" else "Run"
     timestamp = datetime.fromisoformat(created_at).astimezone(UTC).strftime("%d %b %Y · %H:%M UTC")
-    activity = " · ".join(f"{progress.get(k, 0)} {name}" for k, name in [("new", "new"), ("evaluated", "evaluated"), ("cached", "cached"), ("pending", "pending"), ("deferred", "deferred"), ("failed", "failed")] if progress.get(k))
+    activity = " · ".join(f"{progress.get(k, 0)} {name}" for k, name in [("new", "new"), ("evaluated", "evaluated"), ("cached", "cached"), ("pending", "pending"), ("deferred", "deferred"), ("failed", "failed"), ("company_researched", "companies researched"), ("company_failed", "company research failures")] if progress.get(k))
     header = f"<b>JOB RADAR</b> · {escape(title)}\n{task} {escape(label.lower())} · {timestamp}"
     if activity:
         header += "\n" + escape(activity)

@@ -52,6 +52,7 @@ class Repository:
                         (search.id, search.name, search.geography, search.model_dump_json(), now()))
 
     def upsert(self, row: dict, search_id: str) -> tuple[int, str]:
+        self.db.execute("INSERT OR IGNORE INTO companies (source_name,updated_at) VALUES (?,?)", (row["company"], now()))
         timestamp = now()
         existing = self.db.execute("SELECT id,content_hash FROM jobs WHERE public_slug=?", (row["public_slug"],)).fetchone()
         if existing is None:

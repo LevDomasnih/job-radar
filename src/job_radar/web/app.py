@@ -21,6 +21,7 @@ from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODEL
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
 from job_radar.platform.service import estimate_work, inbox, safe_url
 from job_radar.platform.queue import QUEUE_REASONS
+from job_radar.platform import companies
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
 
@@ -30,7 +31,7 @@ ROOT = Path(__file__).parent
 def login_destination(value):
     # Only known local workspace/run links survive authentication; never accept arbitrary
     # redirect URLs, encoded separators, backslashes or protocol-relative hosts.
-    if isinstance(value, str) and value in {"/runs", "/preferences", "/connections"}:
+    if isinstance(value, str) and (value in {"/runs", "/preferences", "/connections", "/companies"} or re.fullmatch(r"/companies/[0-9]{1,10}", value)):
         return value
     if not isinstance(value, str) or not re.fullmatch(r"/runs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\?(?:job|page)=[0-9]{1,10})?(?:#job-[0-9]+)?", value):
         return "/"
@@ -254,9 +255,170 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             job = next((j for j in inbox(store, user["id"], settings) if j["id"] == job_id), None)
             if not job:
                 raise HTTPException(404, "Vacancy not found")
-            sources = store.company_sources(user["id"], job["company"])
+            sources = store.company_sources(user["id"], job["company"], job_id)
+            company_choices = [dict(r) for r in store.db.execute("SELECT id,source_name FROM companies ORDER BY source_name")]
+            products = companies.visible_products(store, user["id"], job["company_record"]["id"]) if job["company_record"] else []
             history = [dict(r) for r in store.db.execute("SELECT id,created_at,evaluation_key FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC", (user["id"], job_id))]
-        return render(request, "detail.html", job=job, settings=settings, sources=sources, history=history, criteria={c.id: c for c in settings.criteria})
+        return render(request, "detail.html", job=job, settings=settings, sources=[s for s in sources if type(s["id"]) is int], history=history, company_choices=company_choices, products=products, criteria={c.id: c for c in settings.criteria})
+
+    @app.post("/jobs/{job_id}/company")
+    async def link_company(request: Request, job_id: int):
+        user = auth(request)
+        data = await form(request)
+        with Store(db_path) as store:
+            if data.get("action") == "reset":
+                with store.db:
+                    store.db.execute("DELETE FROM company_job_links WHERE user_id=? AND job_id=?", (user["id"], job_id))
+            else:
+                companies.link_job(store, user["id"], job_id, int(data.get("company_id", "0")), int(data["product_id"]) if data.get("product_id") else None)
+        return RedirectResponse(f"/jobs/{job_id}", 303)
+
+    @app.get("/companies")
+    async def company_library(request: Request):
+        user = auth(request)
+        query = request.query_params.get("q", "")[:200]
+        page_value = request.query_params.get("page", "1")
+        page = max(1, min(int(page_value) if page_value.isdigit() and len(page_value) < 6 else 1, 10000))
+        with Store(db_path) as store:
+            settings = store.settings(user["id"])
+            items = companies.listing(store, user["id"], settings, query)
+            priorities = {}
+            for job in inbox(store, user["id"], settings):
+                company = job["company_record"]
+                if company and job["state"] not in {"dismissed", "snoozed"}:
+                    priorities[company["id"]] = max(priorities.get(company["id"], 0), 20 if job["state"] == "saved" else job["ranking"]["match"] or 0)
+            items.sort(key=lambda c: priorities.get(c["id"], 0), reverse=True)
+        return render(request, "companies.html", companies=items[(page-1)*24:page*24], query=query, total=len(items), page=page, pages=max(1, (len(items)+23)//24))
+
+    @app.get("/companies/{company_id}")
+    async def company_detail(request: Request, company_id: int):
+        user = auth(request)
+        with Store(db_path) as store:
+            row = store.db.execute("SELECT * FROM companies WHERE id=?", (company_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Company not found")
+            settings = store.settings(user["id"])
+            observations = companies.visible_observations(store, user["id"], company_id)
+            history = [o for o in companies.visible_observations(store, user["id"], company_id, active_only=False) if not o["active"]]
+            products = companies.visible_products(store, user["id"], company_id)
+            aliases = [r[0] for r in store.db.execute("SELECT source_name FROM company_aliases WHERE company_id=? ORDER BY source_name", (company_id,))]
+            identities = [dict(r) for r in store.db.execute("SELECT id,source_name FROM companies ORDER BY source_name")]
+            parent = store.db.execute("SELECT id,source_name FROM companies WHERE id=?", (row["parent_id"],)).fetchone()
+            attempts = [dict(r) for r in store.db.execute("SELECT * FROM company_research_attempts WHERE user_id=? AND company_id=? ORDER BY id DESC LIMIT 10", (user["id"], company_id))]
+            jobs = [j for j in inbox(store, user["id"], settings) if j["company_record"] and j["company_record"]["id"] == company_id]
+            editing = next((o for o in observations if str(o["id"]) == request.query_params.get("edit") and o["owner_id"] == user["id"]), None)
+        return render(request, "company.html", company=dict(row), observations=observations, products=products, attempts=attempts, jobs=jobs,
+                      fields=companies.FIELDS, settings=settings, stale=not companies.fresh(dict(row), settings), editing=editing,
+                      history=history, aliases=aliases, identities=identities, parent=dict(parent) if parent else None)
+
+    @app.post("/companies/{company_id}/identity")
+    async def company_identity(request: Request, company_id: int):
+        user = auth(request)
+        data = await form(request)
+        if not user["is_admin"]:
+            raise HTTPException(403, "Only administrators can confirm shared company identity")
+        website = companies.official_website(str(data.get("website", "")))
+        if companies.restricted(website):
+            raise HTTPException(400, "Use the company's official website")
+        with Store(db_path) as store, store.db:
+            old = store.db.execute("SELECT website FROM companies WHERE id=?", (company_id,)).fetchone()
+            if not old:
+                raise HTTPException(404, "Company not found")
+            if old[0] != website:
+                store.db.execute("UPDATE company_observations SET active=0 WHERE company_id=? AND owner_id IS NULL", (company_id,))
+                store.db.execute("UPDATE company_products SET active=0 WHERE company_id=? AND owner_id IS NULL", (company_id,))
+                store.db.execute("UPDATE companies SET researched_at=NULL WHERE id=?", (company_id,))
+            store.db.execute("UPDATE companies SET website=?,identity_status='confirmed',updated_at=? WHERE id=?", (website, now(), company_id))
+        return RedirectResponse(f"/companies/{company_id}?saved=1", 303)
+
+    @app.post("/companies/{company_id}/relationships")
+    async def company_relationships(request: Request, company_id: int):
+        user = auth(request, admin=True)
+        data = await form(request)
+        parent_id = int(data["parent_id"]) if data.get("parent_id") else None
+        alias_id = int(data["alias_id"]) if data.get("alias_id") else None
+        with Store(db_path) as store, store.db:
+            if not store.db.execute("SELECT 1 FROM companies WHERE id=?", (company_id,)).fetchone():
+                raise HTTPException(404, "Company not found")
+            seen = {company_id}
+            cursor = parent_id
+            while cursor:
+                if cursor in seen:
+                    raise HTTPException(400, "Company relationships must not contain cycles")
+                seen.add(cursor)
+                row = store.db.execute("SELECT parent_id FROM companies WHERE id=?", (cursor,)).fetchone()
+                if not row:
+                    raise HTTPException(400, "Parent company not found")
+                cursor = row[0]
+            if alias_id:
+                alias = store.db.execute("SELECT source_name FROM companies WHERE id=?", (alias_id,)).fetchone()
+                target = store.db.execute("SELECT 1 FROM company_aliases a JOIN companies c ON c.source_name=a.source_name WHERE c.id=? AND a.company_id<>?", (company_id, company_id)).fetchone()
+                if not alias or alias_id == company_id or target:
+                    raise HTTPException(400, "Choose a source name and a canonical company")
+                store.db.execute("UPDATE company_aliases SET company_id=? WHERE company_id=?", (company_id, alias_id))
+                store.db.execute("INSERT INTO company_aliases VALUES (?,?) ON CONFLICT(source_name) DO UPDATE SET company_id=excluded.company_id", (alias[0], company_id))
+            store.db.execute("UPDATE companies SET parent_id=?,updated_at=? WHERE id=?", (parent_id, now(), company_id))
+        return RedirectResponse(f"/companies/{company_id}?saved=1", 303)
+
+    @app.post("/companies/{company_id}/aliases/{alias_id}/reset")
+    async def reset_company_alias(request: Request, company_id: int, alias_id: int):
+        auth(request, admin=True)
+        await form(request)
+        with Store(db_path) as store, store.db:
+            row = store.db.execute("SELECT source_name FROM companies WHERE id=?", (alias_id,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Source company not found")
+            store.db.execute("UPDATE company_aliases SET company_id=? WHERE source_name=? AND company_id=?", (alias_id, row[0], company_id))
+        return RedirectResponse(f"/companies/{company_id}?saved=1", 303)
+
+    @app.post("/companies/{company_id}/observations")
+    async def company_observation(request: Request, company_id: int):
+        user = auth(request)
+        data = await form(request)
+        values = {k: str(data.get(k, "")) for k in ("field", "text", "source_url", "source_kind", "scope", "unit")}
+        values["source_kind"] = str(data.get("source_kind", "user_observation"))
+        for key in ("value", "scale", "review_count", "as_of"):
+            values[key] = data.get(key) or None
+        ttl = int(data.get("ttl", "90"))
+        if not 7 <= ttl <= 365:
+            raise HTTPException(400, "Use a refresh interval of 7–365 days")
+        item = companies.Observation.model_validate(values)
+        with Store(db_path) as store:
+            if not store.db.execute("SELECT 1 FROM companies WHERE id=?", (company_id,)).fetchone():
+                raise HTTPException(404, "Company not found")
+            companies.save_observation(store, company_id, user["id"], item, ttl)
+        return RedirectResponse(f"/companies/{company_id}?saved=1", 303)
+
+    @app.post("/companies/{company_id}/products")
+    async def company_product(request: Request, company_id: int):
+        user = auth(request)
+        data = await form(request)
+        item = companies.Product(name=str(data.get("name", "")), description=str(data.get("description", "")), source_url=str(data.get("source_url", "")),
+                                 labels=[x.strip() for x in str(data.get("labels", "")).split(",") if x.strip()])
+        with Store(db_path) as store:
+            if not store.db.execute("SELECT 1 FROM companies WHERE id=?", (company_id,)).fetchone():
+                raise HTTPException(404, "Company not found")
+            companies.save_product(store, company_id, user["id"], item)
+        return RedirectResponse(f"/companies/{company_id}?saved=1", 303)
+
+    @app.post("/companies/{company_id}/{kind}/{record_id}/archive")
+    async def archive_company_record(request: Request, company_id: int, kind: str, record_id: int):
+        user = auth(request)
+        await form(request)
+        table = {"observations": "company_observations", "products": "company_products"}.get(kind)
+        if not table:
+            raise HTTPException(404, "Evidence not found")
+        with Store(db_path) as store, store.db:
+            store.db.execute(f"UPDATE {table} SET active=0 WHERE id=? AND company_id=? AND owner_id=?", (record_id, company_id, user["id"]))
+        return RedirectResponse(f"/companies/{company_id}?saved=1", 303)
+
+    @app.post("/companies/{company_id}/research")
+    async def research_company(request: Request, company_id: int):
+        user = auth(request)
+        await form(request)
+        with Store(db_path) as store:
+            run_id = store.enqueue(user["id"], "company_research", target_company_id=company_id)
+        return RedirectResponse(f"/runs/{run_id}", 303)
 
     @app.get("/jobs/{job_id}/evaluations/{evaluation_id}")
     async def evaluation_history(request: Request, job_id: int, evaluation_id: int):
@@ -308,10 +470,12 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if not url or not 10 <= len(text) <= 6000:
             raise HTTPException(400, "Add an HTTP(S) source link and 10–6000 characters of evidence.")
         with Store(db_path) as store, store.db:
-            row = store.db.execute("SELECT company FROM jobs WHERE id=?", (job_id,)).fetchone()
+            row = store.db.execute("SELECT id,company FROM jobs WHERE id=?", (job_id,)).fetchone()
             if not row:
                 raise HTTPException(404, "Vacancy not found")
-            store.db.execute("INSERT INTO company_evidence (user_id,company,text,source_url,observed_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id,company,source_url) DO UPDATE SET text=excluded.text,observed_at=excluded.observed_at", (user["id"], row[0], text, url, now()))
+            entity = companies.for_job(store, user["id"], dict(row))
+            name = entity["source_name"] if entity else row["company"]
+            store.db.execute("INSERT INTO company_evidence (user_id,company,text,source_url,observed_at) VALUES (?,?,?,?,?) ON CONFLICT(user_id,company,source_url) DO UPDATE SET text=excluded.text,observed_at=excluded.observed_at", (user["id"], name, text, url, now()))
         return RedirectResponse(f"/jobs/{job_id}", 303)
 
     @app.post("/jobs/{job_id}/sources/{source_id}/delete")
@@ -415,13 +579,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             values = store.settings(user["id"]).model_dump()
             for key in ["screening", "telegram_chat", "telegram_command_user"]:
                 values[key] = str(data.get(key, ""))
-            for key in ["openrouter_model", "openrouter_jev_model"]:
+            for key in ["openrouter_model", "openrouter_jev_model", "company_research_model"]:
                 values[key] = str(data.get(key, values[key]))
-            for key in ["summaries", "auto_reject", "telegram_enabled", "telegram_commands_enabled", "notify_review", "notify_quiet"]:
+            for key in ["summaries", "auto_reject", "telegram_enabled", "telegram_commands_enabled", "notify_review", "notify_quiet", "company_research_enabled"]:
                 values[key] = data.get(key) == "on"
-            for key in ["max_jobs", "collection_limit", "notification_limit", "queue_fresh_days", "queue_max_age_days", "queue_backlog_percent"]:
+            for key in ["max_jobs", "collection_limit", "notification_limit", "queue_fresh_days", "queue_max_age_days", "queue_backlog_percent", "company_research_limit", "company_refresh_days"]:
                 values[key] = int(data.get(key, values[key]))
-            for key in ["run_budget", "monthly_budget", "reject_threshold", "notification_min"]:
+            for key in ["run_budget", "monthly_budget", "reject_threshold", "notification_min", "company_research_budget", "company_monthly_budget"]:
                 values[key] = float(data.get(key, values[key]))
             store.save_settings(user["id"], Settings.model_validate(values))
         return RedirectResponse("/connections?saved=1", 303)
@@ -460,6 +624,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             run = dict(raw)
             run["progress"] = json.loads(run["progress_json"])
             results = store.run_results(user["id"], run_id)
+            research = [dict(r) for r in store.db.execute("SELECT a.*,c.source_name FROM company_research_attempts a JOIN companies c ON c.id=a.company_id WHERE a.user_id=? AND a.run_id=? ORDER BY a.id", (user["id"], run_id))]
             results.sort(key=lambda j: (not j["pending"], j["match"] if j["match"] is not None else -1), reverse=True)
             deliveries = []
             for raw in store.db.execute("SELECT id,status,payload_json FROM deliveries WHERE run_id=? AND user_id=? ORDER BY id", (run_id, user["id"])):
@@ -479,7 +644,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         historical = json.loads(run["settings_json"])
         return render(request, "run_detail.html", run=run, results=results[(page-1)*24:page*24], total=len(results), page=page,
                       pages=max(1, (len(results)+23)//24), deliveries=deliveries, original_run=original_run,
-                      criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
+                      research=research, criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
 
     @app.post("/runs/{run_id}/cancel")
     async def cancel_run(request: Request, run_id: str):

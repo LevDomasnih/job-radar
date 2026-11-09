@@ -21,8 +21,8 @@
   <a class="brand" href="/" aria-label="Job Radar home">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a>
   <div class="sidebar-caption">DISCOVERY WORKSPACE</div>
   <nav aria-label="Main navigation">
-  {% for path,name,symbol,section in [('/', 'Opportunity inbox', 'inbox', 'inbox'),('/preferences', 'Preferences & weights', 'sliders', 'preferences'),('/criteria', 'Evaluation criteria', 'criteria', 'criteria'),('/connections', 'Connections & budget', 'key', 'connections'),('/runs', 'Runs & delivery', 'runs', 'runs'),('/account', 'Account', 'user', 'account')] %}
-    {% set selected = active == section or section == 'inbox' and active == 'detail' or section == 'account' and active == 'invitation' %}
+  {% for path,name,symbol,section in [('/', 'Opportunity inbox', 'inbox', 'inbox'),('/companies', 'Company library', 'criteria', 'companies'),('/preferences', 'Preferences & weights', 'sliders', 'preferences'),('/criteria', 'Evaluation criteria', 'criteria', 'criteria'),('/connections', 'Connections & budget', 'key', 'connections'),('/runs', 'Runs & delivery', 'runs', 'runs'),('/account', 'Account', 'user', 'account')] %}
+    {% set selected = active == section or section == 'inbox' and active == 'detail' or section == 'companies' and active == 'company' or section == 'account' and active == 'invitation' %}
     <a href="{{ path }}" class="{{ 'selected' if selected else '' }}" {{ 'aria-current=page' if selected else '' }}>{{ icon(symbol) }}<span>{{ name }}</span></a>
   {% endfor %}
   </nav>

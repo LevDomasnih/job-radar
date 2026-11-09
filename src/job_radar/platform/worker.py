@@ -34,6 +34,7 @@ def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
             with store.db:
                 store.db.execute("UPDATE app_runs SET status='interrupted',ended_at=?,error='Worker restarted; completed assessments and cost reservations were retained.' WHERE status IN ('running','cancel_requested')", (now(),))
                 store.db.execute("UPDATE deliveries SET status='uncertain',updated_at=? WHERE status='sending'", (now(),))
+                store.db.execute("UPDATE company_research_attempts SET status='interrupted',ended_at=?,error='Worker restarted; research was not replayed.' WHERE status='running'", (now(),))
             while not stopping:
                 with store.db:
                     store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (time.time(),))

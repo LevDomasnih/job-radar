@@ -4,6 +4,8 @@
 - Recorded: 2026-11-08
 - Extends: [0002](0002-vacancy-identity-and-ingestion-history.md), [0003](0003-evidence-based-classification.md)
 
+Company/product library sharing is extended by [0017](0017-company-product-evidence-library.md): accepted official-site public research may be shared; all manual evidence and personal assessments remain account-owned.
+
 ## Context
 
 The user requested implementing the evaluation/inbox plan with dashboard-editable preferences and credentials, designed for multiple users. Private profile data must not be mixed with the shared vacancy corpus.

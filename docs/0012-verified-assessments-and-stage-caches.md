@@ -4,6 +4,8 @@
 - Date: 2026-11-09
 - Supersedes the unchanged-screening-summary policy in [0006](0006-durable-budgeted-ai-and-delivery.md) and [0010](0010-development-bootstrap-and-openrouter.md); provider selection remains governed by [0011](0011-openrouter-only.md).
 
+The company-source policy is extended by [0017](0017-company-product-evidence-library.md), which adds typed public research/private overlays and narrower library evidence gates. Other verification and stage-cache decisions remain in force.
+
 ## Context
 
 An authorized live pilot exposed unsupported compensation comparisons, company-reputation ratings inferred from vacancy text, and mistaken Jev requirement findings. A text stage that only explained those findings could identify mistakes in prose while preserving incorrect numerical results. Changing the text model also repeated paid screening unnecessarily.

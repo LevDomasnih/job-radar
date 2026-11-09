@@ -84,6 +84,10 @@ Older jobs stay in your inbox with a deferral explanation. Save a role to bypass
 
 Runs & delivery separates eligible pending jobs from deferred jobs and estimates the same selection that the worker will use before collection changes the pool. Run results preserve each vacancy's original age and deferral reason. See [the queue decision](0016-recency-aware-evaluation-queue.md) for the exact policy and limitations.
 
+## Company and product evidence
+
+Use the [company library](company-library.md) to research employers once, maintain brief sourced facts and original review metrics, label products and associate them with your vacancies. Manual information remains private. Automatic official-site enrichment is opt-in with its own model and spending limits in Connections & budget.
+
 ## Telegram and accounts
 
 Create a bot through BotFather, start a conversation with it, then save its token and your chat ID under Connections. Enable digests and choose the match threshold, maximum items, review inclusion and quiet-run behavior. Each account owns its destination and token. Bot tokens/chat IDs must belong to the destination the user intends. Enable [private commands](telegram-commands.md) to use /run, /links, /history and /help. A positive personal chat ID also authorizes commands; group digests need a separate positive private controller ID. Enable polling in one deployment per bot.

@@ -18,6 +18,8 @@ Open [the dashboard](http://localhost:8805), sign in and configure your interest
 
 Enable [Telegram commands](docs/telegram-commands.md) to run pipelines and check recent results from your bot.
 
+Use the [company library](docs/company-library.md) for reusable product facts, workplace metrics and optional budgeted research.
+
 See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md) or [operations](docs/operations.md). Machine guidance: [AGENTS.md](AGENTS.md).
 
 For a separate test account and OpenRouter/Telegram credentials from `.env`, see [development credentials](docs/development-credentials.md).

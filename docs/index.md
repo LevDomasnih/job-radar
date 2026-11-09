@@ -2,6 +2,8 @@
 
 ## Guides
 
+- [Company library](company-library.md): reusable public facts/products, private workplace metrics, identity matching and budgeted research.
+
 - [Telegram commands](telegram-commands.md): private /run, dashboard links, run history, help and listener setup.
 - [Telegram digests](telegram-digests.md): formatting, run results, deployment links and resumable delivery.
 - [Dashboard](dashboard.md): accounts, configurable criteria and weights, encrypted connections, AI runs and Telegram digests.
@@ -33,6 +35,7 @@
 | [0014](0014-private-telegram-commands.md) | Private Telegram commands with durable polling | Accepted |
 | [0015](0015-isolate-assessment-failures.md) | Isolate assessment failures within a batch | Accepted |
 | [0016](0016-recency-aware-evaluation-queue.md) | Posting-age priority and a fair older-job queue | Accepted |
+| [0017](0017-company-product-evidence-library.md) | Company/product evidence library and bounded research | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 

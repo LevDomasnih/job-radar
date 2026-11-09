@@ -71,6 +71,12 @@ class Settings(BaseModel):
     queue_fresh_days: int = Field(default=14, ge=1, le=365)
     queue_max_age_days: int = Field(default=60, ge=1, le=365)
     queue_backlog_percent: int = Field(default=20, ge=0, le=100)
+    company_research_enabled: bool = False
+    company_research_model: str = "openai/gpt-6-luna"
+    company_research_limit: int = Field(default=2, ge=1, le=10)
+    company_research_budget: float = Field(default=.05, ge=0, le=10)
+    company_monthly_budget: float = Field(default=.5, ge=0, le=100)
+    company_refresh_days: int = Field(default=90, ge=7, le=365)
     minimum_coverage: float = Field(default=.5, ge=0, le=1)
     reject_threshold: float = Field(default=.95, ge=.5, le=1)
     auto_reject: bool = False
@@ -85,7 +91,7 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def unique(self):
-        if self.openrouter_model not in OPENROUTER_MODELS or self.openrouter_jev_model not in OPENROUTER_JEV_MODELS:
+        if self.openrouter_model not in OPENROUTER_MODELS or self.company_research_model not in OPENROUTER_MODELS or self.openrouter_jev_model not in OPENROUTER_JEV_MODELS:
             raise ValueError("Choose a supported OpenRouter model")
         if len({c.id for c in self.criteria}) != len(self.criteria):
             raise ValueError("Criterion IDs must be unique")

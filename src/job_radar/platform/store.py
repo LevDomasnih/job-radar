@@ -60,9 +60,11 @@ class Store(Repository):
         with self.db:
             self.db.execute("INSERT INTO user_secrets VALUES (?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at", (user_id, kind, encrypted, now()))
 
-    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False):
-        if mode not in {"evaluate", "collect", "pipeline", "notify"}:
+    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False, target_company_id: int | None = None):
+        if mode not in {"evaluate", "collect", "pipeline", "notify", "company_research"}:
             raise ValueError("Unknown run mode")
+        if mode == "company_research" and (target_job_id or not target_company_id) or target_company_id and mode != "company_research":
+            raise ValueError("Choose a company for its research run")
         run_id = str(uuid.uuid4())
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
@@ -71,12 +73,14 @@ class Store(Repository):
                 allowed = {"failed", "queued", "uncertain"} if accept_duplicate else {"failed", "queued"}
                 if mode != "notify" or not delivery or delivery["status"] not in allowed or delivery["run_status"] in {"queued", "running", "cancel_requested"}:
                     raise ValueError("Invalid delivery retry")
-            active = self.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('queued','running')", (user_id,)).fetchone()
+            if target_company_id and not self.db.execute("SELECT 1 FROM companies WHERE id=?", (target_company_id,)).fetchone():
+                raise ValueError("Company not found")
+            active = self.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested')", (user_id,)).fetchone()
             if active:
                 raise ValueError("An active run is already queued for your account")
             if retry_delivery_id is not None:
                 self.db.execute("UPDATE deliveries SET status='queued',updated_at=? WHERE id=? AND user_id=?", (now(), retry_delivery_id, user_id))
-            self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at,retry_delivery_id) VALUES (?,?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now(), retry_delivery_id))
+            self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at,retry_delivery_id,target_company_id) VALUES (?,?,?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now(), retry_delivery_id, target_company_id))
         return run_id
 
     def save_run_result(self, user_id, run_id, job_id, snapshot, replace=True):
@@ -112,9 +116,17 @@ class Store(Repository):
     def reserve(self, user_id: str, run_id: str, provider: str, amount: float, settings: Settings):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            active = self.db.execute("SELECT u.active,r.status FROM users u JOIN app_runs r ON r.user_id=u.id WHERE u.id=? AND r.id=?", (user_id, run_id)).fetchone()
+            if not active or not active[0] or active[1] not in {"queued", "running"}:
+                return None
             spent = self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND run_id=?", (user_id, run_id)).fetchone()[0]
             # Respect reductions made after this run was queued, too.
             current = self.settings(user_id)
+            if provider.startswith("company:openrouter:"):
+                company_run = self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND run_id=? AND provider LIKE 'company:openrouter:%'", (user_id, run_id)).fetchone()[0]
+                company_month = self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=? AND provider LIKE 'company:openrouter:%'", (user_id, datetime.now(UTC).strftime('%Y-%m'))).fetchone()[0]
+                if company_run + amount > min(settings.company_research_budget, current.company_research_budget) or company_month + amount > min(settings.company_monthly_budget, current.company_monthly_budget):
+                    return None
             if spent + amount > min(settings.run_budget, current.run_budget) or self.spending(user_id) + amount > min(settings.monthly_budget, current.monthly_budget):
                 return None
             return self.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,created_at) VALUES (?,?,?,?,?)", (user_id, run_id, provider, amount, now())).lastrowid
@@ -123,8 +135,19 @@ class Store(Repository):
         with self.db:
             self.db.execute("UPDATE usage_ledger SET charged_usd=?,input_tokens=?,output_tokens=?,status=? WHERE id=?", (cost, input_tokens, output_tokens, status, ledger_id))
 
-    def company_sources(self, user_id: str, company: str):
-        return [dict(r) for r in self.db.execute("SELECT id,text,source_url,observed_at FROM company_evidence WHERE user_id=? AND company=? ORDER BY id", (user_id, company))]
+    def company_sources(self, user_id: str, company: str, job_id=None):
+        from job_radar.platform.companies import evidence_sources, for_job
+        entity = for_job(self, user_id, {"id": job_id, "company": company})
+        name = entity["source_name"] if entity else company
+        source_name = company if not entity or not entity["linked"] else name
+        private = [dict(r) for r in self.db.execute("SELECT id,text,source_url,observed_at FROM company_evidence WHERE user_id=? AND company IN (?,?) ORDER BY id", (user_id, name, source_name))]
+        identity = []
+        if entity and (entity["linked"] or entity["website"] or entity["source_name"] != company):
+            identity = [{"id": f"eidentity{entity['id']}", "text": json.dumps({"employer_name": name, "source_employer": company,
+                         "association": "Selected by this user" if entity["linked"] else "Source employer identity", "selected_product_id": entity["product_id"],
+                         "identity_status": entity["identity_status"], "parent_company_id": entity["parent_id"], "warning": "Identity context only; do not inherit parent workplace claims or infer this vacancy's eligibility."}),
+                         "source_url": entity["website"] or "", "observed_at": "Identity association", "kind": "Employer identity context"}]
+        return (identity + private[:10] + evidence_sources(self, user_id, entity["id"], entity["product_id"]) if entity else private)[:24]
 
     def latest_evaluation(self, user_id: str, job_id: int):
         row = self.db.execute("SELECT * FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC LIMIT 1", (user_id, job_id)).fetchone()

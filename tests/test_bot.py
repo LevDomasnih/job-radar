@@ -156,7 +156,7 @@ def test_history_links_help_and_start_are_private_and_do_not_queue_work(platform
         assert all(run in history["text"] for run in own[2:])
         assert "UTC" in history["text"] and "6 evaluated" in history["text"]
         links = json.loads(commands(store)[1]["reply_json"])
-        assert {b["url"] for row in links["reply_markup"]["inline_keyboard"] for b in row} == {ORIGIN+path for path in ["/", "/runs", "/preferences", "/connections"]}
+        assert {b["url"] for row in links["reply_markup"]["inline_keyboard"] for b in row} == {ORIGIN+path for path in ["/", "/runs", "/preferences", "/connections", "/companies"]}
         assert all("/run" in json.loads(r["reply_json"])["text"] for r in commands(store)[2:])
         assert all(r["run_id"] is None for r in commands(store))
 

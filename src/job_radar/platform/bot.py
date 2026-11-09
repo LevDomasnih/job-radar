@@ -93,7 +93,8 @@ def button(text, url):
 def command_reply(store, user_id, command, origin, clock, sender):
     root = run_url(origin, "placeholder").rsplit("/runs/", 1)[0]
     links = [[button("Dashboard →", root + "/"), button("Run history →", root + "/runs")],
-             [button("Preferences →", root + "/preferences"), button("Connections →", root + "/connections")]]
+             [button("Preferences →", root + "/preferences"), button("Connections →", root + "/connections")],
+             [button("Company library →", root + "/companies")]]
     run_id = None
     if command == "run":
         active = store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1", (user_id,)).fetchone()
@@ -117,7 +118,7 @@ def command_reply(store, user_id, command, origin, clock, sender):
         for row in rows:
             stamp = datetime.fromisoformat(row["created_at"]).astimezone(UTC).strftime("%d %b · %H:%M UTC")
             progress = json.loads(row["progress_json"])
-            counts = " · ".join(f"{progress.get(k,0)} {k}" for k in ("collected", "evaluated", "cached", "pending", "deferred", "failed") if progress.get(k))
+            counts = " · ".join(f"{progress.get(k,0)} {k}" for k in ("collected", "evaluated", "cached", "pending", "deferred", "failed", "company_researched", "company_failed") if progress.get(k))
             lines.append(f'<a href="{escape(run_url(origin,row["id"]),quote=True)}">{escape(stamp)} · {escape(row["mode"])}</a>\n<b>{escape(row["status"].capitalize())}</b> · ${row["cost"]:.4f} spent/reserved' + ("\n" + escape(counts) if counts else ""))
         if not rows:
             lines.append("No runs yet. Send /run to start your first pipeline.")
