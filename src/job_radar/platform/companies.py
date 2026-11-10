@@ -31,12 +31,14 @@ FIELDS = {
     'overall_rating': 'Overall workplace rating', 'career_rating': 'Career opportunities rating',
     'management_rating': 'Management rating', 'balance_rating': 'Work-life balance rating',
     'compensation_rating': 'Compensation rating', 'recommendation_rate': 'Recommendation rate',
+    'culture_rating': 'Workplace culture rating',
 }
-RATINGS = {'overall_rating', 'career_rating', 'management_rating', 'balance_rating', 'compensation_rating'}
+RATINGS = {'overall_rating', 'career_rating', 'management_rating', 'balance_rating', 'compensation_rating', 'culture_rating'}
 COMPANY_SUPPORT = {'company_engineering': {'engineering'}, 'company_career': {'career', 'career_rating', 'prestige'},
                    'company_compensation': {'compensation', 'compensation_rating'}, 'company_prestige': {'prestige'}}
 RESTRICTED_DOMAINS = ('kununu.com', 'glassdoor.com', 'glassdoor.de', 'glassdoor.co.uk', 'glassdoor.fr',
-                      'glassdoor.at', 'glassdoor.ca', 'linkedin.com', 'opencorporates.com')
+                      'glassdoor.at', 'glassdoor.ca', 'linkedin.com', 'opencorporates.com',
+                      'indeed.com', 'indeed.de', 'indeed.co.uk', 'comparably.com', 'levels.fyi')
 
 
 def public_url(value):
@@ -82,6 +84,7 @@ class Observation(BaseModel):
     model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
     field: str
     text: str = Field(min_length=10, max_length=600)
+    source_context: str = Field(default='', max_length=2500)
     value: float | None = Field(default=None, ge=0, le=1e12)
     scale: float | None = Field(default=None, gt=0, le=100)
     unit: str = Field(default='', max_length=40)
@@ -100,8 +103,10 @@ class Observation(BaseModel):
             raise ValueError('Evidence date cannot be in the future.')
         if self.value is not None and self.scale is not None and self.value > self.scale:
             raise ValueError('A rating cannot exceed its original scale.')
-        if self.field in RATINGS and self.value is not None and (self.scale != 5 or self.value < 1):
-            raise ValueError('Store workplace ratings on their original 1–5 scale.')
+        if self.field in RATINGS and self.value is not None:
+            comparably = same_domain(self.source_url, 'https://comparably.com/')
+            if self.scale not in ({5, 100} if comparably else {5}) or self.scale == 5 and self.value < 1:
+                raise ValueError('Keep the original rating scale: 1–5, or Comparably scores out of 100.')
         if self.field == 'recommendation_rate' and self.value is not None and self.scale != 100:
             raise ValueError('Store recommendation rates on a 0–100 scale.')
         if self.field == 'employee_count' and self.value is not None and (self.value != int(self.value) or self.scale is not None):
@@ -175,8 +180,11 @@ def evidence_sources(store, user_id, company_id, product_id=None):
         if item['stale']:
             continue
         details = {k: item[k] for k in ('field', 'text', 'value', 'scale', 'unit', 'review_count', 'scope', 'as_of', 'source_kind')}
+        if item['source_context']:
+            details['source_context'] = item['source_context']
         sources.append({'id': f"e{item['id']}_{item['field']}", 'text': json.dumps(details, ensure_ascii=False),
                         'source_url': item['source_url'], 'observed_at': item['observed_at'],
+                        'bounded': True,
                         'kind': 'Public sourced observation' if item['public'] else 'Private sourced observation'})
     for item in visible_products(store, user_id, company_id):
         if item['stale'] or product_id is not None and item['id'] != product_id:

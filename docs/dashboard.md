@@ -58,7 +58,7 @@ Automatic exclusion is **off by default** while quality is being reviewed. A req
 - The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Hybrid and excluded jobs have separate views.
 - Job details show the brief, component ratings, model confidence, source passages, original stored description and application link. Passage references establish provenance, not semantic correctness or employer verification.
 - Save, dismiss or snooze a vacancy. Add private labels, notes and corrections. A blank correction uses the model; `unknown` can clear an unsupported numerical rating. Your feedback survives reevaluation.
-- Add sourced company evidence on a job detail page. Notes are dated, private and reused for that company's vacancies. This version uses user-supplied sources rather than an automatic web-research crawler. A source URL is stored for inspection, not fetched by the server.
+- Add sourced company evidence on a job detail page. Notes are dated, private and reused for that company's vacancies. Manual source URLs are stored for inspection. Optional company-library research uses bounded search through your OpenRouter connection; the server does not fetch arbitrary source URLs.
 - Assessment history opens the saved result, semantic configuration, input hash and originating run. Export downloads your current assessments and feedback as JSON.
 
 Vacancies themselves are shared source data. Profiles, criteria, assessments, company evidence, spending, run history, delivery state, saved jobs, notes and credentials are account-owned. Administrators can invite or disable users, but the dashboard does not grant administrators a view of another user's private workspace. Operators with database and encryption-key access can decrypt credentials; this is encryption at rest, not end-to-end encryption.
@@ -86,7 +86,7 @@ Runs & delivery separates eligible pending jobs from deferred jobs and estimates
 
 ## Company and product evidence
 
-Use the [company library](company-library.md) to research employers once, maintain brief sourced facts and original review metrics, label products and associate them with your vacancies. Manual information remains private. Automatic official-site enrichment is opt-in with its own model and spending limits in Connections & budget.
+Use the [company library](company-library.md) to research employers once, maintain brief sourced facts and original review metrics, label products and associate them with your vacancies. Manual information remains private. Automatic official-site, Indeed, Comparably and Levels.fyi enrichment is opt-in with its own model and spending limits in Connections & budget.
 
 ## Telegram and accounts
 

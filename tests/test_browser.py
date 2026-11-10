@@ -213,6 +213,13 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in local browser check')
 def test_company_library_private_forms_and_mobile_layout(platform):
     from playwright.sync_api import sync_playwright
+    from job_radar.platform.company_research import save_check
+    from job_radar.platform.store import Store
+    with Store(platform[0]) as store, store.db:
+        company = dict(store.db.execute('SELECT * FROM companies').fetchone())
+        save_check(store, company, 'indeed', 'not_found', None, 7)
+        save_check(store, company, 'comparably', 'unavailable', None, 7)
+        save_check(store, company, 'levels', 'found', 'https://www.levels.fyi/companies/acme/salaries', 90)
     with dashboard_server(platform) as origin:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
@@ -223,12 +230,15 @@ def test_company_library_private_forms_and_mobile_layout(platform):
             page.get_by_role('button', name='Sign in').click()
             page.get_by_role('link', name='Company library', exact=True).click()
             page.get_by_role('link', name='Company profile').click()
+            assert page.get_by_role('heading', name='Research sources', exact=True).count() == 1
+            assert 'No usable evidence found' in page.content() and 'Source unavailable' in page.content()
+            assert page.get_by_role('link', name='Source profile ↗', exact=True).count() == 1
             page.get_by_label('Evidence field', exact=True).select_option('career_rating')
             page.get_by_label('Brief observation', exact=True).fill('Engineering reviewers describe strong learning opportunities.')
             page.get_by_label('Source URL', exact=True).fill('https://www.kununu.com/de/acme')
             page.get_by_label('Source type', exact=True).select_option('employee_reviews')
             page.get_by_label('Numeric value (optional)', exact=True).fill('4.1')
-            page.get_by_label('Original scale (5 or 100)', exact=True).fill('5')
+            page.get_by_label('Original scale (5 or Comparably 100)', exact=True).fill('5')
             page.get_by_label('Review count', exact=True).fill('123')
             page.get_by_label('Scope', exact=True).fill('Germany engineering')
             page.get_by_role('button', name='Save private observation').click()
@@ -243,7 +253,17 @@ def test_company_library_private_forms_and_mobile_layout(platform):
             page.get_by_role('button', name='Save company association', exact=True).click()
             assert page.get_by_label('Product for this vacancy', exact=True).input_value() != ''
             page.get_by_role('link', name='Acme · Company library').click()
+            page.wait_for_load_state('networkidle')
             page.set_viewport_size({'width': 390, 'height': 844})
+            assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+            page.screenshot(path='/tmp/job-radar-browser-check/company-sources-mobile.png', full_page=True)
+            page.get_by_role('link', name='Connections & budget', exact=True).click()
+            page.get_by_label('Indeed · workplace reviews', exact=True).uncheck()
+            page.get_by_label('Comparably · culture and leadership', exact=True).uncheck()
+            page.get_by_role('button', name='Save connections & limits').click()
+            page.wait_for_load_state('networkidle')
+            assert not page.get_by_label('Indeed · workplace reviews', exact=True).is_checked()
+            assert page.get_by_label('Levels.fyi · compensation context', exact=True).is_checked()
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
             page.get_by_role('button', name='Sign out').click()
             page.get_by_label('Email address').fill('bob@example.test')

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-09
+- Public-source scope, lookup outcomes and staged research are extended/superseded by [0018](0018-employer-review-and-pay-sources.md).
 - Extends the ownership policy in [0005](0005-account-owned-evaluation-and-secrets.md) and the company-source policy in [0012](0012-verified-assessments-and-stage-caches.md). Other account and evidence invariants remain in force.
 
 ## Context

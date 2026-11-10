@@ -1,13 +1,15 @@
 """Single-attempt, budgeted OpenRouter research of public employer information."""
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from pydantic import ValidationError
 
 from job_radar.platform.companies import (LABEL_SUPPORT, RATINGS, RESTRICTED_DOMAINS, RESEARCH_VERSION, ResearchResult, fresh,
     host_of, official_website, public_url, restricted, same_domain, save_observation, save_product)
 from job_radar.platform.evaluation import BudgetReached, JobAssessmentError, ProviderError
+from job_radar.platform import company_ratings
+from job_radar.platform.queue import timestamp
 from job_radar.platform.providers import OPENROUTER_MODELS, strict_schema
 from job_radar.storage.repository import now
 
@@ -56,6 +58,7 @@ def request_research(evaluator, company):
                 'Prefer a complete short source sentence such as Company has N employees worldwide; count validation uses the complete source clause. '
                 'For approximate counts/ranges use employee_range with value=null. Other observations must have value=null, scale=null, review_count=null, unit="". '
                 'Set source_kind to employer_claim for every observation. Set as_of only if its exact ISO date appears in the source, otherwise null. '
+                'Always return source_context empty. '
                 'Preserve metric units, scope and factual date; observation date is not the date a historical figure was true. '
                 'Keep each fact below 50 words. Description is one sentence. At most 8 facts and 3 products. Return no facts for ambiguous/not_found identity.',
         'company_name': company['source_name'], 'known_website': company['website'],
@@ -118,7 +121,7 @@ def request_research(evaluator, company):
                 if not any(re.search(r'(?<!\w)' + re.escape(term) + r'(?!\w)', description) for term in supports):
                     raise ValueError
         for item in result.observations:
-            if item.field not in task['allowed_fields'] or item.source_kind != 'employer_claim' or item.field in RATINGS:
+            if item.field not in task['allowed_fields'] or item.source_kind != 'employer_claim' or item.field in RATINGS or item.source_context:
                 raise ValueError
             source = normalize(citations[item.source_url])
             text = normalize(item.text)
@@ -159,57 +162,160 @@ def request_research(evaluator, company):
         raise JobAssessmentError('Company research lacked valid official-source citations or a usable structured result; no public facts were accepted.') from None
 
 
+def source_checks(store, company, settings):
+    """Public outcomes, independent of the account which paid for discovery."""
+    rows = {r['source']: dict(r) for r in store.db.execute('SELECT * FROM company_source_checks WHERE company_id=?', (company['id'],))}
+    result = []
+    for source, name in [('official', 'Official website'), *[(s, info['name']) for s, info in company_ratings.SOURCES.items()]]:
+        row = rows.get(source, {})
+        version = RESEARCH_VERSION if source == 'official' else company_ratings.VERSION
+        stale = (not row or row['expires_at'] <= now() or row['version'] != version or row['website'] != company['website'])
+        checked = timestamp(row.get('checked_at'))
+        if row.get('status') == 'found' and checked:
+            stale |= (datetime.now(UTC) - checked).total_seconds() >= settings.company_refresh_days * 86400
+        result.append(row | {'source': source, 'name': name, 'stale': stale,
+                             'status': row.get('status', 'not_checked'),
+                             'label': company_ratings.STATUS_TEXT.get(row.get('status', 'not_checked'), 'Unknown'),
+                             'enabled': source == 'official' or source in settings.company_research_sources})
+    return result
+
+
+def save_check(store, company, source, status, profile, days):
+    expires = (datetime.now(UTC) + timedelta(days=days)).isoformat()
+    store.db.execute('''INSERT INTO company_source_checks VALUES (?,?,?,?,?,?,?,?)
+        ON CONFLICT(company_id,source) DO UPDATE SET status=excluded.status,profile_url=excluded.profile_url,
+            checked_at=excluded.checked_at,expires_at=excluded.expires_at,version=excluded.version,website=excluded.website''',
+        (company['id'], source, status, profile, now(), expires,
+         RESEARCH_VERSION if source == 'official' else company_ratings.VERSION, company['website']))
+
+
+class ResearchStopped(Exception):
+    pass
+
+
+def authorize_publication(store, evaluator, company, explicit):
+    # Caller holds BEGIN IMMEDIATE through the ensuing publication. Recheck
+    # before each request too, so revocation cannot start another paid stage.
+    active = store.db.execute('SELECT active FROM users WHERE id=?', (evaluator.user_id,)).fetchone()
+    run = store.db.execute('SELECT status FROM app_runs WHERE id=? AND user_id=?', (evaluator.run_id, evaluator.user_id)).fetchone()
+    current = store.db.execute('SELECT website FROM companies WHERE id=?', (company['id'],)).fetchone()
+    if not current or current['website'] != company['website']:
+        raise ResearchStopped('Company identity changed during research; pending facts were discarded.')
+    if (not active or not active[0] or not run or run[0] not in {'queued', 'running'}
+            or not explicit and not store.settings(evaluator.user_id).company_research_enabled):
+        raise ResearchStopped('Research stopped or disabled; pending facts were discarded.')
+
+
 def enrich(store, evaluator, company, explicit=False):
-    """Single worker serializes callers; success is reused across accounts."""
+    """Two bounded requests at most; independently reusable source outcomes."""
     company = dict(store.db.execute('SELECT * FROM companies WHERE id=?', (company['id'],)).fetchone())
-    expired = store.db.execute('''SELECT 1 FROM company_observations WHERE company_id=? AND owner_id IS NULL AND active=1 AND expires_at<=?
-        UNION ALL SELECT 1 FROM company_products WHERE company_id=? AND owner_id IS NULL AND active=1 AND expires_at<=? LIMIT 1''',
-        (company['id'], now(), company['id'], now())).fetchone()
-    if fresh(company, evaluator.settings) and not expired:
-        return 'cached'
-    # Interrupted/failed research requires an explicit user action, never a
-    # later automatic pipeline retry. Another account's errors do not block us.
+    checks = {r['source']: r for r in source_checks(store, company, evaluator.settings)}
+    expired = any(not restricted(r['source_url']) for r in store.db.execute('''
+        SELECT source_url FROM company_observations WHERE company_id=? AND owner_id IS NULL AND active=1 AND expires_at<=?
+        UNION ALL SELECT source_url FROM company_products WHERE company_id=? AND owner_id IS NULL AND active=1 AND expires_at<=?''',
+        (company['id'], now(), company['id'], now())))
+    official_due = not fresh(company, evaluator.settings) or bool(expired)
+    if not checks['official']['stale'] and checks['official']['status'] != 'found':
+        official_due = False
+    wanted = [s for s in evaluator.settings.company_research_sources if checks[s]['stale']]
     prior = store.db.execute('SELECT status FROM company_research_attempts WHERE company_id=? AND user_id=? ORDER BY id DESC LIMIT 1', (company['id'], evaluator.user_id)).fetchone()
-    if prior and prior['status'] in {'failed', 'interrupted', 'budget', 'ambiguous', 'not_found'} and not explicit:
+    if prior and prior['status'] in {'failed', 'partial', 'interrupted', 'budget', 'ambiguous'} and not explicit:
         return 'deferred'
+    if explicit:
+        official_due |= checks['official']['status'] in {'invalid', 'ambiguous'}
+        wanted = [s for s in evaluator.settings.company_research_sources if checks[s]['stale'] or checks[s]['status'] in {'invalid', 'ambiguous'}]
+    if not official_due and not wanted:
+        return 'cached'
     with store.db:
         attempt = store.db.execute('INSERT INTO company_research_attempts (company_id,user_id,run_id,status,started_at) VALUES (?,?,?,?,?)',
                                   (company['id'], evaluator.user_id, evaluator.run_id, 'running', now())).lastrowid
+    outcomes, observations, products = {}, 0, 0
+
+    def checkpoint(status='running', error=None, added_observations=0, added_products=0, stage_outcomes=None):
+        store.db.execute('''UPDATE company_research_attempts SET status=?,ended_at=?,error=?,observations=?,products=?,sources_json=? WHERE id=?''',
+            (status, now() if status != 'running' else None, error, observations + added_observations,
+             products + added_products, json.dumps(outcomes | (stage_outcomes or {})), attempt))
+
     try:
-        result = request_research(evaluator, company)
+        if official_due:
+            authorize_publication(store, evaluator, company, explicit)
+            try:
+                result = request_research(evaluator, company)
+            except JobAssessmentError:
+                result = None
+            added_observations = added_products = 0
+            published_company = dict(company)
+            with store.db:
+                store.db.execute('BEGIN IMMEDIATE')
+                authorize_publication(store, evaluator, company, explicit)
+                status = 'invalid' if result is None else {'matched': 'found', 'not_found': 'not_found', 'ambiguous': 'ambiguous'}[result.identity]
+                if result is not None and result.identity == 'matched':
+                    # A bounded refresh may not rediscover every older fact.
+                    # Retire expired official facts so they cannot repeatedly
+                    # trigger research; other sources keep their own clocks.
+                    for table in ('company_observations', 'company_products'):
+                        old = list(store.db.execute(f'SELECT id,source_url FROM {table} WHERE company_id=? AND owner_id IS NULL AND active=1 AND expires_at<=?', (company['id'], now())))
+                        for row in old:
+                            if not restricted(row['source_url']):
+                                store.db.execute(f'UPDATE {table} SET active=0 WHERE id=?', (row['id'],))
+                    for item in result.observations:
+                        save_observation(store, company['id'], None, item, ttl=30 if item.field == 'business_event' else 90 if item.field in {'employee_count', 'employee_range'} else 180, transaction=False)
+                    for item in result.products:
+                        save_product(store, company['id'], None, item, transaction=False)
+                    store.db.execute("UPDATE companies SET website=?,identity_status=CASE WHEN identity_status='confirmed' THEN identity_status ELSE 'matched' END,researched_at=?,research_version=?,updated_at=? WHERE id=?",
+                                     (result.website, now(), RESEARCH_VERSION, now(), company['id']))
+                    published_company['website'] = result.website
+                    added_observations = len(result.observations)
+                    added_products = len(result.products)
+                save_check(store, published_company, 'official', status, published_company['website'] if status == 'found' else None,
+                           evaluator.settings.company_refresh_days if status == 'found' else 7)
+                stage_outcomes = {'official': {'status': status, 'observations': added_observations, 'products': added_products}}
+                checkpoint(added_observations=added_observations, added_products=added_products, stage_outcomes=stage_outcomes)
+            # Update in-memory state only after commit. Rollback/finalization
+            # must never report observations or outcomes that did not persist.
+            company = published_company
+            observations += added_observations
+            products += added_products
+            outcomes.update(stage_outcomes)
+        # Changes to source selection while queued/in flight cannot authorize
+        # a newly enabled source or publish one the user has disabled.
+        wanted = [s for s in wanted if s in store.settings(evaluator.user_id).company_research_sources]
+        if wanted:
+            authorize_publication(store, evaluator, company, explicit)
+            results = company_ratings.request_ratings(evaluator, company, wanted)
+            added_observations, stage_outcomes = 0, {}
+            with store.db:
+                store.db.execute('BEGIN IMMEDIATE')
+                authorize_publication(store, evaluator, company, explicit)
+                enabled = store.settings(evaluator.user_id).company_research_sources
+                for source, result in results.items():
+                    if source not in enabled:
+                        stage_outcomes[source] = {'status': 'disabled', 'observations': 0}
+                        continue
+                    for item in result['observations']:
+                        save_observation(store, company['id'], None, item, ttl=90, transaction=False)
+                    count = len(result['observations'])
+                    added_observations += count
+                    days = min(90, evaluator.settings.company_refresh_days) if result['status'] == 'found' else 7
+                    save_check(store, company, source, result['status'], result['profile_url'], days)
+                    stage_outcomes[source] = {'status': result['status'], 'observations': count}
+                checkpoint(added_observations=added_observations, stage_outcomes=stage_outcomes)
+            observations += added_observations
+            outcomes.update(stage_outcomes)
+        issues = any(r['status'] in {'invalid', 'ambiguous'} for r in outcomes.values())
+        status = ('partial' if observations or products else 'failed') if issues else 'complete'
         with store.db:
-            # Serialize the authorization/identity check with publication, so
-            # an administrator correction cannot be overwritten by old work.
-            store.db.execute('BEGIN IMMEDIATE')
-            active = store.db.execute('SELECT active FROM users WHERE id=?', (evaluator.user_id,)).fetchone()
-            run = store.db.execute('SELECT status FROM app_runs WHERE id=? AND user_id=?', (evaluator.run_id, evaluator.user_id)).fetchone()
-            current = store.db.execute('SELECT website FROM companies WHERE id=?', (company['id'],)).fetchone()
-            stopped = not active or not active[0] or not run or run[0] not in {'queued', 'running'}
-            changed = not current or current['website'] != company['website']
-            disabled = not explicit and not store.settings(evaluator.user_id).company_research_enabled
-            if stopped or changed or disabled:
-                error = 'Company identity changed during research; no facts were published.' if changed else 'Research stopped or disabled; no public facts were published.'
-                store.db.execute("UPDATE company_research_attempts SET status='interrupted',ended_at=?,error=? WHERE id=?", (now(), error, attempt))
-                return 'deferred'
-            if result.identity == 'matched':
-                # An expired fact not returned by this bounded refresh remains
-                # historical, rather than repeatedly triggering paid research.
-                for table in ('company_observations', 'company_products'):
-                    store.db.execute(f'UPDATE {table} SET active=0 WHERE company_id=? AND owner_id IS NULL AND active=1 AND expires_at<=?', (company['id'], now()))
-                for item in result.observations:
-                    save_observation(store, company['id'], None, item, ttl=30 if item.field == 'business_event' else 90 if item.field in {'employee_count', 'employee_range'} else 180, transaction=False)
-                for item in result.products:
-                    save_product(store, company['id'], None, item, transaction=False)
-                store.db.execute("UPDATE companies SET website=?,identity_status=CASE WHEN identity_status='confirmed' THEN identity_status ELSE 'matched' END,researched_at=?,research_version=?,updated_at=? WHERE id=?",
-                                 (result.website, now(), RESEARCH_VERSION, now(), company['id']))
-            store.db.execute('UPDATE company_research_attempts SET status=?,ended_at=?,observations=?,products=? WHERE id=?',
-                             ('complete' if result.identity == 'matched' else result.identity, now(), len(result.observations), len(result.products), attempt))
-        return 'researched' if result.identity == 'matched' else 'deferred'
+            checkpoint(status, 'Some company sources could not be validated; accepted evidence was retained.' if issues else None)
+        return 'deferred' if issues else 'researched'
+    except ResearchStopped as exc:
+        with store.db:
+            checkpoint('interrupted', str(exc))
+        return 'deferred'
     except (BudgetReached, ProviderError) as exc:
         with store.db:
-            store.db.execute('UPDATE company_research_attempts SET status=?,ended_at=?,error=? WHERE id=?', ('budget' if isinstance(exc, BudgetReached) else 'failed', now(), str(exc), attempt))
+            checkpoint('budget' if isinstance(exc, BudgetReached) else 'failed', str(exc))
         raise
     except Exception:
         with store.db:
-            store.db.execute("UPDATE company_research_attempts SET status='failed',ended_at=?,error='Company research stopped; no automatic retry was made.' WHERE id=?", (now(), attempt))
+            checkpoint('failed', 'Company research stopped; no automatic retry was made.')
         raise

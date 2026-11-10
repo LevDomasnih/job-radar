@@ -50,8 +50,12 @@ def prepare(platform, **changes):
     db, key, alice, bob = platform
     vault = Vault(key)
     with Store(db) as store:
+        # These tests exercise the official-site adapter alone. Multi-source
+        # research and the default enabled sources have their own scenarios.
+        changes.setdefault('company_research_sources', [])
         settings = store.settings(alice).model_copy(update=changes)
         store.save_settings(alice, settings)
+        store.save_settings(bob, store.settings(bob).model_copy(update={'company_research_sources': []}))
         store.save_secret(alice, 'openrouter', 'fake-openrouter-only', vault)
         company = dict(store.db.execute('SELECT * FROM companies').fetchone())
     return db, vault, alice, bob, company

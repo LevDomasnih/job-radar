@@ -73,6 +73,8 @@ class Settings(BaseModel):
     queue_backlog_percent: int = Field(default=20, ge=0, le=100)
     company_research_enabled: bool = False
     company_research_model: str = "openai/gpt-6-luna"
+    company_research_sources: list[Literal["indeed", "comparably", "levels"]] = Field(
+        default_factory=lambda: ["indeed", "comparably", "levels"], max_length=3)
     company_research_limit: int = Field(default=2, ge=1, le=10)
     company_research_budget: float = Field(default=.05, ge=0, le=10)
     company_monthly_budget: float = Field(default=.5, ge=0, le=100)
@@ -91,6 +93,8 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def unique(self):
+        if len(set(self.company_research_sources)) != len(self.company_research_sources):
+            raise ValueError("Choose each company research source once")
         if self.openrouter_model not in OPENROUTER_MODELS or self.company_research_model not in OPENROUTER_MODELS or self.openrouter_jev_model not in OPENROUTER_JEV_MODELS:
             raise ValueError("Choose a supported OpenRouter model")
         if len({c.id for c in self.criteria}) != len(self.criteria):
