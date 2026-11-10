@@ -14,6 +14,7 @@ from typing import Literal
 from job_radar.platform.companies import Observation, host_of, public_url
 from job_radar.platform.evaluation import JobAssessmentError
 from job_radar.platform.providers import OPENROUTER_MODELS, strict_schema
+from job_radar.platform.provider_protocol import object_json, report, schema_metadata
 
 VERSION = '1.0.0'
 SOURCES = {
@@ -324,11 +325,17 @@ def request_ratings(evaluator, company, sources):
                'provider': {'require_parameters': True, 'allow_fallbacks': False,
                             'max_price': {'prompt': inp, 'completion': out, 'request': 0}}}
     data = evaluator.request('company', payload)
+    phase = 'finish'
     try:
         choice = data['choices'][0]
-        if choice['finish_reason'] != 'stop' or choice['message'].get('refusal'):
+        if choice['message'].get('refusal'):
+            phase = 'refusal'
             raise ValueError
-        raw = json.loads(choice['message']['content'])
+        if choice['finish_reason'] != 'stop':
+            raise ValueError
+        phase = 'empty_content' if not choice['message'].get('content', '').strip() else 'answer_json'
+        raw = object_json(choice['message']['content'])
+        phase = 'schema'
         if not isinstance(raw, dict) or set(raw) != {'sources'} or not isinstance(raw['sources'], list) or len(raw['sources']) > 3:
             raise ValueError
         annotations = choice['message'].get('annotations', [])
@@ -336,15 +343,21 @@ def request_ratings(evaluator, company, sources):
             annotations = []
         if len(annotations) > 30:
             raise ValueError
-    except (KeyError, TypeError, ValueError, IndexError):
-        raise JobAssessmentError('Company rating research returned an unusable result; no rating evidence was accepted.') from None
+    except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+        report(evaluator, phase)
+        raise JobAssessmentError(f'Company rating response failed validation ({phase}); no unsupported facts were accepted.') from None
+    if not raw['sources']:
+        report(evaluator, 'no_data')
+        return {source: {'status': 'not_found', 'profile_url': None, 'observations': []} for source in sources}
     results = {}
     for source in sources:
         results[source] = {'status': 'invalid', 'profile_url': None, 'observations': []}
         try:
             blocks = [x for x in raw['sources'] if isinstance(x, dict) and x.get('source') == source]
             if len(blocks) != 1:
+                report(evaluator, 'source_blocks', source)
                 continue
+            phase = 'schema'
             block = SourceResult.model_validate(blocks[0])
             if block.status != 'found':
                 # A model's guesses are discarded even when it contradicts its
@@ -352,7 +365,9 @@ def request_ratings(evaluator, company, sources):
                 # the absence of evidence, which never becomes a company fact.
                 results[source]['status'] = block.status
                 continue
+            phase = 'identity'
             url = profile_url(block.profile_url, source, company['source_name'])
+            phase = 'citations'
             grouped, conflicting = {}, set()
             for annotation in annotations:
                 if not isinstance(annotation, dict) or annotation.get('type') != 'url_citation':
@@ -387,6 +402,7 @@ def request_ratings(evaluator, company, sources):
                 raise UnusableEvidence
             if url not in citations:
                 raise ValueError
+            phase = 'evidence'
             accepted = []
             seen = set()
             for item in block.observations:
@@ -411,9 +427,15 @@ def request_ratings(evaluator, company, sources):
                 accepted = [item for item in accepted if item.source_url in approved]
             results[source] = {'status': 'found' if accepted else 'not_found', 'profile_url': url, 'observations': accepted}
         except UnusableEvidence:
+            report(evaluator, 'no_data', source)
             results[source] = {'status': 'not_found', 'profile_url': url, 'observations': []}
-        except (ValidationError, ValueError, TypeError, KeyError, AttributeError):
+        except (ValidationError, ValueError, TypeError, KeyError, AttributeError) as exc:
             # An invalid/missing source must not discard another source's
             # independently cited evidence or expose an upstream body.
+            if isinstance(exc, ValidationError) and getattr(evaluator, 'diagnostic', None):
+                evaluator.diagnostic(phase, **schema_metadata(exc))
+            report(evaluator, phase, source)
             continue
+    report(evaluator, 'partial' if any(r['status'] in {'invalid', 'ambiguous'} for r in results.values())
+           else 'accepted' if any(r['observations'] for r in results.values()) else 'no_data')
     return results

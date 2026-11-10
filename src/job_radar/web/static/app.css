@@ -309,3 +309,5 @@ summary { min-height: 44px; padding-block: 9px; }
 }
 @media (max-height: 700px) { .auth-workspace { margin-top: 22px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
+
+.provider-reference { overflow-wrap: anywhere; }

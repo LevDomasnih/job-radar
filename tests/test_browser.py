@@ -151,6 +151,10 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
             record_result(store, alice, run_id, job, result, settings)
         with store.db:
             store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?", (run_id,))
+            ledger = store.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,charged_usd,status,created_at) VALUES (?,?,'company:openrouter:synthetic',.04,.009,'complete','2026-11-10')", (alice,run_id)).lastrowid
+        store.provider_diagnostic(alice,run_id,ledger,{'scope':'official','code':'answer_json','http_status':200,
+            'response_id':'gen-12345-'+'A'*100,'finish':'stop','content_chars':47,'citation_count':3,'citation_content_count':0,
+            'search_count':1})
 
     directory = Path("/tmp/job-radar-browser-check")
     directory.mkdir(exist_ok=True)
@@ -188,6 +192,9 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
                 page.screenshot(path=str(directory / f"{path.strip('/').replace('/', '-')}-{width}.png"), full_page=True)
             if path == f"/runs/{run_id}":
                 assert page.locator('.run-result').count() == 6
+                page.get_by_text('Official website · Answer was not a JSON object', exact=True).click()
+                assert page.get_by_text('Provider reference:', exact=False).is_visible()
+                assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                 assert "This complete summary remains readable" in page.locator('.run-summary').first.inner_text()
                 page.screenshot(path=str(directory / f"run-results-{width}.png"), full_page=True)
         # Account navigation and logout must work even on a narrow screen and error page.

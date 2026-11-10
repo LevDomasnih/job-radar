@@ -18,6 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from job_radar.platform.bot import controller
 from job_radar.platform.models import Criterion, Settings, fingerprint
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
+from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES as PROVIDER_SCOPES
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
 from job_radar.platform.service import estimate_work, inbox, safe_url
 from job_radar.platform.queue import QUEUE_REASONS
@@ -631,6 +632,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             run = dict(raw)
             run["progress"] = json.loads(run["progress_json"])
             results = store.run_results(user["id"], run_id)
+            provider_requests = store.provider_diagnostics(user['id'], run_id)
             research = [dict(r) for r in store.db.execute("SELECT a.*,c.source_name FROM company_research_attempts a JOIN companies c ON c.id=a.company_id WHERE a.user_id=? AND a.run_id=? ORDER BY a.id", (user["id"], run_id))]
             for attempt in research:
                 attempt['sources'] = json.loads(attempt['sources_json'])
@@ -653,7 +655,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         historical = json.loads(run["settings_json"])
         return render(request, "run_detail.html", run=run, results=results[(page-1)*24:page*24], total=len(results), page=page,
                       pages=max(1, (len(results)+23)//24), deliveries=deliveries, original_run=original_run,
-                      research=research, criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
+                      research=research, provider_requests=provider_requests, provider_codes=PROVIDER_CODES, provider_scopes=PROVIDER_SCOPES,
+                      criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
 
     @app.post("/runs/{run_id}/cancel")
     async def cancel_run(request: Request, run_id: str):

@@ -9,9 +9,10 @@ from job_radar.config import Profile
 from job_radar.filtering.classifier import VERSION, classify
 from job_radar.platform.models import Assessment, Finding, Settings, fingerprint
 from job_radar.platform.providers import OPENROUTER_MODELS, strict_schema
+from job_radar.platform.provider_protocol import bounded_response, metadata, object_json, schema_metadata, ResponseTooLarge, ResponseEncodingError
 
-EVALUATOR_VERSION = "3.1.0"
-SCREENING_VERSION = "2.1.0"
+EVALUATOR_VERSION = "3.2.0"
+SCREENING_VERSION = "2.2.0"
 MAX_OUTPUT = 6000
 JEV_INPUT_PRICE = .042
 
@@ -150,6 +151,17 @@ class Evaluator:
         self.store, self.vault, self.user_id, self.run_id, self.settings = store, vault, user_id, run_id, settings
         self.client = client or httpx.Client(timeout=httpx.Timeout(75, connect=10), follow_redirects=False, trust_env=False)
         self.owned_client = client is None
+        self.last_ledger = None
+        self.request_diagnostic = {}
+
+    def diagnostic(self, code, source=None, **fields):
+        if self.last_ledger is None:
+            return
+        data = self.request_diagnostic | fields | {'code': code}
+        if source:
+            data['issues'] = (data.get('issues', []) + [{'source': source, 'code': code}])[:12]
+        self.store.provider_diagnostic(self.user_id, self.run_id, self.last_ledger, data)
+        self.request_diagnostic = data
 
     def close(self):
         if self.owned_client:
@@ -181,6 +193,11 @@ class Evaluator:
             self.store.settle(ledger, None, None, None, "usage_unknown")
 
     def request(self, stage, payload):
+        self.last_ledger = None
+        self.request_diagnostic = {'scope': stage}
+        if stage == 'company':
+            name = payload.get('response_format', {}).get('json_schema', {}).get('name')
+            self.request_diagnostic['scope'] = {'company_evidence': 'official', 'company_ratings': 'ratings'}.get(name, 'company')
         secret = self.store.secret(self.user_id, "openrouter", self.vault)
         if not secret:
             raise ProviderError("Add your OpenRouter API credential in Connections.")
@@ -202,26 +219,44 @@ class Evaluator:
         ledger = self.store.reserve(self.user_id, self.run_id, provider, reserved, self.settings)
         if ledger is None:
             raise BudgetReached("Run or monthly budget reached; remaining work is pending.")
+        self.last_ledger = ledger
+        self.diagnostic('requested')
         settled = False
         try:
             endpoint = "systemone" if stage == "jev" else "chat/completions"
-            response = self.client.post(f"https://openrouter.ai/api/v1/{endpoint}", headers={"Authorization": f"Bearer {secret}"}, json=payload)
+            response = bounded_response(self.client, f"https://openrouter.ai/api/v1/{endpoint}", secret, payload)
+            self.diagnostic('received', http_status=response.status_code, response_bytes=len(response.content))
+            retry_after = response.headers.get('Retry-After', '')
+            if re.fullmatch(r'[0-9]{1,5}', retry_after):
+                self.diagnostic('received', retry_after_seconds=min(int(retry_after), 86400))
             if response.status_code != 200:
                 # Some failed requests still report billable usage. Parse only
                 # accounting data; upstream messages are never exposed.
                 try:
-                    failure = response.json()
-                except ValueError:
+                    failure = object_json(response.content.decode('utf-8'))
+                except (ValueError, RecursionError):
                     failure = None
+                if isinstance(failure, dict):
+                    details = metadata(failure)
+                    if secret and secret in details.get('response_id', ''):
+                        details.pop('response_id')
+                    self.diagnostic('http_error', **details)
                 if isinstance(failure, dict) and isinstance(failure.get("usage"), dict):
+                    self.diagnostic('usage')
                     self.settle_usage(ledger, stage, failure["usage"], input_price, output_price)
                     settled = True
+                self.diagnostic('http_error')
                 if response.status_code in {400, 404, 422}:
                     raise ProviderError(f"OpenRouter rejected this model request (HTTP {response.status_code}). Check model availability and structured-output support. No automatic paid retry was made.")
                 raise ProviderError(f"OpenRouter returned HTTP {response.status_code}. Check credentials, credit and rate limits. No automatic paid retry was made.")
-            data = response.json()
-            if not isinstance(data, dict):
-                raise ValueError("Invalid response object")
+            self.diagnostic('response_json')
+            data = object_json(response.content.decode('utf-8'))
+            details = metadata(data)
+            # The provider reference is useful for support, but must never
+            # reflect an authentication value, even from a hostile response.
+            if secret and secret in details.get('response_id', ''):
+                details.pop('response_id')
+            self.diagnostic('usage', **details)
             self.settle_usage(ledger, stage, data.get("usage", {}), input_price, output_price)
             settled = True
             # A provider can return an error envelope with HTTP 200. Treat this
@@ -231,6 +266,7 @@ class Evaluator:
                 isinstance(choice, dict) and (choice.get("error") is not None or choice.get("finish_reason") == "error")
                 for choice in choices)
             if data.get("error") is not None or choice_error:
+                self.diagnostic('provider_error')
                 raise ProviderError("OpenRouter reported a provider error; check service health and connection settings. No automatic paid retry was made.")
             if stage == "jev":
                 valid_envelope = isinstance(data.get("answers"), dict)
@@ -241,9 +277,23 @@ class Evaluator:
                                   and (isinstance(message.get("content"), str) or message.get("refusal")
                                        or candidate["finish_reason"] == "length"))
             if not valid_envelope:
+                self.diagnostic('envelope')
                 raise ProviderError("OpenRouter returned an unusable response envelope; check the model route. No automatic paid retry was made.")
+            self.diagnostic('received')
             return data
-        except (httpx.HTTPError, ValueError, TypeError, AttributeError) as exc:
+        except ResponseTooLarge as exc:
+            self.diagnostic('too_large', http_status=exc.status)
+            if not settled:
+                self.store.settle(ledger, None, None, None, 'uncertain')
+            raise ProviderError('OpenRouter response exceeded the size limit; cost reservation retained. No automatic paid retry was made.') from None
+        except ResponseEncodingError as exc:
+            self.diagnostic('response_encoding', http_status=exc.status)
+            if not settled:
+                self.store.settle(ledger, None, None, None, 'uncertain')
+            raise ProviderError('OpenRouter returned an unsupported or invalid content encoding; cost reservation retained. No automatic paid retry was made.') from None
+        except (httpx.HTTPError, ValueError, TypeError, AttributeError, RecursionError) as exc:
+            if isinstance(exc, httpx.HTTPError):
+                self.diagnostic('timeout' if isinstance(exc, httpx.TimeoutException) else 'network')
             if not settled:
                 self.store.settle(ledger, None, None, None, "uncertain")
             raise ProviderError(f"OpenRouter request failed ({type(exc).__name__}); cost reservation retained.") from None
@@ -283,8 +333,11 @@ class Evaluator:
                 ref = answers[c.id + "__evidence"]["choice"]
                 confidence = min(a.get("confidence", 0), answers[c.id + "__evidence"].get("confidence", 0))
                 findings.append(Finding(criterion_id=c.id, value=value, confidence=confidence, evidence=[ref], reason="Jev rubric assessment; supporting passage is shown below."))
-            return validated(Assessment(findings=findings, provider="jev", model=raw.get("model", model), stage="screened"), self.settings, state["passages"])
+            result = validated(Assessment(findings=findings, provider="jev", model=raw.get("model", model), stage="screened"), self.settings, state["passages"])
+            self.diagnostic('accepted')
+            return result
         except (KeyError, ValueError, TypeError, AttributeError):
+            self.diagnostic('schema')
             raise JobAssessmentError("Jev returned an invalid assessment; no result was accepted.") from None
 
     def text(self, state, prior: Assessment | None = None):
@@ -302,22 +355,31 @@ class Evaluator:
                    "response_format": {"type": "json_schema", "json_schema": {"name": "job_assessment", "strict": True, "schema": strict_schema(schema)}},
                    "provider": {"require_parameters": True, "allow_fallbacks": False, "max_price": {"prompt": input_price, "completion": output_price, "request": 0}}}
         data = self.request("text", payload)
+        phase = 'finish'
         try:
             candidate = data["choices"][0]
             if candidate.get("finish_reason") == "length":
+                self.diagnostic('finish')
                 raise JobAssessmentError("Text model reached its output limit; work remains pending. No automatic paid retry was made.")
             if candidate["message"].get("refusal"):
+                self.diagnostic('refusal')
                 raise JobAssessmentError("Text model declined the assessment; work remains pending.")
             if candidate.get("finish_reason") != "stop":
                 raise ValueError
             text = candidate["message"]["content"]
             model = self.settings.openrouter_model
-            result = Assessment.model_validate_json(text)
+            phase = 'empty_content' if not text.strip() else 'answer_json'
+            parsed = object_json(text)
+            phase = 'schema'
+            result = Assessment.model_validate(parsed)
             result.provider = "jev+openrouter" if prior and prior.provider == "jev" else "openrouter"
             result.model = prior.model + "+" + model if prior and prior.provider == "jev" else model
             result.stage = "complete"
-            return validated(result, self.settings, state["passages"])
+            result = validated(result, self.settings, state["passages"])
+            self.diagnostic('accepted')
+            return result
         except ValidationError as exc:
+            self.diagnostic('schema', **schema_metadata(exc))
             # Types and schema-owned field names aid diagnosis without echoing
             # upstream content, input values, validator context or URLs.
             error = exc.errors(include_input=False, include_url=False, include_context=False)[0]
@@ -326,4 +388,5 @@ class Evaluator:
             code = error["type"] if re.fullmatch(r"[a-z_]{1,50}", error["type"]) else "schema_error"
             raise JobAssessmentError(f"Text model assessment failed validation ({code} at {location}); no result was accepted.") from None
         except (KeyError, IndexError, ValueError, TypeError, AttributeError):
+            self.diagnostic(phase)
             raise JobAssessmentError("Text model returned an incomplete or invalid assessment; no result was accepted.") from None

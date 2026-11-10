@@ -6,6 +6,7 @@ import uuid
 from datetime import UTC, datetime
 
 from job_radar.platform.models import Settings
+from job_radar.platform.provider_protocol import Diagnostic
 from job_radar.platform.security import digest, password_hash
 from job_radar.storage.repository import Repository, now
 
@@ -134,6 +135,22 @@ class Store(Repository):
     def settle(self, ledger_id: int, cost: float | None, input_tokens: int | None, output_tokens: int | None, status="complete"):
         with self.db:
             self.db.execute("UPDATE usage_ledger SET charged_usd=?,input_tokens=?,output_tokens=?,status=? WHERE id=?", (cost, input_tokens, output_tokens, status, ledger_id))
+
+    def provider_diagnostic(self, user_id, run_id, ledger_id, diagnostic):
+        data = Diagnostic.model_validate(diagnostic)
+        with self.db:
+            self.db.execute('UPDATE usage_ledger SET diagnostics_json=? WHERE id=? AND user_id=? AND run_id=?',
+                            (data.model_dump_json(exclude_none=True), ledger_id, user_id, run_id))
+
+    def provider_diagnostics(self, user_id, run_id):
+        rows = self.db.execute('''SELECT provider,charged_usd,reserved_usd,diagnostics_json FROM usage_ledger
+            WHERE user_id=? AND run_id=? ORDER BY id DESC LIMIT 100''', (user_id, run_id))
+        results = []
+        for row in rows:
+            if row['diagnostics_json'] == '{}':
+                continue
+            results.append(dict(row) | {'diagnostic': Diagnostic.model_validate_json(row['diagnostics_json']).model_dump()})
+        return list(reversed(results))
 
     def company_sources(self, user_id: str, company: str, job_id=None):
         from job_radar.platform.companies import evidence_sources, for_job

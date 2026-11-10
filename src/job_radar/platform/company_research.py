@@ -11,6 +11,7 @@ from job_radar.platform.evaluation import BudgetReached, JobAssessmentError, Pro
 from job_radar.platform import company_ratings
 from job_radar.platform.queue import timestamp
 from job_radar.platform.providers import OPENROUTER_MODELS, strict_schema
+from job_radar.platform.provider_protocol import object_json, report, schema_metadata
 from job_radar.storage.repository import now
 
 
@@ -72,16 +73,26 @@ def request_research(evaluator, company):
                'response_format': {'type': 'json_schema', 'json_schema': {'name': 'company_evidence', 'strict': True, 'schema': strict_schema(ResearchResult.model_json_schema())}},
                'provider': {'require_parameters': True, 'allow_fallbacks': False, 'max_price': {'prompt': inp, 'completion': out, 'request': 0}}}
     data = evaluator.request('company', payload)
+    phase = 'finish'
     try:
         choice = data['choices'][0]
-        if choice['finish_reason'] != 'stop' or choice['message'].get('refusal'):
+        if choice['message'].get('refusal'):
+            phase = 'refusal'
             raise ValueError
-        result = ResearchResult.model_validate_json(choice['message']['content'])
+        if choice['finish_reason'] != 'stop':
+            raise ValueError
+        phase = 'empty_content' if not choice['message'].get('content', '').strip() else 'answer_json'
+        raw = object_json(choice['message']['content'])
+        phase = 'schema'
+        result = ResearchResult.model_validate(raw)
         if result.identity != 'matched':
+            report(evaluator, 'no_data' if result.identity == 'not_found' else 'identity')
             return result.model_copy(update={'website': None, 'observations': [], 'products': []})
+        phase = 'identity'
         website = official_website(result.website)
         if restricted(website) or company['website'] and host_of(website) != host_of(company['website']):
             raise ValueError
+        phase = 'citations'
         citations = {}
         identity_text = []
         for annotation in choice['message'].get('annotations', [])[:20]:
@@ -105,6 +116,7 @@ def request_research(evaluator, company):
         combined = ' '.join(identity_text).casefold()
         if not company['website'] and (not words or not all(re.search(r'(?<!\w)' + re.escape(w) + r'(?!\w)', combined) for w in words)):
             raise ValueError
+        phase = 'evidence'
         for item in [*result.observations, *result.products]:
             if item.source_url not in citations:
                 raise ValueError
@@ -157,9 +169,17 @@ def request_research(evaluator, company):
                     raise ValueError
             if item.as_of and item.as_of.isoformat() not in text:
                 raise ValueError
+        report(evaluator, 'accepted')
         return result.model_copy(update={'website': website})
-    except (ValidationError, ValueError, TypeError, KeyError, AttributeError, IndexError):
-        raise JobAssessmentError('Company research lacked valid official-source citations or a usable structured result; no public facts were accepted.') from None
+    except (ValidationError, ValueError, TypeError, KeyError, AttributeError, IndexError) as exc:
+        if isinstance(exc, ValidationError) and getattr(evaluator, 'diagnostic', None):
+            evaluator.diagnostic(phase, **schema_metadata(exc))
+        report(evaluator, phase)
+        # A broken response contract is not a source miss. Stop additional
+        # paid stages on this route; a rejected source quote can still leave
+        # independent review sources usable.
+        error = ProviderError if phase in {'finish', 'refusal', 'empty_content', 'answer_json', 'schema'} else JobAssessmentError
+        raise error(f'Company research failed validation ({phase}); no unsupported facts were accepted. No automatic paid retry was made.') from None
 
 
 def source_checks(store, company, settings):
