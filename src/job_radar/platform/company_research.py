@@ -1,7 +1,7 @@
 """Single-attempt, budgeted OpenRouter research of public employer information."""
 import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from typing import Any
@@ -120,11 +120,19 @@ def validate_observation(item, citations, company, allowed_fields):
         item.text = containing
         text = normalize(item.text)
     if item.field == 'employee_count':
+        dated = re.match(r'as of (\d{4}-\d{2}-\d{2}),?\s', text)
+        if dated:
+            factual_date = date.fromisoformat(dated[1])
+            if factual_date > datetime.now(UTC).date() or item.as_of and item.as_of != factual_date:
+                raise ValueError
+            item.as_of = factual_date
         count = exact_employee_count(text, company['source_name'])
         if count is None:
             # Never silently publish a range endpoint, decimal suffix
             # or approximate figure as an exact shared headcount.
             item.field, item.value, item.unit = 'employee_range', None, ''
+        elif count > 1e12:
+            raise ValueError  # Match Observation.value before assigning server-derived numbers.
         elif item.value is None:
             item.value, item.unit = count, 'employees'
         elif item.value is not None and (item.unit != 'employees' or item.value != count):

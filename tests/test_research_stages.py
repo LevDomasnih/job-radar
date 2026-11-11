@@ -268,6 +268,29 @@ def test_malformed_one_source_keeps_other_independent_review_evidence(platform):
         assert any('levels.fyi' in item['source_url'] for item in store.company_sources(bob, company['source_name']))
 
 
+@pytest.mark.parametrize('quote,accepted,as_of', [
+    ('As of 2025-01-01, Acme has 200 employees worldwide.', True, '2025-01-01'),
+    ('As of 2099-01-01, Acme has 200 employees worldwide.', False, None),
+    ('Acme has 9999999999999999999999 employees worldwide.', False, None),
+])
+def test_server_derived_headcounts_keep_dates_and_storage_bounds(platform, quote, accepted, as_of):
+    db, vault, alice, _, company = prepare(platform)
+    def transport(request):
+        def mutate(data, envelope):
+            data['observations'][1].update(text=quote, value=None, unit='', as_of=None)
+            c = envelope['choices'][0]['message']['annotations'][0]['url_citation']
+            c['content'] = c['content'].replace('Acme reports 200 employees worldwide.', quote)
+        return research_response(request, mutate)
+    with Store(db) as store:
+        status, _ = run_research(store, vault, alice, company, transport)
+        assert status == ('complete' if accepted else 'partial')
+        row = store.db.execute("SELECT value,as_of FROM company_observations WHERE field='employee_count'").fetchone()
+        assert bool(row) == accepted
+        if accepted:
+            assert row['value'] == 200 and row['as_of'] == as_of
+        assert store.db.execute("SELECT COUNT(*) FROM company_observations WHERE field='engineering'").fetchone()[0] == 1
+
+
 EXCERPT_CASES = json.loads((Path(__file__).parent / 'fixtures/company_research_excerpt_cases.json').read_text())
 
 
