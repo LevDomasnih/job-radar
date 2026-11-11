@@ -23,6 +23,7 @@ CODES = {
     'schema': 'Answer did not match the requested schema', 'citations': 'Source citations were missing or invalid',
     'identity': 'Employer identity could not be validated', 'evidence': 'Source quotation or metric could not be validated',
     'source_blocks': 'Requested source results were missing or duplicated',
+    'not_searched': 'No completed search was confirmed',
     'no_data': 'No usable source data', 'accepted': 'Validated result', 'partial': 'Some source results were rejected',
 }
 SCOPES = {'company': 'Company research', 'official': 'Official website', 'ratings': 'Review and pay sources',
@@ -44,6 +45,10 @@ class Diagnostic(BaseModel):
     citation_content_count: int | None = Field(default=None, ge=0, le=100000)
     search_count: int | None = Field(default=None, ge=0, le=1000)
     schema_fields: list[str] = Field(default_factory=list, max_length=12)
+    schema_errors: list[dict[str, str]] = Field(default_factory=list, max_length=12)
+    schema_hash: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
+    step: Literal['discovery', 'extraction'] | None = None
+    cached_excerpts: bool = False
     response_id: str | None = Field(default=None, pattern=r'^gen-[0-9]{1,20}-[A-Za-z0-9]{1,100}$')
     retry_after_seconds: int | None = Field(default=None, ge=0, le=86400)
     # Only fixed adapter codes and source names; never exception messages,
@@ -63,6 +68,17 @@ class Diagnostic(BaseModel):
         if any(name not in SCHEMA_FIELDS for name in fields):
             raise ValueError('Unknown schema field')
         return fields
+
+    @field_validator('schema_errors')
+    @classmethod
+    def fixed_schema_errors(cls, errors):
+        for item in errors:
+            if set(item) != {'path', 'type'} or item['type'] not in SCHEMA_ERROR_TYPES:
+                raise ValueError('Invalid schema diagnostic')
+            parts = item['path'].split('.')
+            if not 1 <= len(parts) <= 8 or any(p not in SCHEMA_FIELDS | {'unknown'} and not re.fullmatch(r'[0-9]{1,3}', p) for p in parts):
+                raise ValueError('Invalid schema path')
+        return errors
 
     @field_validator('issues')
     @classmethod
@@ -104,11 +120,20 @@ def metadata(data):
     return result
 
 
+SCHEMA_ERROR_TYPES = {'missing', 'extra_forbidden', 'literal_error', 'string_type', 'string_too_short', 'string_too_long',
+    'list_type', 'dict_type', 'model_type', 'float_type', 'float_parsing', 'int_type', 'int_parsing', 'int_from_float',
+    'greater_than', 'greater_than_equal', 'less_than_equal', 'finite_number', 'too_long', 'too_short', 'value_error',
+    'date_from_datetime_parsing', 'date_type', 'other'}
+
+
 def schema_metadata(exc):
     """Keep schema-owned names, never arbitrary extra keys or input values."""
     errors = exc.errors(include_input=False, include_url=False, include_context=False)
     return {'schema_fields': sorted({part for item in errors for part in item['loc']
-                                    if isinstance(part, str) and part in SCHEMA_FIELDS})[:12]}
+                                    if isinstance(part, str) and part in SCHEMA_FIELDS})[:12],
+            'schema_errors': [{'path': '.'.join(str(p) if type(p) is int and 0 <= p <= 999 else
+                p if isinstance(p, str) and p in SCHEMA_FIELDS else 'unknown' for p in item['loc'][:8]) or 'unknown',
+                'type': item['type'] if item['type'] in SCHEMA_ERROR_TYPES else 'other'} for item in errors[:12]]}
 
 
 def object_json(content):

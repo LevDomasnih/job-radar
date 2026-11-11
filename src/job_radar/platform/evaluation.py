@@ -1,4 +1,5 @@
 import json
+import hashlib
 import math
 import re
 
@@ -197,7 +198,12 @@ class Evaluator:
         self.request_diagnostic = {'scope': stage}
         if stage == 'company':
             name = payload.get('response_format', {}).get('json_schema', {}).get('name')
-            self.request_diagnostic['scope'] = {'company_evidence': 'official', 'company_ratings': 'ratings'}.get(name, 'company')
+            self.request_diagnostic['scope'] = getattr(self, 'research_scope', None) or {'company_evidence': 'official', 'company_ratings': 'ratings'}.get(name, 'company')
+            self.request_diagnostic['step'] = getattr(self, 'research_step', 'discovery' if payload.get('tools') else 'extraction')
+            self.request_diagnostic['cached_excerpts'] = bool(getattr(self, 'research_cached', False))
+            schema = payload.get('response_format', {}).get('json_schema', {}).get('schema')
+            if schema:
+                self.request_diagnostic['schema_hash'] = hashlib.sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()
         secret = self.store.secret(self.user_id, "openrouter", self.vault)
         if not secret:
             raise ProviderError("Add your OpenRouter API credential in Connections.")
@@ -209,7 +215,7 @@ class Evaluator:
         model = self.settings.company_research_model if stage == "company" else self.settings.openrouter_model
         input_price, output_price = OPENROUTER_MODELS[model][1:] if stage in {"text", "company"} else (JEV_INPUT_PRICE, 0)
         reserved = (upper_input * input_price + MAX_OUTPUT * output_price) / 1_000_000
-        if stage == "company":
+        if stage == "company" and payload.get('tools'):
             # One search, bounded excerpts and two model turns per request.
             # Include UTF-8 expansion and retain the ceiling if cost is absent.
             parameters = payload['tools'][0]['parameters']

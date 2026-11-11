@@ -30,6 +30,10 @@ def observation(**changes):
                        source_url=SOURCE, source_kind='employer_claim', **changes)
 
 
+def is_research_request(body):
+    return 'tools' in body or body.get('response_format', {}).get('json_schema', {}).get('name') in {'company_evidence', 'company_ratings'}
+
+
 def research_response(request, mutate=None, cost=.009):
     data = {'identity': 'matched', 'website': OFFICIAL,
             'observations': [observation().model_dump(mode='json'), {'field': 'employee_count', 'text': 'Acme reports 200 employees worldwide.',
@@ -43,6 +47,9 @@ def research_response(request, mutate=None, cost=.009):
     if mutate:
         mutate(data, envelope)
         envelope['choices'][0]['message']['content'] = json.dumps(data)
+    envelope['usage']['server_tool_use_details'] = {'web_search_requests': 1 if json.loads(request.content).get('tools') else 0}
+    if not json.loads(request.content).get('tools'):
+        envelope['usage']['cost'] = 0
     return httpx.Response(200, json=envelope)
 
 
@@ -91,16 +98,17 @@ def test_public_research_reused_but_cost_and_history_are_owned(platform):
         return research_response(request)
     with Store(db) as store:
         assert run_research(store, vault, alice, company, transport)[0] == 'complete'
-        assert len(requests) == 1
+        assert len(requests) == 2
         payload = requests[0]
         assert payload['max_tool_calls'] == 1 and payload['tools'][0]['parameters']['max_uses'] == 1
-        assert payload['tools'][0]['parameters']['max_results'] == 3
+        assert payload['tools'][0]['parameters']['max_results'] == 6
+        assert 'tools' not in requests[1] and requests[1]['response_format']['json_schema']['strict']
         assert payload['tools'][0]['parameters']['max_characters'] == 2000
         assert 'candidate' not in payload['messages'][0]['content'] and 'fake-company-token' not in payload['messages'][0]['content']
         assert store.db.execute('SELECT COUNT(*) FROM company_products WHERE owner_id IS NULL').fetchone()[0] == 1
         assert len(store.company_sources(bob, 'Acme')) == 4
         assert run_research(store, vault, bob, company, transport)[0] == 'complete'
-        assert len(requests) == 1 and store.spending(bob) == 0
+        assert len(requests) == 2 and store.spending(bob) == 0
         assert store.spending(alice) == .009
         assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
         assert not store.db.execute('SELECT 1 FROM company_research_attempts WHERE user_id=?', (bob,)).fetchone()
@@ -138,15 +146,18 @@ def test_untrusted_research_is_rejected_without_losing_reported_cost(platform, f
         if fault == 'length': envelope['choices'][0]['finish_reason'] = 'length'
     with Store(db) as store:
         status, run_id = run_research(store, vault, alice, company, lambda req: research_response(req, mutate))
-        assert status == 'partial'
+        assert status == ('complete' if fault == 'missing_annotations' else 'partial')
         assert store.spending(alice) == .009
-        assert not store.db.execute('SELECT 1 FROM company_observations').fetchone()
-        assert not store.db.execute('SELECT 1 FROM company_products').fetchone()
+        item_fault = fault in {'invented_url', 'invented_number', 'numeric_substring', 'invented_date', 'text_number_null', 'text_date', 'qualitative_claim', 'metadata_unit', 'workplace_rating'}
+        product_fault = fault in {'product_name', 'product_description', 'product_label'}
+        assert store.db.execute('SELECT COUNT(*) FROM company_observations').fetchone()[0] == (2 if product_fault else 1 if item_fault else 0)
+        assert store.db.execute('SELECT COUNT(*) FROM company_products').fetchone()[0] == (1 if item_fault else 0)
         attempt = store.db.execute('SELECT * FROM company_research_attempts').fetchone()
-        assert attempt['status'] == 'failed' and 'upstream' not in attempt['error']
+        assert attempt['status'] == ('complete' if fault == 'missing_annotations' else 'partial' if item_fault or product_fault else 'failed')
+        assert not attempt['error'] or 'upstream' not in attempt['error']
         with httpx.Client(transport=httpx.MockTransport(lambda r: pytest.fail('automatic paid retry'))) as client:
             evaluator = Evaluator(store, vault, alice, run_id, store.settings(alice), client=client)
-            assert company_research.enrich(store, evaluator, company) == 'deferred'
+            assert company_research.enrich(store, evaluator, company) == ('cached' if fault == 'missing_annotations' else 'deferred')
 
 
 def test_ambiguous_result_does_not_publish_model_guesses(platform):
@@ -301,7 +312,7 @@ def test_auto_enrichment_deduplicates_companies_and_final_assessment_sees_facts(
     def transport(request):
         body = json.loads(request.content)
         requests.append(body)
-        return research_response(request) if 'tools' in body else reply(request)
+        return research_response(request) if is_research_request(body) else reply(request)
     with Store(db) as store:
         data = payload | {'public_slug': 'second-acme-role'}
         store.upsert(normalize(WireJob.model_validate(data), data), 'S01')
@@ -310,7 +321,7 @@ def test_auto_enrichment_deduplicates_companies_and_final_assessment_sees_facts(
         with httpx.Client(transport=httpx.MockTransport(transport)) as client:
             assert execute_run(store, vault, store.claim(), client=client) == 'complete', dict(store.db.execute('SELECT error,progress_json FROM app_runs WHERE id=?', (run_id,)).fetchone())
         assert sum('tools' in r for r in requests) == 1
-        texts = [json.loads(r['messages'][0]['content']) for r in requests if 'messages' in r and 'tools' not in r]
+        texts = [json.loads(r['messages'][0]['content']) for r in requests if 'messages' in r and not is_research_request(r)]
         assert len(texts) == 2
         assert all(any('Acme Cloud' in p for p in t['state']['passages'].values()) for t in texts)
         assert all(not j['stale'] for j in inbox(store, alice))

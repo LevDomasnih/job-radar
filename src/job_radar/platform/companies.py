@@ -6,13 +6,13 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from job_radar.platform.queue import timestamp
 from job_radar.platform.telegram import http_url
 from job_radar.storage.repository import now
 
-RESEARCH_VERSION = '1.0.0'
+RESEARCH_VERSION = '2.0.0'
 LABEL_SUPPORT = {
     'developer-tools': ('developer', 'engineering teams', 'observability', 'sdk', 'programming'),
     'b2b': ('b2b', 'businesses', 'enterprise', 'organizations', 'engineering teams', 'companies'),
@@ -132,6 +132,7 @@ class Product(BaseModel):
 
 
 class ResearchResult(BaseModel):
+    _rejected: int = PrivateAttr(default=0)
     model_config = ConfigDict(extra='forbid')
     identity: Literal['matched', 'ambiguous', 'not_found']
     website: str | None = None
