@@ -169,7 +169,7 @@ def test_oversized_duplicate_cannot_hide_qualifying_source_context(platform, fir
     with Store(db) as store:
         assert run_research(store, vault, alice, company, transport)[0] == 'partial'
         assert not store.db.execute('SELECT 1 FROM research_excerpts').fetchone()
-        assert not store.db.execute('SELECT 1 FROM company_source_checks').fetchone()
+        assert store.db.execute('SELECT status FROM company_source_checks').fetchone()[0] == 'invalid'
 
 
 def test_disabling_all_review_sources_after_search_skips_paid_extraction(platform):
@@ -185,6 +185,87 @@ def test_disabling_all_review_sources_after_search_skips_paid_extraction(platfor
         assert run_research(store, vault, alice, company, transport)[0] == 'complete'
         assert len(calls) == 3
         assert not store.db.execute("SELECT 1 FROM company_source_checks WHERE source!='official'").fetchone()
+
+
+def test_official_quotes_keep_negation_qualifiers_and_original_context(platform):
+    db, vault, alice, bob, company = prepare(platform)
+    url = 'https://acme.example.com/about'
+    career = 'Acme no longer offers software training and career mentoring for employees.'
+    product = 'It is false that Acme Cloud provides infrastructure observability for businesses.'
+    def transport(request):
+        def change(data):
+            message = data['choices'][0]['message']
+            if json.loads(request.content).get('tools'):
+                message['annotations'][0]['url_citation']['content'] = career + '\n\n' + product
+            else:
+                message['content'] = json.dumps({'identity':'matched','website':'https://acme.example.com/',
+                    'observations':[{'field':'career','text':'offers software training and career mentoring for employees.','source_url':url}],
+                    'products':[{'name':'Acme Cloud','description':'Acme Cloud provides infrastructure observability for businesses.', 'labels':[], 'source_url':url}]})
+        return json_response(research_response(request), change)
+    with Store(db) as store:
+        assert run_research(store, vault, alice, company, transport)[0] == 'partial'
+        fact = store.db.execute('SELECT text,source_context FROM company_observations').fetchone()
+        assert fact['text'] == career and career in fact['source_context'] and product in fact['source_context']
+        assert not store.db.execute('SELECT description FROM company_products').fetchone()
+        assert any('no longer' in source['text'] for source in store.company_sources(bob, company['source_name']))
+
+
+def test_unrelated_citation_cannot_mask_a_malformed_official_target(platform):
+    db, vault, alice, _, company = prepare(platform)
+    with Store(db) as store:
+        with store.db:
+            store.db.execute("UPDATE companies SET website='https://acme.example.com/'")
+        def transport(request):
+            def change(data):
+                message = data['choices'][0]['message']
+                message['annotations'][0]['url_citation'].pop('content')
+                message['annotations'].append({'type':'url_citation','url_citation':{
+                    'url':'https://unrelated.example.com/about','title':'Other company','content':'Other company develops software.'}})
+            return json_response(research_response(request), change)
+        assert run_research(store, vault, alice, company, transport)[0] == 'partial'
+        assert store.db.execute('SELECT status FROM company_source_checks').fetchone()[0] == 'invalid'
+        assert not store.db.execute('SELECT 1 FROM research_excerpts').fetchone()
+
+
+def test_malformed_review_target_cannot_be_cached_as_missing_behind_another_company(platform):
+    from test_company_ratings import rating_response
+    db, vault, alice, bob, company = setup(platform)
+    with Store(db) as store:
+        def transport(request):
+            body = json.loads(request.content)
+            task = json.loads(body['messages'][0]['content'])
+            if 'sources' not in task:
+                return research_response(request)
+            assert body.get('tools'), 'No extraction is needed for a malformed/empty source set'
+            def change(data):
+                data['choices'][0]['message']['annotations'] = [
+                    {'type':'url_citation','url_citation':{'url':'https://www.indeed.com/cmp/Acme','title':'Acme reviews'}},
+                    {'type':'url_citation','url_citation':{'url':'https://www.comparably.com/companies/other',
+                        'title':'Other reviews','content':'Overall rating: 4 out of 5 based on 20 reviews.'}}]
+            return json_response(rating_response(request), change)
+        assert run_research(store, vault, alice, company, transport)[0] == 'partial'
+        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='indeed'").fetchone()[0] == 'invalid'
+        assert not store.db.execute("SELECT 1 FROM research_excerpts WHERE scope='ratings'").fetchone()
+        store.save_settings(bob, store.settings(alice))
+        store.save_secret(bob, 'openrouter', 'different-account-key', vault)
+        calls=[]
+        assert run_research(store, vault, bob, company, router(calls))[0] == 'complete'
+        assert len(calls) == 2  # Invalid source was retried, not held as a week-long miss.
+        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='indeed'").fetchone()[0] == 'found'
+
+
+def test_malformed_one_source_keeps_other_independent_review_evidence(platform):
+    db, vault, alice, bob, company = setup(platform)
+    def mutate(data, envelope):
+        for c in envelope['choices'][0]['message']['annotations']:
+            if 'comparably.com' in c['url_citation']['url']:
+                c['url_citation'].pop('content')
+    with Store(db) as store:
+        assert run_research(store, vault, alice, company, router([], mutate=mutate))[0] == 'partial'
+        statuses = dict(store.db.execute('SELECT source,status FROM company_source_checks'))
+        assert statuses['comparably'] == 'invalid'
+        assert statuses['indeed'] == statuses['levels'] == 'found'
+        assert any('levels.fyi' in item['source_url'] for item in store.company_sources(bob, company['source_name']))
 
 
 EXCERPT_CASES = json.loads((Path(__file__).parent / 'fixtures/company_research_excerpt_cases.json').read_text())

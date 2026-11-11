@@ -179,7 +179,7 @@ def test_invalid_comparably_block_cannot_poison_other_sources(platform, fault):
         if fault == 'generated_context': item['source_context'] = 'The model invents an unrelated company claim.'
     with Store(db) as store:
         assert run_research(store, vault, alice, company, router([], mutate=mutate))[0] == 'partial'
-        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='comparably'").fetchone()[0] == 'invalid'
+        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='comparably'").fetchone()[0] == ('ambiguous' if fault == 'wrong_title' else 'invalid')
         assert not store.db.execute("SELECT 1 FROM company_observations WHERE source_url LIKE '%comparably%'").fetchone()
         if fault != 'duplicate_source':
             assert store.db.execute("SELECT COUNT(*) FROM company_observations WHERE source_url LIKE '%indeed%' OR source_url LIKE '%levels%'").fetchone()[0] == 2

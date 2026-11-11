@@ -20,7 +20,8 @@ from job_radar.storage.repository import now
 def source_clauses(content):
     # Keep decimal/thousands punctuation inside a clause. Exa excerpt breaks
     # and paragraph boundaries cannot be used to splice a fabricated claim.
-    return [part.strip() for part in re.split(r'(?<=[.!?])\s+|\n\s*\n|\[\.\.\.\]', content) if part.strip()]
+    sentence = r'(?<!\bInc\.)(?<!\bLtd\.)(?<!\bCorp\.)(?<!\bDr\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bz\.B\.)(?<=[.!?])\s+'
+    return [part.strip() for part in re.split(sentence + r'|\n\s*\n|\[\.\.\.\]', content, flags=re.I) if part.strip()]
 
 
 def exact_employee_count(text, company_name):
@@ -51,9 +52,27 @@ def normalize(text):
     return ' '.join(text.split()).casefold()
 
 
+def complete_quote(text, source, limit):
+    # Keep the whole source clause, including negation and qualifiers before
+    # and after the model's selected substring. Repeated ambiguous matches
+    # must not pick a convenient context.
+    selected = normalize(text)
+    clauses = {clause for clause in source_clauses(source)
+               if re.search(r'(?<!\w)' + re.escape(selected) + r'(?!\w)', normalize(clause))}
+    if len(clauses) != 1:
+        raise ValueError
+    clause = clauses.pop()
+    if not 10 <= len(clause) <= limit or re.search(r'\.{3}|…', clause) or clause.rstrip().endswith(':'):
+        raise ValueError
+    return clause
+
+
 def validate_product(item, citations):
     if item.source_url not in citations:
         raise ValueError
+    item.description = complete_quote(item.description, citations[item.source_url], 400)
+    if re.search(r'\b(?:not|never|false|neither|nicht|kein(?:e|en|er|es|em)?)\b|\bno\s+longer\b', item.description, re.I):
+        raise ValueError  # A negated offering must not become a product record.
     source = normalize(citations[item.source_url])
     description = normalize(item.description)
     if re.search(r'\.{3}|…', item.description) or item.description.rstrip().endswith(':'):
@@ -75,6 +94,7 @@ def validate_observation(item, citations, company, allowed_fields):
         raise ValueError
     if item.field not in allowed_fields or item.source_kind != 'employer_claim' or item.field in RATINGS or item.source_context:
         raise ValueError
+    item.text = complete_quote(item.text, citations[item.source_url], 600)
     source = normalize(citations[item.source_url])
     text = normalize(item.text)
     if re.search(r'\.{3}|…', item.text) or item.text.rstrip().endswith(':'):
@@ -136,8 +156,11 @@ def request_research(evaluator, company, guard=lambda: None):
         'today': datetime.now(UTC).date().isoformat(), 'allowed_fields': ['description', 'business_model', 'employee_count', 'employee_range', 'funding', 'business_event', 'engineering', 'career'],
         'version': RESEARCH_VERSION,
     }
-    excerpts, searches, cached = discover(evaluator, company, 'official', parameters, guard)
+    discovery = discover(evaluator, company, 'official', parameters, guard)
+    excerpts, cached = discovery.excerpts, discovery.cached
     if not excerpts:
+        if discovery.issues:
+            raise JobAssessmentError('Official company excerpts were incomplete; no missing-data result was accepted.')
         return ResearchResult(identity='not_found')
     task['excerpts'] = excerpts
     schema = strict_schema(ResearchResult.model_json_schema())
@@ -174,6 +197,8 @@ def request_research(evaluator, company, guard=lambda: None):
             ResearchResult.model_validate(raw)  # Produce a precise safe literal-error diagnostic.
         result = ResearchResult(identity=header.identity, website=header.website)
         if result.identity != 'matched':
+            if result.identity == 'not_found' and discovery.issues:
+                raise ValueError
             report(evaluator, 'no_data' if result.identity == 'not_found' else 'identity')
             return result.model_copy(update={'website': None, 'observations': [], 'products': []})
         phase = 'identity'
@@ -193,7 +218,7 @@ def request_research(evaluator, company, guard=lambda: None):
                 report(evaluator, 'identity')
                 return ResearchResult(identity='ambiguous')
         phase = 'citations'
-        citations = {}
+        citations, contexts = {}, {}
         identity_text = []
         for annotation in choice['message'].get('annotations', [])[:20]:
             if not isinstance(annotation, dict) or annotation.get('type') != 'url_citation':
@@ -207,6 +232,7 @@ def request_research(evaluator, company, guard=lambda: None):
                 continue
             if same_domain(url, website) and not restricted(url) and citation['content'].strip():
                 citations[url] = citation['content'][:10000]
+                contexts[url] = str(citation.get('title', '')) + '\n\n' + citation['content']
                 identity_text.append(str(citation.get('title', '')) + ' ' + citation['content'])
         # Citation excerpts are supplied by the search service, not copied from
         # the model's JSON. A generated URL alone is not research provenance.
@@ -219,7 +245,9 @@ def request_research(evaluator, company, guard=lambda: None):
             report(evaluator, 'identity')
             return ResearchResult(identity='ambiguous')
         phase = 'evidence'
-        rejected = 0
+        rejected = len(discovery.issues)
+        if discovery.issues:
+            report(evaluator, 'citations', 'official')
         for field, model, validator in [('products', Product, lambda item: validate_product(item, citations)),
                                          ('observations', Observation, lambda item: validate_observation(item, citations, company, task['allowed_fields']))]:
             for index, raw_item in enumerate(getattr(header, field)):
@@ -227,7 +255,10 @@ def request_research(evaluator, company, guard=lambda: None):
                     if field == 'observations' and isinstance(raw_item, dict):
                         raw_item = {'source_kind': 'employer_claim', **raw_item}
                     item = model.model_validate(raw_item)
-                    getattr(result, field).append(validator(item))
+                    item = validator(item)
+                    if field == 'observations':
+                        item.source_context = contexts[item.source_url]
+                    getattr(result, field).append(item)
                 except (ValidationError, ValueError, TypeError, KeyError, AttributeError) as exc:
                     rejected += 1
                     if isinstance(exc, ValidationError) and getattr(evaluator, 'diagnostic', None):

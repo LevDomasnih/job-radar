@@ -327,7 +327,8 @@ def request_ratings(evaluator, company, sources, guard=lambda: None):
     }
     parameters = {'engine': 'exa', 'max_results': 6, 'max_total_results': 6, 'max_uses': 1,
                   'max_characters': 2000, 'allowed_domains': [d for source in sources for d in SOURCES[source]['domains']]}
-    excerpts, searches, cached = discover(evaluator, company, 'ratings', parameters, guard, task['sources'])
+    discovery = discover(evaluator, company, 'ratings', parameters, guard, task['sources'])
+    excerpts, cached = discovery.excerpts, discovery.cached
     if getattr(evaluator, 'store', None):
         enabled = evaluator.store.settings(evaluator.user_id).company_research_sources
         sources = [source for source in sources if source in enabled]
@@ -337,7 +338,7 @@ def request_ratings(evaluator, company, sources, guard=lambda: None):
         excerpts = [c for c in excerpts if any(same_domain(c['url'], 'https://' + domain)
                     for source in sources for domain in SOURCES[source]['domains'])]
     if not excerpts:
-        return {source: {'status': 'not_found', 'profile_url': None, 'observations': []} for source in sources}
+        return {source: {'status': ('ambiguous' if discovery.issues[source] == 'identity' else 'invalid') if source in discovery.issues else 'not_found', 'profile_url': None, 'observations': []} for source in sources}
     task['excerpts'] = excerpts
     payload = {'model': evaluator.settings.company_research_model,
                'messages': [{'role': 'user', 'content': json.dumps(task)}],
@@ -347,7 +348,15 @@ def request_ratings(evaluator, company, sources, guard=lambda: None):
                'provider': {'require_parameters': True, 'allow_fallbacks': False,
                             'max_price': {'prompt': inp, 'completion': out, 'request': 0}}}
     data = extraction(evaluator, payload, excerpts, 'ratings', cached, guard)
-    return validate_ratings(evaluator, company, sources, data)
+    results = validate_ratings(evaluator, company, sources, data)
+    for source, code in discovery.issues.items():
+        if source not in results:
+            continue
+        results[source]['status'] = 'partial' if results[source]['observations'] else 'ambiguous' if code == 'identity' else 'invalid'
+        report(evaluator, code, source)
+    if discovery.issues:
+        report(evaluator, 'partial')
+    return results
 
 
 def validate_ratings(evaluator, company, sources, data):

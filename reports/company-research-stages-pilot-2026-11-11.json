@@ -3,8 +3,8 @@
   "scope": "development-only iterative engineering pilot, not held-out accuracy validation",
   "model": "openai/gpt-6-luna",
   "cap_usd": 0.15,
-  "charged_total_usd": 0.10004404,
-  "requests": 28,
+  "charged_total_usd": 0.10766804,
+  "requests": 30,
   "unknown_costs": 0,
   "cases": [
     {
@@ -370,6 +370,79 @@
             "response_id": "gen-1794412642-p5HOtq0n8KYPNmWM2165",
             "retry_after_seconds": null,
             "issues": []
+          }
+        }
+      ]
+    },
+    {
+      "company": "VIVAVIS AG",
+      "run_id": "c709706d-ff62-417e-bed5-64024b71b23e",
+      "identity_input": "previously matched; final complete-clause/context validation",
+      "run_status": "partial",
+      "attempt": {
+        "status": "partial",
+        "observations": 3,
+        "products": 0,
+        "sources": {
+          "official": {
+            "status": "partial",
+            "observations": 3,
+            "products": 0
+          }
+        }
+      },
+      "requests": [
+        {
+          "charge_usd": 0.00724995,
+          "diagnostic": {
+            "scope": "official",
+            "code": "accepted",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 4934,
+            "content_chars": 83,
+            "citation_count": 6,
+            "citation_content_count": 6,
+            "search_count": 1,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": null,
+            "step": "discovery",
+            "cached_excerpts": false,
+            "response_id": "gen-1794413802-CDvrO8hz80lBZ3AWis39",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        },
+        {
+          "charge_usd": 0.00037405,
+          "diagnostic": {
+            "scope": "official",
+            "code": "partial",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 2474,
+            "content_chars": 1553,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "6ac4c9fd749944e4f77e658fab0da7951d0ed1b8d37e97b0891dc1b97b15a751",
+            "step": "extraction",
+            "cached_excerpts": false,
+            "response_id": "gen-1794413808-baX16FXvA8ItqdGePO30",
+            "retry_after_seconds": null,
+            "issues": [
+              {
+                "source": "official",
+                "code": "evidence"
+              },
+              {
+                "source": "official",
+                "code": "evidence"
+              }
+            ]
           }
         }
       ]
