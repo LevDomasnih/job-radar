@@ -67,11 +67,20 @@ def complete_quote(text, source, limit):
     return clause
 
 
-def validate_product(item, citations):
+def validate_product(item, citations, contexts=None):
     if item.source_url not in citations:
         raise ValueError
+    if item.source_context:
+        raise ValueError  # Context is attached by the adapter, never the model.
+    context = (contexts or {}).get(item.source_url, citations[item.source_url])
+    title = context.split('\n\n', 1)[0] if contexts else ''
+    negative = r'\b(?:not|never|false|neither|nicht|kein(?:e|en|er|es|em)?)\b|\bno\s+longer\b|\b\w+n[’\x27]t\b'
+    if (re.search(negative, title, re.I)
+            or re.search(r'\b(?:no longer|discontinued|retired|obsolete|historical|formerly|competitor|third[ -]party|nicht mehr|eingestellt)\b', context, re.I)
+            or re.search(r'\b(?:not|never|false|\w+n[’\x27]t)\b(?!\s+(?:just|only)\b).{0,50}\b(?:offer|provide|sell|build|develop|our product)\b', context, re.I)):
+        raise ValueError
     item.description = complete_quote(item.description, citations[item.source_url], 400)
-    if re.search(r'\b(?:not|never|false|neither|nicht|kein(?:e|en|er|es|em)?)\b|\bno\s+longer\b', item.description, re.I):
+    if re.search(negative, item.description, re.I):
         raise ValueError  # A negated offering must not become a product record.
     source = normalize(citations[item.source_url])
     description = normalize(item.description)
@@ -179,6 +188,8 @@ def request_research(evaluator, company, guard=lambda: None):
     schema['$defs']['Observation']['required'] = ['field', 'text', 'source_url']
     schema['$defs']['Observation']['properties']['field']['enum'] = task['allowed_fields']
     schema['$defs']['Observation']['properties']['source_url']['enum'] = [c['url'] for c in excerpts]
+    schema['$defs']['Product']['properties'].pop('source_context')
+    schema['$defs']['Product']['required'].remove('source_context')
     schema['$defs']['Product']['properties']['source_url']['enum'] = [c['url'] for c in excerpts]
     schema['properties']['website'] = {'anyOf': [{'type': 'string', 'enum': sorted({official_website(c['url']) for c in excerpts})}, {'type': 'null'}]}
     schema['properties']['observations']['maxItems'] = 6
@@ -256,7 +267,7 @@ def request_research(evaluator, company, guard=lambda: None):
         rejected = len(discovery.issues)
         if discovery.issues:
             report(evaluator, 'citations', 'official')
-        for field, model, validator in [('products', Product, lambda item: validate_product(item, citations)),
+        for field, model, validator in [('products', Product, lambda item: validate_product(item, citations, contexts)),
                                          ('observations', Observation, lambda item: validate_observation(item, citations, company, task['allowed_fields']))]:
             for index, raw_item in enumerate(getattr(header, field)):
                 try:
@@ -264,8 +275,7 @@ def request_research(evaluator, company, guard=lambda: None):
                         raw_item = {'source_kind': 'employer_claim', **raw_item}
                     item = model.model_validate(raw_item)
                     item = validator(item)
-                    if field == 'observations':
-                        item.source_context = contexts[item.source_url]
+                    item.source_context = contexts[item.source_url]
                     getattr(result, field).append(item)
                 except (ValidationError, ValueError, TypeError, KeyError, AttributeError) as exc:
                     rejected += 1

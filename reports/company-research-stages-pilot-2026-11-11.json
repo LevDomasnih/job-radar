@@ -3,9 +3,9 @@
   "scope": "development-only iterative engineering pilot, not held-out accuracy validation",
   "model": "openai/gpt-6-luna",
   "cap_usd": 0.15,
-  "charged_total_usd": 0.10766804,
-  "requests": 30,
-  "unknown_costs": 0,
+  "charged_total_usd": 0.11491059,
+  "requests": 32,
+  "unknown_costs": 1,
   "cases": [
     {
       "company": "VIVAVIS AG",
@@ -446,6 +446,64 @@
           }
         }
       ]
+    },
+    {
+      "company": "Grafana Labs",
+      "run_id": "d56b5013-0f92-4460-89e3-f0d6b8f9cc22",
+      "identity_input": "previously matched; product-context check interrupted by provider credit rejection",
+      "run_status": "partial",
+      "attempt": {
+        "status": "failed",
+        "observations": 0,
+        "products": 0,
+        "sources": {}
+      },
+      "requests": [
+        {
+          "charge_usd": 0.00724255,
+          "diagnostic": {
+            "scope": "official",
+            "code": "accepted",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 4776,
+            "content_chars": 83,
+            "citation_count": 6,
+            "citation_content_count": 6,
+            "search_count": 1,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": null,
+            "step": "discovery",
+            "cached_excerpts": false,
+            "response_id": "gen-1794414984-TwW4G8MEV8ZL8flo6JRV",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        },
+        {
+          "charge_usd": null,
+          "diagnostic": {
+            "scope": "official",
+            "code": "http_error",
+            "http_status": 402,
+            "finish": null,
+            "response_bytes": 566,
+            "content_chars": null,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "bc42ae5649788d8fb4fac5d9ad6720c58bcf6ff53abf62fb496f64c0f766dbe5",
+            "step": "extraction",
+            "cached_excerpts": false,
+            "response_id": null,
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        }
+      ]
     }
   ],
   "limitations": [
@@ -454,6 +512,9 @@
     "No usable workplace rating accepted; missing data never became a low score.",
     "Rejected optional facts produce partial results while accepted evidence remains available.",
     "Three category headings and two incomplete facts from an earlier draft were archived in this pilot; history retained.",
-    "Budgets, credentials and data in production and the existing Dev bot were not changed by this pilot."
-  ]
+    "Budgets, credentials and data in production and the existing Dev bot were not changed by this pilot.",
+    "Last extraction returned OpenRouter HTTP 402; live calls stopped. Its unconfirmed reservation remains held. Final product-context storage/serialization is checked offline; a funded explicit retry is required for a new live product result."
+  ],
+  "accounted_total_usd": 0.12172119,
+  "reserved_unknown_usd": 0.0068106
 }

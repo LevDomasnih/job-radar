@@ -13,6 +13,39 @@ from job_radar.web.app import create_app
 from test_dashboard import platform
 
 
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in local browser check')
+@pytest.mark.parametrize('width', [375, 1440])
+def test_product_context_is_visible_bounded_and_private_overlays_stay_private(platform, width):
+    from playwright.sync_api import sync_playwright
+    from job_radar.platform.companies import Product, save_product
+    from job_radar.platform.store import Store
+    qualifier = 'Available only to EU customers during the beta period.'
+    with Store(platform[0]) as store:
+        company = store.db.execute('SELECT id FROM companies').fetchone()[0]
+        save_product(store, company, None, Product(name='Acme Cloud',description='Acme Cloud provides observability.',
+            source_url='https://acme.example.com/product',source_context='X' * 400 + '\n\n' + qualifier))
+        save_product(store, company, None, Product(name='Legacy product',description='An older public product extract.',source_url='https://acme.example.com/legacy'))
+        save_product(store, company, platform[2], Product(name='Private product',description='A private roadmap product only.',
+            source_url='https://acme.example.com/private',source_context='Private roadmap context'))
+    with dashboard_server(platform) as origin, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={'width':width,'height':900})
+        page.goto(origin)
+        page.get_by_label('Email address').fill('bob@example.test')
+        page.get_by_label('Password',exact=True).fill('a-long-test-password-only')
+        page.get_by_role('button',name='Sign in').click()
+        page.goto(origin + '/companies/' + str(company))
+        page.get_by_text('Source context',exact=True).click()
+        assert page.get_by_text(qualifier,exact=False).is_visible()
+        assert 'Private roadmap context' not in page.content() and 'Private product' not in page.content()
+        assert 'Refresh this product’s evidence before using it in ratings.' in page.content()
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        Path('/tmp/job-radar-browser-check').mkdir(exist_ok=True)
+        page.screenshot(path=f'/tmp/job-radar-browser-check/product-context-{width}.png',full_page=True)
+        browser.close()
+
+
 @contextmanager
 def dashboard_server(platform):
     db, key, *_ = platform

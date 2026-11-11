@@ -291,6 +291,62 @@ def test_server_derived_headcounts_keep_dates_and_storage_bounds(platform, quote
         assert store.db.execute("SELECT COUNT(*) FROM company_observations WHERE field='engineering'").fetchone()[0] == 1
 
 
+@pytest.mark.parametrize('where', ['title', 'before', 'after'])
+def test_product_offering_cannot_drop_status_outside_selected_sentence(platform, where):
+    db, vault, alice, bob, company = prepare(platform)
+    def transport(request):
+        def mutate(data, envelope):
+            c = envelope['choices'][0]['message']['annotations'][0]['url_citation']
+            if where == 'title':
+                c['title'] = 'Products we no longer offer | Acme'
+            elif where == 'before':
+                c['content'] = 'We no longer offer the product described below.\n\n' + c['content']
+            else:
+                c['content'] += '\n\nThe product described above is discontinued.'
+        return research_response(request, mutate)
+    with Store(db) as store:
+        assert run_research(store, vault, alice, company, transport)[0] == 'partial'
+        assert not store.db.execute('SELECT 1 FROM company_products').fetchone()
+        assert not any('eproduct' in item['id'] for item in store.company_sources(bob, company['source_name']))
+        assert store.db.execute('SELECT COUNT(*) FROM company_observations').fetchone()[0] == 2
+
+
+def test_product_source_context_survives_storage_and_evaluation_without_tail_slicing(platform):
+    from job_radar.platform.companies import Product, save_product
+    from job_radar.platform.evaluation import context
+    db, vault, alice, bob, company = prepare(platform)
+    qualifier = 'Only available to EU customers during the beta period.'
+    source_context = 'Product availability\n\n' + 'Bounded technical methodology. ' * 72 + qualifier
+    with Store(db) as store:
+        item = Product(name='Acme Cloud', description='Acme Cloud provides ' + 'observability ' * 24,
+            labels=[str(i) + 'x' * 58 for i in range(10)],source_url='https://acme.example.com/product',source_context=source_context)
+        save_product(store, company['id'], None, item)
+        source = next(x for x in store.company_sources(bob, company['source_name']) if x['id'].startswith('eproduct'))
+        assert len(source['text']) > 3000 and source['bounded']
+        job = dict(store.db.execute('SELECT * FROM jobs').fetchone())
+        passage = context(job, store.settings(bob), [source])['passages']['c' + source['id']]
+        assert qualifier in passage and passage.endswith('}')
+
+
+def test_legacy_public_product_needs_refresh_but_private_product_is_preserved(platform):
+    from job_radar.platform.companies import Product, Observation, save_product, save_observation, visible_products
+    db, vault, alice, bob, company = prepare(platform)
+    with Store(db) as store:
+        item = Product(name='Acme Cloud',description='Acme Cloud provides observability.',source_url='https://acme.example.com/product')
+        save_product(store, company['id'], None, item)
+        save_product(store, company['id'], alice, item)
+        old_fact = Observation(field='career',text='Acme provides career mentoring.',source_kind='employer_claim',source_url=item.source_url)
+        save_observation(store, company['id'], None, old_fact)
+        save_observation(store, company['id'], alice, old_fact)
+        assert len(visible_products(store, bob, company['id'])) == 1
+        assert not any(x['id'].startswith('eproduct') for x in store.company_sources(bob, company['source_name']))
+        assert not any(x['id'].endswith('_career') for x in store.company_sources(bob, company['source_name']))
+        assert any(x['id'].startswith('eproduct') for x in store.company_sources(alice, company['source_name']))
+        assert any(x['id'].endswith('_career') for x in store.company_sources(alice, company['source_name']))
+        assert store.db.execute('SELECT COUNT(*) FROM company_products WHERE active=1').fetchone()[0] == 2
+        assert store.db.execute('SELECT COUNT(*) FROM company_observations WHERE active=1').fetchone()[0] == 2
+
+
 EXCERPT_CASES = json.loads((Path(__file__).parent / 'fixtures/company_research_excerpt_cases.json').read_text())
 
 
