@@ -1,5 +1,6 @@
 # 0019 — Provider contracts and private diagnostics
 
+Company research behavior is superseded by [0021](0021-retire-automatic-company-research.md). Transport, accounting and historical diagnostic guarantees remain active.
 - Status: Accepted
 - Date: 2026-11-10
 - Extends [0015](0015-isolate-assessment-failures.md) and partially supersedes [0018](0018-employer-review-and-pay-sources.md): empty source-list handling and provider response diagnostics. Evidence, ownership and budget policies remain in force.

@@ -1,6 +1,7 @@
 # 0018 — Employer review and compensation sources
 
-- Status: Accepted; empty-list and provider diagnostic behavior extended by [0019](0019-provider-contracts-and-private-diagnostics.md)
+Superseded by [0021](0021-retire-automatic-company-research.md). Retained as a historical decision.
+- Status: Superseded by [0021](0021-retire-automatic-company-research.md); empty-list and provider diagnostic behavior extended by [0019](0019-provider-contracts-and-private-diagnostics.md)
 - Date: 2026-11-09
 - Extends and partially supersedes [0017](0017-company-product-evidence-library.md): public-source scope, lookup outcomes and staged research. Other ownership and evidence policies remain in force.
 

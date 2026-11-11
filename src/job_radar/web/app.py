@@ -258,7 +258,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 raise HTTPException(404, "Vacancy not found")
             sources = store.company_sources(user["id"], job["company"], job_id)
             company_choices = [dict(r) for r in store.db.execute("SELECT id,source_name FROM companies ORDER BY source_name")]
-            products = companies.visible_products(store, user["id"], job["company_record"]["id"]) if job["company_record"] else []
+            products = [p for p in companies.visible_products(store, user["id"], job["company_record"]["id"]) if not p['public']] if job["company_record"] else []
             history = [dict(r) for r in store.db.execute("SELECT id,created_at,evaluation_key FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC", (user["id"], job_id))]
         return render(request, "detail.html", job=job, settings=settings, sources=[s for s in sources if type(s["id"]) is int], history=history, company_choices=company_choices, products=products, criteria={c.id: c for c in settings.criteria})
 
@@ -308,13 +308,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             attempts = [dict(r) for r in store.db.execute("SELECT * FROM company_research_attempts WHERE user_id=? AND company_id=? ORDER BY id DESC LIMIT 10", (user["id"], company_id))]
             jobs = [j for j in inbox(store, user["id"], settings) if j["company_record"] and j["company_record"]["id"] == company_id]
             editing = next((o for o in observations if str(o["id"]) == request.query_params.get("edit") and o["owner_id"] == user["id"]), None)
-            from job_radar.platform.company_research import source_checks
-            checks = source_checks(store, dict(row), settings)
             for attempt in attempts:
                 attempt['sources'] = json.loads(attempt['sources_json'])
         return render(request, "company.html", company=dict(row), observations=observations, products=products, attempts=attempts, jobs=jobs,
-                      fields=companies.FIELDS, settings=settings, stale=any(c['stale'] for c in checks if c['enabled']), editing=editing,
-                      history=history, aliases=aliases, identities=identities, checks=checks, parent=dict(parent) if parent else None)
+                      fields=companies.FIELDS, settings=settings, editing=editing,
+                      history=history, aliases=aliases, identities=identities, parent=dict(parent) if parent else None)
 
     @app.post("/companies/{company_id}/identity")
     async def company_identity(request: Request, company_id: int):
@@ -333,7 +331,6 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 store.db.execute("UPDATE company_observations SET active=0 WHERE company_id=? AND owner_id IS NULL", (company_id,))
                 store.db.execute("UPDATE company_products SET active=0 WHERE company_id=? AND owner_id IS NULL", (company_id,))
                 store.db.execute("UPDATE companies SET researched_at=NULL WHERE id=?", (company_id,))
-                store.db.execute("DELETE FROM company_source_checks WHERE company_id=?", (company_id,))
             store.db.execute("UPDATE companies SET website=?,identity_status='confirmed',updated_at=? WHERE id=?", (website, now(), company_id))
         return RedirectResponse(f"/companies/{company_id}?saved=1", 303)
 
@@ -417,14 +414,6 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store, store.db:
             store.db.execute(f"UPDATE {table} SET active=0 WHERE id=? AND company_id=? AND owner_id=?", (record_id, company_id, user["id"]))
         return RedirectResponse(f"/companies/{company_id}?saved=1", 303)
-
-    @app.post("/companies/{company_id}/research")
-    async def research_company(request: Request, company_id: int):
-        user = auth(request)
-        await form(request)
-        with Store(db_path) as store:
-            run_id = store.enqueue(user["id"], "company_research", target_company_id=company_id)
-        return RedirectResponse(f"/runs/{run_id}", 303)
 
     @app.get("/jobs/{job_id}/evaluations/{evaluation_id}")
     async def evaluation_history(request: Request, job_id: int, evaluation_id: int):
@@ -585,15 +574,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             values = store.settings(user["id"]).model_dump()
             for key in ["screening", "telegram_chat", "telegram_command_user"]:
                 values[key] = str(data.get(key, ""))
-            for key in ["openrouter_model", "openrouter_jev_model", "company_research_model"]:
+            for key in ["openrouter_model", "openrouter_jev_model"]:
                 values[key] = str(data.get(key, values[key]))
-            for key in ["summaries", "auto_reject", "telegram_enabled", "telegram_commands_enabled", "notify_review", "notify_quiet", "company_research_enabled"]:
+            for key in ["summaries", "auto_reject", "telegram_enabled", "telegram_commands_enabled", "notify_review", "notify_quiet"]:
                 values[key] = data.get(key) == "on"
-            if data.get('company_sources_present') == '1':
-                values['company_research_sources'] = data.getlist('company_research_sources')
-            for key in ["max_jobs", "collection_limit", "notification_limit", "queue_fresh_days", "queue_max_age_days", "queue_backlog_percent", "company_research_limit", "company_refresh_days"]:
+            for key in ["max_jobs", "collection_limit", "notification_limit", "queue_fresh_days", "queue_max_age_days", "queue_backlog_percent"]:
                 values[key] = int(data.get(key, values[key]))
-            for key in ["run_budget", "monthly_budget", "reject_threshold", "notification_min", "company_research_budget", "company_monthly_budget"]:
+            for key in ["run_budget", "monthly_budget", "reject_threshold", "notification_min"]:
                 values[key] = float(data.get(key, values[key]))
             store.save_settings(user["id"], Settings.model_validate(values))
         return RedirectResponse("/connections?saved=1", 303)

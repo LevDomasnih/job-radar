@@ -26,7 +26,7 @@ The sample yielded official information for three companies without manual domai
 
 ## Reproducibility
 
-[Frozen public excerpt cases](../tests/fixtures/company_research_excerpt_cases.json) cover Vivavis's incomplete learning highlight, Grafana's product context, Plausible's company description and Modal's brand-versus-employer identity with/without a confirmed domain. Offline stage tests additionally cover evidenced empty searches, missing search counts, budget/cancellation between stages, cache tenant/identity/expiry boundaries, conflicting oversized duplicates and competing brand domains. They make no real provider calls.
+[Frozen public excerpt cases](https://github.com/ValeriiZhyla/job-radar/blob/41548b7c4763717730f01405e35474ac9b2731ec/tests/fixtures/company_research_excerpt_cases.json) cover Vivavis's incomplete learning highlight, Grafana's product context, Plausible's company description and Modal's brand-versus-employer identity with/without a confirmed domain. Offline stage tests additionally cover evidenced empty searches, missing search counts, budget/cancellation between stages, cache tenant/identity/expiry boundaries, conflicting oversized duplicates and competing brand domains. They make no real provider calls.
 
 Reference pages checked during this pilot: [VIVAVIS overview](https://www.vivavis.com/en/about/vivavis-at-a-glance/), [learning](https://www.vivavis.com/en/career/learning-and-developement/), [Grafana Labs](https://grafana.com/about/grafana-labs/), [Plausible](https://plausible.io/about), and [Modal's company/legal notice](https://modal.com/company). The references and semantic checks were prepared by Codex, not an independent human reviewer.
 

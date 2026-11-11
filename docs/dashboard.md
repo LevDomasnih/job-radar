@@ -32,7 +32,7 @@ uv run job-radar worker
 
 **Preferences & weights:** edit your background, country, annual base-pay target, product interests and rating weights. Product interest stays unknown until interests are supplied; its weight is dormant for match/coverage until then, unless you enter a manual rating. Weights are relative; zero removes a rating's contribution to match. A weight change recalculates ranking without an AI request. Profile, product-interest or rubric changes mark previous assessments stale.
 
-Company tier is the weighted average of supported company-engineering, career-value, compensation-reputation and prestige ratings. The four factors also contribute individually to overall match, with defaults summing to one ordinary dimension's weight. Unknown factors reduce overall evidence coverage. Career growth concerns the specific role's learning, ownership and progression.
+Company tier is the weighted average of supported company-engineering, career-value, compensation-reputation and prestige ratings. The four factors also contribute individually to overall match, with defaults summing to one ordinary dimension's weight. Unknown built-in company factors are dormant and do not reduce vacancy evidence coverage. Career growth concerns the specific role's learning, ownership and progression.
 
 **Evaluation criteria:** add, edit, disable or remove requirements, ratings and labels. Give ratings concrete low/middle/high descriptions. Labels need a finite list of options. Requirements return met/unmet/unknown. Changing criterion meaning requires reevaluation; the old assessment remains in history.
 
@@ -58,7 +58,7 @@ Automatic exclusion is **off by default** while quality is being reviewed. A req
 - The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Hybrid and excluded jobs have separate views.
 - Job details show the brief, component ratings, model confidence, source passages, original stored description and application link. Passage references establish provenance, not semantic correctness or employer verification.
 - Save, dismiss or snooze a vacancy. Add private labels, notes and corrections. A blank correction uses the model; `unknown` can clear an unsupported numerical rating. Your feedback survives reevaluation.
-- Add sourced company evidence on a job detail page. Notes are dated, private and reused for that company's vacancies. Manual source URLs are stored for inspection. Optional company-library research uses bounded search through your OpenRouter connection; the server does not fetch arbitrary source URLs.
+- Add sourced company evidence on a job detail page. Notes are dated, private and reused for that company's vacancies. Manual source URLs are stored for inspection. Company notes are supplied manually; the server does not research or fetch source URLs.
 - Assessment history opens the saved result, semantic configuration, input hash and originating run. Export downloads your current assessments and feedback as JSON.
 
 Vacancies themselves are shared source data. Profiles, criteria, assessments, company evidence, spending, run history, delivery state, saved jobs, notes and credentials are account-owned. Administrators can invite or disable users, but the dashboard does not grant administrators a view of another user's private workspace. Operators with database and encryption-key access can decrypt credentials; this is encryption at rest, not end-to-end encryption.
@@ -86,7 +86,7 @@ Runs & delivery separates eligible pending jobs from deferred jobs and estimates
 
 ## Company and product evidence
 
-Use the [company library](company-library.md) to research employers once, maintain brief sourced facts and original review metrics, label products and associate them with your vacancies. Manual information remains private. Automatic official-site, Indeed, Comparably and Levels.fyi enrichment is opt-in with its own model and spending limits in Connections & budget.
+Use [company notes](company-library.md) to maintain brief sourced observations, label products and associate them with your vacancies. Manual information remains private. Automatic company research has been removed; archived generated records are excluded from new evaluations. Stale assessments remain available in history, while the inbox uses a pending rules baseline until reevaluation.
 
 ## Telegram and accounts
 

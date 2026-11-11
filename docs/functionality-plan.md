@@ -1,5 +1,6 @@
 # Job Radar: functionality plan
 
+Automatic company research was removed by [0021](0021-retire-automatic-company-research.md); the earlier planning discussion below is retained as history.
 - Status: Core functionality implemented; optional later extensions remain planned
 - Updated: 2026-11-09
 - Scope: Original functionality proposal and delivery order. Implemented architecture is recorded in decisions 0005–0007.

@@ -1,6 +1,7 @@
 # 0017 — Company and product evidence library
 
-- Status: Accepted
+Automatic research superseded by [0021](0021-retire-automatic-company-research.md). Retained as a historical decision.
+- Status: Partially superseded by [0021](0021-retire-automatic-company-research.md)
 - Date: 2026-11-09
 - Public-source scope, lookup outcomes and staged research are extended/superseded by [0018](0018-employer-review-and-pay-sources.md).
 - Extends the ownership policy in [0005](0005-account-owned-evaluation-and-secrets.md) and the company-source policy in [0012](0012-verified-assessments-and-stage-caches.md). Other account and evidence invariants remain in force.

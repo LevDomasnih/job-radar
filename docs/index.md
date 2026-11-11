@@ -2,7 +2,7 @@
 
 ## Guides
 
-- [Company library](company-library.md): reusable public facts/products, private workplace metrics, identity matching and budgeted research.
+- [Company library](company-library.md): private manual company/product notes, identity matching and historical archives.
 
 - [Telegram commands](telegram-commands.md): private /run, dashboard links, run history, help and listener setup.
 - [Telegram digests](telegram-digests.md): formatting, run results, deployment links and resumable delivery.
@@ -35,10 +35,11 @@
 | [0014](0014-private-telegram-commands.md) | Private Telegram commands with durable polling | Accepted |
 | [0015](0015-isolate-assessment-failures.md) | Isolate assessment failures within a batch | Accepted |
 | [0016](0016-recency-aware-evaluation-queue.md) | Posting-age priority and a fair older-job queue | Accepted |
-| [0017](0017-company-product-evidence-library.md) | Company/product evidence library and bounded research | Accepted |
-| [0018](0018-employer-review-and-pay-sources.md) | Indeed, Comparably and Levels.fyi with independent missing-source outcomes | Accepted |
+| [0017](0017-company-product-evidence-library.md) | Company/product evidence library and bounded research | Research superseded by 0021 |
+| [0018](0018-employer-review-and-pay-sources.md) | Indeed, Comparably and Levels.fyi with independent missing-source outcomes | Superseded by 0021 |
 | [0019](0019-provider-contracts-and-private-diagnostics.md) | Bounded provider contracts, successful empty results and private diagnostics | Accepted |
-| [0020](0020-staged-company-research.md) | Separate company discovery, private excerpts and fact extraction | Accepted |
+| [0020](0020-staged-company-research.md) | Separate company discovery, private excerpts and fact extraction | Superseded by 0021 |
+| [0021](0021-retire-automatic-company-research.md) | Retire company research and prioritize vacancy processing | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
