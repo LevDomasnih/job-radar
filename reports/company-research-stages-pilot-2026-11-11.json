@@ -1,0 +1,520 @@
+{
+  "date": "2026-11-11",
+  "scope": "development-only iterative engineering pilot, not held-out accuracy validation",
+  "model": "openai/gpt-6-luna",
+  "cap_usd": 0.15,
+  "charged_total_usd": 0.11491059,
+  "requests": 32,
+  "unknown_costs": 1,
+  "cases": [
+    {
+      "company": "VIVAVIS AG",
+      "run_id": "dd4f5258-df1d-4071-a6da-1447311b53cc",
+      "identity_input": "previously matched",
+      "run_status": "partial",
+      "attempt": {
+        "status": "partial",
+        "observations": 2,
+        "products": 0,
+        "sources": {
+          "official": {
+            "status": "partial",
+            "observations": 2,
+            "products": 0
+          }
+        }
+      },
+      "requests": [
+        {
+          "charge_usd": 0.00015846,
+          "diagnostic": {
+            "scope": "official",
+            "code": "partial",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 2142,
+            "content_chars": 1245,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "00bdd34bfd1fa8f915b6fe3e3458935f2fec9fe6c21fffdbacc750727accd7de",
+            "step": "extraction",
+            "cached_excerpts": true,
+            "response_id": "gen-1794412616-rtiyQhw6jZ7pjMt0bnj7",
+            "retry_after_seconds": null,
+            "issues": [
+              {
+                "source": "official",
+                "code": "evidence"
+              },
+              {
+                "source": "official",
+                "code": "evidence"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "company": "Grafana Labs",
+      "run_id": "9304af35-3a90-429f-ab37-40d399afd591",
+      "identity_input": "previously matched",
+      "run_status": "partial",
+      "attempt": {
+        "status": "partial",
+        "observations": 2,
+        "products": 1,
+        "sources": {
+          "official": {
+            "status": "partial",
+            "observations": 2,
+            "products": 1
+          }
+        }
+      },
+      "requests": [
+        {
+          "charge_usd": 0.0072498,
+          "diagnostic": {
+            "scope": "official",
+            "code": "accepted",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 4966,
+            "content_chars": 90,
+            "citation_count": 6,
+            "citation_content_count": 6,
+            "search_count": 1,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": null,
+            "step": "discovery",
+            "cached_excerpts": false,
+            "response_id": "gen-1794412312-FBMfex1HNM1A6OO1KPx5",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        },
+        {
+          "charge_usd": 0.0003653,
+          "diagnostic": {
+            "scope": "official",
+            "code": "partial",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 2302,
+            "content_chars": 1364,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "3c83a51496752da43c71bb32c89acb3c037ab7f6adb8d00bf1c73ce6b33dd56e",
+            "step": "extraction",
+            "cached_excerpts": false,
+            "response_id": "gen-1794412318-IrPiMJEVsJwOZIczHXKR",
+            "retry_after_seconds": null,
+            "issues": [
+              {
+                "source": "official",
+                "code": "evidence"
+              },
+              {
+                "source": "official",
+                "code": "evidence"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "company": "Plausible Analytics",
+      "run_id": "e6b0744d-5ab0-4d40-bafc-2427e3d49fb5",
+      "identity_input": "none",
+      "run_status": "complete",
+      "attempt": {
+        "status": "complete",
+        "observations": 3,
+        "products": 0,
+        "sources": {
+          "official": {
+            "status": "found",
+            "observations": 3,
+            "products": 0
+          },
+          "indeed": {
+            "status": "not_found",
+            "observations": 0
+          },
+          "comparably": {
+            "status": "not_found",
+            "observations": 0
+          },
+          "levels": {
+            "status": "not_found",
+            "observations": 0
+          }
+        }
+      },
+      "requests": [
+        {
+          "charge_usd": 0.00025455,
+          "diagnostic": {
+            "scope": "official",
+            "code": "accepted",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 1398,
+            "content_chars": 520,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "e11062318884bb5d92a5b708bb1737800f35461a064c0a02fcfca54e1e561650",
+            "step": "extraction",
+            "cached_excerpts": true,
+            "response_id": "gen-1794412324-gqpEQxj63oqXaImzLJcy",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        },
+        {
+          "charge_usd": 0.00729835,
+          "diagnostic": {
+            "scope": "ratings",
+            "code": "no_data",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 5277,
+            "content_chars": 151,
+            "citation_count": 6,
+            "citation_content_count": 6,
+            "search_count": 1,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": null,
+            "step": "discovery",
+            "cached_excerpts": false,
+            "response_id": "gen-1794412329-w5kVM6sWNgIxeIRYFcVI",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        }
+      ]
+    },
+    {
+      "company": "Modal Labs",
+      "run_id": "699e51e6-5da6-4a8c-89f2-3f429c7483c5",
+      "identity_input": "none",
+      "run_status": "partial",
+      "attempt": {
+        "status": "failed",
+        "observations": 0,
+        "products": 0,
+        "sources": {
+          "official": {
+            "status": "ambiguous",
+            "observations": 0,
+            "products": 0
+          }
+        }
+      },
+      "requests": [
+        {
+          "charge_usd": 9.013e-05,
+          "diagnostic": {
+            "scope": "official",
+            "code": "identity",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 1562,
+            "content_chars": 693,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "e821601690eaa15c11ba8a66e1ba90989b6f3c99991274b788808663706ed7df",
+            "step": "extraction",
+            "cached_excerpts": true,
+            "response_id": "gen-1794412624-GSsiz7AQYwodrN5lda5f",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        }
+      ]
+    },
+    {
+      "company": "Modal Labs",
+      "run_id": "e48a2170-f112-4e08-819a-45160fe31fca",
+      "identity_input": "confirmed development-only domain",
+      "run_status": "partial",
+      "attempt": {
+        "status": "partial",
+        "observations": 2,
+        "products": 0,
+        "sources": {
+          "official": {
+            "status": "partial",
+            "observations": 2,
+            "products": 0
+          },
+          "indeed": {
+            "status": "not_found",
+            "observations": 0
+          },
+          "comparably": {
+            "status": "not_found",
+            "observations": 0
+          },
+          "levels": {
+            "status": "not_found",
+            "observations": 0
+          }
+        }
+      },
+      "requests": [
+        {
+          "charge_usd": 0.007246725,
+          "diagnostic": {
+            "scope": "official",
+            "code": "accepted",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 5152,
+            "content_chars": 109,
+            "citation_count": 6,
+            "citation_content_count": 6,
+            "search_count": 1,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": null,
+            "step": "discovery",
+            "cached_excerpts": false,
+            "response_id": "gen-1794412629-uhrK1UotJemU9ZYo2R2t",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        },
+        {
+          "charge_usd": 0.0002618,
+          "diagnostic": {
+            "scope": "official",
+            "code": "partial",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 1559,
+            "content_chars": 693,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "d59ac8b4c47712d77966c552c441495211ea20d137aec480c95d4c45565ba247",
+            "step": "extraction",
+            "cached_excerpts": false,
+            "response_id": "gen-1794412634-mfCCENBLjmLGLyXHBnNT",
+            "retry_after_seconds": null,
+            "issues": [
+              {
+                "source": "official",
+                "code": "evidence"
+              }
+            ]
+          }
+        },
+        {
+          "charge_usd": 0.0072932000000000006,
+          "diagnostic": {
+            "scope": "ratings",
+            "code": "accepted",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 4992,
+            "content_chars": 158,
+            "citation_count": 6,
+            "citation_content_count": 6,
+            "search_count": 1,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": null,
+            "step": "discovery",
+            "cached_excerpts": false,
+            "response_id": "gen-1794412638-6jNJo48aDjUMUXL0SeZY",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        },
+        {
+          "charge_usd": 0.000191925,
+          "diagnostic": {
+            "scope": "ratings",
+            "code": "no_data",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 1110,
+            "content_chars": 251,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "3ca60a46a95c7838e358c019b3c0afb8d2ed2f3be4b78e0547a31083d13d6b80",
+            "step": "extraction",
+            "cached_excerpts": false,
+            "response_id": "gen-1794412642-p5HOtq0n8KYPNmWM2165",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        }
+      ]
+    },
+    {
+      "company": "VIVAVIS AG",
+      "run_id": "c709706d-ff62-417e-bed5-64024b71b23e",
+      "identity_input": "previously matched; final complete-clause/context validation",
+      "run_status": "partial",
+      "attempt": {
+        "status": "partial",
+        "observations": 3,
+        "products": 0,
+        "sources": {
+          "official": {
+            "status": "partial",
+            "observations": 3,
+            "products": 0
+          }
+        }
+      },
+      "requests": [
+        {
+          "charge_usd": 0.00724995,
+          "diagnostic": {
+            "scope": "official",
+            "code": "accepted",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 4934,
+            "content_chars": 83,
+            "citation_count": 6,
+            "citation_content_count": 6,
+            "search_count": 1,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": null,
+            "step": "discovery",
+            "cached_excerpts": false,
+            "response_id": "gen-1794413802-CDvrO8hz80lBZ3AWis39",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        },
+        {
+          "charge_usd": 0.00037405,
+          "diagnostic": {
+            "scope": "official",
+            "code": "partial",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 2474,
+            "content_chars": 1553,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "6ac4c9fd749944e4f77e658fab0da7951d0ed1b8d37e97b0891dc1b97b15a751",
+            "step": "extraction",
+            "cached_excerpts": false,
+            "response_id": "gen-1794413808-baX16FXvA8ItqdGePO30",
+            "retry_after_seconds": null,
+            "issues": [
+              {
+                "source": "official",
+                "code": "evidence"
+              },
+              {
+                "source": "official",
+                "code": "evidence"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "company": "Grafana Labs",
+      "run_id": "d56b5013-0f92-4460-89e3-f0d6b8f9cc22",
+      "identity_input": "previously matched; product-context check interrupted by provider credit rejection",
+      "run_status": "partial",
+      "attempt": {
+        "status": "failed",
+        "observations": 0,
+        "products": 0,
+        "sources": {}
+      },
+      "requests": [
+        {
+          "charge_usd": 0.00724255,
+          "diagnostic": {
+            "scope": "official",
+            "code": "accepted",
+            "http_status": 200,
+            "finish": "stop",
+            "response_bytes": 4776,
+            "content_chars": 83,
+            "citation_count": 6,
+            "citation_content_count": 6,
+            "search_count": 1,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": null,
+            "step": "discovery",
+            "cached_excerpts": false,
+            "response_id": "gen-1794414984-TwW4G8MEV8ZL8flo6JRV",
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        },
+        {
+          "charge_usd": null,
+          "diagnostic": {
+            "scope": "official",
+            "code": "http_error",
+            "http_status": 402,
+            "finish": null,
+            "response_bytes": 566,
+            "content_chars": null,
+            "citation_count": null,
+            "citation_content_count": null,
+            "search_count": null,
+            "schema_fields": [],
+            "schema_errors": [],
+            "schema_hash": "bc42ae5649788d8fb4fac5d9ad6720c58bcf6ff53abf62fb496f64c0f766dbe5",
+            "step": "extraction",
+            "cached_excerpts": false,
+            "response_id": null,
+            "retry_after_seconds": null,
+            "issues": []
+          }
+        }
+      ]
+    }
+  ],
+  "limitations": [
+    "Four companies, development cases reused while tuning; no independent human review or population accuracy estimate.",
+    "Search highlights limit coverage; brand/legal-name gaps can need administrator-confirmed identity.",
+    "No usable workplace rating accepted; missing data never became a low score.",
+    "Rejected optional facts produce partial results while accepted evidence remains available.",
+    "Three category headings and two incomplete facts from an earlier draft were archived in this pilot; history retained.",
+    "Budgets, credentials and data in production and the existing Dev bot were not changed by this pilot.",
+    "Last extraction returned OpenRouter HTTP 402; live calls stopped. Its unconfirmed reservation remains held. Final product-context storage/serialization is checked offline; a funded explicit retry is required for a new live product result."
+  ],
+  "accounted_total_usd": 0.12172119,
+  "reserved_unknown_usd": 0.0068106
+}

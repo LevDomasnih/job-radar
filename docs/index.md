@@ -38,6 +38,7 @@
 | [0017](0017-company-product-evidence-library.md) | Company/product evidence library and bounded research | Accepted |
 | [0018](0018-employer-review-and-pay-sources.md) | Indeed, Comparably and Levels.fyi with independent missing-source outcomes | Accepted |
 | [0019](0019-provider-contracts-and-private-diagnostics.md) | Bounded provider contracts, successful empty results and private diagnostics | Accepted |
+| [0020](0020-staged-company-research.md) | Separate company discovery, private excerpts and fact extraction | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
@@ -54,3 +55,5 @@ Decision records document the existing MVP architecture. Their dates are the dat
 - [Verification snapshot](../reports/verification.json): recorded tests, database checks and idempotency results.
 
 Reports are dated observations of the collected sample. They do not establish continuing vacancy availability or recall across the job market.
+
+- [Company research pilot](../reports/company-research-stages-pilot-2026-11-11.md): staged extraction, four company cases, confirmed-domain control and complete measured costs; [safe diagnostics](../reports/company-research-stages-pilot-2026-11-11.json).

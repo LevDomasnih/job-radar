@@ -118,7 +118,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     outcome = enrich(store, company_evaluator, dict(company), explicit=True)
                     progress["company_" + outcome] += 1
                     if outcome == "deferred":
-                        status, error = "partial", "Company identity or sources need review; no unsupported facts were added."
+                        status, error = "partial", "Some company evidence needs review; independently accepted facts were retained."
                 except (BudgetReached, ProviderError) as exc:
                     progress["company_failed"] += 1
                     status, error = "partial", str(exc)

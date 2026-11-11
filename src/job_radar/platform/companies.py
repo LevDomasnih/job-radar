@@ -6,13 +6,13 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
 
 from job_radar.platform.queue import timestamp
 from job_radar.platform.telegram import http_url
 from job_radar.storage.repository import now
 
-RESEARCH_VERSION = '1.0.0'
+RESEARCH_VERSION = '2.2.0'
 LABEL_SUPPORT = {
     'developer-tools': ('developer', 'engineering teams', 'observability', 'sdk', 'programming'),
     'b2b': ('b2b', 'businesses', 'enterprise', 'organizations', 'engineering teams', 'companies'),
@@ -120,6 +120,7 @@ class Product(BaseModel):
     description: str = Field(min_length=10, max_length=400)
     labels: list[str] = Field(default_factory=list, max_length=12)
     source_url: str = Field(max_length=2000)
+    source_context: str = Field(default='', max_length=2500)
 
     @model_validator(mode='after')
     def valid(self):
@@ -132,6 +133,7 @@ class Product(BaseModel):
 
 
 class ResearchResult(BaseModel):
+    _rejected: int = PrivateAttr(default=0)
     model_config = ConfigDict(extra='forbid')
     identity: Literal['matched', 'ambiguous', 'not_found']
     website: str | None = None
@@ -177,6 +179,8 @@ def visible_products(store, user_id, company_id, active_only=True):
 def evidence_sources(store, user_id, company_id, product_id=None):
     sources = []
     for item in visible_observations(store, user_id, company_id):
+        if item['owner_id'] is None and item['source_kind'] == 'employer_claim' and not item['source_context']:
+            continue  # Legacy official fragments need their surrounding context.
         if item['stale']:
             continue
         details = {k: item[k] for k in ('field', 'text', 'value', 'scale', 'unit', 'review_count', 'scope', 'as_of', 'source_kind')}
@@ -187,12 +191,16 @@ def evidence_sources(store, user_id, company_id, product_id=None):
                         'bounded': True,
                         'kind': 'Public sourced observation' if item['public'] else 'Private sourced observation'})
     for item in visible_products(store, user_id, company_id):
+        if item['owner_id'] is None and not item['source_context']:
+            continue  # Older public extracts need a context-preserving refresh.
         if item['stale'] or product_id is not None and item['id'] != product_id:
             continue
         text = {'product': item['name'], 'description': item['description'], 'labels': item['labels'],
                 'role_association': 'Selected by the user for this vacancy' if product_id else 'Company product; vacancy association unconfirmed'}
+        if item['source_context']:
+            text['source_context'] = item['source_context']
         sources.append({'id': f"eproduct{item['id']}", 'text': json.dumps(text, ensure_ascii=False), 'source_url': item['source_url'],
-                        'observed_at': item['observed_at'], 'kind': 'Company product evidence'})
+                        'observed_at': item['observed_at'], 'bounded': True, 'kind': 'Company product evidence'})
     # Keep the context bounded and deterministic, without letting one company
     # silently crowd every other evidence category out of the prompt.
     return sources[:24]
@@ -219,12 +227,12 @@ def save_product(store, company_id, owner_id, item: Product, ttl=180, transactio
     expires = (datetime.now(UTC) + timedelta(days=ttl)).isoformat()
     existing = store.db.execute('SELECT * FROM company_products WHERE company_id=? AND owner_id IS ? AND name=? AND active=1 ORDER BY id DESC LIMIT 1', (company_id, owner_id, item.name)).fetchone()
     with store.db if transaction else nullcontext():
-        if existing and existing['description'] == item.description and existing['source_url'] == item.source_url and existing['labels_json'] == labels:
+        if existing and existing['description'] == item.description and existing['source_url'] == item.source_url and existing['labels_json'] == labels and existing['source_context'] == item.source_context:
             store.db.execute('UPDATE company_products SET expires_at=? WHERE id=?', (expires, existing['id']))
             return existing['id']
         store.db.execute('UPDATE company_products SET active=0 WHERE company_id=? AND owner_id IS ? AND name=?', (company_id, owner_id, item.name))
-        return store.db.execute('''INSERT INTO company_products (company_id,owner_id,name,description,labels_json,source_url,observed_at,expires_at)
-            VALUES (?,?,?,?,?,?,?,?)''', (company_id, owner_id, item.name, item.description, labels, item.source_url, now(), expires)).lastrowid
+        return store.db.execute('''INSERT INTO company_products (company_id,owner_id,name,description,labels_json,source_url,observed_at,expires_at,source_context)
+            VALUES (?,?,?,?,?,?,?,?,?)''', (company_id, owner_id, item.name, item.description, labels, item.source_url, now(), expires, item.source_context)).lastrowid
 
 
 def link_job(store, user_id, job_id, company_id, product_id=None):

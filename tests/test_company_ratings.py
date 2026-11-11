@@ -6,14 +6,14 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from job_radar.platform import company_ratings
+from job_radar.platform import company_ratings, company_research
 from job_radar.platform.companies import Observation, save_observation
 from job_radar.platform.evaluation import evaluation_key, screening_key, validated
 from job_radar.platform.models import Assessment, Finding
 from job_radar.platform.service import execute_run, inbox
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
-from test_companies import OFFICIAL, prepare, research_response, run_research
+from test_companies import OFFICIAL, prepare, research_response, run_research, is_research_request
 from test_dashboard import platform, sign_in
 from test_openrouter import reply
 
@@ -49,6 +49,9 @@ def rating_response(request, statuses=None, mutate=None, cost=.009):
     if mutate:
         mutate(data, envelope)
     envelope['choices'][0]['message']['content'] = json.dumps(data)
+    envelope['usage']['server_tool_use_details'] = {'web_search_requests': 1 if json.loads(request.content).get('tools') else 0}
+    if not json.loads(request.content).get('tools'):
+        envelope['usage']['cost'] = 0
     return httpx.Response(200, json=envelope)
 
 
@@ -81,7 +84,7 @@ def test_three_sources_use_one_bounded_additional_search_and_original_metrics(pl
     calls = []
     with Store(db) as store:
         assert run_research(store, vault, alice, company, router(calls))[0] == 'complete'
-        assert len(calls) == 2
+        assert len(calls) == 4
         facts = [dict(r) for r in store.db.execute('SELECT * FROM company_observations ORDER BY id')]
         assert [(r['field'], r['value'], r['scale']) for r in facts[-3:]] == [
             ('overall_rating', 4.2, 5), ('compensation_rating', 84, 100), ('compensation', None, None)]
@@ -111,9 +114,9 @@ def test_any_or_all_missing_sources_are_successful_unknowns(platform, missing, a
         status, run_id = run_research(store, vault, alice, company, router(calls, {s: absence for s in missing}))
         assert status == 'complete'
         assert store.db.execute('SELECT error FROM app_runs WHERE id=?', (run_id,)).fetchone()[0] is None
-        assert len(calls) == 2
+        assert len(calls) == (3 if len(missing) == 3 else 4)
         for source in missing:
-            assert store.db.execute('SELECT status FROM company_source_checks WHERE source=?', (source,)).fetchone()[0] == absence
+            assert store.db.execute('SELECT status FROM company_source_checks WHERE source=?', (source,)).fetchone()[0] == ('not_found' if len(missing) == 3 else absence)
         assert store.db.execute('SELECT COUNT(*) FROM company_observations').fetchone()[0] == 5 - len(missing)
         assert run_research(store, vault, alice, company, lambda r: pytest.fail('negative cache ignored'))[0] == 'complete'
 
@@ -176,7 +179,7 @@ def test_invalid_comparably_block_cannot_poison_other_sources(platform, fault):
         if fault == 'generated_context': item['source_context'] = 'The model invents an unrelated company claim.'
     with Store(db) as store:
         assert run_research(store, vault, alice, company, router([], mutate=mutate))[0] == 'partial'
-        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='comparably'").fetchone()[0] == 'invalid'
+        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='comparably'").fetchone()[0] == ('ambiguous' if fault == 'wrong_title' else 'invalid')
         assert not store.db.execute("SELECT 1 FROM company_observations WHERE source_url LIKE '%comparably%'").fetchone()
         if fault != 'duplicate_source':
             assert store.db.execute("SELECT COUNT(*) FROM company_observations WHERE source_url LIKE '%indeed%' OR source_url LIKE '%levels%'").fetchone()[0] == 2
@@ -191,7 +194,7 @@ def test_expired_negative_source_researches_only_that_source_and_preserves_good_
             store.db.execute("UPDATE company_source_checks SET expires_at='2000-01-01' WHERE source='indeed'")
         calls = []
         assert run_research(store, vault, alice, company, router(calls))[0] == 'complete'
-        assert len(calls) == 1 and list(calls[0]['sources']) == ['indeed']
+        assert len(calls) == 2 and list(calls[0]['sources']) == ['indeed']
         assert store.db.execute('SELECT COUNT(*) FROM company_observations').fetchone()[0] == 5
 
 
@@ -209,7 +212,7 @@ def test_failed_rating_provider_retains_official_facts_and_explicit_retry_skips_
         store.save_settings(alice, store.settings(alice).model_copy(update={'company_research_budget': .2}))
         calls = []
         assert run_research(store, vault, alice, company, router(calls))[0] == 'complete'
-        assert len(calls) == 1 and 'sources' in calls[0]
+        assert len(calls) == 2 and 'sources' in calls[0]
 
 
 def test_source_toggles_save_per_user_and_do_not_invalidate_paid_assessment_keys(platform):
@@ -239,7 +242,7 @@ def test_mid_request_changes_discard_pending_rating_results(platform, change):
     with Store(db) as store:
         def transport(request):
             body = json.loads(request.content)
-            if 'tools' not in body:
+            if not is_research_request(body):
                 return reply(request)
             task = json.loads(body['messages'][0]['content'])
             if 'sources' not in task:
@@ -287,7 +290,7 @@ def test_budget_exhaustion_after_official_stage_keeps_accepted_facts_and_no_empt
     calls = []
     with Store(db) as store:
         assert run_research(store, vault, alice, company, router(calls))[0] == 'partial'
-        assert len(calls) == 1
+        assert len(calls) == 2
         assert store.db.execute('SELECT COUNT(*) FROM company_observations').fetchone()[0] == 2
         assert store.db.execute("SELECT status FROM company_research_attempts").fetchone()[0] == 'budget'
         assert store.db.execute('SELECT COUNT(*) FROM company_source_checks').fetchone()[0] == 1
@@ -298,13 +301,13 @@ def test_pipeline_completes_job_verification_when_every_company_source_is_missin
     calls = []
     research = router(calls, {s: 'not_found' for s in SOURCE_IDS}, official_missing=True)
     def transport(request):
-        return research(request) if 'tools' in json.loads(request.content) else reply(request)
+        return research(request) if is_research_request(json.loads(request.content)) else reply(request)
     with Store(db) as store:
         store.enqueue(alice, 'evaluate')
         with httpx.Client(transport=httpx.MockTransport(transport)) as client:
             assert execute_run(store, vault, store.claim(), client=client) == 'complete'
         job = inbox(store, alice)[0]
-        assert len(calls) == 2 and not job['pending']
+        assert len(calls) == 3 and not job['pending']
         assert all(f['value'] is None for f in job['assessment']['findings'] if f['criterion_id'].startswith('company_'))
 
 
@@ -357,7 +360,7 @@ def extract(source, quote, content, company='Acme', website=OFFICIAL, profile=No
         'annotations': [{'type': 'url_citation', 'url_citation': {'url': url,
             'title': title or ('Acme Salaries' if source == 'levels' else 'Acme Reviews'), 'content': content}}]}}]}
     evaluator = SimpleNamespace(settings=Settings(), request=lambda *args: envelope)
-    return company_ratings.request_ratings(evaluator, {'source_name': company, 'website': website}, [source])[source]
+    return company_ratings.validate_ratings(evaluator, {'source_name': company, 'website': website}, [source], envelope)[source]
 
 
 @pytest.mark.parametrize('long', [False, True])
@@ -473,7 +476,7 @@ def test_aggregate_looking_metric_cannot_share_reviewer_identity(platform, quote
         assert run_research(store, vault, alice, company, router([], mutate=mutate))[0] == 'complete'
         assert not any('Jane Doe' in source['text'] for source in store.company_sources(bob, 'Acme'))
 
-        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='indeed'").fetchone()[0] == 'not_found'
+        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='indeed'").fetchone()[0] == 'insufficient'
         assert run_research(store, vault, alice, company, lambda r: pytest.fail('attributed review must be negative-cached'))[0] == 'complete'
 
 @pytest.mark.parametrize('source,url', [('indeed', 'https://www.indeed.com/cmp/Acme/reviews/review-by-jane-doe'),
@@ -561,7 +564,7 @@ def test_normal_uninterpretable_review_context_completes_as_no_usable_evidence(p
                 citation['url_citation']['content'] = 'Additional context cannot be interpreted safely.\n\n' + citation['url_citation']['content']
     with Store(db) as store:
         assert run_research(store, vault, alice, company, router([], mutate=mutate))[0] == 'complete'
-        assert store.db.execute("SELECT COUNT(*) FROM company_source_checks WHERE source IN ('indeed','comparably') AND status='not_found'").fetchone()[0] == 2
+        assert store.db.execute("SELECT COUNT(*) FROM company_source_checks WHERE source IN ('indeed','comparably') AND status='insufficient'").fetchone()[0] == 2
         assert not any('ratings' in s['text'] or 'reviews' in s['text'] for s in store.company_sources(bob, 'Acme'))
         assert run_research(store, vault, alice, company, lambda r: pytest.fail('unusable context repeated before cache expiry'))[0] == 'complete'
 
@@ -608,8 +611,8 @@ def test_differing_duplicate_citations_are_unusable_in_either_order(source, reve
         {'source': source, 'status': 'found', 'profile_url': url, 'observations': [item]}]}),
         'annotations': [{'type': 'url_citation', 'url_citation': c} for c in citations]}}]}
     evaluator = SimpleNamespace(settings=Settings(), request=lambda *args: envelope)
-    result = company_ratings.request_ratings(evaluator, {'source_name': 'Acme', 'website': OFFICIAL}, [source])[source]
-    assert result['status'] == 'not_found' and not result['observations']
+    result = company_ratings.validate_ratings(evaluator, {'source_name': 'Acme', 'website': OFFICIAL}, [source], envelope)[source]
+    assert result['status'] == 'insufficient' and not result['observations']
 
 
 @pytest.mark.parametrize('duplicate_url', ['profile', 'observation'])
@@ -635,11 +638,12 @@ def test_duplicate_context_cannot_publish_but_identical_copies_are_accepted(plat
         # Repeated identical contexts for another source are harmless.
         citations.append(deepcopy(next(c for c in citations if 'indeed' in c['url_citation']['url'])))
     with Store(db) as store:
-        assert run_research(store, vault, alice, company, router([], mutate=mutate))[0] == 'complete'
-        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='comparably'").fetchone()[0] == 'not_found'
+        assert run_research(store, vault, alice, company, router([], mutate=mutate))[0] == 'partial'
+        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='comparably'").fetchone()[0] == 'invalid'
         assert not any('comparably' in s['source_url'] for s in store.company_sources(bob, 'Acme'))
         assert store.db.execute("SELECT COUNT(*) FROM company_source_checks WHERE source IN ('indeed','levels') AND status='found'").fetchone()[0] == 2
-        assert run_research(store, vault, alice, company, lambda r: pytest.fail('conflict cache must be reused'))[0] == 'complete'
+        from types import SimpleNamespace
+        assert company_research.enrich(store, SimpleNamespace(user_id=alice, settings=store.settings(alice)), company) == 'deferred'
         assert store.spending(alice) == .018
 
 
@@ -656,10 +660,10 @@ def test_unmodeled_context_completes_and_reuses_negative_cache(platform, residua
         citation['content'] = quote + residual
     with Store(db) as store:
         assert run_research(store, vault, alice, company, router(calls, mutate=mutate, official_missing=True))[0] == 'complete'
-        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='comparably'").fetchone()[0] == 'not_found'
+        assert store.db.execute("SELECT status FROM company_source_checks WHERE source='comparably'").fetchone()[0] == 'insufficient'
         assert not store.db.execute('SELECT 1 FROM company_observations').fetchone()
         assert run_research(store, vault, alice, company, lambda r: pytest.fail('ordinary miss retried'))[0] == 'complete'
-        assert len(calls) == 2 and store.spending(alice) == .018
+        assert len(calls) == 4 and store.spending(alice) == .018
 
 
 def test_salary_title_qualifiers_are_preserved_alongside_the_complete_body():
@@ -673,4 +677,4 @@ def test_salary_title_qualifiers_are_preserved_alongside_the_complete_body():
 def test_unrecognized_review_title_qualifier_is_ordinary_unknown():
     quote = 'Compensation score: 84/100, based on 250 ratings.'
     result = extract('comparably', quote, quote, title='Acme Reviews — parent group results', value=84, scale=100)
-    assert result['status'] == 'not_found' and not result['observations']
+    assert result['status'] == 'insufficient' and not result['observations']

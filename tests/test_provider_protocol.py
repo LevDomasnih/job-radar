@@ -38,7 +38,7 @@ def test_empty_source_list_is_normal_missing_data_cached_across_accounts(platfor
     def mutate(data, envelope): data['sources'] = []
     with Store(db) as store:
         assert run_research(store, vault, alice, company, router(calls, mutate=mutate, official_missing=True))[0] == 'complete'
-        assert len(calls) == 2
+        assert len(calls) == 4
         assert {r[0] for r in store.db.execute('SELECT status FROM company_source_checks')} == {'not_found'}
         assert not store.db.execute('SELECT 1 FROM company_observations').fetchone()
         assert not store.db.execute('SELECT 1 FROM company_products').fetchone()
@@ -46,7 +46,7 @@ def test_empty_source_list_is_normal_missing_data_cached_across_accounts(platfor
         for user in (alice, bob):
             assert run_research(store, vault, user, company, lambda r: pytest.fail('shared missing result must not bill again'))[0] == 'complete'
         assert store.spending(bob) == 0
-        assert {json.loads(r[0])['code'] for r in store.db.execute('SELECT diagnostics_json FROM usage_ledger')} == {'no_data'}
+        assert {json.loads(r[0])['code'] for r in store.db.execute('SELECT diagnostics_json FROM usage_ledger')} == {'accepted', 'no_data'}
 
 
 @pytest.mark.parametrize('variant', ['fenced', 'gzip'])
@@ -64,7 +64,7 @@ def test_valid_cited_data_survives_harmless_response_wrappers(platform, variant)
         return httpx.Response(200, content=gzip.compress(json.dumps(data).encode()), headers={'Content-Encoding':'gzip'})
     with Store(db) as store:
         status, run_id = run_research(store, vault, alice, company, transport)
-        assert status == 'complete' and len(calls) == 2
+        assert status == 'complete' and len(calls) == 4
         assert store.db.execute('SELECT count(*) FROM company_observations').fetchone()[0] == 5
         assert store.spending(alice) == .018
         assert all(r['diagnostic']['code'] == 'accepted' for r in store.provider_diagnostics(alice, run_id))
@@ -72,7 +72,7 @@ def test_valid_cited_data_survives_harmless_response_wrappers(platform, variant)
 
 @pytest.mark.parametrize('fault,expected', [('empty','empty_content'),('json','answer_json'),
     ('duplicate','answer_json'),('schema','schema'),('length','finish'),('tools','finish'),
-    ('refusal','refusal'),('citations','citations'),('quote','evidence')])
+    ('refusal','refusal'),('quote','partial')])
 def test_answer_failures_are_diagnosed_without_disclosing_content_or_retry(platform, fault, expected):
     db, vault, alice, bob, company = prepare(platform)
     calls=[]
@@ -93,19 +93,21 @@ def test_answer_failures_are_diagnosed_without_disclosing_content_or_retry(platf
         response=research_response(request)
         envelope=response.json()
         data=json.loads(envelope['choices'][0]['message']['content'])
-        mutate(data,envelope)
+        envelope['id']='gen-12345-abcDEF012'
+        if not json.loads(request.content).get('tools') or fault in {'length','tools','refusal'}:
+            mutate(data,envelope)
         if fault in {'quote'}: envelope['choices'][0]['message']['content']=json.dumps(data)
         return httpx.Response(200,json=envelope)
     with Store(db) as store:
         status,run_id=run_research(store,vault,alice,company,transport)
-        assert status=='partial' and len(calls)==1
+        assert status=='partial' and len(calls)==(1 if fault in {'length','tools','refusal'} else 2)
         diagnostics=store.provider_diagnostics(alice,run_id)
-        assert diagnostics[0]['diagnostic']['code']==expected
+        assert diagnostics[-1]['diagnostic']['code']==expected
         assert diagnostics[0]['diagnostic']['response_id']=='gen-12345-abcDEF012'
         assert store.spending(alice)==.009
         assert 'fake-openrouter-only' not in json.dumps(diagnostics)
         assert 'unexpected_secret_key' not in json.dumps(diagnostics)
-        assert not store.db.execute('SELECT 1 FROM company_observations').fetchone()
+        assert store.db.execute('SELECT COUNT(*) FROM company_observations').fetchone()[0] == (1 if fault == 'quote' else 0)
 
 
 @pytest.mark.parametrize('failure', ['timeout','network','broken_body','html','duplicate_json','envelope','provider','rate_limit','auth','redirect','oversize'])
@@ -227,7 +229,7 @@ def test_broken_official_contract_stops_the_next_paid_stage(platform, fault):
         return httpx.Response(200,json=data)
     with Store(db) as store:
         assert run_research(store,vault,alice,company,transport)[0]=='partial'
-        assert len(calls)==1 and store.spending(alice)==.009
+        assert len(calls)==(1 if fault == 'tools' else 2) and store.spending(alice)==.009
         assert not store.db.execute('SELECT 1 FROM company_source_checks').fetchone()
         assert store.db.execute('SELECT status FROM company_research_attempts').fetchone()[0]=='failed'
 
@@ -267,7 +269,7 @@ def test_schema_diagnostics_include_known_fields_without_echoing_unknown_keys(pl
         return httpx.Response(200,json=data)
     with Store(db) as store:
         _,run_id=run_research(store,vault,alice,company,transport)
-        diagnostic=store.provider_diagnostics(alice,run_id)[0]['diagnostic']
+        diagnostic=store.provider_diagnostics(alice,run_id)[-1]['diagnostic']
         assert diagnostic['code']=='schema' and diagnostic['schema_fields']==['products']
         assert 'fake-openrouter-only' not in json.dumps(diagnostic)
 
