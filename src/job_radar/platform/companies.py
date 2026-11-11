@@ -1,4 +1,4 @@
-"""Compact public company facts and strictly account-owned evidence overlays."""
+"""Company directory, account-owned notes and retained historical archives."""
 import ipaddress
 import json
 from contextlib import nullcontext
@@ -6,22 +6,11 @@ from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from urllib.parse import urlsplit, urlunsplit
 
-from pydantic import BaseModel, ConfigDict, Field, PrivateAttr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from job_radar.platform.queue import timestamp
 from job_radar.platform.telegram import http_url
 from job_radar.storage.repository import now
 
-RESEARCH_VERSION = '2.2.0'
-LABEL_SUPPORT = {
-    'developer-tools': ('developer', 'engineering teams', 'observability', 'sdk', 'programming'),
-    'b2b': ('b2b', 'businesses', 'enterprise', 'organizations', 'engineering teams', 'companies'),
-    'b2c': ('b2c', 'consumers', 'consumer'),
-    'infrastructure': ('infrastructure', 'kubernetes'),
-    'observability': ('observability', 'monitoring'),
-    'fintech': ('fintech', 'financial technology', 'payments', 'banking'),
-    'saas': ('saas', 'software as a service'),
-}
 FIELDS = {
     'description': 'What the company builds', 'business_model': 'Business model',
     'employee_count': 'Employee count', 'employee_range': 'Employee range',
@@ -132,15 +121,6 @@ class Product(BaseModel):
         return self
 
 
-class ResearchResult(BaseModel):
-    _rejected: int = PrivateAttr(default=0)
-    model_config = ConfigDict(extra='forbid')
-    identity: Literal['matched', 'ambiguous', 'not_found']
-    website: str | None = None
-    observations: list[Observation] = Field(default_factory=list, max_length=12)
-    products: list[Product] = Field(default_factory=list, max_length=5)
-
-
 def seed(store):
     with store.db:
         store.db.execute('INSERT OR IGNORE INTO companies (source_name,updated_at) SELECT company,MIN(first_seen_at) FROM jobs GROUP BY company')
@@ -179,9 +159,7 @@ def visible_products(store, user_id, company_id, active_only=True):
 def evidence_sources(store, user_id, company_id, product_id=None):
     sources = []
     for item in visible_observations(store, user_id, company_id):
-        if item['owner_id'] is None and item['source_kind'] == 'employer_claim' and not item['source_context']:
-            continue  # Legacy official fragments need their surrounding context.
-        if item['stale']:
+        if item['owner_id'] is None or item['stale']:
             continue
         details = {k: item[k] for k in ('field', 'text', 'value', 'scale', 'unit', 'review_count', 'scope', 'as_of', 'source_kind')}
         if item['source_context']:
@@ -189,11 +167,9 @@ def evidence_sources(store, user_id, company_id, product_id=None):
         sources.append({'id': f"e{item['id']}_{item['field']}", 'text': json.dumps(details, ensure_ascii=False),
                         'source_url': item['source_url'], 'observed_at': item['observed_at'],
                         'bounded': True,
-                        'kind': 'Public sourced observation' if item['public'] else 'Private sourced observation'})
+                        'kind': 'Private sourced observation'})
     for item in visible_products(store, user_id, company_id):
-        if item['owner_id'] is None and not item['source_context']:
-            continue  # Older public extracts need a context-preserving refresh.
-        if item['stale'] or product_id is not None and item['id'] != product_id:
+        if item['owner_id'] is None or item['stale'] or product_id is not None and item['id'] != product_id:
             continue
         text = {'product': item['name'], 'description': item['description'], 'labels': item['labels'],
                 'role_association': 'Selected by the user for this vacancy' if product_id else 'Company product; vacancy association unconfirmed'}
@@ -246,12 +222,6 @@ def link_job(store, user_id, job_id, company_id, product_id=None):
             DO UPDATE SET company_id=excluded.company_id,product_id=excluded.product_id''', (user_id, job_id, company_id, product_id))
 
 
-def fresh(company, settings):
-    checked = timestamp(company['researched_at'])
-    return bool(checked and company.get('research_version') == RESEARCH_VERSION
-                and (datetime.now(UTC)-checked).total_seconds() < settings.company_refresh_days*86400)
-
-
 def listing(store, user_id, settings, query=''):
     rows = store.db.execute('''SELECT c.*,(SELECT COUNT(*) FROM jobs j WHERE j.company=c.source_name
             OR j.company IN (SELECT source_name FROM company_aliases WHERE company_id=c.id)) AS jobs
@@ -262,8 +232,8 @@ def listing(store, user_id, settings, query=''):
     for row in rows:
         company = dict(row)
         observations = visible_observations(store, user_id, company['id'])
-        company['summary'] = next((o['text'] for o in observations if o['field'] == 'description'), '')
-        company['products'] = visible_products(store, user_id, company['id'])
-        company['stale'] = not fresh(company, settings)
+        company['summary'] = next((o['text'] for o in observations if o['field'] == 'description' and not o['public'] and not o['stale']), '')
+        company['products'] = [p for p in visible_products(store, user_id, company['id']) if not p['public']]
+        company['notes_count'] = sum(not o['public'] for o in observations)
         items.append(company)
     return items

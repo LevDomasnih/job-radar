@@ -43,10 +43,10 @@ def test_metadata_alone_cannot_confirm_hiring_eligibility(row):
 
 
 def test_unconfigured_product_interest_is_dormant_but_manual_override_counts():
-    settings = Settings()
+    settings = Settings(minimum_coverage=.6)
     assessment = Assessment(findings=[Finding(criterion_id="technical_fit", value=8), Finding(criterion_id="career_growth", value=6)])
     result = score(assessment.model_dump(), settings)
-    assert result["match"] == 7 and result["coverage"] == .5
+    assert result["match"] == 7 and result["coverage"] == .667
     settings.product_interests = "Databases"
     assert score(assessment.model_dump(), settings)["match"] is None
     settings.product_interests = ""

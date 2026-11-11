@@ -5,6 +5,13 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS
 
+RETIRED_RESEARCH_SETTINGS = frozenset({
+    'company_research_enabled', 'company_research_model', 'company_research_sources',
+    'company_research_limit', 'company_research_budget', 'company_monthly_budget',
+    'company_refresh_days',
+})
+COMPANY_RATING_IDS = frozenset({'company_engineering', 'company_career', 'company_compensation', 'company_prestige'})
+
 
 def fingerprint(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -71,14 +78,6 @@ class Settings(BaseModel):
     queue_fresh_days: int = Field(default=14, ge=1, le=365)
     queue_max_age_days: int = Field(default=60, ge=1, le=365)
     queue_backlog_percent: int = Field(default=20, ge=0, le=100)
-    company_research_enabled: bool = False
-    company_research_model: str = "openai/gpt-6-luna"
-    company_research_sources: list[Literal["indeed", "comparably", "levels"]] = Field(
-        default_factory=lambda: ["indeed", "comparably", "levels"], max_length=3)
-    company_research_limit: int = Field(default=2, ge=1, le=10)
-    company_research_budget: float = Field(default=.05, ge=0, le=10)
-    company_monthly_budget: float = Field(default=.5, ge=0, le=100)
-    company_refresh_days: int = Field(default=90, ge=7, le=365)
     minimum_coverage: float = Field(default=.5, ge=0, le=1)
     reject_threshold: float = Field(default=.95, ge=.5, le=1)
     auto_reject: bool = False
@@ -91,11 +90,18 @@ class Settings(BaseModel):
     notify_review: bool = False
     notify_quiet: bool = False
 
+    @model_validator(mode="before")
+    @classmethod
+    def historical_settings(cls, value):
+        # Old run snapshots remain readable, but can never re-enable research.
+        # Continue rejecting all other unknown settings.
+        if isinstance(value, dict):
+            return {k: v for k, v in value.items() if k not in RETIRED_RESEARCH_SETTINGS}
+        return value
+
     @model_validator(mode="after")
     def unique(self):
-        if len(set(self.company_research_sources)) != len(self.company_research_sources):
-            raise ValueError("Choose each company research source once")
-        if self.openrouter_model not in OPENROUTER_MODELS or self.company_research_model not in OPENROUTER_MODELS or self.openrouter_jev_model not in OPENROUTER_JEV_MODELS:
+        if self.openrouter_model not in OPENROUTER_MODELS or self.openrouter_jev_model not in OPENROUTER_JEV_MODELS:
             raise ValueError("Choose a supported OpenRouter model")
         if len({c.id for c in self.criteria}) != len(self.criteria):
             raise ValueError("Criterion IDs must be unique")
@@ -155,6 +161,8 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
             elif value != "met":
                 unknown.append(c.name)
         if c.kind == "rating":
+            if c.id in COMPANY_RATING_IDS and value is None:
+                continue  # Optional company context must not hold up vacancy ranking.
             total += c.weight
             if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 10:
                 weighted += value * c.weight

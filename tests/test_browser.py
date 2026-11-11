@@ -39,7 +39,7 @@ def test_product_context_is_visible_bounded_and_private_overlays_stay_private(pl
         page.get_by_text('Source context',exact=True).click()
         assert page.get_by_text(qualifier,exact=False).is_visible()
         assert 'Private roadmap context' not in page.content() and 'Private product' not in page.content()
-        assert 'Refresh this product’s evidence before using it in ratings.' in page.content()
+        assert 'Archived automatic products are excluded from new evaluations.' in page.content()
         assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
         Path('/tmp/job-radar-browser-check').mkdir(exist_ok=True)
         page.screenshot(path=f'/tmp/job-radar-browser-check/product-context-{width}.png',full_page=True)
@@ -253,13 +253,9 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in local browser check')
 def test_company_library_private_forms_and_mobile_layout(platform):
     from playwright.sync_api import sync_playwright
-    from job_radar.platform.company_research import save_check
     from job_radar.platform.store import Store
     with Store(platform[0]) as store, store.db:
         company = dict(store.db.execute('SELECT * FROM companies').fetchone())
-        save_check(store, company, 'indeed', 'not_found', None, 7)
-        save_check(store, company, 'comparably', 'unavailable', None, 7)
-        save_check(store, company, 'levels', 'found', 'https://www.levels.fyi/companies/acme/salaries', 90)
     with dashboard_server(platform) as origin:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
@@ -268,11 +264,10 @@ def test_company_library_private_forms_and_mobile_layout(platform):
             page.get_by_label('Email address').fill('alice@example.test')
             page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
             page.get_by_role('button', name='Sign in').click()
-            page.get_by_role('link', name='Company library', exact=True).click()
-            page.get_by_role('link', name='Company profile').click()
-            assert page.get_by_role('heading', name='Research sources', exact=True).count() == 1
-            assert 'No usable evidence found' in page.content() and 'Source unavailable' in page.content()
-            assert page.get_by_role('link', name='Source profile ↗', exact=True).count() == 1
+            page.get_by_role('link', name='Company notes', exact=True).click()
+            page.get_by_role('link', name='Open notes').click()
+            assert page.get_by_role('heading', name='Research sources', exact=True).count() == 0
+            assert page.get_by_role('link', name='Source profile ↗', exact=True).count() == 0
             page.get_by_label('Evidence field', exact=True).select_option('career_rating')
             page.get_by_label('Brief observation', exact=True).fill('Engineering reviewers describe strong learning opportunities.')
             page.get_by_label('Source URL', exact=True).fill('https://www.kununu.com/de/acme')
@@ -292,18 +287,18 @@ def test_company_library_private_forms_and_mobile_layout(platform):
             page.get_by_label('Product for this vacancy', exact=True).select_option(label='Acme Cloud')
             page.get_by_role('button', name='Save company association', exact=True).click()
             assert page.get_by_label('Product for this vacancy', exact=True).input_value() != ''
-            page.get_by_role('link', name='Acme · Company library').click()
+            page.get_by_role('link', name='Acme · Company notes').click()
             page.wait_for_load_state('networkidle')
             page.set_viewport_size({'width': 390, 'height': 844})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
             page.screenshot(path='/tmp/job-radar-browser-check/company-sources-mobile.png', full_page=True)
             page.get_by_role('link', name='Connections & budget', exact=True).click()
-            page.get_by_label('Indeed · workplace reviews', exact=True).uncheck()
-            page.get_by_label('Comparably · culture and leadership', exact=True).uncheck()
+            assert page.locator('[name=company_research_enabled]').count() == 0
+            assert page.get_by_role('heading', name='Company research', exact=True).count() == 0
             page.get_by_role('button', name='Save connections & limits').click()
             page.wait_for_load_state('networkidle')
-            assert not page.get_by_label('Indeed · workplace reviews', exact=True).is_checked()
-            assert page.get_by_label('Levels.fyi · compensation context', exact=True).is_checked()
+            assert page.locator('[name=company_research_sources]').count() == 0
+            assert page.get_by_label('Levels.fyi · compensation context', exact=True).count() == 0
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
             page.get_by_role('button', name='Sign out').click()
             page.get_by_label('Email address').fill('bob@example.test')

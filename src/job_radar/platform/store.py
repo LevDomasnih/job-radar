@@ -62,10 +62,10 @@ class Store(Repository):
             self.db.execute("INSERT INTO user_secrets VALUES (?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at", (user_id, kind, encrypted, now()))
 
     def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False, target_company_id: int | None = None):
-        if mode not in {"evaluate", "collect", "pipeline", "notify", "company_research"}:
+        if mode not in {"evaluate", "collect", "pipeline", "notify"}:
             raise ValueError("Unknown run mode")
-        if mode == "company_research" and (target_job_id or not target_company_id) or target_company_id and mode != "company_research":
-            raise ValueError("Choose a company for its research run")
+        if target_company_id is not None:
+            raise ValueError("Company research has been retired")
         run_id = str(uuid.uuid4())
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
@@ -74,8 +74,6 @@ class Store(Repository):
                 allowed = {"failed", "queued", "uncertain"} if accept_duplicate else {"failed", "queued"}
                 if mode != "notify" or not delivery or delivery["status"] not in allowed or delivery["run_status"] in {"queued", "running", "cancel_requested"}:
                     raise ValueError("Invalid delivery retry")
-            if target_company_id and not self.db.execute("SELECT 1 FROM companies WHERE id=?", (target_company_id,)).fetchone():
-                raise ValueError("Company not found")
             active = self.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested')", (user_id,)).fetchone()
             if active:
                 raise ValueError("An active run is already queued for your account")
@@ -123,11 +121,8 @@ class Store(Repository):
             spent = self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND run_id=?", (user_id, run_id)).fetchone()[0]
             # Respect reductions made after this run was queued, too.
             current = self.settings(user_id)
-            if provider.startswith("company:openrouter:"):
-                company_run = self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND run_id=? AND provider LIKE 'company:openrouter:%'", (user_id, run_id)).fetchone()[0]
-                company_month = self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=? AND provider LIKE 'company:openrouter:%'", (user_id, datetime.now(UTC).strftime('%Y-%m'))).fetchone()[0]
-                if company_run + amount > min(settings.company_research_budget, current.company_research_budget) or company_month + amount > min(settings.company_monthly_budget, current.company_monthly_budget):
-                    return None
+            if provider.startswith("company:"):
+                return None
             if spent + amount > min(settings.run_budget, current.run_budget) or self.spending(user_id) + amount > min(settings.monthly_budget, current.monthly_budget):
                 return None
             return self.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,created_at) VALUES (?,?,?,?,?)", (user_id, run_id, provider, amount, now())).lastrowid

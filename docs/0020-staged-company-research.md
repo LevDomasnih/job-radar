@@ -1,6 +1,7 @@
 # 0020: Separate company discovery from evidence extraction
 
-- Status: Accepted
+Superseded by [0021](0021-retire-automatic-company-research.md). Retained as a historical decision.
+- Status: Superseded by [0021](0021-retire-automatic-company-research.md)
 - Date: 2026-11-11
 - Supersedes the combined search/extraction contract and two-request limit in [0017](0017-company-product-evidence-library.md) and [0018](0018-employer-review-and-pay-sources.md). Extends [0019](0019-provider-contracts-and-private-diagnostics.md); ownership, transport and evidence restrictions remain in force.
 
