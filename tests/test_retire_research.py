@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from job_radar.platform.companies import Observation, Product, save_observation, save_product
 from job_radar.platform.evaluation import Evaluator
-from job_radar.platform.models import Assessment, Finding, RETIRED_RESEARCH_SETTINGS, Settings, score
+from job_radar.platform.models import Assessment, COMPANY_RATING_IDS, Finding, RETIRED_RESEARCH_SETTINGS, Settings, score
 from job_radar.platform.security import Vault
 from job_radar.platform.service import execute_run, inbox
 from job_radar.platform.store import Store
@@ -135,6 +135,16 @@ def test_unknown_company_dimensions_do_not_block_match_but_manual_values_count()
     assert score(assessment,settings)['coverage']==1
     manual=score(assessment,settings,{'company_engineering':0})
     assert manual['match']==6.4 and len(manual['components'])==2
+
+
+@pytest.mark.parametrize('criterion',sorted(COMPANY_RATING_IDS))
+def test_manual_unknown_company_correction_is_dormant_even_with_a_model_rating(criterion):
+    settings=Settings(minimum_coverage=1)
+    for c in settings.criteria: c.enabled=c.id in {'technical_fit',criterion}
+    assessment=Assessment(findings=[Finding(criterion_id='technical_fit',value=8),Finding(criterion_id=criterion,value=9)]).model_dump()
+    result=score(assessment,settings,{criterion:'unknown'})
+    assert result['match']==8 and result['coverage']==1
+    assert [c['id'] for c in result['components']]==['technical_fit']
 
 
 def test_stale_research_backed_assessment_is_history_not_current_ranking(platform):

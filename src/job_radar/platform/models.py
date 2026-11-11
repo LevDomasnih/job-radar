@@ -161,7 +161,7 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
             elif value != "met":
                 unknown.append(c.name)
         if c.kind == "rating":
-            if c.id in COMPANY_RATING_IDS and value is None:
+            if c.id in COMPANY_RATING_IDS and (type(value) not in {int, float} or not 0 <= value <= 10):
                 continue  # Optional company context must not hold up vacancy ranking.
             total += c.weight
             if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 10:
