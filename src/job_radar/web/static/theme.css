@@ -15,6 +15,13 @@
 }
 :root {
   color-scheme: dark;
+  /* Readability scale at the browser's default 16px root; honor user defaults. */
+  font-size: 100%;
+  --text-meta: .875rem;
+  --text-ui: 1rem;
+  --text-body: 1rem;
+  --text-reading: 1.0625rem;
+  --sidebar-width: 17.5rem;
   --canvas: #101010;
   --panel: #111111;
   --surface: #171717;

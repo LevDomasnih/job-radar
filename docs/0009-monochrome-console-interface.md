@@ -1,6 +1,6 @@
 # 0009: Monochrome interface with semantic accents
 
-- Status: Accepted
+- Status: Accepted; typography superseded by [0029](0029-readable-typography-and-lightweight-checks.md)
 - Date: 2026-11-08
 - Extends [0007](0007-python-dashboard-and-private-compose.md); updates its presentation without changing the web stack.
 

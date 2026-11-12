@@ -1,0 +1,155 @@
+{
+  "date": "2026-11-12",
+  "baseline_commit": "7f1e2380abe4e3bdd40da0c336553fe1e5ac2894",
+  "current_file_sha256": {
+    "src/job_radar/web/static/theme.css": "9222dc9c111f3e89dfb884823bdc4ad423ac8bfa391774c017889ea89a062822",
+    "src/job_radar/web/static/app.css": "f2164dc57e5588ef406113962fc4dc05b9497999d781c146b1cb67b689550670",
+    "src/job_radar/web/templates/base.html": "7cb9511ce75ebfa9aa81f3772e98f328c0bb97e96419556867260239fe95c853"
+  },
+  "phases": {
+    "before": {
+      "measurements": 129,
+      "screens": 18,
+      "widths_css_px": [
+        320,
+        390,
+        768,
+        1024,
+        1440,
+        2048
+      ],
+      "body_px": [
+        13
+      ],
+      "minimum_text_px": 9,
+      "body_px_at_200_percent_root": [
+        13
+      ],
+      "layouts_with_page_overflow": 0,
+      "layouts_with_text_below_14px": 129,
+      "layouts_with_controls_below_16px": 129,
+      "layouts_with_controls_below_44px": 0,
+      "sampled_text_contrast_failures": 0,
+      "lighthouse": [
+        {
+          "page": "admin-desktop",
+          "version": "13.6.0",
+          "accessibility_score": 100,
+          "failed_rules": [
+            "label-content-name-mismatch"
+          ]
+        },
+        {
+          "page": "inbox-desktop",
+          "version": "13.6.0",
+          "accessibility_score": 100,
+          "failed_rules": [
+            "label-content-name-mismatch"
+          ]
+        },
+        {
+          "page": "admin-mobile",
+          "version": "13.6.0",
+          "accessibility_score": 100,
+          "failed_rules": [
+            "label-content-name-mismatch"
+          ]
+        },
+        {
+          "page": "job-mobile",
+          "version": "13.6.0",
+          "accessibility_score": 100,
+          "failed_rules": [
+            "label-content-name-mismatch"
+          ]
+        }
+      ]
+    },
+    "after": {
+      "measurements": 129,
+      "screens": 18,
+      "widths_css_px": [
+        320,
+        390,
+        768,
+        1024,
+        1440,
+        2048
+      ],
+      "body_px": [
+        16
+      ],
+      "minimum_text_px": 14,
+      "body_px_at_200_percent_root": [
+        32
+      ],
+      "layouts_with_page_overflow": 0,
+      "layouts_with_text_below_14px": 0,
+      "layouts_with_controls_below_16px": 0,
+      "layouts_with_controls_below_44px": 0,
+      "sampled_text_contrast_failures": 0,
+      "lighthouse": [
+        {
+          "page": "admin-desktop",
+          "version": "13.6.0",
+          "accessibility_score": 100,
+          "failed_rules": []
+        },
+        {
+          "page": "inbox-desktop",
+          "version": "13.6.0",
+          "accessibility_score": 100,
+          "failed_rules": []
+        },
+        {
+          "page": "admin-mobile",
+          "version": "13.6.0",
+          "accessibility_score": 100,
+          "failed_rules": []
+        },
+        {
+          "page": "job-mobile",
+          "version": "13.6.0",
+          "accessibility_score": 100,
+          "failed_rules": []
+        }
+      ]
+    }
+  },
+  "methods": {
+    "fixture": "Temporary loopback FastAPI/SQLite with synthetic users, four jobs, completed run, optional fake Google button; no production data/keys copied. No real provider, mail, bot or collection requests.",
+    "browser": "Playwright Chromium; 18 screens at six widths (108), 18 text-enlargement layouts, three expanded mobile menus (129 total per phase).",
+    "screens": [
+      "login",
+      "signup",
+      "inbox",
+      "job detail",
+      "company list",
+      "company detail",
+      "preferences",
+      "criteria",
+      "connections: keys",
+      "connections: AI",
+      "connections: queue",
+      "connections: Telegram",
+      "runs",
+      "run results",
+      "account",
+      "profile setup",
+      "pending administration",
+      "active administration"
+    ],
+    "text_resize": "Set document root to 200%; relative body text grows 16\u219232px. Tested independently of 320px narrow reflow. This is not a claim of a complete WCAG certification.",
+    "contrast": "Sample visible text against its nearest opaque background; exclude decorative separators/hidden/inactive controls. Threshold 4.5:1 normal, 3:1 large; Lighthouse also checks text contrast.",
+    "lighthouse": "Pinned 13.6.0 CLI, accessibility only, temporary Chromium and synthetic session headers; desktop admin/inbox and mobile admin/job. Raw headers/reports stay in private temporary storage; no Node frontend dependency added."
+  },
+  "existing_browser_flows": {
+    "passed": 5,
+    "coverage": "Three responsive dashboard surfaces; two desktop/mobile registration, administrator approval and Google flows."
+  },
+  "limits": [
+    "A 100 Lighthouse score does not establish comfortable fonts or full accessibility. The old font-size audit was removed in Lighthouse 13.",
+    "14/16/17px are project design targets at a 16px default browser root, not WCAG minimum font sizes.",
+    "Checks cover sampled synthetic content and layouts; manual user feedback, keyboard interaction and real browser zoom remain relevant."
+  ]
+}

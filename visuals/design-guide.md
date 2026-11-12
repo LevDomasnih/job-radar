@@ -21,13 +21,13 @@ Match/rating number colors use 8–10 green, 5–<8 yellow, <5 red, and unknown 
 
 Use **JetBrains Mono** for body, navigation, form controls, labels and numeric data. Regular and Semibold WOFF2 files are bundled under `src/job_radar/web/static/fonts/`, with the upstream SIL Open Font License. Source: [JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono/tree/19371302b95d218af43299bce79ddbddd0bc364d). Fall back to local system monospace fonts. Use system sans for page/section headings and job titles to keep longer role names readable.
 
-Body: 13px, line height 1.65; descriptions: 12–13px, line height 1.8; labels and metadata: 11–12px. Page titles: 27–38px. All editable controls are at least 16px on mobile to avoid zoom. Font loading uses `swap`; no external font request is required. Font files and their license must remain packaged together.
+Use the shared relative scale in `theme.css`: body and controls `1rem` (16px at the default root), supporting metadata `.875rem` (14px), and descriptions `1.0625rem` (17px). Body line height is 1.65; long reading text uses 1.75. Page titles remain prominent. Keep meaningful text at least 14px and editable controls at least 16px at the default root, on every screen size. These are project readability targets, not WCAG minimum font-size requirements. Keep the root at 100% and use rem units so browser preferences and text resizing work. Font loading uses `swap`; no external font request is required. Font files and their license must remain packaged together.
 
 ## Layout and components
 
 - Use a quiet `vz /job-radar /section` window header. `vz` links to the personal homepage.
-- Desktop sidebar is 248px; main content expands to the workflow, up to 1500px. At 800px and below, navigation becomes a horizontal scroll region; Account and Sign out remain available.
-- Center sign-in/invitation acceptance in a compact 480px window, matching the reference family. Keep access instructions user-facing; server commands belong in deployment docs.
+- Desktop sidebar is 17.5rem (280px at the default root); main content expands to the workflow, up to 1500px. At 800px and below, navigation becomes an expandable menu with a single column on narrow phones; Account and Sign out remain available.
+- Center sign-in and first-administrator setup in a compact 480px window, matching the reference family. Keep access instructions user-facing; server commands belong in deployment docs.
 - Cards show real company/title, location, assessment summary, labels, match and evidence coverage. Status color supplements the text. Keep original posting and evaluation actions separate.
 - Use two card columns on normal desktops, one on smaller screens, and three only on very wide screens. Forms, detail columns and connection cards collapse to one column.
 - Keep tables within their own horizontal scroll regions. Never hide essential controls to make a narrow layout fit.
@@ -37,4 +37,7 @@ Body: 13px, line height 1.65; descriptions: 12–13px, line height 1.8; labels a
 
 Use white 2px keyboard focus outlines with 3px offset, visible labels, real links/buttons, a skip link and `aria-current` on selected navigation. Targets are at least 44px. Do not depend on hover, animation or color alone. Preserve native details/summary behavior and keyboard order. Honor reduced motion.
 
-Check sign-in, populated/empty inbox, job details, criteria, preferences, connections, runs, account, invitation and error states at 375px, 768px and 1440px. Verify keyboard navigation, long labels/titles, visible account/logout actions, forms and write-only secrets, local font loading, and no page-level horizontal scrolling. Browser checks use isolated synthetic accounts/data, never production credentials or paid providers.
+Check sign-in/signup, populated/empty inbox, job details, companies, criteria, preferences, all connection sections, runs, account, setup, administration and error states. Include 320px narrow reflow, phone/tablet/desktop widths and 200% text enlargement. Verify keyboard navigation, long labels/titles, visible account/logout actions, forms and write-only secrets, local font loading, and no page-level horizontal scrolling. Browser checks use isolated synthetic accounts/data, never production credentials or paid providers.
+
+
+Use Lighthouse accessibility as an optional diagnostic on representative authenticated pages. Its font-size audit was removed in version 13; a high score does not prove comfortable typography or full accessibility. Measure actual rendered text/control sizes, check contrast (normal text at least 4.5:1), visible keyboard focus, reachable controls and layout under enlargement. See [0029](../docs/0029-readable-typography-and-lightweight-checks.md).

@@ -29,7 +29,7 @@
 | [0006](0006-durable-budgeted-ai-and-delivery.md) | Durable, budgeted AI evaluation and delivery | Provider selection superseded by 0011 |
 | [0007](0007-python-dashboard-and-private-compose.md) | Python dashboard and private Compose services | Accepted |
 | [0008](0008-reviewed-public-deployment.md) | Public HTTPS, isolated development and subscription-reviewed releases | Review scope superseded by 0024 |
-| [0009](0009-monochrome-console-interface.md) | Monochrome console interface and semantic accents | Accepted |
+| [0009](0009-monochrome-console-interface.md) | Monochrome console interface and semantic accents | Typography superseded by 0029 |
 | [0010](0010-development-bootstrap-and-openrouter.md) | Explicit development account bootstrap and unified AI provider | Routing superseded by 0011 |
 | [0011](0011-openrouter-only.md) | OpenRouter as the sole AI provider | Accepted |
 | [0012](0012-verified-assessments-and-stage-caches.md) | Verified assessments, evidence gates and independent stage caches | Accepted |
@@ -51,9 +51,13 @@
 
 | [0028](0028-open-signup-and-approval-email.md) | Open signup, administrator approval and durable service email | Accepted |
 
+| [0029](0029-readable-typography-and-lightweight-checks.md) | Readable typography and lightweight accessibility checks | Accepted |
+
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Readability verification](../reports/readability-verification-2026-11-12.md): larger relative typography, 129 sampled layouts and before/after Lighthouse accessibility measurements.
 
 - [Cheaper text-model comparison](../reports/cheap-model-comparison-2026-11-09.md): ten-case Luna/DeepSeek comparison, Qwen rate-limit findings, costs and evidence-quality limits; [JSON observations](../reports/cheap-model-comparison-2026-11-09.json).
 - [Telegram digest verification](../reports/telegram-digest-verification-2026-11-09.json): formatted messages, run ownership, checkpoints and responsive result pages; [illustrative preview](../reports/telegram-digest-preview.html).

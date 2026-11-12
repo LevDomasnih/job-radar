@@ -37,7 +37,7 @@
 {% endif %}
 <div class="{{ 'workspace' if user else 'auth-workspace' }}">
   <header class="window-bar">
-    <a class="window-brand" href="https://valeriizhyla.com" aria-label="Valerii Zhyla home">vz</a>
+    <a class="window-brand" href="https://valeriizhyla.com" aria-label="vz — Valerii Zhyla home">vz</a>
     <span>/job-radar</span>{% if user %}<span class="slash">/</span><span class="breadcrumb">{% block breadcrumb %}Opportunity inbox{% endblock %}</span><a href="/export" class="export-link">Export workspace {{ icon('external') }}</a>{% else %}<span class="window-label">{{ icon('lock') }} Approved accounts only</span>{% endif %}
   </header>
   <main id="main-content" tabindex="-1" class="main-content">
