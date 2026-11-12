@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-08
 - Extends [0007](0007-python-dashboard-and-private-compose.md), superseding its private-only production topology.
+- Review breadth and repeated verification are superseded by [0024](0024-focused-reviews-and-proportional-verification.md); exact-head release gates remain in effect.
 
 ## Context
 
