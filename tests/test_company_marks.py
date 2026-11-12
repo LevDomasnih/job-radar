@@ -196,3 +196,9 @@ def test_runs_and_telegram_keep_company_ratings_as_immutable_personal_snapshots(
         assert store.run_results(alice, run_id) == before
         assert before[0]['match'] == 6.8
         assert json.loads(store.db.execute('SELECT payload_json FROM deliveries').fetchone()[0]) == payload
+    with TestClient(create_app(path, key)) as client:
+        sign_in(client)
+        page = client.get('/runs/' + run_id)
+        assert page.status_code == 200
+        assert '>10.0 (company rating)<' in page.text
+        assert '>0.0 (company rating)<' not in page.text  # Current marks cannot rewrite history.
