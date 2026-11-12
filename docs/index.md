@@ -53,10 +53,13 @@
 
 | [0029](0029-readable-typography-and-lightweight-checks.md) | Readable typography and lightweight accessibility checks | Accepted |
 | [0030](0030-stable-font-loading.md) | Preloaded, content-addressed fonts without late swaps | Accepted |
+| [0031](0031-progressive-workspace-navigation.md) | Persistent workspace navigation with validated intent prefetch | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Navigation verification](../reports/navigation-verification-2026-11-12.md): persistent views, intent prefetch, browser safety checks and controlled before/after timings.
 
 - [Font loading verification](../reports/font-loading-verification-2026-11-12.md): reproduced navigation flashes, cache privacy and delayed/unavailable-font browser checks.
 

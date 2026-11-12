@@ -9,6 +9,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
   <meta name="theme-color" content="#101010">
+  <meta name="job-radar-ui" content="{{ ui_version }}">
   <title>{% block title %}Job Radar{% endblock %}</title>
   <link rel="preload" href="/static/fonts/JetBrainsMono-Regular.f1a7a03672cd.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="/static/fonts/JetBrainsMono-SemiBold.8f20245500c3.woff2" as="font" type="font/woff2" crossorigin>
@@ -17,7 +18,8 @@
   <link rel="stylesheet" href="/static/app.css">
   <script defer src="/static/app.js"></script>
 </head>
-<body>
+<body{% if user %} data-workspace-user="{{ user.id }}"{% endif %}>
+<div class="navigation-status" data-navigation-status role="status" aria-live="polite" hidden></div>
 <a class="skip-link" href="#main-content">Skip to content</a>
 {% if user %}
 <aside class="sidebar">

@@ -38,6 +38,9 @@ a, button, input, textarea, select, summary { -webkit-tap-highlight-color: trans
 .export-link .icon { width: 15px; height: 15px; }
 .main-content { width: 100%; max-width: 1500px; padding: 0 36px 32px; margin: 0 auto; flex: 1; min-width: 0; }
 .main-content:focus { outline: none; }
+.navigation-status { position: fixed; top: 65px; right: 20px; z-index: 50; max-width: min(36rem, calc(100vw - 40px)); padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 4px; color: var(--ink); font-size: var(--text-meta); }
+.navigation-status[hidden] { display: none; }
+.navigation-status a { text-decoration: underline; text-underline-offset: 3px; }
 .page-heading { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding: 36px 0 28px; }
 .eyebrow { color: var(--muted); font-size: var(--text-meta); letter-spacing: .9px; margin-bottom: 12px; }
 h1, h2, h3 { color: var(--ink); }

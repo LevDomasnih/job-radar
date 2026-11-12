@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -63,6 +64,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.getenv("JOB_RADAR_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(","))
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     templates = Jinja2Templates(directory=ROOT / "templates")
+    templates.env.globals['ui_version'] = hashlib.sha256(b''.join(
+        (ROOT / name).read_bytes() for name in ('static/app.js', 'static/app.css', 'static/theme.css', 'templates/base.html')
+    )).hexdigest()[:16]
     templates.env.filters['datetime']=lambda stamp:datetime.fromtimestamp(stamp,UTC).strftime('%d %b %Y %H:%M UTC')
     templates.env.globals["queue_reasons"] = QUEUE_REASONS
     templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES)
@@ -80,7 +84,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             return HTMLResponse("Request too large", status_code=413)
         response = await call_next(request)
         cookie_written=any(k.lower()==b'set-cookie' and v.startswith(b'jr_session=') for k,v in response.raw_headers)
-        if request.state.user and not cookie_written and not request.url.path.startswith('/static/') and request.url.path!='/healthz' and not request.headers.get('x-job-radar-refresh'):
+        if request.state.user and not cookie_written and not request.url.path.startswith('/static/') and request.url.path!='/healthz' and not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
             with Store(db_path) as store:
                 renewed=sessions.renew(store,token,force=request.state.force_rotation)
             if renewed and renewed['token']!=token:
@@ -245,6 +249,19 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def bad_request(request, exc):
         return HTMLResponse("Invalid request", status_code=400)
 
+    @app.post('/navigation/context')
+    async def navigation_context(request: Request):
+        data = await form(request)
+        user = auth(request)
+        target = destination(str(data.get('destination', '')), '')
+        if not target:
+            raise HTTPException(400, 'Invalid destination')
+        if target == '/' or target.startswith('/?'):
+            query = inbox_url(target.partition('?')[2].partition('#')[0]).partition('?')[2]
+            with Store(db_path) as store, store.db:
+                store.db.execute('INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query', (user['id'], query))
+        return JSONResponse({'owner': user['id'], 'ui': templates.env.globals['ui_version']})
+
     @app.get("/healthz")
     async def health():
         with Store(db_path) as store:
@@ -345,7 +362,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             if not request.url.query and remembered and remembered[0]:
                 return RedirectResponse(inbox_url(remembered[0]),303)
             current_query=inbox_url(request.url.query).partition('?')[2]
-            if not request.headers.get('x-job-radar-refresh'):
+            if not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
                 with store.db:
                     store.db.execute('INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query',(user['id'],current_query))
             settings = store.settings(user["id"])

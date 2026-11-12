@@ -5,11 +5,11 @@ menu?.addEventListener('click', () => {
   menu.setAttribute('aria-expanded', String(open));
   document.getElementById(menu.getAttribute('aria-controls')).classList.toggle('open', open);
 });
-document.querySelectorAll('input[readonly]').forEach(input => input.addEventListener('click', () => input.select()));
-document.querySelectorAll('[data-destination-select]').forEach(select => select.addEventListener('change', () => location.assign(select.value)));
 
 const dirtyForms = new Set();
 const originals = new WeakMap();
+const initialized = new WeakSet();
+let editVersion = 0;
 const editable = form => [...form.elements].filter(input => ['INPUT','SELECT','TEXTAREA'].includes(input.tagName) && input.type !== 'hidden' && !input.readOnly);
 const valueOf = input => ['checkbox','radio'].includes(input.type) ? input.checked : input.value;
 function registerForms() {
@@ -23,67 +23,244 @@ function trackForm(form) {
   if (original && editable(form).some(input => original.has(input) && valueOf(input) !== original.get(input))) dirtyForms.add(form);
   else dirtyForms.delete(form);
 }
-registerForms();
-document.querySelectorAll('[data-manual-destination]').forEach(input => input.addEventListener('input', () => {
-  const apply = input.form.querySelector('[name="update_destination"]');
-  if (apply) apply.checked = true;
-  trackForm(input.form);
-}));
+function initializeView() {
+  registerForms();
+  document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-company-selector]').forEach(select => {
+    if (initialized.has(select)) return;
+    initialized.add(select);
+    const update = () => {
+      if (select.matches('[data-criterion-kind]')) select.form.querySelectorAll('[data-kind-fields]').forEach(group => { group.hidden = group.dataset.kindFields !== select.value; });
+      if (select.name === 'screening') document.querySelectorAll('[data-screening-details]').forEach(group => { group.hidden = select.value !== 'jev'; });
+      if (select.matches('[data-company-selector]')) {
+        const products = select.form.querySelector('[data-product-selector]');
+        if (!products) return;
+        for (const option of products.options) {
+          const relevant = !option.value || option.dataset.company === select.value;
+          option.hidden = !relevant; option.disabled = !relevant;
+          if (!relevant && option.selected) products.value = '';
+        }
+      }
+    };
+    select.addEventListener('change', update); update();
+  });
+  document.querySelector('[role="alert"]')?.focus();
+}
+initializeView();
+
+document.addEventListener('input', event => {
+  editVersion++;
+  if (event.target.matches('[data-manual-destination]')) {
+    const apply = event.target.form.querySelector('[name="update_destination"]');
+    if (apply) apply.checked = true;
+  }
+  trackForm(event.target.form);
+});
+document.addEventListener('change', event => {
+  editVersion++;
+  trackForm(event.target.form);
+  if (event.target.matches('[data-destination-select]')) navigate(event.target.value);
+});
 let submitting = false;
-document.addEventListener('input', event => trackForm(event.target.form));
-document.addEventListener('change', event => trackForm(event.target.form));
 document.addEventListener('submit', event => {
   const question = event.submitter?.dataset.confirm;
   if (question && !window.confirm(question)) { event.preventDefault(); return; }
+  const form = event.target;
+  const method = (event.submitter?.formMethod || form.method).toLowerCase();
+  if (method === 'get') {
+    const url = new URL(event.submitter?.getAttribute('formaction') || form.action, location.href);
+    url.search = new URLSearchParams(new FormData(form)).toString();
+    if (workspaceURL(url)) { event.preventDefault(); navigate(url, {ignoreForm: form}); return; }
+  }
   if ([...dirtyForms].some(form => form !== event.target) && !window.confirm('Other unsaved changes on this page will be lost. Continue?')) { event.preventDefault(); return; }
-  submitting = true;
+  clearPrefetches(); submitting = true;
 });
 window.addEventListener('beforeunload', event => {
   if (dirtyForms.size && !submitting) { event.preventDefault(); event.returnValue = ''; }
 });
 
-document.querySelectorAll('[data-criterion-kind]').forEach(select => {
-  const update = () => select.form.querySelectorAll('[data-kind-fields]').forEach(group => { group.hidden = group.dataset.kindFields !== select.value; });
-  select.addEventListener('change', update); update();
-});
-const screening = document.querySelector('[name="screening"]');
-if (screening) {
-  const update = () => document.querySelectorAll('[data-screening-details]').forEach(group => { group.hidden = screening.value !== 'jev'; });
-  screening.addEventListener('change', update); update();
+// Keep normal URLs/forms as the fallback. Private HTML is never put in browser
+// storage or HTTP cache; only an unconsumed, short-lived intent prefetch is held.
+const owner = document.body.dataset.workspaceUser;
+const uiVersion = document.querySelector('meta[name="job-radar-ui"]')?.content;
+const status = document.querySelector('[data-navigation-status]');
+const prefetches = new Map();
+let navigationController;
+let navigationSequence = 0;
+let viewEpoch = 0;
+let renderedURL = new URL(location.href);
+let historyIndex = 0;
+let restoringHistory = false;
+let scrollTimer;
+function workspaceURL(value) {
+  const url = new URL(value, location.href);
+  if (!owner || url.origin !== location.origin || url.username || url.password || url.href.length > 2400 || url.searchParams.has('reset')) return null;
+  return /^(?:\/(?:companies(?:\/\d+)?|preferences|criteria|connections|account|setup|admin|jobs\/\d+(?:\/evaluations\/\d+\/view)?|runs(?:\/[0-9a-f-]{36})?)?)$/.test(url.pathname) ? url : null;
 }
-document.querySelectorAll('[data-company-selector]').forEach(select => {
-  const products = select.form.querySelector('[data-product-selector]');
-  const update = () => {
-    if (!products) return;
-    for (const option of products.options) {
-      const relevant = !option.value || option.dataset.company === select.value;
-      option.hidden = !relevant; option.disabled = !relevant;
-      if (!relevant && option.selected) products.value = '';
+function route(url) { return url.pathname + url.search; }
+function saveScroll() {
+  if (owner) history.replaceState({...history.state, jrIndex: historyIndex, scroll: [scrollX, scrollY]}, '', location.href);
+}
+if (owner) { history.scrollRestoration = 'manual'; saveScroll(); }
+window.addEventListener('scroll', () => {
+  clearTimeout(scrollTimer);
+  if (!navigationController) scrollTimer = setTimeout(saveScroll, 100);
+}, {passive: true});
+function clearPrefetches() {
+  for (const entry of prefetches.values()) { clearTimeout(entry.expiry); entry.controller.abort(); }
+  prefetches.clear();
+}
+async function loadView(url, controller, prefetch = false) {
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(url, {signal: controller.signal, cache: 'no-store', headers: {'X-Job-Radar-Navigation': '1', ...(prefetch ? {'X-Job-Radar-Prefetch': '1'} : {})}});
+    const finalURL = new URL(response.url);
+    if (!response.ok || !response.headers.get('content-type')?.includes('text/html') || !workspaceURL(finalURL)) return {full: finalURL.origin === location.origin ? finalURL.href : url.href};
+    return {html: await response.text(), url: finalURL};
+  } finally { clearTimeout(timer); }
+}
+function prefetch(event) {
+  const link = event.target.closest('a');
+  if (!link?.hasAttribute('href') || !link.matches('#main-navigation a, .tabs a') || link.contains(event.relatedTarget) || dirtyForms.size || document.hidden || navigator.connection?.saveData) return;
+  const url = workspaceURL(link.href);
+  // Security/account screens and live run state are fetched fresh on selection.
+  if (!url || !['/', '/companies', '/preferences', '/criteria', '/connections'].includes(url.pathname) || route(url) === route(renderedURL)) return;
+  const key = route(url), existing = prefetches.get(key);
+  if (existing && performance.now() - existing.created < 5000) return;
+  clearPrefetches();
+  const controller = new AbortController();
+  const entry = {controller, created: performance.now()};
+  entry.promise = loadView(url, controller, true).catch(() => null);
+  prefetches.set(key, entry);
+  entry.expiry = setTimeout(() => { if (prefetches.get(key) === entry) { prefetches.delete(key); controller.abort(); } }, 5000);
+}
+document.addEventListener('pointerover', prefetch);
+document.addEventListener('focusin', prefetch);
+function scrollView(url, position) {
+  let fragment = url.hash.slice(1);
+  try { fragment = decodeURIComponent(fragment); } catch (_) { /* Keep malformed fragments harmless. */ }
+  const anchor = fragment && document.getElementById(fragment);
+  if (anchor) anchor.scrollIntoView();
+  else window.scrollTo(...(position || [0, 0]));
+}
+async function navigate(value, options = {}) {
+  const url = workspaceURL(value);
+  if (!url) { location.assign(value); return false; }
+  if ([...dirtyForms].some(form => form !== options.ignoreForm) && !window.confirm('Unsaved changes on this page will be lost. Continue?')) {
+    navigationSequence++; navigationController?.abort(); navigationController = null;
+    document.getElementById('main-content').removeAttribute('aria-busy'); status.replaceChildren(); status.hidden = true;
+    scheduleRefresh(); return false;
+  }
+  const acceptedEdits = editVersion;
+  const sequence = ++navigationSequence;
+  navigationController?.abort();
+  refreshController?.abort(); clearTimeout(refreshTimer); clearTimeout(scrollTimer);
+  if (!options.pop) saveScroll();
+  const controller = new AbortController(); navigationController = controller;
+  const main = document.getElementById('main-content');
+  status.replaceChildren(); status.hidden = true;
+  main.setAttribute('aria-busy', 'true');
+  const busyTimer = setTimeout(() => { if (sequence === navigationSequence) { status.textContent = 'Opening view…'; status.hidden = false; } }, 150);
+  try {
+    const entry = prefetches.get(route(url)); prefetches.delete(route(url)); clearPrefetches();
+    if (entry) { clearTimeout(entry.expiry); controller.signal.addEventListener('abort', () => entry.controller.abort(), {once: true}); }
+    const prefetched = entry && performance.now() - entry.created < 5000 ? await entry.promise : null;
+    if (entry && !prefetched) entry.controller.abort();
+    let result;
+    if (prefetched && !prefetched.full) {
+      // Validate the current cookie/CSRF identity before showing private prefetched
+      // HTML. This also records a real visit and renews activity only on selection.
+      const timer = setTimeout(() => controller.abort(), 10000);
+      try {
+        const proof = await fetch('/navigation/context', {method: 'POST', signal: controller.signal, cache: 'no-store',
+          body: new URLSearchParams({csrf: document.querySelector('input[name="csrf"]').value, destination: route(prefetched.url)})});
+        const context = proof.ok && proof.headers.get('content-type')?.includes('application/json') ? await proof.json() : null;
+        result = context?.owner === owner && context?.ui === uiVersion ? prefetched : {full: url.href};
+      } finally { clearTimeout(timer); }
+    } else result = await loadView(url, controller);
+    if (sequence !== navigationSequence || controller.signal.aborted) return true;
+    if (result.full) { location.assign(result.full); return true; }
+    const next = new DOMParser().parseFromString(result.html, 'text/html');
+    const nextMain = next.getElementById('main-content');
+    if (!nextMain || next.body.dataset.workspaceUser !== owner || next.querySelector('meta[name="job-radar-ui"]')?.content !== uiVersion) { location.assign(result.url.href); return true; }
+    // A user can edit the current view while its replacement is in flight.
+    if (editVersion !== acceptedEdits && [...dirtyForms].some(form => form !== options.ignoreForm) && !window.confirm('Unsaved changes on this page will be lost. Continue?')) {
+      if (options.pop) { restoringHistory = true; history.go(historyIndex - options.index); }
+      return false;
     }
-  };
-  select.addEventListener('change', update); update();
+    const target = new URL(result.url); target.hash = url.hash || target.hash;
+    main.replaceChildren(...nextMain.childNodes);
+    document.title = next.title;
+    const breadcrumb = document.querySelector('.breadcrumb');
+    if (breadcrumb) breadcrumb.textContent = next.querySelector('.breadcrumb')?.textContent || '';
+    document.querySelectorAll('#main-navigation a').forEach(link => {
+      const selected = [...next.querySelectorAll('#main-navigation a')].find(item => item.getAttribute('href') === link.getAttribute('href'))?.hasAttribute('aria-current');
+      link.classList.toggle('selected', Boolean(selected));
+      if (selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
+    });
+    if (options.pop) historyIndex = options.index;
+    else history.pushState({jrIndex: ++historyIndex, scroll: [0, 0]}, '', target.href);
+    renderedURL = target; viewEpoch++; dirtyForms.clear(); submitting = false;
+    menu?.setAttribute('aria-expanded', 'false'); document.getElementById('main-navigation')?.classList.remove('open');
+    main.focus({preventScroll: true}); initializeView(); scrollView(target, options.scroll);
+  } catch (error) {
+    if (sequence !== navigationSequence || controller.signal.aborted && error.name === 'AbortError' && navigationController !== controller) return true;
+    status.textContent = 'Couldn’t open this view. Your current page is still here. ';
+    const retry = document.createElement('a'); retry.href = url.href; retry.textContent = 'Try again'; status.append(retry); status.hidden = false;
+    if (options.pop) { restoringHistory = true; history.go(historyIndex - options.index); }
+    return true;
+  } finally {
+    clearTimeout(busyTimer);
+    if (sequence === navigationSequence) {
+      navigationController = null; main.removeAttribute('aria-busy');
+      if (!status.querySelector('a')) status.hidden = true;
+      scheduleRefresh();
+    }
+  }
+  return true;
+}
+document.addEventListener('click', event => {
+  if (event.target.matches('input[readonly]')) event.target.select();
+  const link = event.target.closest('a');
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !link?.hasAttribute('href') || link.hasAttribute('download') || link.target && link.target !== '_self' || link.hasAttribute('data-full-navigation')) return;
+  const url = workspaceURL(link.href);
+  if (!url || route(url) === route(renderedURL) && url.hash) return;
+  if (link.getAttribute('aria-current') === 'page' && route(url) === route(renderedURL)) { event.preventDefault(); return; }
+  event.preventDefault(); navigate(url);
 });
-const error = document.querySelector('[role="alert"]');
-if (error) error.focus();
+window.addEventListener('popstate', async event => {
+  clearTimeout(scrollTimer);
+  if (restoringHistory) { restoringHistory = false; return; }
+  const url = new URL(location.href);
+  if (route(url) === route(renderedURL)) { renderedURL = url; scrollView(url, event.state?.scroll); return; }
+  if (!Number.isInteger(event.state?.jrIndex)) { location.reload(); return; }
+  const accepted = await navigate(url, {pop: true, index: event.state.jrIndex, scroll: event.state.scroll});
+  if (!accepted && !restoringHistory) { restoringHistory = true; history.go(historyIndex - event.state.jrIndex); }
+});
+window.addEventListener('pagehide', () => { clearPrefetches(); navigationController?.abort(); refreshController?.abort(); });
+window.addEventListener('pageshow', event => { if (event.persisted && owner) location.reload(); });
 
 let refreshTimer;
+let refreshController;
 let refreshing = false;
 let refreshDelay = 5000;
 function scheduleRefresh(delay = refreshDelay) {
   clearTimeout(refreshTimer);
-  if (document.querySelector('[data-refresh]') && !document.hidden) refreshTimer = setTimeout(refreshProgress, delay);
+  if (!navigationController && document.querySelector('[data-refresh]') && !document.hidden) refreshTimer = setTimeout(refreshProgress, delay);
 }
 async function refreshProgress() {
-  if (refreshing || document.hidden || !document.querySelector('[data-refresh]')) return;
+  if (refreshing || navigationController || document.hidden || !document.querySelector('[data-refresh]')) return;
   if (dirtyForms.size) { scheduleRefresh(); return; }
-  refreshing = true;
+  const epoch = viewEpoch;
+  const controller = new AbortController(); refreshController = controller; refreshing = true;
   try {
-    const response = await fetch(location.href, {headers: {'X-Job-Radar-Refresh': '1'}, cache: 'no-store'});
+    const response = await fetch(location.href, {signal: controller.signal, headers: {'X-Job-Radar-Refresh': '1'}, cache: 'no-store'});
+    const html = await response.text();
+    if (epoch !== viewEpoch || navigationController || controller.signal.aborted || dirtyForms.size) return;
     if (new URL(response.url).pathname === '/login') {
       location.assign('/login?next=' + encodeURIComponent(location.pathname + location.search)); return;
     }
     if (!response.ok) throw new Error('Progress unavailable');
-    const next = new DOMParser().parseFromString(await response.text(), 'text/html');
+    const next = new DOMParser().parseFromString(html, 'text/html');
     const expanded = new Map();
     document.querySelectorAll('[data-live]').forEach(block => {
       block.querySelectorAll('details').forEach((item, index) => {
@@ -105,9 +282,12 @@ async function refreshProgress() {
         if (expanded.has(key)) item.open = expanded.get(key);
       });
     });
-    registerForms(); window.scrollTo(scroll); refreshDelay = 5000;
-  } catch (_) { refreshDelay = Math.min(refreshDelay * 2, 30000); }
+    initializeView(); window.scrollTo(scroll); refreshDelay = 5000;
+  } catch (_) { if (!controller.signal.aborted) refreshDelay = Math.min(refreshDelay * 2, 30000); }
   finally { refreshing = false; scheduleRefresh(); }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) scheduleRefresh(0); else clearTimeout(refreshTimer); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) scheduleRefresh(0);
+  else { clearTimeout(refreshTimer); clearPrefetches(); }
+});
 scheduleRefresh();

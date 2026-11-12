@@ -124,8 +124,16 @@ def test_fonts_do_not_change_after_text_is_visible_or_refetch_on_navigation(plat
             assert rendered_fonts() == early, (mode, path, early, rendered_fonts())
             if mode != 'unavailable' and path != '/':
                 assert len(hits) == count, (mode, path, hits)
-            if mode == 'normal' or mode == 'slow' and path != '/':
+            if mode == 'normal':
                 assert all(custom for _, custom in early), (mode, path, early)
-            if mode == 'unavailable' or mode == 'slow' and path == '/':
+            if mode in {'unavailable', 'slow'}:
                 assert all(not custom for _, custom in early), (mode, path, early)
+        if mode != 'unavailable':
+            # Enhanced links keep the first document's font choice stable. A new
+            # document can use the now-cached custom fonts without requesting them.
+            count = len(hits)
+            page.goto(origin + '/criteria', wait_until='domcontentloaded')
+            page.wait_for_timeout(160)
+            assert all(custom for _, custom in rendered_fonts())
+            assert len(hits) == count
         browser.close()

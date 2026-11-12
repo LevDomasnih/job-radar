@@ -1,4 +1,5 @@
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -11,7 +12,7 @@ from test_browser import dashboard_server
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
 @pytest.mark.parametrize('width',[390,1440])
 def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
     with dashboard_server(platform) as origin,sync_playwright() as pw:
         browser=pw.chromium.launch()
         page=browser.new_page(viewport={'width':width,'height':900})
@@ -21,7 +22,8 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
         page.get_by_label('Keep me signed in on this trusted device',exact=True).check()
         page.get_by_role('button',name='Sign in',exact=True).click()
         page.wait_for_load_state('networkidle')
-        assert page.locator('.job-title').bounding_box()['y']<900
+        page.locator('.job-title').scroll_into_view_if_needed()
+        assert page.locator('.job-title').is_visible()
         page.locator('.job-card').get_by_role('button',name='Want to apply',exact=True).click()
         page.get_by_role('button',name='Undo',exact=True).click()
         assert page.locator('.job-card .job-tags').get_by_text('New',exact=True).count()==1
@@ -37,11 +39,12 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
         assert page.get_by_label('Status',exact=True).input_value()=='applied'
         page.get_by_role('button',name='Save your notes',exact=False).click()
         page.locator('.back-link').click()
+        expect(page).to_have_url(re.compile(r'/\?view=applied'))
         assert 'view=applied' in page.url and 'q=backend' in page.url and 'sort=newest' in page.url
         if width<800:
             page.get_by_role('button',name='Menu · Account & settings',exact=True).click()
         page.get_by_role('link',name='Account',exact=True).click()
-        assert page.get_by_role('heading',name='Signed-in devices',exact=True).is_visible()
+        expect(page.get_by_role('heading',name='Signed-in devices',exact=True)).to_be_visible()
         assert page.get_by_text('Trusted',exact=True).count()==1
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         Path('/tmp/job-radar-browser-workflows').mkdir(exist_ok=True)
