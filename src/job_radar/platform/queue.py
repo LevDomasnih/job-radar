@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 
 from job_radar.platform.evaluation import evaluation_key, rule_assessment, screening_key
 from job_radar.platform.models import Assessment, score
+from job_radar.platform.companies import job_marks, rating_overrides
 
 QUEUE_REASONS = {"age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
                  "dismissed": "Dismissed by you", "snoozed": "Snoozed by you"}
@@ -87,7 +88,7 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
         assessment = Assessment.model_validate_json((cached or screened)[0]) if cached or screened else rule_assessment(job, settings)
         complete = bool(cached) and assessment.stage == "complete"
         meta = queue_metadata(job, settings, at, explicit=target_job_id is not None)
-        overrides = json.loads(job["overrides_json"] or "{}")
+        overrides = rating_overrides(job_marks(store, user_id, job), settings) | json.loads(job["overrides_json"] or "{}")
         rank = score(assessment.model_dump(), settings, overrides)
         components = rank["components"]
         weight = sum(c["weight"] for c in components)

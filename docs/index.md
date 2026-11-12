@@ -40,6 +40,7 @@
 | [0019](0019-provider-contracts-and-private-diagnostics.md) | Bounded provider contracts, successful empty results and private diagnostics | Accepted |
 | [0020](0020-staged-company-research.md) | Separate company discovery, private excerpts and fact extraction | Superseded by 0021 |
 | [0021](0021-retire-automatic-company-research.md) | Retire company research and prioritize vacancy processing | Accepted |
+| [0022](0022-private-company-marks.md) | Private company labels and local rating overrides | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 

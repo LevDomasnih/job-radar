@@ -226,7 +226,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 ids = {r[0] for r in store.db.execute("SELECT job_id FROM job_search_matches WHERE search_id=?", (segment,))}
             items = [j for j in items if j["id"] in ids]
         after = request.query_params.get("after", "")[:10]
-        items = [j for j in items if (not q or q in (j["title"] + " " + j["company"] + " " + j["notes"]).lower()) and (not label or label in str(j["labels"] + list(j["criterion_values"].values())).lower()) and (not after or j["first_seen_at"][:10] >= after)]
+        items = [j for j in items if (not q or q in (j["title"] + " " + j["company"] + " " + j["notes"]).lower()) and (not label or label in str(j["labels"] + j['company_marks']['labels'] + list(j["criterion_values"].values())).lower()) and (not after or j["first_seen_at"][:10] >= after)]
         if view in {"new", "saved", "dismissed", "snoozed"}:
             items = [j for j in items if j["state"] == view]
         elif view == "pending":
@@ -241,7 +241,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         def sort_key(job):
             if order == "newest":
                 return -(job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000)
-            value = job["ranking"]["match"] if order == "match" else job["overrides"].get(order, job["criterion_values"].get(order))
+            value = job["ranking"]["match"] if order == "match" else job["effective_overrides"].get(order, job["criterion_values"].get(order))
             return value if isinstance(value, (int, float)) else -1
         items.sort(key=sort_key, reverse=True)
         page = max(1, min(int(request.query_params.get("page", "1")) if request.query_params.get("page", "1").isdigit() else 1, 10000))
@@ -300,6 +300,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 raise HTTPException(404, "Company not found")
             settings = store.settings(user["id"])
             observations = companies.visible_observations(store, user["id"], company_id)
+            marks = companies.marks(store, user['id'], company_id)
             history = [o for o in companies.visible_observations(store, user["id"], company_id, active_only=False) if not o["active"]]
             products = companies.visible_products(store, user["id"], company_id)
             aliases = [r[0] for r in store.db.execute("SELECT source_name FROM company_aliases WHERE company_id=? ORDER BY source_name", (company_id,))]
@@ -311,8 +312,25 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             for attempt in attempts:
                 attempt['sources'] = json.loads(attempt['sources_json'])
         return render(request, "company.html", company=dict(row), observations=observations, products=products, attempts=attempts, jobs=jobs,
-                      fields=companies.FIELDS, settings=settings, editing=editing,
+                      fields=companies.FIELDS, marks=marks, rating_names=companies.RATING_NAMES, settings=settings, editing=editing,
                       history=history, aliases=aliases, identities=identities, parent=dict(parent) if parent else None)
+
+    @app.post('/companies/{company_id}/marks')
+    async def company_marks(request: Request, company_id: int):
+        user = auth(request)
+        data = await form(request)
+        ratings = {}
+        for key in companies.RATING_NAMES:
+            value = str(data.get('rating_' + key, '')).strip()
+            if value:
+                ratings[key] = 'unknown' if value == 'unknown' else float(value)
+        item = companies.CompanyMarks(labels=[label.strip() for label in str(data.get('labels', '')).split(',') if label.strip()],
+                                      notes=str(data.get('notes', '')), ratings=ratings)
+        with Store(db_path) as store:
+            if not store.db.execute('SELECT 1 FROM companies WHERE id=?', (company_id,)).fetchone():
+                raise HTTPException(404, 'Company not found')
+            companies.save_marks(store, user['id'], company_id, item)
+        return RedirectResponse(f'/companies/{company_id}?saved=1#marks', 303)
 
     @app.post("/companies/{company_id}/identity")
     async def company_identity(request: Request, company_id: int):
@@ -670,7 +688,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         with Store(db_path) as store:
             jobs = inbox(store, user["id"])
-        return JSONResponse([{k: j[k] for k in ["id", "public_slug", "title", "company", "url", "state", "notes", "labels", "overrides", "assessment", "ranking", "stale"]} for j in jobs], headers={"Content-Disposition": 'attachment; filename="job-radar.json"'})
+        return JSONResponse([{k: j[k] for k in ["id", "public_slug", "title", "company", "url", "state", "notes", "labels", "overrides", "company_marks", "effective_overrides", "assessment", "ranking", "stale"]} for j in jobs], headers={"Content-Disposition": 'attachment; filename="job-radar.json"'})
 
     @app.get("/account")
     async def account(request: Request):
