@@ -11,7 +11,7 @@ from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmen
 from job_radar.platform.models import Assessment, Settings, fingerprint, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
-from job_radar.platform.companies import for_job, seed
+from job_radar.platform.companies import for_job, job_marks, rating_overrides, seed
 from job_radar.platform.telegram import digest_messages, http_url, run_url
 from job_radar.storage.repository import now
 
@@ -20,19 +20,24 @@ def safe_url(value):
     return http_url(value)
 
 
-def run_snapshot(job, assessment, ranking, pending=False, overrides=None):
+def run_snapshot(job, assessment, ranking, pending=False, overrides=None, company_marks=None, effective_overrides=None):
     values = {f["criterion_id"]: f.get("value") for f in assessment["findings"]}
+    overrides = overrides if overrides is not None else job.get('overrides', {})
+    company_marks = company_marks if company_marks is not None else job.get('company_marks', {})
     return {"id": job["id"], "signature": job["content_hash"], "title": job["title"], "company": job["company"],
             "location": job.get("location"), "url": safe_url(job.get("original_url")), "work_mode": values.get("work_mode"),
             "assessment": assessment, "summary": assessment["summary"], "ranking": ranking, "match": ranking["match"],
-            "review": ranking["status"] == "review", "pending": pending, "overrides": overrides if overrides is not None else job.get("overrides", {})}
+            "review": ranking["status"] == "review", "pending": pending, "overrides": overrides,
+            "company_marks": company_marks, "effective_overrides": effective_overrides if effective_overrides is not None else job.get('effective_overrides', overrides)}
 
 
 def record_result(store, user_id, run_id, job, assessment, settings, pending=False, error=None, queue=None):
     row = store.db.execute("SELECT overrides_json FROM user_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
     raw = assessment.model_dump()
     overrides = json.loads(row[0]) if row else {}
-    snapshot = run_snapshot(job, raw, score(raw, settings, overrides), pending, overrides)
+    company_marks = job_marks(store, user_id, job)
+    effective_overrides = rating_overrides(company_marks, settings) | overrides
+    snapshot = run_snapshot(job, raw, score(raw, settings, effective_overrides), pending, overrides, company_marks, effective_overrides)
     if error:
         snapshot["error"] = error
     if queue is not None:
@@ -53,18 +58,20 @@ def inbox(store, user_id, settings=None):
         job["notes"] = job["notes"] or ""
         job["labels"] = json.loads(job["labels_json"] or "[]")
         job["overrides"] = json.loads(job["overrides_json"] or "{}")
+        job['company_marks'] = job_marks(store, user_id, job)
+        job['effective_overrides'] = rating_overrides(job['company_marks'], settings) | job['overrides']
         job["queue"] = queue_metadata(job, settings)
         job["stale"] = bool(job["result_json"]) and (job["evaluation_key"] != evaluation_key(job, settings, store.company_sources(user_id, job["company"], job["id"])))
         # Previous results remain in history. Do not rank current opportunities
         # using retired research or other inputs that no longer match the cache.
         job["assessment"] = json.loads(job["result_json"]) if job["result_json"] and not job["stale"] else rule_assessment(job, settings).model_dump()
-        job["ranking"] = score(job["assessment"], settings, job["overrides"])
+        job["ranking"] = score(job["assessment"], settings, job["effective_overrides"])
         job["pending"] = job["stale"] or not job["result_json"] or job["assessment"].get("stage") != "complete"
         job["company_record"] = for_job(store, user_id, job)
         job["url"] = safe_url(job["original_url"])
         job["criterion_values"] = {f["criterion_id"]: f.get("value") for f in job["assessment"]["findings"]}
-        company = [(job["overrides"].get(c.id, job["criterion_values"].get(c.id)), c.weight) for c in settings.criteria if c.enabled and c.id.startswith("company_") and c.kind == "rating"]
-        company = [(v, w) for v, w in company if isinstance(v, (int, float)) and w > 0]
+        company = [(job["effective_overrides"].get(c.id, job["criterion_values"].get(c.id)), c.weight) for c in settings.criteria if c.enabled and c.id.startswith("company_") and c.kind == "rating"]
+        company = [(v, w) for v, w in company if type(v) in {int, float} and 0 <= v <= 10 and w > 0]
         job["company_tier"] = round(sum(v*w for v, w in company) / sum(w for _, w in company), 1) if company else None
         items.append(job)
     return items

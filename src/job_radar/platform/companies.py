@@ -9,6 +9,7 @@ from urllib.parse import urlsplit, urlunsplit
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from job_radar.platform.telegram import http_url
+from job_radar.platform.models import COMPANY_RATING_IDS
 from job_radar.storage.repository import now
 
 FIELDS = {
@@ -25,6 +26,8 @@ FIELDS = {
 RATINGS = {'overall_rating', 'career_rating', 'management_rating', 'balance_rating', 'compensation_rating', 'culture_rating'}
 COMPANY_SUPPORT = {'company_engineering': {'engineering'}, 'company_career': {'career', 'career_rating', 'prestige'},
                    'company_compensation': {'compensation', 'compensation_rating'}, 'company_prestige': {'prestige'}}
+RATING_NAMES = {'company_engineering': 'Engineering quality', 'company_career': 'Career value',
+                'company_compensation': 'Compensation reputation', 'company_prestige': 'Prestige'}
 RESTRICTED_DOMAINS = ('kununu.com', 'glassdoor.com', 'glassdoor.de', 'glassdoor.co.uk', 'glassdoor.fr',
                       'glassdoor.at', 'glassdoor.ca', 'linkedin.com', 'opencorporates.com',
                       'indeed.com', 'indeed.de', 'indeed.co.uk', 'comparably.com', 'levels.fyi')
@@ -119,6 +122,63 @@ class Product(BaseModel):
         self.labels = list(dict.fromkeys(x.strip().lower() for x in self.labels))
         self.source_url = public_url(self.source_url)
         return self
+
+
+class CompanyMarks(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    labels: list[str] = Field(default_factory=list, max_length=20)
+    notes: str = Field(default='', max_length=3000)
+    ratings: dict[str, float | Literal['unknown']] = Field(default_factory=dict, max_length=4)
+
+    @model_validator(mode='before')
+    @classmethod
+    def valid_ratings(cls, data):
+        if isinstance(data, dict):
+            ratings = data.get('ratings', {})
+            if not isinstance(ratings, dict) or any(
+                key not in COMPANY_RATING_IDS or not (
+                    type(value) is str and value == 'unknown' or
+                    type(value) in {int, float} and 0 <= value <= 10
+                ) for key, value in ratings.items()
+            ):
+                raise ValueError('Choose company ratings from 0–10 or unknown.')
+        return data
+
+    @model_validator(mode='after')
+    def valid_labels(self):
+        if any(not label.strip() or len(label.strip()) > 60 for label in self.labels):
+            raise ValueError('Use labels of 1–60 characters.')
+        self.labels = list(dict.fromkeys(label.strip().lower() for label in self.labels))
+        self.notes = self.notes.strip()
+        return self
+
+
+def marks(store, user_id, company_id):
+    row = store.db.execute('SELECT * FROM company_marks WHERE user_id=? AND company_id=?', (user_id, company_id)).fetchone()
+    if not row:
+        return CompanyMarks().model_dump() | {'updated_at': None}
+    return {'labels': json.loads(row['labels_json']), 'notes': row['notes'],
+            'ratings': json.loads(row['ratings_json']), 'updated_at': row['updated_at']}
+
+
+def save_marks(store, user_id, company_id, value: CompanyMarks):
+    with store.db:
+        store.db.execute('''INSERT INTO company_marks (user_id,company_id,labels_json,notes,ratings_json,updated_at)
+            VALUES (?,?,?,?,?,?) ON CONFLICT(user_id,company_id) DO UPDATE SET
+            labels_json=excluded.labels_json,notes=excluded.notes,ratings_json=excluded.ratings_json,updated_at=excluded.updated_at''',
+            (user_id, company_id, json.dumps(value.labels), value.notes, json.dumps(value.ratings), now()))
+
+
+def job_marks(store, user_id, job):
+    company = for_job(store, user_id, job)
+    return marks(store, user_id, company['id'] if company else None) | {'company_id': company['id'] if company else None}
+
+
+def rating_overrides(company_marks, settings):
+    # Criterion IDs can be edited/reused; a personal score cannot become a
+    # requirement decision or categorical label after such a configuration edit.
+    allowed = {c.id for c in settings.criteria if c.kind == 'rating'}
+    return {key: value for key, value in company_marks.get('ratings', {}).items() if key in allowed}
 
 
 def seed(store):
@@ -225,12 +285,15 @@ def link_job(store, user_id, job_id, company_id, product_id=None):
 def listing(store, user_id, settings, query=''):
     rows = store.db.execute('''SELECT c.*,(SELECT COUNT(*) FROM jobs j WHERE j.company=c.source_name
             OR j.company IN (SELECT source_name FROM company_aliases WHERE company_id=c.id)) AS jobs
-        FROM companies c WHERE (source_name LIKE ? OR id IN (SELECT company_id FROM company_aliases WHERE source_name LIKE ?))
+        FROM companies c LEFT JOIN company_marks m ON m.company_id=c.id AND m.user_id=?
+        WHERE (source_name LIKE ? OR c.id IN (SELECT company_id FROM company_aliases WHERE source_name LIKE ?)
+            OR m.labels_json LIKE ? OR m.notes LIKE ?)
             AND NOT EXISTS (SELECT 1 FROM company_aliases a WHERE a.source_name=c.source_name AND a.company_id<>c.id)
-        ORDER BY jobs DESC,source_name''', ('%'+query+'%', '%'+query+'%'))
+        ORDER BY jobs DESC,source_name''', (user_id, *(['%'+query+'%'] * 4)))
     items = []
     for row in rows:
         company = dict(row)
+        company['marks'] = marks(store, user_id, company['id'])
         observations = visible_observations(store, user_id, company['id'])
         company['summary'] = next((o['text'] for o in observations if o['field'] == 'description' and not o['public'] and not o['stale']), '')
         company['products'] = [p for p in visible_products(store, user_id, company['id']) if not p['public']]

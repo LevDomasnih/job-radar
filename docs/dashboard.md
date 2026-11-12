@@ -49,7 +49,7 @@ The initial model choices are Jev 1.14 and GPT-6 Luna. Jev screening has its own
 
 The default per-run allowance is USD 0.50, monthly allowance USD 5, and 30 new/changed jobs evaluated per run. These are editable starting values, not a paid subscription. Application accounting uses estimated provider rates, conservative reservations before calls, and token usage afterward. It is not a provider-enforced billing cap. Interrupted or ambiguous calls retain their reservation. No paid request is retried automatically. A malformed individual assessment stays pending with an error on its run-results card while other jobs continue. Three consecutive assessment failures stop the batch. Credential, credit, route, rate-limit, network and service failures stop immediately; completed assessments and charges are retained. Remaining work stays pending when limits are reached. Current prices and vendor billing remain authoritative.
 
-Company factors require supplied employer sources; job advertisements alone do not establish reputation. Compensation fit requires disclosed annual base pay in the target currency. Discovery metadata alone cannot confirm hiring eligibility. Unknowns do not become zero ratings.
+Company factors require supplied employer sources unless you assign a personal company or vacancy rating; job advertisements alone do not establish reputation. Compensation fit requires disclosed annual base pay in the target currency. Discovery metadata alone cannot confirm hiring eligibility. Unknowns do not become zero ratings.
 
 Automatic exclusion is **off by default** while quality is being reviewed. A requirement failure remains a review flag. If enabled, exclusion needs an evidenced unmet requirement at or above the configured confidence threshold; a high preference score cannot undo it. Explicit legacy engineering and Germany exclusions remain visible when an AI overlooks them. Legacy geography conclusions are not reused for other countries.
 
@@ -86,7 +86,7 @@ Runs & delivery separates eligible pending jobs from deferred jobs and estimates
 
 ## Company and product evidence
 
-Use [company notes](company-library.md) to maintain brief sourced observations, label products and associate them with your vacancies. Manual information remains private. Automatic company research has been removed; archived generated records are excluded from new evaluations. Stale assessments remain available in history, while the inbox uses a pending rules baseline until reevaluation.
+Use [company notes](company-library.md) to label employers, record personal company ratings and notes, maintain sourced observations, or associate products with vacancies. Personal marks require no URL and update ranking locally; vacancy corrections take priority. Manual information remains private. Automatic company research has been removed; archived generated records are excluded from new evaluations. Stale assessments remain available in history, while the inbox uses a pending rules baseline until reevaluation.
 
 ## Telegram and accounts
 

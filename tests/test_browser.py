@@ -138,6 +138,51 @@ def test_dashboard_browser_flow(platform):
             assert not errors, errors
             browser.close()
 
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in local browser check')
+@pytest.mark.parametrize('width', [375, 1440])
+def test_company_marks_quick_form_precedence_and_account_isolation(platform, width):
+    from playwright.sync_api import sync_playwright
+    with dashboard_server(platform) as origin, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={'width': width, 'height': 1000})
+        page.goto(origin)
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
+        page.get_by_role('button', name='Sign in').click()
+        page.goto(origin + '/companies/1')
+        page.get_by_label('Company labels', exact=True).fill('favourite, ' + 'x' * 60)
+        page.get_by_label('Company notes', exact=True).fill('Personal company opinion without a source URL.')
+        page.get_by_label('Engineering quality · 0–10', exact=True).fill('0')
+        page.get_by_label('Career value · 0–10', exact=True).fill('8.5')
+        page.get_by_role('button', name='Save company marks', exact=False).click()
+        page.wait_for_load_state('networkidle')
+        assert page.get_by_label('Engineering quality · 0–10', exact=True).input_value() == '0.0'
+        assert page.locator('#marks input[type=url]').count() == 0
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.screenshot(path=f'/tmp/job-radar-browser-check/company-marks-{width}.png', full_page=True)
+        page.goto(origin + '/jobs/1')
+        assert page.get_by_text('Personal company opinion without a source URL.', exact=True).is_visible()
+        page.get_by_text('Correct an assessment', exact=True).click()
+        page.locator('[name=override_company_engineering]').fill('10')
+        page.get_by_role('button', name='Save your notes', exact=False).click()
+        exported = page.request.get(origin + '/export').json()[0]
+        assert exported['effective_overrides']['company_engineering'] == 10
+        assert exported['company_marks']['ratings']['company_engineering'] == 0
+        assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.get_by_role('button', name='Sign out', exact=True).click()
+        page.get_by_label('Email address').fill('bob@example.test')
+        page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
+        page.get_by_role('button', name='Sign in').click()
+        page.goto(origin + '/companies/1')
+        assert page.get_by_label('Company labels', exact=True).input_value() == ''
+        assert page.get_by_label('Company notes', exact=True).input_value() == ''
+        page.goto(origin + '/jobs/1')
+        assert 'Personal company opinion without a source URL.' not in page.content()
+        assert page.request.get(origin + '/export').json()[0]['effective_overrides'] == {}
+        browser.close()
+
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv("RUN_BROWSER") != "1", reason="Explicit browser smoke test")
 @pytest.mark.parametrize("width", [375, 768, 1440])
