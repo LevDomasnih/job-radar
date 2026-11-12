@@ -76,7 +76,7 @@ def test_dashboard_pages_render_and_escape(platform):
         csrf = sign_in(client)
         for path in ["/", "/preferences", "/criteria", "/connections", "/runs", "/account", "/jobs/1"]:
             assert client.get(path).status_code == 200, path
-        response = client.post("/jobs/1", data={"csrf": csrf, "notes": "<script>alert('x')</script>", "state": "saved"})
+        response = client.post("/jobs/1", data={"csrf": csrf, "notes": "<script>alert('x')</script>", "state": "want_to_apply"})
         assert response.status_code == 200
         assert "&lt;script&gt;" in response.text and "<script>alert" not in response.text
         assert client.get("/export").json()[0]["notes"].startswith("<script>")
@@ -118,7 +118,7 @@ def test_private_feedback_and_sources_do_not_cross_accounts(platform):
     db, key, alice, bob = platform
     with TestClient(create_app(db, key)) as a, TestClient(create_app(db, key)) as b:
         ac, bc = sign_in(a), sign_in(b, "bob@example.test")
-        a.post("/jobs/1", data={"csrf": ac, "state": "saved", "notes": "private-alice-note", "override_technical_fit": "9"})
+        a.post("/jobs/1", data={"csrf": ac, "state": "want_to_apply", "notes": "private-alice-note", "override_technical_fit": "9"})
         a.post("/jobs/1/sources", data={"csrf": ac, "url": "https://example.com/about", "text": "private-alice-company-evidence"})
         assert "private-alice-note" not in b.get("/jobs/1").text
         assert "private-alice-company-evidence" not in b.get("/jobs/1").text

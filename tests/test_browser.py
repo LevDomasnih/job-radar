@@ -106,7 +106,7 @@ def test_dashboard_browser_flow(platform):
             page.locator('select[name="screening"]').select_option("llm")
             page.get_by_label("Fresh posting window, days", exact=True).fill("7")
             page.get_by_label("Automatic age limit, days", exact=True).fill("90")
-            page.get_by_label("Older / saved jobs share, %", exact=True).fill("30")
+            page.get_by_label("Older / want-to-apply jobs share, %", exact=True).fill("30")
             page.get_by_label("Enable /run, /links, /history and /help", exact=True).check()
             page.get_by_label("Private controller ID (optional)", exact=True).fill("123456")
             page.get_by_role("button", name="Save connections & limits").click()
@@ -127,7 +127,7 @@ def test_dashboard_browser_flow(platform):
             page.get_by_role("link", name="Opportunity inbox", exact=True).click()
             page.get_by_role("link", name="Senior Backend Engineer", exact=True).click()
             page.get_by_label("Private notes").fill("Ask about team ownership")
-            page.get_by_label("Status", exact=True).select_option("saved")
+            page.get_by_label("Status", exact=True).select_option("want_to_apply")
             page.get_by_role("button", name="Save your notes").click()
             assert page.get_by_label("Private notes").input_value() == "Ask about team ownership"
             page.screenshot(path=str(directory / "job-desktop.png"), full_page=True)
@@ -291,6 +291,48 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
         assert page.get_by_role("link", name="Skip to content").evaluate("e => e === document.activeElement")
         assert not errors, errors
         assert not external, external
+        browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in local browser check')
+@pytest.mark.parametrize('width', [375, 1440])
+def test_application_status_tracking_and_private_feedback(platform, width):
+    from playwright.sync_api import sync_playwright
+    with dashboard_server(platform) as origin, sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        page = browser.new_page(viewport={'width': width, 'height': 1000})
+        page.goto(origin)
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
+        page.get_by_role('button', name='Sign in').click()
+        page.goto(origin + '/jobs/1')
+        assert page.get_by_label('Status', exact=True).locator('option').all_text_contents() == ['New', 'Want to apply', 'Applied', 'Ignore']
+        assert page.get_by_label('Snooze until', exact=True).count() == 0
+        page.get_by_label('Private notes', exact=True).fill('My private application tracking note.')
+        for state, label in [('want_to_apply', 'Want to apply'), ('applied', 'Applied'), ('ignore', 'Ignore')]:
+            page.get_by_label('Status', exact=True).select_option(state)
+            page.get_by_role('button', name='Save your notes', exact=False).click()
+            page.wait_for_load_state('networkidle')
+            assert page.get_by_label('Status', exact=True).input_value() == state
+            assert page.get_by_label('Private notes', exact=True).input_value() == 'My private application tracking note.'
+            page.goto(origin + '/?view=' + state)
+            assert page.locator('.job-card').count() == 1
+            assert page.locator('.job-card .job-tags').get_by_text(label, exact=True).is_visible()
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            page.goto(origin + '/jobs/1')
+        page.screenshot(path=f'/tmp/job-radar-browser-check/application-status-{width}.png', full_page=True)
+        page.goto(origin)
+        assert page.locator('.job-card').count() == 0
+        page.get_by_role('link', name='Ignore', exact=True).click()
+        assert page.locator('.job-card').count() == 1
+        page.get_by_role('button', name='Sign out', exact=True).click()
+        page.get_by_label('Email address').fill('bob@example.test')
+        page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
+        page.get_by_role('button', name='Sign in').click()
+        page.goto(origin + '/jobs/1')
+        assert page.get_by_label('Status', exact=True).input_value() == 'new'
+        assert page.get_by_label('Private notes', exact=True).input_value() == ''
         browser.close()
 
 

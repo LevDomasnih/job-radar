@@ -1,6 +1,7 @@
 # 0016 — Recency-aware evaluation queue
 
-Status: Accepted  
+Status: Accepted; shortlist terminology and state deferrals superseded by [0023](0023-application-statuses.md).
+
 Date: 2026-11-09
 
 ## Context

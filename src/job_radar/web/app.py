@@ -22,6 +22,7 @@ from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
 from job_radar.platform.service import estimate_work, inbox, safe_url
 from job_radar.platform.queue import QUEUE_REASONS
+from job_radar.platform.job_states import JOB_STATES, AUTOMATICALLY_DEFERRED_STATES, LEGACY_VIEWS, QUEUE_LANES
 from job_radar.platform import companies
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -56,6 +57,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     templates = Jinja2Templates(directory=ROOT / "templates")
     templates.env.globals["queue_reasons"] = QUEUE_REASONS
+    templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES)
 
     @app.middleware("http")
     async def security(request, call_next):
@@ -215,9 +217,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             settings = store.settings(user["id"])
             items = inbox(store, user["id"], settings)
             spending = store.spending(user["id"])
-        counts = {"total": len(items), "matches": sum(j["ranking"]["status"] == "match" and not j["pending"] for j in items), "review": sum(j["ranking"]["status"] == "review" for j in items), "pending": sum(j["pending"] or j["stale"] for j in items)}
+        counts = {"total": len(items), "matches": sum(j["ranking"]["status"] == "match" and not j["pending"] for j in items), "review": sum(j["ranking"]["status"] == "review" for j in items), "pending": sum((j["pending"] or j["stale"]) and not j['queue']['deferred'] for j in items)}
         q = request.query_params.get("q", "").lower()[:200]
         view = request.query_params.get("view", "all")
+        view = LEGACY_VIEWS.get(view, view)
         order = request.query_params.get("sort", "match")
         label = request.query_params.get("label", "").lower()[:100]
         segment = request.query_params.get("segment", "")[:10]
@@ -227,17 +230,16 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             items = [j for j in items if j["id"] in ids]
         after = request.query_params.get("after", "")[:10]
         items = [j for j in items if (not q or q in (j["title"] + " " + j["company"] + " " + j["notes"]).lower()) and (not label or label in str(j["labels"] + j['company_marks']['labels'] + list(j["criterion_values"].values())).lower()) and (not after or j["first_seen_at"][:10] >= after)]
-        if view in {"new", "saved", "dismissed", "snoozed"}:
+        if view in JOB_STATES:
             items = [j for j in items if j["state"] == view]
         elif view == "pending":
-            items = [j for j in items if j["pending"] or j["stale"]]
+            items = [j for j in items if (j["pending"] or j["stale"]) and not j['queue']['deferred']]
         elif view == "hybrid":
             items = [j for j in items if j["criterion_values"].get("work_mode") == "hybrid"]
         elif view in {"match", "review", "excluded"}:
             items = [j for j in items if j["ranking"]["status"] == view]
-        if view not in {"dismissed", "snoozed"}:
-            today = now()[:10]
-            items = [j for j in items if j["state"] != "dismissed" and (j["state"] != "snoozed" or j["snoozed_until"] and j["snoozed_until"] <= today)]
+        if view != "ignore":
+            items = [j for j in items if j["state"] != "ignore"]
         def sort_key(job):
             if order == "newest":
                 return -(job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000)
@@ -286,8 +288,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             priorities = {}
             for job in inbox(store, user["id"], settings):
                 company = job["company_record"]
-                if company and job["state"] not in {"dismissed", "snoozed"}:
-                    priorities[company["id"]] = max(priorities.get(company["id"], 0), 20 if job["state"] == "saved" else job["ranking"]["match"] or 0)
+                if company and job["state"] not in AUTOMATICALLY_DEFERRED_STATES:
+                    priorities[company["id"]] = max(priorities.get(company["id"], 0), 20 if job["state"] == "want_to_apply" else job["ranking"]["match"] or 0)
             items.sort(key=lambda c: priorities.get(c["id"], 0), reverse=True)
         return render(request, "companies.html", companies=items[(page-1)*24:page*24], query=query, total=len(items), page=page, pages=max(1, (len(items)+23)//24))
 
@@ -447,16 +449,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         data = await form(request)
         state = str(data.get("state", "new"))
-        if state not in {"new", "saved", "dismissed", "snoozed"}:
+        if state not in JOB_STATES:
             raise HTTPException(400, "Invalid state")
         notes = str(data.get("notes", ""))[:6000]
         labels = [x.strip()[:80] for x in str(data.get("labels", "")).split(",") if x.strip()][:20]
-        snoozed = str(data.get("snoozed_until", "")) or None
-        if snoozed:
-            from datetime import date
-            date.fromisoformat(snoozed)
-        if state == "snoozed" and not snoozed:
-            raise HTTPException(400, "Choose a snooze date")
         with Store(db_path) as store:
             if not store.db.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone():
                 raise HTTPException(404, "Vacancy not found")
@@ -472,7 +468,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                         raise HTTPException(400, "Invalid override")
                     overrides[c.id] = value
             with store.db:
-                store.db.execute("INSERT INTO user_jobs VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,notes=excluded.notes,labels_json=excluded.labels_json,overrides_json=excluded.overrides_json,snoozed_until=excluded.snoozed_until,updated_at=excluded.updated_at", (user["id"], job_id, state, notes, json.dumps(labels), json.dumps(overrides), snoozed, now()))
+                store.db.execute("INSERT INTO user_jobs (user_id,job_id,state,notes,labels_json,overrides_json,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,notes=excluded.notes,labels_json=excluded.labels_json,overrides_json=excluded.overrides_json,updated_at=excluded.updated_at", (user["id"], job_id, state, notes, json.dumps(labels), json.dumps(overrides), now()))
         return RedirectResponse(f"/jobs/{job_id}", 303)
 
     @app.post("/jobs/{job_id}/sources")

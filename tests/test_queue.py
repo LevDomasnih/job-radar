@@ -109,7 +109,7 @@ def test_age_limit_saved_override_and_explicit_escape_hatch(queue_store, payload
     edge = vacancy(store, payload, 'sixty', 60)
     old = vacancy(store, payload, 'sixty-one', 61)
     ancient = vacancy(store, payload, 'saved-old', 100)
-    state(store, alice, ancient, 'saved')
+    state(store, alice, ancient, 'want_to_apply')
     plan = plan_queue(store, alice, settings(), at=AT)
     assert set(ids(plan)) == {edge['public_slug'], ancient['public_slug']}
     assert plan.pending == 2 and plan.deferred == 1
@@ -119,7 +119,7 @@ def test_age_limit_saved_override_and_explicit_escape_hatch(queue_store, payload
     assert store.db.execute('SELECT closed_at FROM jobs WHERE id=?', (old['id'],)).fetchone()[0] is None
 
 
-@pytest.mark.parametrize('value,until,reason', [('dismissed', None, 'dismissed'), ('snoozed', None, 'snoozed'), ('snoozed', '2999-01-01', 'snoozed'), ('snoozed', '2000-01-01', None)])
+@pytest.mark.parametrize('value,until,reason', [('ignore', None, 'ignore'), ('applied', None, 'applied'), ('new', '2999-01-01', None), ('want_to_apply', '2999-01-01', None)])
 def test_private_shortlist_controls_automatic_work(queue_store, payload, value, until, reason):
     store, alice, bob = queue_store
     job = vacancy(store, payload, 'job', 1)
@@ -134,7 +134,7 @@ def test_private_shortlist_controls_automatic_work(queue_store, payload, value, 
 def test_closed_source_deferred_even_if_saved(queue_store, payload):
     store, alice, _ = queue_store
     job = vacancy(store, payload, 'closed', 1, closed_at=(AT-timedelta(hours=1)).isoformat())
-    state(store, alice, job, 'saved')
+    state(store, alice, job, 'want_to_apply')
     plan = plan_queue(store, alice, settings(), at=AT)
     assert not plan.selected and plan.items[0].queue['deferred'] == 'source_closed'
 
@@ -228,11 +228,12 @@ def test_age_deferred_cached_jobs_are_not_announced_unless_saved(queue_store, pa
     monkeypatch.setattr(service, 'send_delivery', lambda *a, **k: None)
     vault = Vault(tmp_path / 'master.key')
     assert service.notify(store, vault, alice, run_id, options, {}, 'complete') is None
-    state(store, alice, job, 'saved')
+    state(store, alice, job, 'want_to_apply')
     assert service.notify(store, vault, alice, run_id, options, {}, 'complete')['status'] == 'queued'
 
 
-def test_dismissal_during_run_prevents_later_processing(queue_store, payload, tmp_path, monkeypatch):
+@pytest.mark.parametrize('new_state', ['ignore', 'applied'])
+def test_status_change_during_run_prevents_later_processing(queue_store, payload, tmp_path, monkeypatch, new_state):
     from job_radar.platform import service
     store, alice, _ = queue_store
     later = vacancy(store, payload, 'later', 2)
@@ -242,14 +243,14 @@ def test_dismissal_during_run_prevents_later_processing(queue_store, payload, tm
     processed = []
     def capture(store, user_id, job, *args, **kwargs):
         processed.append(job['public_slug'])
-        state(store, alice, later, 'dismissed')
+        state(store, alice, later, new_state)
         return original(store, user_id, job, *args, **kwargs)
     monkeypatch.setattr(service, 'save_evaluation', capture)
     run_id = store.enqueue(alice, 'evaluate')
     assert execute_run(store, Vault(tmp_path / 'master.key'), store.claim()) == 'complete'
     assert processed == ['first']
     result = next(j for j in store.run_results(alice, run_id) if j['id'] == later['id'])
-    assert result['queue']['deferred'] == 'dismissed' and result['pending']
+    assert result['queue']['deferred'] == new_state and result['pending']
 
 
 @pytest.mark.parametrize('share,expected', [(0, 'fresh'), (100, 'old')])
@@ -258,7 +259,7 @@ def test_extreme_shares_and_saved_priority(queue_store, payload, share, expected
     vacancy(store, payload, 'fresh', 1)
     saved = vacancy(store, payload, 'old', 50)
     vacancy(store, payload, 'older-lane-newer', 20)
-    state(store, alice, saved, 'saved')
+    state(store, alice, saved, 'want_to_apply')
     assert ids(plan_queue(store, alice, settings(max_jobs=1, queue_backlog_percent=share), at=AT)) == [expected]
 
 

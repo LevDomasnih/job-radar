@@ -6,9 +6,11 @@ from datetime import UTC, datetime
 from job_radar.platform.evaluation import evaluation_key, rule_assessment, screening_key
 from job_radar.platform.models import Assessment, score
 from job_radar.platform.companies import job_marks, rating_overrides
+from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 
 QUEUE_REASONS = {"age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
-                 "dismissed": "Dismissed by you", "snoozed": "Snoozed by you"}
+                 "ignore": "Ignored by you", "applied": "Already applied",
+                 "dismissed": "Dismissed by you", "snoozed": "Snoozed by you"}  # Old run snapshots only.
 
 
 def timestamp(value):
@@ -29,19 +31,16 @@ def queue_metadata(job, settings, at=None, explicit=False):
     age = max(0, (at - dated).days) if dated else None
     state = job.get("state") or "new"
     closed = timestamp(job.get("closed_at"))
-    snooze = job.get("snoozed_until")
     reason = None
     if not explicit:
         if closed and closed <= at:
             reason = "source_closed"
-        elif state == "dismissed":
-            reason = "dismissed"
-        elif state == "snoozed" and (not snooze or snooze > at.date().isoformat()):
-            reason = "snoozed"
-        elif state != "saved" and age is not None and age > settings.queue_max_age_days:
+        elif state in AUTOMATICALLY_DEFERRED_STATES:
+            reason = state
+        elif state != "want_to_apply" and age is not None and age > settings.queue_max_age_days:
             reason = "age_limit"
     return {"age_days": age, "age_basis": basis if dated else "unknown", "deferred": reason,
-            "lane": "saved" if state == "saved" else "fresh" if age is not None and age <= settings.queue_fresh_days else "backlog"}
+            "lane": "want_to_apply" if state == "want_to_apply" else "fresh" if age is not None and age <= settings.queue_fresh_days else "backlog"}
 
 
 @dataclass
@@ -74,7 +73,7 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
     """Use only current owned caches, rules and user corrections; make no paid calls."""
     at = at or datetime.now(UTC)
     items = []
-    rows = store.db.execute("""SELECT j.*,u.state,u.snoozed_until,u.overrides_json FROM jobs j
+    rows = store.db.execute("""SELECT j.*,u.state,u.overrides_json FROM jobs j
         LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
         WHERE (? IS NULL OR j.id=?) ORDER BY j.first_seen_at DESC,j.id DESC""", (user_id, target_job_id, target_job_id))
     for row in rows:
@@ -107,7 +106,7 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
     available = [item for item in items if not item.complete and not item.queue["deferred"]]
     fresh = sorted((item for item in available if item.queue["lane"] == "fresh"), key=newest, reverse=True)
     backlog = sorted((item for item in available if item.queue["lane"] != "fresh"),
-                     key=lambda item: (item.queue["lane"] == "saved", item.priority, newest(item)), reverse=True)
+                     key=lambda item: (item.queue["lane"] == "want_to_apply", item.priority, newest(item)), reverse=True)
     # Carry the share across small/budget-limited runs using completed automatic
     # evaluations, rather than rounding a 20% slot down forever for max_jobs=1.
     offset = store.db.execute("""SELECT COALESCE(SUM(CAST(json_extract(progress_json,'$.evaluated') AS INTEGER)),0)
