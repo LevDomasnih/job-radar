@@ -22,7 +22,7 @@ Open `http://127.0.0.1:8806` through an SSH tunnel or existing private access. S
 
 1. Push the development branch and open a PR into `main`.
 2. GitHub runs mocked/offline tests, packaging and Compose validation. Live ingestion, paid AI and Telegram sends are excluded.
-3. Run a thorough Codex review through the ChatGPT subscription. `codex login status` must say ChatGPT. Do not use an AI API key or a GitHub Actions AI review job. Review security, interfaces, fault tolerance, persistence and isolation; fix blocking findings and repeat on the final commit.
+3. The current Codex agent reviews the PR diff and directly affected behavior through the ChatGPT subscription. `codex login status` must say ChatGPT. Check security, interfaces, fault tolerance, persistence and isolation where affected; resolve blocking findings. Routine changes use this focused review. Full codebase audits and separate reviewer runs happen on user request. Do not use an AI API key or a GitHub Actions AI review job.
 4. Publish the completed review using the infrastructure helper:
 
 ```bash
@@ -33,7 +33,11 @@ python3 /opt/personal-infra/scripts/record-codex-review.py \
 
 5. Merge the PR (squash recommended). The main-push workflow connects through a restricted deployment key. The VM independently verifies that every commit since the last accepted release belongs to a merged PR with an exact-head Codex report and passing PR checks. Direct pushes, stale reviews, failed checks and rewritten release history fail closed.
 
-The review itself is subscription-backed. GitHub metadata, CI and deployment use GitHub's normal services; no AI API credential is configured. Review recording is an explicit attestation by the trusted repository owner, not an autonomous proof of model execution. Changes to the PR head require another review. On the current private-repository plan, GitHub refuses branch protection/rulesets; the VM enforces the production gate, while merge-button protection requires a supporting plan. Keep the repository private.
+The review itself is subscription-backed. GitHub metadata, CI and deployment use GitHub's normal services; no AI API credential is configured. Review recording is an explicit attestation by the trusted repository owner, not an autonomous proof of model execution. Every final head needs a current report/status. After a follow-up commit, review its delta and affected interactions, reuse evidence for unchanged inputs and record the updated report for that exact head. Record the review scope, base/prior reviewed SHAs, checks and reused evidence honestly. A focused review is not an independent full audit. See [0024](0024-focused-reviews-and-proportional-verification.md).
+
+Run affected tests locally; required PR CI supplies the full offline suite, packaging and Compose checks. Use local full-suite runs when broad changes, failures or unavailable CI justify them. Run browser checks for changed user flows. Documentation-only changes need content/link checks, without local application builds or test deployments. Reuse passed checks while their code, dependencies and relevant configuration remain unchanged. Existing main-push CI and automatic production releases remain in place; this policy does not disable release guards.
+
+On the current private-repository plan, GitHub refuses branch protection/rulesets; the VM enforces the production gate, while merge-button protection requires a supporting plan. Keep the repository private.
 
 ## Production layout and operations
 
