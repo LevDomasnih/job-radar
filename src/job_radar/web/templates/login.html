@@ -1,24 +1,28 @@
 {% extends "base.html" %}{% from "_components.html" import icon %}
 {% from "_forms.html" import problems %}
-{% block title %}{{ 'Join' if joining else 'Sign in' }} · Job Radar{% endblock %}
+{% block title %}{{ 'Sign up' if joining or registering else 'Sign in' }} · Job Radar{% endblock %}
 {% block content %}
 <section class="auth-panel" aria-labelledby="auth-title">
   <div class="auth-mark">{{ icon('radar') }}</div>
-  <div class="eyebrow">{{ '/access/create-account' if joining else '/access/sign-in' }}</div>
+  <div class="eyebrow">{{ '/access/create-account' if joining or registering else '/access/sign-in' }}</div>
   <h1 id="auth-title">Job Radar<span class="heading-dot">.</span></h1>
-  <p class="auth-description">{{ 'Create your private workspace.' if joining else 'Find the work worth your next move.' }}</p>
+  <p class="auth-description">{{ 'Create your private workspace.' if joining or registering else 'Find the work worth your next move.' }}</p>
   {% if empty %}<div class="notice notice-warning">The first administrator account needs to be created by the server operator. Contact the person hosting this workspace.</div>{% endif %}
 
-  <form method="post" action="{{ '/join/'+token if joining else '/login' }}">
+  {% if registering %}<div class="notice">Registration is open. Your account must be activated by an administrator. Have an invitation? Open its link, or continue with Google using the invited email.</div>{% elif joining %}<div class="notice notice-success">This invitation activates the account for {{ email }}. Use this email when continuing with Google.</div>{% endif %}
+  <form method="post" action="{{ '/join/'+token if joining else '/register' if registering else '/login' }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     {% if destination and not joining %}<input type="hidden" name="next" value="{{ destination }}">{% endif %}
+    {% if joining %}<input type="hidden" name="invite_token" value="{{ token }}">{% endif %}
     <label>Email address<input name="email" type="email" autocomplete="username" required value="{{ email or '' }}" {{ 'readonly' if joining else '' }} placeholder="you@example.com"></label>
-    <label>Password<input name="password" type="password" autocomplete="{{ 'new-password' if joining else 'current-password' }}" required minlength="12" maxlength="256" placeholder="{{ 'At least 12 characters' if joining else 'Your password' }}"></label>
-    {% if joining %}<p class="small muted">Use at least 12 characters. Your invitation is for your own account.</p>{% endif %}
+    <label>Password<input name="password" type="password" autocomplete="{{ 'new-password' if joining or registering else 'current-password' }}" required minlength="12" maxlength="256" placeholder="{{ 'At least 12 characters' if joining or registering else 'Your password' }}"></label>
+    {% if joining or registering %}<p class="small muted">Use at least 12 characters. {{ 'Your invitation is for your own account.' if joining else 'Typing an invited email alone does not verify that you own it.' }}</p>{% endif %}
     <label class="checkbox"><input type="checkbox" name="remember" {{ 'checked' if draft.get('remember')=='on' else '' }}> Keep me signed in on this trusted device</label>
     <p class="small muted">Up to 90 days, with a 30-day inactivity limit. Leave unchecked on shared devices.</p>
-    <button class="button primary full">{{ 'Create account' if joining else 'Sign in' }} {{ icon('arrow') }}</button>
+    <button class="button primary full">{{ 'Create account' if joining or registering else 'Sign in' }} {{ icon('arrow') }}</button>
+    <a class="button full auth-secondary" href="{{ '/login' if joining or registering else '/register' }}">{{ 'Already registered? Sign in' if joining or registering else 'Sign up' }}</a>
+    {% if google_enabled %}<div class="auth-divider"><span>or</span></div><button class="button full google-button" type="submit" formaction="/auth/google/start" name="action" value="signin" formnovalidate>Continue with Google</button>{% endif %}
   </form>
-  <div class="auth-footnote">{{ icon('lock') }}<p>Invitation-only. Your preferences, connections and assessments stay in your account.</p></div>
+  <div class="auth-footnote">{{ icon('lock') }}<p>Access requires an invitation or administrator approval. Your preferences, connections and assessments stay in your account.</p></div>
 </section>
 {% endblock %}

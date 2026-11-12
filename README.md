@@ -1,6 +1,6 @@
 # Job Radar
 
-Open the invite-only [dashboard](https://jobs.valeriizhyla.com). Development runs separately; reviewed PRs merged into `main` deploy automatically. See [deployment](docs/deployment.md) for setup and recovery.
+Open the [dashboard](https://jobs.valeriizhyla.com). Sign up, then use an invitation or wait for admin approval. Development runs separately; reviewed PRs merged into `main` deploy automatically. See [deployment](docs/deployment.md) for setup and recovery.
 
 Find engineering opportunities, understand the fit and keep a personal shortlist. Job Radar combines freehire collection, configurable AI evaluation through OpenRouter and Telegram digests in a dashboard with separate user accounts.
 

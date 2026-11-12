@@ -28,7 +28,7 @@ uv run job-radar worker
 
 ## Configure your workspace
 
-Invitations sign you directly into a short profile setup. Confirm your background and target roles before starting work. AI and Telegram are optional next steps. Choose **Keep me signed in on this trusted device** for a 30-day inactivity limit and 90-day maximum. Leave it unchecked on shared computers. **Account → Signed-in devices** lists and revokes sessions. Sensitive changes ask for current-password confirmation after 15 minutes; ordinary use stays signed in.
+Invitations sign you directly into a short profile setup. Confirm your background and target roles before starting work. AI and Telegram are optional next steps. Choose **Keep me signed in on this trusted device** for a 30-day inactivity limit and 90-day maximum. Leave it unchecked on shared computers. **Account → Signed-in devices** lists and revokes sessions. Sensitive changes ask for password or connected-Google confirmation after 15 minutes; ordinary use stays signed in.
 
 **AI connection:** save your OpenRouter key under Connections & budget. It covers Jev screening and the selected text model; Luna, DeepSeek and Qwen choices are available. The [ten-case verifier comparison](../reports/cheap-model-comparison-2026-11-09.md) found DeepSeek cheaper with evidence-quality tradeoffs; Qwen hit rate limits in that experiment. Luna remains the default. GLM is shown as unavailable after failing the live request-compatibility pilot; saved model configurations are retained. Model changes mark assessments stale; credentials remain per account. See [model and development setup](development-credentials.md).
 
@@ -98,7 +98,9 @@ Unchanged already-announced jobs are suppressed. Changed vacancy content or a ma
 
 Failures and uncertain delivery outcomes appear in Runs & delivery. Retrying an uncertain result requires acknowledging a possible duplicate. Retrying delivery does not rerun AI. Delivery is not guaranteed exactly once across network failures.
 
-Administrators create one-use, email-bound invitations under Account. Invitations expire after 24 hours; there is no open registration. Users change passwords under Account, which revokes existing sessions. A server operator can recover an account with `job-radar reset-password email@example.com`; it prompts securely and revokes sessions. Disabling an account revokes sessions and cancels queued work.
+Password login is the default. Sign up creates an account waiting for approval; optional Google sign-in appears only when configured. **Administration** lets admins approve/reject registrations, disable/re-enable users, invite an email and revoke open invitations. Invitations expire after 24 hours. Invited authoritative Google email activates automatically; password signup uses its private invitation link. Disabled users need explicit re-enabling. Admins see email-verification metadata without other users' private workspaces. See [Google setup and admission rules](google-sign-in.md).
+
+Existing users connect Google under Account, preserving the same workspace. Google-only users confirm sensitive changes with their connected identity and can add a password before disconnecting Google. Password changes revoke sessions. Server recovery through `job-radar reset-password email@example.com` enables password login, prompts securely and revokes sessions. Disabling an account revokes sessions and cancels queued work.
 
 ## Public HTTPS access
 

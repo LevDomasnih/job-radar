@@ -1,6 +1,6 @@
 # Deployment
 
-Production: <https://jobs.valeriizhyla.com>. Accounts are invite-only; API keys, Telegram tokens, criteria and rating weights are configured in each account's dashboard.
+Production: <https://jobs.valeriizhyla.com>. Access requires an invitation or admin approval; API keys, Telegram tokens, criteria and rating weights are configured in each account's dashboard.
 
 ## Development
 
@@ -16,7 +16,7 @@ sudo ./scripts/develop.sh exec web job-radar create-user you@example.com --admin
 sudo ./scripts/develop.sh stop
 ```
 
-Open `http://127.0.0.1:8806` through an SSH tunnel or existing private access. Set `JOB_RADAR_DEV_PORT=8807` for another branch stack. Each branch gets its own image, Compose project and persistent `.development/<branch-hash>/` directory. These stacks have no Caddy network and no production data or credentials. The helper ignores the production `.env`. Stop retains development data.
+Open `http://127.0.0.1:8806` through an SSH tunnel or existing private access. Set `JOB_RADAR_DEV_PORT=8807` for another branch stack. Each branch gets its own image, Compose project and persistent `.development/<branch-hash>/` directory. These stacks have no Caddy network and no production data or credentials. Only explicitly supported runtime fields enter normal services; `TEST_*` fields are imported solely by the opt-in bootstrap. Use a separate development Google client when enabling OAuth. See [Google setup](google-sign-in.md). Stop retains development data.
 
 ## Review and automatic release
 
@@ -63,7 +63,7 @@ sudo docker compose exec web job-radar bootstrap-admin owner@example.com \
   --origin https://jobs.valeriizhyla.com --output /app/data/initial-account.txt
 ```
 
-Open the newly written private file through administrator access; do not print its bearer URL in logs, commit it or expose the data directory. It expires in 24 hours and works only before any account exists. Running the command again invalidates the previous unused invitation and needs a new output filename. The link creates the first administrator, signs in and opens profile setup. The existing create-user command also remains available. Subsequent accounts use invitations from Account. No default production password or development token is imported.
+Open the newly written private file through administrator access; do not print its bearer URL in logs, commit it or expose the data directory. It expires in 24 hours and works only before any administrator exists. Running the command again invalidates the previous unused invitation and needs a new output filename. The link creates the first administrator, signs in and opens profile setup. The existing create-user command also remains available. Subsequent accounts use email invitations or approval under Administration. Optional [Google sign-in](google-sign-in.md) reads deployment-level client credentials from the private application `.env`. No default production password or development token is imported.
 
 The release builds before stopping production. It briefly stops web, checks there are no queued/running runs, then stops worker, creates a new private DB+master-key backup and replaces containers. Existing persistent data and sessions survive. This single-VM deployment has a short maintenance interruption. If runs are active, it restarts the existing web and fails the release; rerun **Deploy production** on `main` after the runs finish. This avoids interrupting paid work.
 

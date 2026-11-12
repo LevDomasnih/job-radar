@@ -40,9 +40,8 @@ class Store(Repository):
         return lookup(self, token)
 
     def invite(self, user_id: str, email: str):
-        email = email.strip().lower()
-        if "@" not in email or len(email) > 254:
-            raise ValueError("Enter a valid email")
+        from job_radar.platform.accounts import email_address
+        email = email_address(email)
         token = secrets.token_urlsafe(32)
         with self.db:
             self.db.execute("INSERT INTO invitations VALUES (?,?,?,?,NULL)", (digest(token), email, time.time() + 86400, user_id))
@@ -55,8 +54,8 @@ class Store(Repository):
         token=secrets.token_urlsafe(32)
         with self.db:
             self.db.execute('BEGIN IMMEDIATE')
-            if self.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
-                raise ValueError('Initial setup is available only before the first account exists')
+            if self.db.execute('SELECT 1 FROM users WHERE is_admin=1 LIMIT 1').fetchone():
+                raise ValueError('Initial setup is available only before the first administrator exists')
             self.db.execute('UPDATE bootstrap_invitations SET used_at=? WHERE used_at IS NULL',(now(),))
             self.db.execute('INSERT INTO bootstrap_invitations VALUES (?,?,?,NULL)',(digest(token),email,time.time()+86400))
         return token

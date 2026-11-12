@@ -38,7 +38,8 @@ def lookup(store, token, clock=None):
     stamp = time.time() if clock is None else clock
     if not isinstance(token, str) or not 1 <= len(token) <= 128:
         return None
-    row = store.db.execute("""SELECT u.id,u.email,u.is_admin,s.csrf,s.device_id AS session_id,
+    row = store.db.execute("""SELECT u.id,u.email,u.is_admin,u.password_enabled,
+        EXISTS(SELECT 1 FROM google_identities g WHERE g.user_id=u.id) AS google_linked,s.csrf,s.device_id AS session_id,
         d.authenticated_at,d.trusted,d.last_seen_at,d.absolute_expires_at,d.label
         FROM sessions s JOIN users u ON u.id=s.user_id
         LEFT JOIN session_devices d ON d.id=s.device_id AND d.user_id=s.user_id

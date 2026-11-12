@@ -7,6 +7,7 @@
 - [Telegram commands](telegram-commands.md): private /run, dashboard links, run history, help and listener setup.
 - [Telegram digests](telegram-digests.md): formatting, run results, deployment links and resumable delivery.
 - [Dashboard](dashboard.md): accounts, configurable criteria and weights, encrypted connections, AI runs and Telegram digests.
+- [Google sign-in and approval](google-sign-in.md): optional client configuration, scopes, invitations and administrator access.
 - [Deployment](deployment.md): public HTTPS, isolated branch containers, subscription Codex review and automatic main releases.
 - [Development credentials](development-credentials.md): test account/password/tokens from .env and OpenRouter model selection.
 - [Visual guide](../visuals/README.md): monochrome design, console typography, semantic accents and component reference.
@@ -45,6 +46,7 @@
 | [0024](0024-focused-reviews-and-proportional-verification.md) | Focused reviews, evidence reuse and full audits on request | Accepted |
 | [0025](0025-persistent-sessions-and-account-setup.md) | Trusted-device sessions, revocation and deliberate account setup | Accepted |
 | [0026](0026-everyday-workflows.md) | Direct actions, guided connections and simpler everyday flows | Accepted |
+| [0027](0027-google-sign-in-and-account-approval.md) | Optional Google identity, public registration and admin approval | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 

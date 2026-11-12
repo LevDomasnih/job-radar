@@ -30,6 +30,15 @@ x-common: &common
 services:
   web:
     <<: *common
+    environment:
+      JOB_RADAR_DB: /app/data/job-radar.sqlite3
+      JOB_RADAR_MASTER_KEY_FILE: /app/data/master.key
+      JOB_RADAR_ALLOWED_HOSTS: ${JOB_RADAR_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      JOB_RADAR_PUBLIC_ORIGIN: ${JOB_RADAR_PUBLIC_ORIGIN:-}
+      JOB_RADAR_SECURE_COOKIES: ${JOB_RADAR_SECURE_COOKIES:-false}
+      JOB_RADAR_TRUSTED_PROXIES: ${JOB_RADAR_TRUSTED_PROXIES:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     command: [serve, --host, 0.0.0.0, --port, "8805"]
     ports:
       - "127.0.0.1:8805:8805"

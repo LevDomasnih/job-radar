@@ -21,7 +21,7 @@ if [[ "$JOB_RADAR_DEV_ENV_FILE" != "$PWD/.env.example" ]]; then chmod 600 "$JOB_
 mkdir -p "$JOB_RADAR_DEV_DATA"
 if [[ -n "${SUDO_UID:-}" ]]; then chown "$SUDO_UID:$SUDO_GID" "$JOB_RADAR_DEV_DATA"; fi
 chmod 700 "$JOB_RADAR_DEV_DATA"
-compose=(docker compose --env-file /dev/null -p "job-radar-dev-$slug" -f compose.yaml -f compose.development.yaml)
+compose=(docker compose --env-file "$JOB_RADAR_DEV_ENV_FILE" -p "job-radar-dev-$slug" -f compose.yaml -f compose.development.yaml)
 "${compose[@]}" config --quiet
 case "${1:-up}" in
   up)

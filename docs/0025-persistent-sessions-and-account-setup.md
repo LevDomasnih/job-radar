@@ -1,6 +1,6 @@
 # 0025: Persistent sessions and deliberate account setup
 
-- Status: Accepted
+- Status: Accepted; invite-only admission and password-only confirmation superseded by [0027](0027-google-sign-in-and-account-approval.md).
 - Date: 2026-11-12
 - Extends [0005](0005-account-owned-evaluation-and-secrets.md) and [0008](0008-reviewed-public-deployment.md).
 

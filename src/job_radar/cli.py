@@ -138,7 +138,7 @@ def main(argv=None):
                         raise ValueError("Account not found")
                     encoded = password_hash(password)
                     with store.db:
-                        store.db.execute("UPDATE users SET password_hash=? WHERE id=?", (encoded, row[0]))
+                        store.db.execute("UPDATE users SET password_hash=?,password_enabled=1 WHERE id=?", (encoded, row[0]))
                         store.db.execute("DELETE FROM sessions WHERE user_id=?", (row[0],))
                         store.db.execute('DELETE FROM session_devices WHERE user_id=?',(row[0],))
             print("Account updated. Sign in through the dashboard.")

@@ -1,0 +1,114 @@
+import json
+import os
+import socket
+import threading
+import time
+from pathlib import Path
+from urllib.parse import parse_qs,urlsplit
+
+import httpx
+import jwt
+import pytest
+import uvicorn
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+from job_radar.platform.store import Store
+from job_radar.web.app import create_app
+from test_dashboard import PASSWORD,platform
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
+@pytest.mark.parametrize('width',[390,1440])
+def test_registration_admin_approval_and_google_invitation_on_mobile_and_desktop(platform,monkeypatch,width):
+    from playwright.sync_api import sync_playwright
+    sock=socket.socket();sock.bind(('127.0.0.1',0))
+    origin='http://127.0.0.1:'+str(sock.getsockname()[1])
+    monkeypatch.setenv('GOOGLE_CLIENT_ID','browser-test.apps.googleusercontent.com')
+    monkeypatch.setenv('GOOGLE_CLIENT_SECRET','fake-browser-secret')
+    monkeypatch.setenv('JOB_RADAR_PUBLIC_ORIGIN',origin)
+    app=create_app(*platform[:2])
+    private=rsa.generate_private_key(public_exponent=65537,key_size=2048)
+    jwk=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private.public_key()))|{'kid':'browser-key','use':'sig','alg':'RS256'}
+    flow={}
+    def provider(request):
+        if request.url.path=='/token':
+            stamp=int(time.time())
+            token=jwt.encode({'iss':'https://accounts.google.com','aud':'browser-test.apps.googleusercontent.com','sub':'browser-user','email':'invited@gmail.com','email_verified':True,'iat':stamp,'exp':stamp+3600,'nonce':flow['nonce']},private,algorithm='RS256',headers={'kid':'browser-key'})
+            return httpx.Response(200,json={'id_token':token})
+        assert request.url.host=='www.googleapis.com'
+        return httpx.Response(200,json={'keys':[jwk]})
+    app.state.google.transport=httpx.MockTransport(provider)
+    server=uvicorn.Server(uvicorn.Config(app,access_log=False,log_level='error'))
+    thread=threading.Thread(target=server.run,kwargs={'sockets':[sock]},daemon=True);thread.start()
+    try:
+        for _ in range(200):
+            if server.started:break
+            time.sleep(.025)
+        assert server.started
+        with sync_playwright() as playwright:
+            browser=playwright.chromium.launch()
+            page=browser.new_page(viewport={'width':width,'height':900})
+            errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+            console=[];page.on('console',lambda message:console.append(message.text) if message.type=='error' else None)
+            def offline_route(route):
+                if route.request.url==origin+'/auth/google/start':
+                    response=route.fetch(max_redirects=0)
+                    assert response.status==303
+                    parameters=parse_qs(urlsplit(response.headers['location']).query)
+                    flow['nonce']=parameters['nonce'][0]
+                    headers=dict(response.headers)
+                    headers['location']=origin+'/auth/google/callback?state='+parameters['state'][0]+'&code=fake-browser-code'
+                    route.fulfill(status=303,headers=headers,body='')
+                elif route.request.url.startswith(origin+'/'):
+                    route.continue_()
+                else:
+                    route.abort()
+            # Playwright does not re-route every hop of an HTTP redirect chain.
+            # Complete the mocked provider hop at the local start response instead.
+            page.route('**/*',offline_route)
+            page.goto(origin+'/login')
+            buttons=[page.get_by_role('button',name='Sign in',exact=True),page.get_by_role('link',name='Sign up',exact=True),page.get_by_role('button',name='Continue with Google',exact=True)]
+            assert [item.bounding_box()['y'] for item in buttons]==sorted(item.bounding_box()['y'] for item in buttons)
+            page.get_by_role('link',name='Sign up',exact=True).click()
+            assert page.get_by_text('Your account must be activated by an administrator.',exact=False).is_visible()
+            page.get_by_label('Email address').fill('pending@example.test')
+            page.get_by_label('Password',exact=True).fill(PASSWORD)
+            page.get_by_role('button',name='Create account',exact=True).click()
+            assert page.get_by_role('heading',name='Registration received',exact=True).is_visible()
+            page.get_by_role('link',name='Back to sign in',exact=False).click()
+            page.get_by_label('Email address').fill('alice@example.test')
+            page.get_by_label('Password',exact=True).fill(PASSWORD)
+            page.get_by_role('button',name='Sign in',exact=True).click()
+            page.wait_for_load_state('networkidle')
+            if width<800:page.get_by_role('button',name='Menu · Account & settings',exact=True).click()
+            page.get_by_role('link',name='Administration',exact=True).click()
+            assert page.get_by_text('pending@example.test',exact=True).is_visible()
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.get_by_role('button',name='Approve account',exact=True).click()
+            page.get_by_role('link',name='Active accounts',exact=False).click()
+            assert page.get_by_text('pending@example.test',exact=True).is_visible()
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            output=Path('/tmp/job-radar-google-browser');output.mkdir(exist_ok=True)
+            page.screenshot(path=str(output/f'admin-{width}.png'),full_page=True)
+            page.get_by_role('link',name='Invitations',exact=True).click()
+            page.get_by_label('Email address').fill('invited@gmail.com')
+            page.get_by_role('button',name='Create invitation',exact=False).click()
+            assert page.get_by_role('heading',name='Invitation created.',exact=True).is_visible()
+            page.get_by_role('button',name='Sign out',exact=True).click()
+            page.get_by_role('button',name='Continue with Google',exact=True).click()
+            try:
+                page.wait_for_url('**/setup',timeout=7000)
+            except Exception:
+                (output/f'flow-error-{width}.json').write_text(json.dumps({'url':page.url,'console':console,'text':page.locator('body').inner_text()}))
+                raise
+            assert page.get_by_role('heading',name='Your next move starts here.',exact=True).is_visible()
+            page.goto(origin+'/account')
+            assert page.get_by_role('heading',name='Add a password',exact=True).is_visible()
+            assert page.get_by_text('Your Google account is connected to this workspace.',exact=True).is_visible()
+            assert page.get_by_role('link',name='Administration',exact=True).count()==0
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth') and not errors
+            page.screenshot(path=str(output/f'google-account-{width}.png'),full_page=True)
+            browser.close()
+    finally:
+        server.should_exit=True;thread.join(timeout=10);sock.close()

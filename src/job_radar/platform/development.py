@@ -86,7 +86,7 @@ def bootstrap_test_user(db_path, key_path, env_file):
                 store.db.execute("INSERT INTO users (id,email,password_hash,is_admin,created_at) VALUES (?,?,?,1,?)", (user_id, email, password_hash(password), now()))
                 store.db.execute("INSERT INTO development_account VALUES (1,?)", (user_id,))
             elif user["email"] != email or not password_matches(user["password_hash"], password):
-                store.db.execute("UPDATE users SET email=?,password_hash=? WHERE id=?", (email, password_hash(password), user_id))
+                store.db.execute("UPDATE users SET email=?,password_hash=?,password_enabled=1 WHERE id=?", (email, password_hash(password), user_id))
                 store.db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
                 store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
             if not user or settings.model_dump() != store.settings(user_id).model_dump():

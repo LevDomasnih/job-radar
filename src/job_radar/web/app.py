@@ -2,11 +2,10 @@ import json
 import os
 import re
 import secrets
-import sqlite3
 import time
 from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlencode, parse_qsl
+from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -27,6 +26,7 @@ from job_radar.platform.job_states import JOB_STATES, AUTOMATICALLY_DEFERRED_STA
 from job_radar.platform import companies
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
+from job_radar.platform import accounts, google_auth
 from job_radar.platform import connections as connection_api
 from job_radar.web.navigation import destination, inbox_url
 from job_radar.storage.repository import now
@@ -49,7 +49,12 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         vault = Vault(key_path)
     app = FastAPI(title="Job Radar", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db_path, app.state.vault = db_path, vault
+    app.state.secure_cookies=secure_cookies
     app.state.connection_transport=None
+    google_config=google_auth.Config.environment(public_origin)
+    if google_config and google_config.origin.startswith('https:') and not secure_cookies:
+        raise ValueError('Google sign-in on HTTPS requires Secure cookies')
+    app.state.google=google_auth.GoogleClient(google_config) if google_config else None
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.getenv("JOB_RADAR_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(","))
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     templates = Jinja2Templates(directory=ROOT / "templates")
@@ -80,6 +85,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             "Cache-Control": "no-store", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"})
         if secure_cookies:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if request.url.path==google_auth.CALLBACK:
+            response.headers['Referrer-Policy']='no-referrer'
+        if google_config:
+            response.headers['Content-Security-Policy']=response.headers['Content-Security-Policy'].replace("form-action 'self'","form-action 'self' https://accounts.google.com")
         return response
 
     def render(request, name, **context):
@@ -90,13 +99,19 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 workspace=dict(store.db.execute('SELECT * FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone() or {})
                 row=store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1",(user['id'],)).fetchone()
                 active_run=row[0] if row else None
-        active='runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
+        path=request.url.path
+        confirm_return='/connections?section='+('telegram' if '/telegram' in path else 'ai' if path.endswith('/ai') else 'keys') if path.startswith('/connections') else '/account' if path.startswith('/account') else '/companies/'+path.split('/')[2] if re.match(r'/companies/[0-9]+',path) else destination(path)
+        if path.startswith('/admin'):
+            confirm_return='/admin?view='+('invitations' if '/invitations' in path else request.query_params.get('view','pending'))
+            confirm_return=destination(confirm_return,'/admin')
+        active='admin' if name=='invitation.html' else 'runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
         notice={}
         query=request.query_params
         if query.get('notice')=='status' and query.get('job','').isdigit() and query.get('before_state') in JOB_STATES and query.get('after_state') in JOB_STATES:
             notice={'job':int(query['job']),'before':query['before_state'],'after':query['after_state'],'return_to':destination(request.url.path) if request.url.path!='/' else inbox_url(request.url.query)}
         return templates.TemplateResponse(request=request, name=name, context={"user": user, "csrf": user["csrf"] if user else request.cookies.get("jr_login_csrf", ""), "active": active, "public_origin": public_origin or str(request.base_url).rstrip("/"),
             'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'workspace_state':workspace,'active_run':active_run,
+            'google_enabled':bool(google_config),'google_reauth':bool(user and not user.get('password_enabled',1)),'confirm_return':confirm_return,
             'notice':notice,'errors':getattr(request.state,'errors',{}),'draft':getattr(request.state,'safe_form',{}),**context})
 
     def session_response(request,store,user_id,trusted=False,next_url='/'):
@@ -125,13 +140,15 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raise HTTPException(403, "Origin check failed")
         if not expected or not secrets.compare_digest(str(data.get("csrf", "")), expected):
             raise HTTPException(403, "Form expired. Reload the page and try again.")
-        request.state.safe_form={k:str(v) for k,v in data.items() if k not in {'csrf','token','password','current','current_password'}}
+        request.state.safe_form={k:str(v) for k,v in data.items() if k not in {'csrf','token','password','current','current_password','invite_token'}}
         return data
 
     def recent_auth(request,data):
         user=auth(request)
         if time.time()-(user.get('authenticated_at') or 0)<=sessions.RECENT_AUTH:
             return
+        if not user.get('password_enabled',1):
+            raise HTTPException(428,'Confirm with Google before saving this security change. Return here and submit it again after confirmation.')
         if not data.get('current_password'):
             raise HTTPException(428,'Confirm your current password to save this security change.')
         with Store(db_path) as store:
@@ -163,7 +180,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 response=await setup_page(request)
             elif path.startswith('/criteria/'):
                 response=await criteria_page(request)
-            elif path.startswith('/account/'):
+            elif path.startswith('/admin/'):
+                response=await admin_page(request)
+            elif path.startswith('/account/') or path=='/auth/google/start':
                 response=await account(request)
             elif re.fullmatch(r'/companies/[0-9]+/(?:marks|observations|products)',path):
                 response=await company_detail(request,int(path.split('/')[2]))
@@ -230,7 +249,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         existing=request.cookies.get('jr_login_csrf','')
         token=existing if re.fullmatch(r'[A-Za-z0-9_-]{43}',existing) else secrets.token_urlsafe(32)
         with Store(db_path) as store:
-            empty = not store.db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
+            empty = not accounts.has_admin(store)
         response = render(request, "login.html", csrf=token, empty=empty, destination=destination)
         response.set_cookie("jr_login_csrf", token, httponly=True, secure=secure_cookies, samesite="strict", max_age=3600)
         return response
@@ -247,7 +266,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 if attempt and attempt["reset_at"] > time.time() and attempt["failures"] >= limit:
                     raise HTTPException(429, "Too many sign-in attempts. Try again in 15 minutes.")
             row = store.db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
-            valid = password_matches(row["password_hash"] if row else DUMMY_HASH, password)
+            valid = password_matches(row["password_hash"] if row and row['password_enabled'] else DUMMY_HASH, password)
+            if row and valid and row['password_enabled'] and row['approval_status']=='pending':
+                return render(request,'auth_result.html',heading='Waiting for approval',message='Your account is registered. An administrator must activate it before you can use Job Radar.')
             if not row or not valid or not row["active"]:
                 with store.db:
                     for attempt_key in [key, ip_key]:
@@ -279,14 +300,12 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     @app.get("/join/{token}")
     async def join_page(request: Request, token: str):
         with Store(db_path) as store:
-            invite = store.db.execute("SELECT email FROM invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL", (digest(token), time.time())).fetchone()
-            if not invite and not store.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
-                invite=store.db.execute('SELECT email FROM bootstrap_invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',(digest(token),time.time())).fetchone()
+            invite = accounts.invitation(store,token_hash=digest(token))
         if not invite:
             raise HTTPException(404, "Invitation is invalid or expired")
         existing=request.cookies.get('jr_login_csrf','')
         csrf=existing if re.fullmatch(r'[A-Za-z0-9_-]{43}',existing) else secrets.token_urlsafe(32)
-        response = render(request, "login.html", joining=True, email=invite[0], token=token, csrf=csrf)
+        response = render(request, "login.html", joining=True, email=invite['email'], token=token, csrf=csrf)
         response.set_cookie("jr_login_csrf", csrf, httponly=True, secure=secure_cookies, samesite="strict", max_age=3600)
         return response
 
@@ -294,32 +313,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def join(request: Request, token: str):
         data = await form(request, False)
         with Store(db_path) as store:
-            exists=store.db.execute('SELECT 1 FROM invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',(digest(token),time.time())).fetchone()
-            if not exists and not store.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
-                exists=store.db.execute('SELECT 1 FROM bootstrap_invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',(digest(token),time.time())).fetchone()
+            exists=accounts.invitation(store,token_hash=digest(token))
         if not exists:
             raise HTTPException(404,'Invitation is invalid or expired')
         password = str(data.get("password", ""))
         encoded = password_hash(password)
-        with Store(db_path) as store, store.db:
-            store.db.execute("BEGIN IMMEDIATE")
-            invite = store.db.execute("SELECT email FROM invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL", (digest(token), time.time())).fetchone()
-            bootstrap=False
-            if not invite and not store.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
-                invite=store.db.execute('SELECT email FROM bootstrap_invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',(digest(token),time.time())).fetchone()
-                bootstrap=bool(invite)
-            if not invite:
-                raise HTTPException(404, "Invitation is invalid or expired")
-            import uuid
-            uid = str(uuid.uuid4())
-            try:
-                store.db.execute("INSERT INTO users (id,email,password_hash,is_admin,created_at) VALUES (?,?,?,?,?)", (uid, invite[0], encoded, int(bootstrap),now()))
-            except sqlite3.IntegrityError:
-                raise HTTPException(400, "An account already exists for this invitation.") from None
-            store.db.execute("INSERT INTO user_settings VALUES (?,?,?)", (uid, Settings(background='',salary_min=0,salary_max=0).model_dump_json(), now()))
-            store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(uid,))
-            table='bootstrap_invitations' if bootstrap else 'invitations'
-            store.db.execute(f'UPDATE {table} SET used_at=? WHERE token_hash=?',(now(),digest(token)))
+        with Store(db_path) as store:
+            uid,_=accounts.local_signup(store,exists['email'],encoded,digest(token))
         with Store(db_path) as store:
             return session_response(request,store,uid,data.get('remember')=='on','/setup')
 
@@ -1010,9 +1010,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def account(request: Request):
         user = auth(request)
         with Store(db_path) as store:
-            users = [dict(r) for r in store.db.execute("SELECT id,email,is_admin,active FROM users ORDER BY created_at")] if user["is_admin"] else []
             devices=sessions.devices(store,user['id'])
-        return render(request, "account.html", users=users,devices=devices)
+        return render(request, "account.html",devices=devices)
 
     @app.post('/account/sessions/revoke')
     async def revoke_session(request: Request):
@@ -1030,13 +1029,15 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def change_password(request: Request):
         user = auth(request)
         data = await form(request)
+        if not user['password_enabled']:
+            recent_auth(request,data)
         with Store(db_path) as store:
             row = store.db.execute("SELECT password_hash FROM users WHERE id=?", (user["id"],)).fetchone()
-            if not password_matches(row[0], str(data.get("current", ""))):
+            if user['password_enabled'] and not password_matches(row[0], str(data.get("current", ""))):
                 raise HTTPException(400, "Current password was not accepted")
             encoded = password_hash(str(data.get("password", "")))
             with store.db:
-                store.db.execute("UPDATE users SET password_hash=? WHERE id=?", (encoded, user["id"]))
+                store.db.execute("UPDATE users SET password_hash=?,password_enabled=1 WHERE id=?", (encoded, user["id"]))
                 store.db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
                 store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user['id'],))
         response = RedirectResponse("/login", 303)
@@ -1044,6 +1045,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         return response
 
     @app.post("/account/invite")
+    @app.post('/admin/invitations')
     async def invitation(request: Request):
         user = auth(request, True)
         data = await form(request)
@@ -1060,10 +1062,12 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if user_id == user["id"]:
             raise HTTPException(400, "You cannot disable your own account")
         with Store(db_path) as store, store.db:
-            store.db.execute("UPDATE users SET active=1-active WHERE id=?", (user_id,))
+            store.db.execute("UPDATE users SET approval_status=CASE WHEN active=1 THEN 'disabled' ELSE 'approved' END,active=1-active WHERE id=?", (user_id,))
             store.db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
             store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
             store.db.execute("UPDATE app_runs SET status='cancelled' WHERE user_id=? AND status='queued'", (user_id,))
         return RedirectResponse("/account", 303)
 
+    from job_radar.web.auth_routes import install
+    admin_page=install(app,db_path,vault,google_config,render,form,auth,recent_auth,session_response)
     return app

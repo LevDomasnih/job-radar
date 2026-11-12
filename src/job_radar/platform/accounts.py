@@ -1,0 +1,115 @@
+"""Account admission. A claimed email alone never accepts an invitation."""
+import re
+import time
+import uuid
+
+from job_radar.platform.models import Settings
+from job_radar.platform.security import DUMMY_HASH, digest
+from job_radar.storage.repository import now
+
+
+def email_address(value):
+    email=str(value).strip().lower()
+    if not 3<=len(email)<=254 or not re.fullmatch(r"[^\s@\x00-\x1f\x7f]+@[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,63}",email):
+        raise ValueError('Enter a valid email address')
+    return email
+
+
+def throttle(store,keys,window=900):
+    """Count starts, including successful submissions, before hashing or outbound calls."""
+    stamp=time.time()
+    with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
+        for key,limit in keys:
+            row=store.db.execute('SELECT failures,reset_at FROM login_attempts WHERE key=?',(digest(key),)).fetchone()
+            if row and row['reset_at']>stamp and row['failures']>=limit:
+                raise ValueError('Too many attempts. Try again in 15 minutes.')
+        for key,limit in keys:
+            store.db.execute('INSERT INTO login_attempts VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET failures=CASE WHEN reset_at<=? THEN 1 ELSE failures+1 END,reset_at=CASE WHEN reset_at<=? THEN excluded.reset_at ELSE reset_at END',(digest(key),stamp+window,stamp,stamp))
+
+
+def has_admin(store):
+    return bool(store.db.execute('SELECT 1 FROM users WHERE is_admin=1 LIMIT 1').fetchone())
+
+
+def invitation(store,token_hash=None,email=None):
+    for table in ['invitations','bootstrap_invitations']:
+        if table=='bootstrap_invitations' and has_admin(store):
+            continue
+        clause,argument=('token_hash',token_hash) if token_hash else ('email',email)
+        row=store.db.execute(f'SELECT * FROM {table} WHERE {clause}=? AND expires_at>? AND used_at IS NULL ORDER BY expires_at DESC LIMIT 1',(argument,time.time())).fetchone()
+        if row:
+            return dict(row)|{'table':table,'admin':table=='bootstrap_invitations'}
+    return None
+
+
+def consume(store,invite):
+    store.db.execute(f"UPDATE {invite['table']} SET used_at=? WHERE token_hash=? AND used_at IS NULL",(now(),invite['token_hash']))
+
+
+def create(store,email,encoded=DUMMY_HASH,password_enabled=False,approved=False,admin=False,verified=False):
+    uid=str(uuid.uuid4())
+    store.db.execute('INSERT INTO users (id,email,password_hash,is_admin,active,created_at,approval_status,password_enabled,email_verified_at) VALUES (?,?,?,?,?,?,?,?,?)',
+                     (uid,email,encoded,int(admin),int(approved),now(),'approved' if approved else 'pending',int(password_enabled),now() if verified else None))
+    store.db.execute('INSERT INTO user_settings VALUES (?,?,?)',(uid,Settings(background='',salary_min=0,salary_max=0).model_dump_json(),now()))
+    store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(uid,))
+    return uid
+
+
+def local_signup(store,email,encoded,invite_hash=None):
+    with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
+        invite=invitation(store,token_hash=invite_hash) if invite_hash else None
+        if invite_hash and (not invite or invite['email'].lower()!=email):
+            raise ValueError('Invitation is invalid or expired')
+        row=store.db.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
+        if row:
+            # Possession of the emailed invitation can reclaim a pending email claim.
+            # Replace its password; an earlier unverified registrant keeps no login.
+            if not invite or row['approval_status']!='pending' and not (invite['admin'] and row['approval_status']=='approved'):
+                raise ValueError('An account already exists for this email')
+            uid=row['id']
+            store.db.execute("UPDATE users SET password_hash=?,password_enabled=1,active=1,approval_status='approved',is_admin=?,email_verified_at=? WHERE id=?",(encoded,int(invite['admin']),now(),uid))
+            store.db.execute('DELETE FROM google_identities WHERE user_id=?',(uid,))
+            store.db.execute('DELETE FROM sessions WHERE user_id=?',(uid,))
+            store.db.execute('DELETE FROM session_devices WHERE user_id=?',(uid,))
+        else:
+            uid=create(store,email,encoded,True,bool(invite),bool(invite and invite['admin']),bool(invite))
+        if invite:consume(store,invite)
+        return uid,bool(invite)
+
+
+def google_signin(store,identity,invite_hash=None):
+    email,subject=identity['email'],identity['sub']
+    with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
+        linked=store.db.execute('SELECT u.* FROM google_identities g JOIN users u ON u.id=g.user_id WHERE g.subject=?',(subject,)).fetchone()
+        invite=invitation(store,token_hash=invite_hash) if invite_hash else invitation(store,email=email) if identity['authoritative'] else None
+        if invite and invite['email'].lower()!=email:
+            raise ValueError('Use the Google account matching the invited email')
+        if invite_hash and not invite:
+            raise ValueError('Invitation is invalid or expired')
+        if linked:
+            uid=linked['id']
+            if linked['approval_status']=='disabled' or linked['approval_status']=='approved' and not linked['active']:
+                raise ValueError('This account is disabled. Contact an administrator.')
+            if invite and (linked['approval_status']=='pending' or invite['admin']) and linked['email'].lower()==email:
+                store.db.execute("UPDATE users SET active=1,approval_status='approved',is_admin=?,email_verified_at=? WHERE id=?",(int(invite['admin']),now(),uid))
+                consume(store,invite)
+            active=bool(store.db.execute('SELECT active FROM users WHERE id=?',(uid,)).fetchone()[0])
+        else:
+            existing=store.db.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
+            if existing:
+                # Do not auto-link an established password account by email. An
+                # authoritative Google identity may reclaim an unverified pending claim.
+                if existing['approval_status']!='pending' or existing['email_verified_at'] or not (identity['authoritative'] or invite):
+                    raise ValueError('An account already uses this email. Sign in with its password and connect Google in Account, or contact an administrator.')
+                uid=existing['id']
+                store.db.execute('DELETE FROM google_identities WHERE user_id=?',(uid,))
+                store.db.execute("UPDATE users SET password_hash=?,password_enabled=0,email_verified_at=?,active=?,approval_status=?,is_admin=? WHERE id=?",(DUMMY_HASH,now(),int(bool(invite)),'approved' if invite else 'pending',int(bool(invite and invite['admin'])),uid))
+            else:
+                uid=create(store,email,approved=bool(invite),admin=bool(invite and invite['admin']),verified=bool(invite) or identity['authoritative'])
+            store.db.execute('INSERT INTO google_identities VALUES (?,?,?,?)',(subject,uid,email,now()))
+            if invite:consume(store,invite)
+            active=bool(invite)
+        return uid,active

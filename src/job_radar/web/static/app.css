@@ -358,3 +358,14 @@ summary { min-height: 44px; padding-block: 9px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
 
 .provider-reference { overflow-wrap: anywhere; }
+.auth-secondary { margin-top: 12px; }
+.auth-divider { display: flex; align-items: center; gap: 14px; color: var(--muted); margin: 20px 0; font-size: 12px; }
+.auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--line); }
+.google-button { background: #f2f2f2; color: #1f1f1f; border-color: #747775; }
+.google-button:hover { background: white; color: #111; }
+.admin-tabs { flex-wrap: wrap; }
+.admin-account { display: flex; justify-content: space-between; align-items: start; gap: 24px; padding: 22px 0; border-bottom: 1px solid var(--line); }
+.admin-account > div { min-width: 0; }
+.account-email { overflow-wrap: anywhere; }
+.admin-account form { flex: 0 0 auto; max-width: 340px; }
+@media (max-width: 800px) { .admin-account { flex-direction: column; gap: 12px; } .admin-account form { width: 100%; max-width: none; } }
