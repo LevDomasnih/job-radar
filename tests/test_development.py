@@ -83,7 +83,7 @@ def test_password_rotation_revokes_only_owned_sessions_and_blank_preserves_token
         normal = store.create_user("normal@example.test", "normal-account-password")
         with store.db:
             for user, token in ((owned, "owned-session"), (normal, "normal-session")):
-                store.db.execute("INSERT INTO sessions VALUES (?,?,?,?)", (digest(token), user, "csrf", 9999999999))
+                store.db.execute("INSERT INTO sessions (token_hash,user_id,csrf,expires_at) VALUES (?,?,?,?)", (digest(token), user, "csrf", 9999999999))
     development(TEST_USER_PASSWORD="changed-development-password", TEST_OPENROUTER_API_KEY="")
     bootstrap_test_user(db, key, env)
     with Store(db) as store:

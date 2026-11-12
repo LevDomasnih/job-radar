@@ -56,7 +56,14 @@ sudo docker compose exec web job-radar create-user you@example.com --admin
 sudo docker compose exec web job-radar reset-password you@example.com
 ```
 
-Use the first command to provision the first administrator; subsequent accounts can be invited from Account. No default production account/password is installed.
+For a fresh installation, prefer a one-time link so the owner chooses the password privately:
+
+```bash
+sudo docker compose exec web job-radar bootstrap-admin owner@example.com \
+  --origin https://jobs.valeriizhyla.com --output /app/data/initial-account.txt
+```
+
+Open the newly written private file through administrator access; do not print its bearer URL in logs, commit it or expose the data directory. It expires in 24 hours and works only before any account exists. Running the command again invalidates the previous unused invitation and needs a new output filename. The link creates the first administrator, signs in and opens profile setup. The existing create-user command also remains available. Subsequent accounts use invitations from Account. No default production password or development token is imported.
 
 The release builds before stopping production. It briefly stops web, checks there are no queued/running runs, then stops worker, creates a new private DB+master-key backup and replaces containers. Existing persistent data and sessions survive. This single-VM deployment has a short maintenance interruption. If runs are active, it restarts the existing web and fails the release; rerun **Deploy production** on `main` after the runs finish. This avoids interrupting paid work.
 

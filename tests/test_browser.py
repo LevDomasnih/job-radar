@@ -102,27 +102,30 @@ def test_dashboard_browser_flow(platform):
             page.get_by_role("link", name="Connections & budget").click()
             page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_label("API key / bot token").fill("browser-openrouter-fake-key")
             page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_role("button", name="Save securely").click()
+            page.goto(origin + '/connections?section=ai')
             page.get_by_label("Text model", exact=True).select_option("deepseek/deepseek-v4-flash-0731")
             page.locator('select[name="screening"]').select_option("llm")
-            page.get_by_label("Fresh posting window, days", exact=True).fill("7")
-            page.get_by_label("Automatic age limit, days", exact=True).fill("90")
-            page.get_by_label("Older / want-to-apply jobs share, %", exact=True).fill("30")
-            page.get_by_label("Enable /run, /links, /history and /help", exact=True).check()
-            page.get_by_label("Private controller ID (optional)", exact=True).fill("123456")
-            page.get_by_role("button", name="Save connections & limits").click()
-            assert page.get_by_label("AI provider", exact=True).count() == 0
-            assert page.get_by_role("heading", name="Gemini", exact=True).count() == 0
-            assert page.get_by_role("heading", name="Jev / TypeSafe", exact=True).count() == 0
+            page.get_by_role('button', name='Save AI & spending', exact=True).click()
             glm_option = page.locator('select[name="openrouter_model"] option[value="z-ai/glm-5.3-flash"]')
             expect(glm_option).to_have_attribute("disabled", "")
             assert page.get_by_label("Text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
-            assert page.locator('select[name="screening"]').input_value() == "llm"
+            page.goto(origin + '/connections?section=queue')
+            page.get_by_label("Fresh posting window, days", exact=True).fill("7")
+            page.get_by_label("Automatic age limit, days", exact=True).fill("90")
+            page.get_by_label("Older / want-to-apply jobs share, %", exact=True).fill("30")
+            page.get_by_role('button', name='Save queue priorities', exact=True).click()
             assert page.get_by_label("Automatic age limit, days", exact=True).input_value() == "90"
+            page.goto(origin + '/connections?section=telegram')
+            page.get_by_label("Enable /run, /links, /history and /help", exact=True).check()
+            page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
+            page.get_by_label("Private controller ID (optional)", exact=True).fill("123456")
+            page.get_by_role('button', name='Save Telegram preferences', exact=True).click()
+            assert page.get_by_label("Enable /run, /links, /history and /help", exact=True).is_checked()
+            page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
+            assert page.get_by_label("Private controller ID (optional)", exact=True).input_value() == "123456"
             page.set_viewport_size({"width": 390, "height": 844})
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.set_viewport_size({"width": 1440, "height": 1000})
-            assert page.get_by_label("Enable /run, /links, /history and /help", exact=True).is_checked()
-            assert page.get_by_label("Private controller ID (optional)", exact=True).input_value() == "123456"
             assert "browser-openrouter-fake-key" not in page.content()
             page.get_by_role("link", name="Opportunity inbox", exact=True).click()
             page.get_by_role("link", name="Senior Backend Engineer", exact=True).click()
@@ -132,6 +135,7 @@ def test_dashboard_browser_flow(platform):
             assert page.get_by_label("Private notes").input_value() == "Ask about team ownership"
             page.screenshot(path=str(directory / "job-desktop.png"), full_page=True)
             page.set_viewport_size({"width": 390, "height": 844})
+            page.locator('[data-menu]').click()
             page.get_by_role("link", name="Opportunity inbox", exact=True).click()
             assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
             page.screenshot(path=str(directory / "inbox-mobile.png"), full_page=True)
@@ -276,6 +280,8 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
                 assert "This complete summary remains readable" in page.locator('.run-summary').first.inner_text()
                 page.screenshot(path=str(directory / f"run-results-{width}.png"), full_page=True)
         # Account navigation and logout must work even on a narrow screen and error page.
+        if page.locator('[data-menu]').is_visible():
+            page.locator('[data-menu]').click()
         page.get_by_role("link", name="Account", exact=True).click()
         assert page.url == origin + "/account"
         page.goto(origin + "/jobs/999999")
@@ -322,9 +328,13 @@ def test_application_status_tracking_and_private_feedback(platform, width):
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.goto(origin + '/jobs/1')
         page.screenshot(path=f'/tmp/job-radar-browser-check/application-status-{width}.png', full_page=True)
-        page.goto(origin)
+        page.goto(origin + '/?view=all')
         assert page.locator('.job-card').count() == 0
-        page.get_by_role('link', name='Ignore', exact=True).click()
+        if width<800:
+            page.get_by_label('Opportunity view',exact=True).select_option(label='Ignore')
+            page.wait_for_url('**/?view=ignore')
+        else:
+            page.get_by_role('link', name='Ignore', exact=True).click()
         assert page.locator('.job-card').count() == 1
         page.get_by_role('button', name='Sign out', exact=True).click()
         page.get_by_label('Email address').fill('bob@example.test')
@@ -355,6 +365,7 @@ def test_company_library_private_forms_and_mobile_layout(platform):
             page.get_by_role('link', name='Open notes').click()
             assert page.get_by_role('heading', name='Research sources', exact=True).count() == 0
             assert page.get_by_role('link', name='Source profile ↗', exact=True).count() == 0
+            page.get_by_text('Add a sourced observation', exact=True).click()
             page.get_by_label('Evidence field', exact=True).select_option('career_rating')
             page.get_by_label('Brief observation', exact=True).fill('Engineering reviewers describe strong learning opportunities.')
             page.get_by_label('Source URL', exact=True).fill('https://www.kununu.com/de/acme')
@@ -365,24 +376,29 @@ def test_company_library_private_forms_and_mobile_layout(platform):
             page.get_by_label('Scope', exact=True).fill('Germany engineering')
             page.get_by_role('button', name='Save private observation').click()
             assert 'Engineering reviewers describe strong learning' in page.content()
+            page.get_by_text('Add a sourced product', exact=True).click()
             page.get_by_label('Product name', exact=True).fill('Acme Cloud')
             page.get_by_label('Brief product description', exact=True).fill('Infrastructure observability for engineering teams.')
             page.get_by_label('Product labels', exact=True).fill('developer-tools, infrastructure, B2B')
             page.get_by_label('Product source URL', exact=True).fill('https://acme.example.com/product')
             page.get_by_role('button', name='Save private product').click()
             page.get_by_role('link', name='Senior Backend Engineer').click()
-            page.get_by_label('Product for this vacancy', exact=True).select_option(label='Acme Cloud')
+            page.get_by_text('Change company or product association', exact=True).click()
+            page.get_by_label('Product for this vacancy', exact=True).select_option(label='Acme · Acme Cloud')
             page.get_by_role('button', name='Save company association', exact=True).click()
+            page.get_by_text('Change company or product association', exact=True).click()
             assert page.get_by_label('Product for this vacancy', exact=True).input_value() != ''
             page.get_by_role('link', name='Acme · Company notes').click()
             page.wait_for_load_state('networkidle')
             page.set_viewport_size({'width': 390, 'height': 844})
             assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
             page.screenshot(path='/tmp/job-radar-browser-check/company-sources-mobile.png', full_page=True)
+            page.locator('[data-menu]').click()
             page.get_by_role('link', name='Connections & budget', exact=True).click()
             assert page.locator('[name=company_research_enabled]').count() == 0
             assert page.get_by_role('heading', name='Company research', exact=True).count() == 0
-            page.get_by_role('button', name='Save connections & limits').click()
+            page.goto(origin + '/connections?section=queue')
+            page.get_by_role('button', name='Save queue priorities', exact=True).click()
             page.wait_for_load_state('networkidle')
             assert page.locator('[name=company_research_sources]').count() == 0
             assert page.get_by_label('Levels.fyi · compensation context', exact=True).count() == 0

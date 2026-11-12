@@ -308,6 +308,53 @@ summary { min-height: 44px; padding-block: 9px; }
   .auth-workspace .page-footer { padding-inline: 18px; }
 }
 @media (max-height: 700px) { .auth-workspace { margin-top: 22px; } }
+
+/* Everyday actions stay close to the work; advanced tools remain available. */
+[hidden] { display: none !important; }
+.menu-toggle { display: none; }
+.mobile-view-picker { display: none; }
+.quick-status { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 0 18px; }
+.quick-status .compact { min-height: 44px; padding: 9px 11px; font-size: 12px; }
+.quick-status .selected-status { color: var(--green); border-color: #34533d; background: var(--green-bg); opacity: 1; cursor: default; }
+.application-actions { margin: 0 0 8px; }
+.undo-notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.undo-notice form { margin: 0; }
+.pool-summary { margin: 0 0 22px; }
+.pool-summary > summary { color: var(--secondary); font-size: 12px; cursor: pointer; }
+.pool-summary .metrics { margin-top: 12px; }
+.settings-tabs { margin-bottom: 22px; }
+.setup-next { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
+.device-row { display: flex; justify-content: space-between; gap: 24px; padding: 20px 0; border-top: 1px solid var(--line); }
+.device-row > div { min-width: 0; overflow-wrap: anywhere; }
+.device-row form { flex: 0 0 auto; max-width: 320px; }
+.sticky-save { position: sticky; bottom: 0; padding: 15px; background: var(--panel); border-top: 1px solid var(--line); z-index: 1; }
+.run-mobile { display: none; }
+.run-mobile-card { padding: 18px 0; border-top: 1px solid var(--line); }
+.tag { white-space: normal; }
+.run-mobile-card .tag { white-space: nowrap; }
+.small { font-size: 12px; }
+.job-excerpt, .brief-text, .run-summary { font-size: 14px; }
+.job-location, .job-card .job-tags .tag, .coverage { font-size: 12px; }
+.job-tags { margin-block: 14px; }
+@media (max-width: 800px) {
+  .menu-toggle { display: inline-flex; align-items: center; justify-content: center; margin: 8px 0 12px; min-height: 44px; font-size: 12px; }
+  .sidebar nav { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); overflow: visible; margin: 0; padding: 0 0 12px; }
+  .sidebar nav a { white-space: normal; font-size: 12px; }
+  .enhanced .sidebar nav:not(.open) { display: none; }
+  .enhanced .opportunity-tabs { display: none; }
+  .enhanced .mobile-view-picker { display: block; }
+  .sidebar nav .icon { display: inline-block; }
+  .run-table { display: none; }
+  .run-mobile { display: block; }
+  .device-row { flex-direction: column; gap: 8px; }
+  .device-row form { max-width: none; }
+  .setup-next { grid-template-columns: minmax(0,1fr); }
+  .tabs { gap: 15px; }
+  .tabs a { font-size: 12px; }
+  .coverage small, .match-number > span, .match-number small { font-size: 11px; }
+  .page-heading { padding-block: 22px 16px; }
+  .job-card .card-top .tag { font-size: 11px; }
+}
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
 
 .provider-reference { overflow-wrap: anywhere; }

@@ -28,6 +28,8 @@ uv run job-radar worker
 
 ## Configure your workspace
 
+Invitations sign you directly into a short profile setup. Confirm your background and target roles before starting work. AI and Telegram are optional next steps. Choose **Keep me signed in on this trusted device** for a 30-day inactivity limit and 90-day maximum. Leave it unchecked on shared computers. **Account → Signed-in devices** lists and revokes sessions. Sensitive changes ask for current-password confirmation after 15 minutes; ordinary use stays signed in.
+
 **AI connection:** save your OpenRouter key under Connections & budget. It covers Jev screening and the selected text model; Luna, DeepSeek and Qwen choices are available. The [ten-case verifier comparison](../reports/cheap-model-comparison-2026-11-09.md) found DeepSeek cheaper with evidence-quality tradeoffs; Qwen hit rate limits in that experiment. Luna remains the default. GLM is shown as unavailable after failing the live request-compatibility pilot; saved model configurations are retained. Model changes mark assessments stale; credentials remain per account. See [model and development setup](development-credentials.md).
 
 **Preferences & weights:** edit your background, country, annual base-pay target, product interests and rating weights. Product interest stays unknown until interests are supplied; its weight is dormant for match/coverage until then, unless you enter a manual rating. Weights are relative; zero removes a rating's contribution to match. A weight change recalculates ranking without an AI request. Profile, product-interest or rubric changes mark previous assessments stale.
@@ -36,7 +38,7 @@ Company tier is the weighted average of supported company-engineering, career-va
 
 **Evaluation criteria:** add, edit, disable or remove requirements, ratings and labels. Give ratings concrete low/middle/high descriptions. Labels need a finite list of options. Requirements return met/unmet/unknown. Changing criterion meaning requires reevaluation; the old assessment remains in history.
 
-**Connections & budget:** save your OpenRouter credential and optional Telegram/source credentials in their own forms, then select the evaluation mode and limits. Blank credential inputs preserve an existing value. Remove explicitly deletes that account's saved credential. Saved values are not returned to the browser, including masked suffixes.
+**Connections & budget:** use the Connections, AI & spending, Job queue and Telegram tabs; each section saves independently. Keys start as **Saved · not verified**. Explicit checks read provider metadata without generating AI text or sending messages. Key acceptance does not guarantee available credits or model access. Invalid settings stay in the form with safe errors, and navigation guards unsaved edits. Blank credential inputs preserve an existing value. Remove explicitly deletes that account's saved credential. Saved values are not returned to the browser, including masked suffixes.
 
 | Mode | Credentials | Behavior |
 | --- | --- | --- |
@@ -57,9 +59,9 @@ Automatic exclusion is **off by default** while quality is being reviewed. A req
 
 - The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Hybrid and excluded jobs have separate views.
 - Job details show the brief, component ratings, model confidence, source passages, original stored description and application link. Passage references establish provenance, not semantic correctness or employer verification.
-- Set each vacancy to New, Want to apply, Applied or Ignore. Applied positions stay visible in All opportunities; Ignore has its own view. Add private labels, notes and corrections. A blank correction uses the model; `unknown` can clear an unsupported numerical rating. Your feedback survives reevaluation. Status edits are private, make no AI calls and do not submit applications. Existing Saved/Dismissed entries migrate to Want to apply/Ignore; Snoozed entries become New.
+- Set each vacancy to New, Want to apply, Applied or Ignore using actions on its card or near its title. Undo will not overwrite a later edit. Inbox filters are remembered per account and preserved through vacancy inspection. Applied positions stay visible in All opportunities; Ignore has its own view. Add private labels, notes and corrections. A blank correction uses the model; `unknown` can clear an unsupported numerical rating. Your feedback survives reevaluation. Status edits are private, make no AI calls and do not submit applications. Existing Saved/Dismissed entries migrate to Want to apply/Ignore; Snoozed entries become New.
 - Add sourced company evidence on a job detail page. Notes are dated, private and reused for that company's vacancies. Manual source URLs are stored for inspection. Company notes are supplied manually; the server does not research or fetch source URLs.
-- Assessment history opens the saved result, semantic configuration, input hash and originating run. Export downloads your current assessments and feedback as JSON.
+- Assessment history opens a readable saved assessment with its original JSON available under Technical export. Export workspace downloads the full account pool, current assessments and feedback as JSON.
 
 Vacancies themselves are shared source data. Profiles, criteria, assessments, company evidence, spending, run history, delivery state, application statuses, notes and credentials are account-owned. Administrators can invite or disable users, but the dashboard does not grant administrators a view of another user's private workspace. Operators with database and encryption-key access can decrypt credentials; this is encryption at rest, not end-to-end encryption.
 
@@ -72,13 +74,13 @@ Use the inbox's **Run job radar** button, or individual controls in **Runs & del
 3. Persist progress and partial results. Invalid individual assessments do not block other jobs; account/service failures and three consecutive assessment failures stop the batch. Failures do not reject vacancies.
 4. Optionally send a Telegram digest of new or updated eligible results.
 
-One queued/running run per user is allowed. A single worker serializes runs across accounts. Runs snapshot preferences; later changes make the result stale when appropriate. A reduced spending limit is respected even by an already queued run. Cancelling stops between evaluation jobs; an in-flight upstream request may complete. Collection completes its current bounded batch before evaluation cancellation takes effect.
+Starting a web run opens its progress/results directly. If a run is already active, the app opens that run. Progress updates preserve scroll and expanded evidence, and resume when you return to the tab. One queued/running run per user is allowed. A single worker serializes runs across accounts. Runs snapshot preferences; later changes make the result stale when appropriate. A reduced spending limit is respected even by an already queued run. Cancelling stops between evaluation jobs; an in-flight upstream request may complete. Collection completes its current bounded batch before evaluation cancellation takes effect.
 
 Manual run controls, dashboard, run-triggered digests and optional private bot commands are implemented. Automatic scheduling, application submission and CV tailoring remain later extensions.
 
 ### Queue priorities
 
-Under **Connections & budget → Evaluation queue**, the defaults are a 14-day fresh window, a 60-day automatic age limit and a 20% older/want-to-apply share. Fresh slots process newest postings first; older slots favor roles you want to apply to and promising existing findings, with priority falling as postings age. Empty lanes lend their capacity, and the older share carries across small runs. This changes processing order, never your match rating, and makes no extra AI calls.
+Under **Connections & budget → Job queue**, the defaults are a 14-day fresh window, a 60-day automatic age limit and a 20% older/want-to-apply share. Fresh slots process newest postings first; older slots favor roles you want to apply to and promising existing findings, with priority falling as postings age. Empty lanes lend their capacity, and the older share carries across small runs. This changes processing order, never your match rating, and makes no extra AI calls.
 
 Older jobs stay in your inbox with a deferral explanation. Mark a role Want to apply to bypass its age limit, or use **Evaluate this job** for a direct assessment within your normal budgets. Applied, ignored and source-closed vacancies stay out of automatic processing and new digests. The age limit also controls the collection window. Use 30 days for a tighter search or 90 for a wider one. When posting date is missing, the interface labels age as time since first discovery. Age alone never marks a job closed.
 
@@ -90,7 +92,7 @@ Use [company notes](company-library.md) to label employers, record personal comp
 
 ## Telegram and accounts
 
-Create a bot through BotFather, start a conversation with it, then save its token and your chat ID under Connections. Enable digests and choose the match threshold, maximum items, review inclusion and quiet-run behavior. Each account owns its destination and token. Bot tokens/chat IDs must belong to the destination the user intends. Enable [private commands](telegram-commands.md) to use /run, /links, /history and /help. A positive personal chat ID also authorizes commands; group digests need a separate positive private controller ID. Enable polling in one deployment per bot.
+Create a bot through BotFather, then save its token in Connections. Under Telegram choose **Link my Telegram chat**, open the one-time link and press Start. The bot links your private chat automatically and confirms with dashboard links. The link works once, expires in ten minutes and enables private commands/digests. Manual and group IDs remain under Advanced. Enable digests and choose the match threshold, maximum items, review inclusion and quiet-run behavior. Each account owns its destination and token. Bot tokens/chat IDs must belong to the destination the user intends. Enable [private commands](telegram-commands.md) to use /run, /links, /history and /help. A positive personal chat ID also authorizes commands; group digests need a separate positive private controller ID. Enable polling in one deployment per bot.
 
 Unchanged already-announced jobs are suppressed. Changed vacancy content or a match increase of at least one point can trigger a new alert. Applied and ignored jobs are skipped. Pending/stale assessments are skipped. Unknown eligibility is included only when review notifications are enabled and is visibly marked.
 
@@ -98,8 +100,8 @@ Failures and uncertain delivery outcomes appear in Runs & delivery. Retrying an 
 
 Administrators create one-use, email-bound invitations under Account. Invitations expire after 24 hours; there is no open registration. Users change passwords under Account, which revokes existing sessions. A server operator can recover an account with `job-radar reset-password email@example.com`; it prompts securely and revokes sessions. Disabling an account revokes sessions and cancels queued work.
 
-## Public access later
+## Public HTTPS access
 
-To put this service behind an authenticated public HTTPS deployment, configure a chosen hostname and a TLS reverse proxy, preserve its Host header, and set `JOB_RADAR_PUBLIC_ORIGIN=https://chosen-hostname`, `JOB_RADAR_ALLOWED_HOSTS=chosen-hostname` and `JOB_RADAR_SECURE_COOKIES=true`. Keep application ports bound to loopback. Use the configured origin for browser-form checks and invitation links. The current VM deployment remains private; Tailscale, SSH and firewall configuration is unchanged.
+To put this service behind an authenticated public HTTPS deployment, configure a chosen hostname and a TLS reverse proxy, preserve its Host header, and set `JOB_RADAR_PUBLIC_ORIGIN=https://chosen-hostname`, `JOB_RADAR_ALLOWED_HOSTS=chosen-hostname` and `JOB_RADAR_SECURE_COOKIES=true`. Keep application ports bound to loopback. Use the configured origin for browser-form checks and invitation links. Production is available at https://jobs.valeriizhyla.com through authenticated HTTPS with Secure cookies. The default/local Compose setup remains private; Tailscale, SSH and firewall configuration is unchanged.
 
 Telegram digests use formatted, complete summaries and link to authenticated [run results](telegram-digests.md). The same run snapshots are available from Results in run history; changing weights or later evaluations does not change them. Large digests can span messages; delivery retries resume after the last accepted page.

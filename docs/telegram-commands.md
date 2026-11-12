@@ -1,6 +1,6 @@
 # Telegram commands
 
-In **Connections & budget**, save your own Telegram bot token and enable **Private bot commands**. Start a private conversation with that bot. Your positive personal chat ID is also your Telegram user ID and controls command access by default. For group digests, keep the negative group chat ID as the destination and enter your own positive user ID as the private controller.
+In **Connections & budget → Connections**, save your own bot token. Open the **Telegram** tab, choose **Link my Telegram chat**, follow the private link and press Start. The one-time link expires in ten minutes, sets your private controller/chat automatically and enables commands and digests. Changing a saved connection needs password confirmation after 15 minutes. You can also enable **Private bot commands** and enter manual IDs under Advanced. Start a private conversation with that bot. Your positive personal chat ID is also your Telegram user ID and controls command access by default. For group digests, keep the negative group chat ID as the destination and enter your own positive user ID as the private controller.
 
 | Command | Result |
 | --- | --- |

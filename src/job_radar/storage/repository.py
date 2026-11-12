@@ -1,4 +1,5 @@
 import json
+import os
 import sqlite3
 import time
 from datetime import UTC, datetime
@@ -14,10 +15,16 @@ def now() -> str:
 class Repository:
     def __init__(self, path: str | Path):
         if str(path) != ":memory:":
-            Path(path).parent.mkdir(parents=True, exist_ok=True)
+            Path(path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.db = sqlite3.connect(path, timeout=30)
         self.db.row_factory = sqlite3.Row
         try:
+            if str(path) != ':memory:':
+                for private in (Path(path),Path(str(path)+'-wal'),Path(str(path)+'-shm')):
+                    try:
+                        os.chmod(private,0o600,follow_symlinks=False)
+                    except FileNotFoundError:
+                        pass
             self.db.execute("PRAGMA foreign_keys=ON")
             # A DELETE -> WAL transition can return SQLITE_BUSY immediately
             # when web and worker open a restored/legacy database together.

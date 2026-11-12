@@ -45,29 +45,30 @@ def enabled_accounts(store, vault):
         WHERE u.active=1 ORDER BY u.id""").fetchall()
     for row in rows:
         settings = store.settings(row[0])
-        if not settings.telegram_commands_enabled:
+        target = controller(settings) if settings.telegram_commands_enabled else None
+        pending=store.db.execute('SELECT bot_key FROM telegram_links WHERE user_id=? AND expires_at>?',(row[0],time.time())).fetchone()
+        if not target and not pending:
             continue
-        target = controller(settings)
-        if not target:
-            continue  # Group delivery needs an explicit private controller ID.
         try:
             token = store.secret(row[0], "telegram", vault)
         except ValueError:
             continue
-        if token:
-            accounts.append({"user_id": row[0], "bot_key": digest(token), "controller_id": target, "token": token})
+        if token and (target or pending and pending['bot_key']==digest(token)):
+            accounts.append({"user_id": row[0], "bot_key": digest(token), "controller_id": target or '', "token": token})
     return accounts
 
 
 def synchronize(store, accounts, clock):
     """A new/changed binding starts accepting commands now, never from its backlog."""
     with store.db:
-        active_ids = {a["user_id"] for a in accounts}
+        active_ids = {a["user_id"] for a in accounts if a['controller_id']}
         for row in store.db.execute("SELECT user_id FROM telegram_command_accounts").fetchall():
             if row[0] not in active_ids:
                 store.db.execute("DELETE FROM telegram_command_accounts WHERE user_id=?", (row[0],))
         for account in accounts:
             store.db.execute("INSERT OR IGNORE INTO telegram_bot_state (bot_key) VALUES (?)", (account["bot_key"],))
+            if not account['controller_id']:
+                continue
             prior = store.db.execute("SELECT * FROM telegram_command_accounts WHERE user_id=?", (account["user_id"],)).fetchone()
             if not prior or (prior["bot_key"], prior["controller_id"]) != (account["bot_key"], account["controller_id"]):
                 store.db.execute("INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL",
@@ -97,6 +98,9 @@ def command_reply(store, user_id, command, origin, clock, sender):
              [button("Company library →", root + "/companies")]]
     run_id = None
     if command == "run":
+        setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user_id,)).fetchone()
+        if setup and not setup[0]:
+            return '<b>Finish your profile first.</b> Confirm your experience and target roles before starting a run.',[[button('Set up your profile →',root+'/setup')]],None
         active = store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1", (user_id,)).fetchone()
         recent = store.db.execute("SELECT 1 FROM telegram_command_updates WHERE user_id=? AND command='run' AND run_id IS NOT NULL AND received_at>? LIMIT 1", (user_id, clock-RUN_COOLDOWN)).fetchone()
         if active:
@@ -129,7 +133,7 @@ def command_reply(store, user_id, command, origin, clock, sender):
 def accept_update(store, vault, bot_key, update, origin, clock):
     """The dedup record, run and reply intent commit with the cursor advancement."""
     update_id = update.get("update_id")
-    if type(update_id) is not int or update_id < 0:
+    if type(update_id) is not int or not 0<=update_id<2**63-1:
         return
     with store.db:
         store.db.execute("BEGIN IMMEDIATE")
@@ -144,11 +148,45 @@ def accept_update(store, vault, bot_key, update, origin, clock):
         if not isinstance(chat, dict) or not isinstance(sender, dict):
             return
         sent_at = message.get("date")
-        if (chat.get("type") != "private" or type(sender.get("id")) is not int or sender.get("id") != chat.get("id")
+        if (chat.get("type") != "private" or type(sender.get("id")) is not int or not 0<sender['id']<10**20 or sender.get("id") != chat.get("id")
                 or sender.get("is_bot") is not False or type(sent_at) is not int or not 0 <= clock-sent_at <= MAX_AGE):
             return
         text = message.get("text", "")
         if not isinstance(text, str) or len(text) > 100:
+            return
+        link_match=re.fullmatch(r'/start(?:@([A-Za-z0-9_]{1,32}))? ([A-Za-z0-9_-]{43})',text.strip())
+        if link_match:
+            entities=message.get('entities',[])
+            command_length=len(text.strip().split(' ',1)[0])
+            if not isinstance(entities,list) or not any(isinstance(e,dict) and e.get('type')=='bot_command' and e.get('offset')==0 and e.get('length')==command_length for e in entities):
+                return
+            if link_match[1] and link_match[1].casefold()!=(state['username'] or '').casefold():
+                return
+            link=store.db.execute('SELECT l.* FROM telegram_links l JOIN users u ON u.id=l.user_id WHERE l.bot_key=? AND l.code_hash=? AND l.expires_at>? AND u.active=1',(bot_key,digest(link_match[2]),clock)).fetchone()
+            if not link or sent_at<int(link['created_at']):
+                return
+            try:
+                token=store.secret(link['user_id'],'telegram',vault)
+            except ValueError:
+                return
+            if not token or digest(token)!=bot_key:
+                return
+            # One private Telegram identity cannot silently take over another account's binding.
+            collision=any(a['bot_key']==bot_key and a['controller_id']==str(sender['id']) and a['user_id']!=link['user_id'] for a in enabled_accounts(store,vault))
+            if collision:
+                return
+            settings=store.settings(link['user_id'])
+            settings.telegram_command_user=str(sender['id'])
+            if not settings.telegram_chat.startswith('-'):
+                settings.telegram_chat=str(sender['id'])
+            settings.telegram_commands_enabled=True
+            settings.telegram_enabled=True
+            store.db.execute('UPDATE user_settings SET settings_json=?,updated_at=? WHERE user_id=?',(settings.model_dump_json(),now(),link['user_id']))
+            store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),clock))
+            store.db.execute('DELETE FROM telegram_links WHERE user_id=? AND code_hash=?',(link['user_id'],link['code_hash']))
+            root=run_url(origin,'placeholder').rsplit('/runs/',1)[0]
+            payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Use /run, /links, /history or /help. Your dashboard controls spending and digest preferences.','parse_mode':'HTML','link_preview_options':{'is_disabled':True},'reply_markup':{'inline_keyboard':[[button('Open dashboard →',root+'/'),button('Telegram settings →',root+'/connections?section=telegram')]]}}
+            store.db.execute('INSERT INTO telegram_command_updates (bot_key,update_id,user_id,command,received_at,reply_json) VALUES (?,?,?,?,?,?)',(bot_key,update_id,link['user_id'],'link',clock,json.dumps(payload)))
             return
         match = re.fullmatch(r"/([a-zA-Z_]{1,32})(?:@([a-zA-Z0-9_]{1,32}))?\s*", text)
         entities = message.get("entities", [])

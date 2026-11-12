@@ -88,6 +88,7 @@ def bootstrap_test_user(db_path, key_path, env_file):
             elif user["email"] != email or not password_matches(user["password_hash"], password):
                 store.db.execute("UPDATE users SET email=?,password_hash=? WHERE id=?", (email, password_hash(password), user_id))
                 store.db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+                store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
             if not user or settings.model_dump() != store.settings(user_id).model_dump():
                 store.db.execute("INSERT INTO user_settings VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=excluded.updated_at", (user_id, settings.model_dump_json(), now()))
             for kind, value in credentials.items():

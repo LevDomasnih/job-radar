@@ -59,6 +59,10 @@ def parser():
     account.add_argument("--admin", action="store_true")
     reset = commands.add_parser("reset-password", help="Reset a local account password and revoke sessions")
     reset.add_argument("email")
+    first=commands.add_parser('bootstrap-admin',help='Write a private one-time setup link before the first account exists')
+    first.add_argument('email')
+    first.add_argument('--origin',required=True)
+    first.add_argument('--output',required=True)
     bootstrap = commands.add_parser("bootstrap-test-user", help="Provision an isolated development account from a private .env")
     bootstrap.add_argument("--env-file", default=".env")
     return root
@@ -72,6 +76,25 @@ def main(argv=None):
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
     try:
+        if args.command=='bootstrap-admin':
+            from pathlib import Path
+            from job_radar.platform.store import Store
+            from job_radar.platform.telegram import run_url
+            origin=run_url(args.origin,'placeholder').rsplit('/runs/',1)[0]
+            output=Path(args.output)
+            output.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+            fd=os.open(output,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+            try:
+                with os.fdopen(fd,'w') as stream,Store(args.db) as store:
+                    token=store.bootstrap_invite(args.email)
+                    stream.write('One-time production administrator setup. Expires in 24 hours.\n\n'+origin+'/join/'+token+'\n')
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            except BaseException:
+                output.unlink(missing_ok=True)
+                raise
+            print('Private setup link written. Open the protected output file; no development credentials were imported.')
+            return 0
         if args.command == "bootstrap-test-user":
             from job_radar.platform.development import bootstrap_test_user
             enabled = bootstrap_test_user(args.db, args.master_key_file, args.env_file)
@@ -106,7 +129,9 @@ def main(argv=None):
                 raise ValueError("Passwords did not match")
             with Store(args.db) as store:
                 if args.command == "create-user":
-                    store.create_user(args.email, password, args.admin)
+                    user_id=store.create_user(args.email, password, args.admin)
+                    with store.db:
+                        store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(user_id,))
                 else:
                     row = store.db.execute("SELECT id FROM users WHERE email=?", (args.email.lower().strip(),)).fetchone()
                     if not row:
@@ -115,6 +140,7 @@ def main(argv=None):
                     with store.db:
                         store.db.execute("UPDATE users SET password_hash=? WHERE id=?", (encoded, row[0]))
                         store.db.execute("DELETE FROM sessions WHERE user_id=?", (row[0],))
+                        store.db.execute('DELETE FROM session_devices WHERE user_id=?',(row[0],))
             print("Account updated. Sign in through the dashboard.")
             return 0
         if args.command == "ingest":

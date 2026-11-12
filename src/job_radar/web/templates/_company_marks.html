@@ -10,7 +10,7 @@
       <label>{{ name }} · 0–10<input name="rating_{{ key }}" type="text" inputmode="decimal" maxlength="20" value="{{ marks.ratings.get(key, '') }}" placeholder="Use assessment, 0–10, or unknown"></label>
       {% endfor %}
     </div>
-    <p class="small muted">Fill in the ratings you want to set; blank uses the assessment. Enter “unknown” to leave a rating unscored. Weights are configured in <a href="/criteria">Criteria & weights</a>. A vacancy's own correction takes priority.</p>
+    <p class="small muted">Fill in the ratings you want to set; blank uses the assessment. Enter “unknown” to leave a rating unscored. Weights are configured in <a href="/preferences#weights">Preferences & weights</a>. A vacancy's own correction takes priority.</p>
     <button class="button primary">Save company marks ↗</button>
     {% if marks.updated_at %}<span class="small muted">Saved {{ marks.updated_at[:10] }}</span>{% endif %}
   </form>

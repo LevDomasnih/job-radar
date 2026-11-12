@@ -53,7 +53,7 @@ def test_schema_14_upgrade_maps_states_and_preserves_every_other_value(tmp_path,
             for table, values in before.items():
                 actual = [dict(r) for r in store.db.execute('SELECT * FROM ' + table)]
                 if table == 'schema_migrations':
-                    assert actual[:-1] == values and actual[-1]['version'] == '015_application_states.sql'
+                    assert actual[:-2] == values and [r['version'] for r in actual[-2:]] == ['015_application_states.sql','016_everyday_workflows.sql']
                 elif table == 'user_jobs':
                     assert actual == [r | {'state': expected.get(r['state'], r['state'])} for r in values]
                 else:
@@ -78,7 +78,7 @@ def test_status_form_transitions_filters_export_and_tenant_boundaries(platform):
             assert exported['state'] == state and exported['notes'] == 'Private application note'
             assert exported['labels'] == ['my-label'] and exported['overrides']['technical_fit'] == 0
             assert client.get('/?view=' + state).text.count('class="job-card"') == 1
-            assert client.get('/').text.count('class="job-card"') == (state != 'ignore')
+            assert client.get('/?view=all').text.count('class="job-card"') == (state != 'ignore')
             assert client.get('/?view=pending').text.count('class="job-card"') == (state in {'new', 'want_to_apply'})
         for state in ['saved', 'dismissed', 'snoozed', 'invalid']:
             assert client.post('/jobs/1', data={'csrf': csrf, 'state': state}).status_code == 400

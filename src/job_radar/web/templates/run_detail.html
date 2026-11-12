@@ -3,10 +3,11 @@
 {% block breadcrumb %}Run results{% endblock %}
 {% block content %}
 <div class="page-heading"><div><div class="eyebrow">/runs/{{ run.id[:8] }}</div><h1>Run results<span class="heading-dot">.</span></h1><p class="muted">{{ run.mode|capitalize }} · {{ run.created_at[:16]|replace('T',' ') }} UTC · {{ total }} vacancies</p></div><a class="button" href="/runs">All runs {{ icon('arrow') }}</a></div>
-<div class="panel" {{ 'data-refresh=true' if run.status in ['queued','running','cancel_requested'] else '' }}>
+<div class="panel" data-live="run-summary" {{ 'data-refresh=true' if run.status in ['queued','running','cancel_requested'] else '' }}>
   <div class="section-bar"><span class="tag {{ status_class(run.status) }}">{{ run.status|capitalize }}</span><span class="small muted">{% for k,v in run.progress.items() if v %}{{ k }}: {{ v }}{{ ' · ' if not loop.last else '' }}{% endfor %}</span></div>
+  {% if run.status in ['queued','running'] %}<form action="/runs/{{ run.id }}/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Cancel run</button></form>{% endif %}
   {% if run.error %}<p class="run-error">{{ run.error }}</p>{% endif %}
-  <p class="small muted">Assessments captured for this run, including reused results and digest selections. Later evaluations and preference changes do not change these snapshots.</p>
+  <p class="small muted">This page updates while work runs. Saved results include reused assessments and digest selections; later preference changes do not rewrite them.</p>
   {% if original_run %}<a class="button" href="/runs/{{ original_run }}">Open original digest results {{ icon('arrow') }}</a>{% endif %}
   {% for d in deliveries %}<p class="small">Telegram: <span class="tag {{ status_class(d.status) }}">{{ d.status }}</span> {{ d.sent }} of {{ d.total }} messages accepted</p>{% endfor %}
 </div>
@@ -20,7 +21,7 @@
 {% if d.cached_excerpts %}<p class="small muted">Previously collected source excerpts reused.</p>{% endif %}
 {% if d.schema_hash %}<p class="small muted">Schema: <code class="provider-reference">{{ d.schema_hash }}</code></p>{% endif %}
 </details>{% endfor %}</section>{% endif %}
-<div class="run-results">
+<div class="run-results" data-live="run-results">
 {% for job in results %}
 <article class="panel run-result" id="job-{{ job.id }}">
   <div class="section-bar"><span class="tag {{ 'tag-yellow' if job.pending else status_class(job.ranking.status) }}">{{ 'Pending' if job.pending else 'Provisional match' if job.ranking.status == 'match' and job.ranking.provisional else job.ranking.status|capitalize }}</span><span class="match-number {{ score_class(job.match) }}">{{ job.match if job.match is not none else '—' }}<span>/ 10 match</span></span></div>

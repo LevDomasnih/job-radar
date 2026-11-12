@@ -4,8 +4,9 @@ import re
 import secrets
 import sqlite3
 import time
+from datetime import UTC, datetime
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import urlencode, parse_qsl
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -25,21 +26,16 @@ from job_radar.platform.queue import QUEUE_REASONS
 from job_radar.platform.job_states import JOB_STATES, AUTOMATICALLY_DEFERRED_STATES, LEGACY_VIEWS, QUEUE_LANES
 from job_radar.platform import companies
 from job_radar.platform.store import Store
+from job_radar.platform import sessions
+from job_radar.platform import connections as connection_api
+from job_radar.web.navigation import destination, inbox_url
 from job_radar.storage.repository import now
 
 ROOT = Path(__file__).parent
 
 
 def login_destination(value):
-    # Only known local workspace/run links survive authentication; never accept arbitrary
-    # redirect URLs, encoded separators, backslashes or protocol-relative hosts.
-    if isinstance(value, str) and (value in {"/runs", "/preferences", "/connections", "/companies"} or re.fullmatch(r"/companies/[0-9]{1,10}", value)):
-        return value
-    if not isinstance(value, str) or not re.fullmatch(r"/runs/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?:\?(?:job|page)=[0-9]{1,10})?(?:#job-[0-9]+)?", value):
-        return "/"
-    if "?job=" in value and "#" not in value:
-        value += "#job-" + str(int(value.split("?job=")[1]))
-    return value
+    return destination(value)
 
 
 def create_app(db_path=None, key_path=None, secure_cookies=None):
@@ -53,22 +49,32 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         vault = Vault(key_path)
     app = FastAPI(title="Job Radar", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db_path, app.state.vault = db_path, vault
+    app.state.connection_transport=None
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.getenv("JOB_RADAR_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(","))
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     templates = Jinja2Templates(directory=ROOT / "templates")
+    templates.env.filters['datetime']=lambda stamp:datetime.fromtimestamp(stamp,UTC).strftime('%d %b %Y %H:%M UTC')
     templates.env.globals["queue_reasons"] = QUEUE_REASONS
     templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES)
 
     @app.middleware("http")
     async def security(request, call_next):
         request.state.user = None
+        request.state.force_rotation = False
         token = request.cookies.get("jr_session", "")
         if token:
             with Store(db_path) as store:
                 request.state.user = store.session(token)
-        if request.method == "POST" and int(request.headers.get("content-length", "0")) > 128000:
+        length=request.headers.get('content-length','0')
+        if request.method == "POST" and (not length.isdigit() or int(length) > 128000):
             return HTMLResponse("Request too large", status_code=413)
         response = await call_next(request)
+        cookie_written=any(k.lower()==b'set-cookie' and v.startswith(b'jr_session=') for k,v in response.raw_headers)
+        if request.state.user and not cookie_written and not request.url.path.startswith('/static/') and request.url.path!='/healthz' and not request.headers.get('x-job-radar-refresh'):
+            with Store(db_path) as store:
+                renewed=sessions.renew(store,token,force=request.state.force_rotation)
+            if renewed and renewed['token']!=token:
+                response.set_cookie('jr_session',renewed['token'],httponly=True,secure=secure_cookies,samesite='lax',max_age=renewed['max_age'])
         response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             "Cache-Control": "no-store", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"})
@@ -77,7 +83,28 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         return response
 
     def render(request, name, **context):
-        return templates.TemplateResponse(request=request, name=name, context={"user": request.state.user, "csrf": request.state.user["csrf"] if request.state.user else request.cookies.get("jr_login_csrf", ""), "active": name.split(".")[0], "public_origin": public_origin or str(request.base_url).rstrip("/"), **context})
+        user=request.state.user
+        workspace,active_run={},None
+        if user:
+            with Store(db_path) as store:
+                workspace=dict(store.db.execute('SELECT * FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone() or {})
+                row=store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1",(user['id'],)).fetchone()
+                active_run=row[0] if row else None
+        active='runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
+        notice={}
+        query=request.query_params
+        if query.get('notice')=='status' and query.get('job','').isdigit() and query.get('before_state') in JOB_STATES and query.get('after_state') in JOB_STATES:
+            notice={'job':int(query['job']),'before':query['before_state'],'after':query['after_state'],'return_to':destination(request.url.path) if request.url.path!='/' else inbox_url(request.url.query)}
+        return templates.TemplateResponse(request=request, name=name, context={"user": user, "csrf": user["csrf"] if user else request.cookies.get("jr_login_csrf", ""), "active": active, "public_origin": public_origin or str(request.base_url).rstrip("/"),
+            'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'workspace_state':workspace,'active_run':active_run,
+            'notice':notice,'errors':getattr(request.state,'errors',{}),'draft':getattr(request.state,'safe_form',{}),**context})
+
+    def session_response(request,store,user_id,trusted=False,next_url='/'):
+        token=sessions.issue(store,user_id,trusted,request.headers.get('user-agent','Browser'))
+        response=RedirectResponse(destination(next_url),303)
+        response.set_cookie('jr_session',token,httponly=True,secure=secure_cookies,samesite='lax',max_age=sessions.TRUSTED_IDLE if trusted else None)
+        response.delete_cookie('jr_login_csrf')
+        return response
 
     def auth(request, admin=False):
         user = request.state.user
@@ -98,27 +125,92 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raise HTTPException(403, "Origin check failed")
         if not expected or not secrets.compare_digest(str(data.get("csrf", "")), expected):
             raise HTTPException(403, "Form expired. Reload the page and try again.")
+        request.state.safe_form={k:str(v) for k,v in data.items() if k not in {'csrf','token','password','current','current_password'}}
         return data
+
+    def recent_auth(request,data):
+        user=auth(request)
+        if time.time()-(user.get('authenticated_at') or 0)<=sessions.RECENT_AUTH:
+            return
+        if not data.get('current_password'):
+            raise HTTPException(428,'Confirm your current password to save this security change.')
+        with Store(db_path) as store:
+            key=digest('confirm:'+user['id'])
+            attempt=store.db.execute('SELECT * FROM login_attempts WHERE key=?',(key,)).fetchone()
+            stamp=time.time()
+            if attempt and attempt['reset_at']>stamp and attempt['failures']>=5:
+                raise HTTPException(429,'Too many confirmation attempts. Try again in 15 minutes.')
+            row=store.db.execute('SELECT password_hash,active FROM users WHERE id=?',(user['id'],)).fetchone()
+            if not row or not row['active'] or not password_matches(row['password_hash'],str(data.get('current_password',''))):
+                with store.db:
+                    store.db.execute('INSERT INTO login_attempts VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET failures=CASE WHEN reset_at<? THEN 1 ELSE failures+1 END,reset_at=CASE WHEN reset_at<? THEN excluded.reset_at ELSE reset_at END',(key,stamp+900,stamp,stamp))
+                raise HTTPException(400,'Current password was not accepted')
+            with store.db:
+                store.db.execute('UPDATE session_devices SET authenticated_at=? WHERE id=? AND user_id=?',(stamp,user['session_id'],user['id']))
+                store.db.execute('DELETE FROM login_attempts WHERE key=?',(key,))
+        request.state.user['authenticated_at']=stamp
+        request.state.force_rotation=True
+
+    async def redisplay(request,errors,status=400):
+        request.state.errors=errors
+        path=request.url.path
+        if request.method=='POST' and request.state.user:
+            if path.startswith('/connections'):
+                response=await connections(request)
+            elif path=='/preferences':
+                response=await preferences(request)
+            elif path=='/setup':
+                response=await setup_page(request)
+            elif path.startswith('/criteria/'):
+                response=await criteria_page(request)
+            elif path.startswith('/account/'):
+                response=await account(request)
+            elif re.fullmatch(r'/companies/[0-9]+/(?:marks|observations|products)',path):
+                response=await company_detail(request,int(path.split('/')[2]))
+            else:
+                response=render(request,'error.html',error=' '.join(errors.values()),code=status)
+            response.status_code=status
+            return response
+        response=render(request,'error.html',error=' '.join(errors.values()),code=status)
+        response.status_code=status
+        return response
 
     @app.exception_handler(HTTPException)
     async def http_error(request, exc):
         if exc.status_code == 401:
-            destination = login_destination(request.url.path + ("?" + request.url.query if request.url.query else ""))
-            if request.method == "GET" and destination != "/":
-                return RedirectResponse("/login?" + urlencode({"next": destination}), status_code=303)
+            next_url = login_destination(request.url.path + ("?" + request.url.query if request.url.query else ""))
+            if request.method == "GET" and next_url != "/":
+                return RedirectResponse("/login?" + urlencode({"next": next_url}), status_code=303)
             return RedirectResponse("/login", status_code=303)
-        return templates.TemplateResponse(request=request, name="error.html", context={"user": request.state.user, "error": exc.detail, "code": exc.status_code}, status_code=exc.status_code)
+        if exc.status_code in {400,428,429} and request.url.path=='/login':
+            response=render(request,'login.html',email=getattr(request.state,'safe_form',{}).get('email',''),destination=destination(getattr(request.state,'safe_form',{}).get('next')),errors={'form':exc.detail})
+            response.status_code=exc.status_code
+            return response
+        if exc.status_code in {400,428,429}:
+            return await redisplay(request,{'form':str(exc.detail)},exc.status_code)
+        response=render(request,'error.html',error=exc.detail,code=exc.status_code)
+        response.status_code=exc.status_code
+        return response
 
     @app.exception_handler(ValidationError)
     async def invalid(request, exc):
-        # Pydantic's default error representation can echo submitted credentials or profile text.
-        return templates.TemplateResponse(request=request, name="error.html", context={"user": request.state.user, "error": "Check the submitted values and allowed ranges, then try again.", "code": 400}, status_code=400)
+        errors={}
+        safe_messages={'Maximum salary must be at least the minimum','Fresh window must not exceed the automatic age limit','Choose a supported OpenRouter model','Labels need distinct options','Invalid label option'}
+        for error in exc.errors(include_input=False,include_url=False):
+            field='.'.join(str(part) for part in error['loc']) or 'form'
+            reason=error.get('msg','Check this value.')
+            if error['type']=='value_error':
+                reason=str(error.get('ctx',{}).get('error',''))
+                if reason not in safe_messages:
+                    reason='Check this value and its allowed range.'
+            errors[field]=reason
+        return await redisplay(request,errors)
 
     @app.exception_handler(ValueError)
     async def value_error(request, exc):
         allowed = {"An active run is already queued for your account", "Invalid credential", "Credential could not be unlocked", "Enter a valid email", "Enter a valid email address", "Use a password of 12–256 characters", "An account already exists for this email"}
         message = str(exc) if str(exc) in allowed else "Check the submitted values and allowed ranges, then try again."
-        return templates.TemplateResponse(request=request, name="error.html", context={"user": request.state.user, "error": message, "code": 400}, status_code=400)
+        return await redisplay(request,{'form':message})
 
     @app.exception_handler(RequestValidationError)
     async def bad_request(request, exc):
@@ -135,7 +227,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         destination = login_destination(request.query_params.get("next"))
         if request.state.user:
             return RedirectResponse(destination, 303)
-        token = secrets.token_urlsafe(32)
+        existing=request.cookies.get('jr_login_csrf','')
+        token=existing if re.fullmatch(r'[A-Za-z0-9_-]{43}',existing) else secrets.token_urlsafe(32)
         with Store(db_path) as store:
             empty = not store.db.execute("SELECT 1 FROM users LIMIT 1").fetchone()
         response = render(request, "login.html", csrf=token, empty=empty, destination=destination)
@@ -160,21 +253,25 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                     for attempt_key in [key, ip_key]:
                         store.db.execute("INSERT INTO login_attempts VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET failures=CASE WHEN reset_at<? THEN 1 ELSE failures+1 END,reset_at=CASE WHEN reset_at<? THEN excluded.reset_at ELSE reset_at END", (attempt_key, time.time()+900, time.time(), time.time()))
                 raise HTTPException(400, "Email or password was not accepted.")
-            token, csrf = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
             with store.db:
                 store.db.execute("DELETE FROM login_attempts WHERE key=?", (key,))
                 store.db.execute("DELETE FROM sessions WHERE expires_at<?", (time.time(),))
-                store.db.execute("INSERT INTO sessions VALUES (?,?,?,?)", (digest(token), row["id"], csrf, time.time()+604800))
-        response = RedirectResponse(login_destination(data.get("next")), 303)
-        response.set_cookie("jr_session", token, httponly=True, secure=secure_cookies, samesite="lax", max_age=604800)
-        response.delete_cookie("jr_login_csrf")
-        return response
+            state=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(row['id'],)).fetchone()
+            next_url=destination(data.get('next'))
+            if state and not state[0] and next_url=='/':
+                next_url='/setup'
+            return session_response(request,store,row['id'],data.get('remember')=='on',next_url)
 
     @app.post("/logout")
     async def logout(request: Request):
         await form(request)
-        with Store(db_path) as store, store.db:
-            store.db.execute("DELETE FROM sessions WHERE token_hash=?", (digest(request.cookies.get("jr_session", "")),))
+        with Store(db_path) as store:
+            user=auth(request)
+            if user.get('session_id'):
+                sessions.revoke(store,user['id'],user['session_id'])
+            else:
+                with store.db:
+                    store.db.execute("DELETE FROM sessions WHERE token_hash=?",(digest(request.cookies.get('jr_session','')),))
         response = RedirectResponse("/login", 303)
         response.delete_cookie("jr_session")
         return response
@@ -183,9 +280,12 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def join_page(request: Request, token: str):
         with Store(db_path) as store:
             invite = store.db.execute("SELECT email FROM invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL", (digest(token), time.time())).fetchone()
+            if not invite and not store.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
+                invite=store.db.execute('SELECT email FROM bootstrap_invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',(digest(token),time.time())).fetchone()
         if not invite:
             raise HTTPException(404, "Invitation is invalid or expired")
-        csrf = secrets.token_urlsafe(32)
+        existing=request.cookies.get('jr_login_csrf','')
+        csrf=existing if re.fullmatch(r'[A-Za-z0-9_-]{43}',existing) else secrets.token_urlsafe(32)
         response = render(request, "login.html", joining=True, email=invite[0], token=token, csrf=csrf)
         response.set_cookie("jr_login_csrf", csrf, httponly=True, secure=secure_cookies, samesite="strict", max_age=3600)
         return response
@@ -193,27 +293,51 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     @app.post("/join/{token}")
     async def join(request: Request, token: str):
         data = await form(request, False)
+        with Store(db_path) as store:
+            exists=store.db.execute('SELECT 1 FROM invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',(digest(token),time.time())).fetchone()
+            if not exists and not store.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
+                exists=store.db.execute('SELECT 1 FROM bootstrap_invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',(digest(token),time.time())).fetchone()
+        if not exists:
+            raise HTTPException(404,'Invitation is invalid or expired')
         password = str(data.get("password", ""))
         encoded = password_hash(password)
         with Store(db_path) as store, store.db:
             store.db.execute("BEGIN IMMEDIATE")
             invite = store.db.execute("SELECT email FROM invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL", (digest(token), time.time())).fetchone()
+            bootstrap=False
+            if not invite and not store.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
+                invite=store.db.execute('SELECT email FROM bootstrap_invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',(digest(token),time.time())).fetchone()
+                bootstrap=bool(invite)
             if not invite:
                 raise HTTPException(404, "Invitation is invalid or expired")
             import uuid
             uid = str(uuid.uuid4())
             try:
-                store.db.execute("INSERT INTO users (id,email,password_hash,created_at) VALUES (?,?,?,?)", (uid, invite[0], encoded, now()))
+                store.db.execute("INSERT INTO users (id,email,password_hash,is_admin,created_at) VALUES (?,?,?,?,?)", (uid, invite[0], encoded, int(bootstrap),now()))
             except sqlite3.IntegrityError:
                 raise HTTPException(400, "An account already exists for this invitation.") from None
-            store.db.execute("INSERT INTO user_settings VALUES (?,?,?)", (uid, Settings().model_dump_json(), now()))
-            store.db.execute("UPDATE invitations SET used_at=? WHERE token_hash=?", (now(), digest(token)))
-        return RedirectResponse("/login", 303)
+            store.db.execute("INSERT INTO user_settings VALUES (?,?,?)", (uid, Settings(background='',salary_min=0,salary_max=0).model_dump_json(), now()))
+            store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(uid,))
+            table='bootstrap_invitations' if bootstrap else 'invitations'
+            store.db.execute(f'UPDATE {table} SET used_at=? WHERE token_hash=?',(now(),digest(token)))
+        with Store(db_path) as store:
+            return session_response(request,store,uid,data.get('remember')=='on','/setup')
 
     @app.get("/")
     async def home(request: Request):
         user = auth(request)
         with Store(db_path) as store:
+            remembered=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
+            if request.query_params.get('reset')=='1':
+                with store.db:
+                    store.db.execute("INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,'') ON CONFLICT(user_id) DO UPDATE SET inbox_query=''",(user['id'],))
+                return RedirectResponse('/',303)
+            if not request.url.query and remembered and remembered[0]:
+                return RedirectResponse(inbox_url(remembered[0]),303)
+            current_query=inbox_url(request.url.query).partition('?')[2]
+            if not request.headers.get('x-job-radar-refresh'):
+                with store.db:
+                    store.db.execute('INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query',(user['id'],current_query))
             settings = store.settings(user["id"])
             items = inbox(store, user["id"], settings)
             spending = store.spending(user["id"])
@@ -248,7 +372,30 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         items.sort(key=sort_key, reverse=True)
         page = max(1, min(int(request.query_params.get("page", "1")) if request.query_params.get("page", "1").isdigit() else 1, 10000))
         total = len(items)
-        return render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total)
+        page=min(page,max(1,(total+23)//24))
+        return render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
+                      return_to=inbox_url(request.url.query),view_links={v:inbox_url(request.url.query,view=v,page='') for v in ['all','new','match','want_to_apply','applied','ignore','review','pending','hybrid','excluded']})
+
+    @app.post('/jobs/{job_id}/state')
+    async def quick_status(request: Request,job_id:int):
+        user=auth(request)
+        data=await form(request)
+        state=str(data.get('state',''))
+        expected=str(data.get('expected',''))
+        if state not in JOB_STATES or expected not in JOB_STATES:
+            raise HTTPException(400,'Choose a valid application status.')
+        with Store(db_path) as store,store.db:
+            store.db.execute('BEGIN IMMEDIATE')
+            if not store.db.execute('SELECT 1 FROM jobs WHERE id=?',(job_id,)).fetchone():
+                raise HTTPException(404,'Vacancy not found')
+            previous=store.db.execute('SELECT state FROM user_jobs WHERE user_id=? AND job_id=?',(user['id'],job_id)).fetchone()
+            before=previous[0] if previous else 'new'
+            if before!=expected:
+                raise HTTPException(409,'This status changed in another tab. Reload the vacancy before changing it again.')
+            store.db.execute('INSERT INTO user_jobs (user_id,job_id,state,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at',(user['id'],job_id,state,now()))
+        target,marker,fragment=destination(data.get('return_to')).partition('#')
+        separator='&' if '?' in target else '?'
+        return RedirectResponse(target+separator+urlencode({'notice':'status','job':job_id,'before_state':before,'after_state':state})+('#'+fragment if marker else ''),303)
 
     @app.get("/jobs/{job_id}")
     async def detail(request: Request, job_id: int):
@@ -262,7 +409,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             company_choices = [dict(r) for r in store.db.execute("SELECT id,source_name FROM companies ORDER BY source_name")]
             products = [p for p in companies.visible_products(store, user["id"], job["company_record"]["id"]) if not p['public']] if job["company_record"] else []
             history = [dict(r) for r in store.db.execute("SELECT id,created_at,evaluation_key FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC", (user["id"], job_id))]
-        return render(request, "detail.html", job=job, settings=settings, sources=[s for s in sources if type(s["id"]) is int], history=history, company_choices=company_choices, products=products, criteria={c.id: c for c in settings.criteria})
+            all_products=[dict(r) for r in store.db.execute('SELECT p.id,p.name,p.company_id,c.source_name FROM company_products p JOIN companies c ON c.id=p.company_id WHERE p.owner_id=? AND p.active=1 ORDER BY c.source_name,p.name',(user['id'],))]
+            state=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
+            back_to=inbox_url(state[0]) if state else '/'
+        return render(request, "detail.html", job=job, settings=settings, sources=[s for s in sources if type(s["id"]) is int], history=history, company_choices=company_choices, products=products,all_products=all_products,back_to=back_to,return_to=f'/jobs/{job_id}',criteria={c.id: c for c in settings.criteria})
 
     @app.post("/jobs/{job_id}/company")
     async def link_company(request: Request, job_id: int):
@@ -274,7 +424,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                     store.db.execute("DELETE FROM company_job_links WHERE user_id=? AND job_id=?", (user["id"], job_id))
             else:
                 companies.link_job(store, user["id"], job_id, int(data.get("company_id", "0")), int(data["product_id"]) if data.get("product_id") else None)
-        return RedirectResponse(f"/jobs/{job_id}", 303)
+        return RedirectResponse(f"/jobs/{job_id}?saved=1", 303)
 
     @app.get("/companies")
     async def company_library(request: Request):
@@ -311,10 +461,20 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             attempts = [dict(r) for r in store.db.execute("SELECT * FROM company_research_attempts WHERE user_id=? AND company_id=? ORDER BY id DESC LIMIT 10", (user["id"], company_id))]
             jobs = [j for j in inbox(store, user["id"], settings) if j["company_record"] and j["company_record"]["id"] == company_id]
             editing = next((o for o in observations if str(o["id"]) == request.query_params.get("edit") and o["owner_id"] == user["id"]), None)
+            editing_product=next((p for p in products if str(p['id'])==request.query_params.get('edit_product') and p['owner_id']==user['id']),None)
+            form_section=request.url.path.rsplit('/',1)[-1] if request.method=='POST' else ''
+            draft=getattr(request.state,'safe_form',{})
+            if form_section=='marks' and draft:
+                marks=dict(marks)
+                marks.update(labels=[v.strip() for v in draft.get('labels','').split(',') if v.strip()],notes=draft.get('notes',''),ratings={k:draft.get('rating_'+k,'') for k in companies.RATING_NAMES})
+            if form_section=='observations' and draft:
+                editing=dict(draft)
+            if form_section=='products' and draft:
+                editing_product=dict(draft)|{'labels':[v.strip() for v in draft.get('labels','').split(',') if v.strip()],'id':draft.get('product_id')}
             for attempt in attempts:
                 attempt['sources'] = json.loads(attempt['sources_json'])
         return render(request, "company.html", company=dict(row), observations=observations, products=products, attempts=attempts, jobs=jobs,
-                      fields=companies.FIELDS, marks=marks, rating_names=companies.RATING_NAMES, settings=settings, editing=editing,
+                      fields=companies.FIELDS, marks=marks, rating_names=companies.RATING_NAMES, settings=settings, editing=editing,editing_product=editing_product,form_section=form_section,
                       history=history, aliases=aliases, identities=identities, parent=dict(parent) if parent else None)
 
     @app.post('/companies/{company_id}/marks')
@@ -340,6 +500,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         data = await form(request)
         if not user["is_admin"]:
             raise HTTPException(403, "Only administrators can confirm shared company identity")
+        recent_auth(request,data)
         website = companies.official_website(str(data.get("website", "")))
         if companies.restricted(website):
             raise HTTPException(400, "Use the company's official website")
@@ -358,6 +519,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def company_relationships(request: Request, company_id: int):
         user = auth(request, admin=True)
         data = await form(request)
+        recent_auth(request,data)
         parent_id = int(data["parent_id"]) if data.get("parent_id") else None
         alias_id = int(data["alias_id"]) if data.get("alias_id") else None
         with Store(db_path) as store, store.db:
@@ -386,7 +548,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     @app.post("/companies/{company_id}/aliases/{alias_id}/reset")
     async def reset_company_alias(request: Request, company_id: int, alias_id: int):
         auth(request, admin=True)
-        await form(request)
+        data=await form(request)
+        recent_auth(request,data)
         with Store(db_path) as store, store.db:
             row = store.db.execute("SELECT source_name FROM companies WHERE id=?", (alias_id,)).fetchone()
             if not row:
@@ -421,6 +584,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             if not store.db.execute("SELECT 1 FROM companies WHERE id=?", (company_id,)).fetchone():
                 raise HTTPException(404, "Company not found")
+            if data.get('product_id'):
+                old=store.db.execute('SELECT * FROM company_products WHERE id=? AND company_id=? AND owner_id=?',(int(data['product_id']),company_id,user['id'])).fetchone()
+                if not old:
+                    raise HTTPException(404,'Product not found')
+                if old['name']!=item.name:
+                    raise HTTPException(400,'Keep the product name when editing; add a new product for a different name.')
+                item.source_context=old['source_context']
             companies.save_product(store, company_id, user["id"], item)
         return RedirectResponse(f"/companies/{company_id}?saved=1", 303)
 
@@ -443,6 +613,16 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if not row:
             raise HTTPException(404, "Assessment not found")
         return JSONResponse({"assessment": json.loads(row["result_json"]), "configuration": json.loads(row["config_json"]), "created_at": row["created_at"], "run_id": row["run_id"], "input_hash": row["input_hash"]})
+
+    @app.get('/jobs/{job_id}/evaluations/{evaluation_id}/view')
+    async def assessment_page(request:Request,job_id:int,evaluation_id:int):
+        user=auth(request)
+        with Store(db_path) as store:
+            row=store.db.execute('SELECT e.*,j.title,j.company FROM evaluations e JOIN jobs j ON j.id=e.job_id WHERE e.id=? AND e.job_id=? AND e.user_id=?',(evaluation_id,job_id,user['id'])).fetchone()
+        if not row:
+            raise HTTPException(404,'Assessment not found')
+        config=json.loads(row['config_json'])
+        return render(request,'assessment.html',record=dict(row),assessment=json.loads(row['result_json']),criteria={c['id']:c for c in config.get('criteria',[])},job_id=job_id)
 
     @app.post("/jobs/{job_id}")
     async def feedback(request: Request, job_id: int):
@@ -469,7 +649,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                     overrides[c.id] = value
             with store.db:
                 store.db.execute("INSERT INTO user_jobs (user_id,job_id,state,notes,labels_json,overrides_json,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,notes=excluded.notes,labels_json=excluded.labels_json,overrides_json=excluded.overrides_json,updated_at=excluded.updated_at", (user["id"], job_id, state, notes, json.dumps(labels), json.dumps(overrides), now()))
-        return RedirectResponse(f"/jobs/{job_id}", 303)
+        return RedirectResponse(f"/jobs/{job_id}?saved=1", 303)
 
     @app.post("/jobs/{job_id}/sources")
     async def add_source(request: Request, job_id: int):
@@ -499,7 +679,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def preferences(request: Request):
         user = auth(request)
         with Store(db_path) as store:
-            settings = store.settings(user["id"])
+            settings = store.settings(user["id"]).model_dump()
+        draft=getattr(request.state,'safe_form',{})
+        for key in ['background','country','currency','product_interests','salary_min','salary_max','minimum_coverage']:
+            if key in draft:
+                settings[key]=draft[key]
+        for criterion in settings['criteria']:
+            if 'weight_'+criterion['id'] in draft:
+                criterion['weight']=draft['weight_'+criterion['id']]
         return render(request, "preferences.html", settings=settings)
 
     @app.post("/preferences")
@@ -511,19 +698,50 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             for key in ["background", "country", "currency", "product_interests"]:
                 values[key] = str(data.get(key, ""))
             for key in ["salary_min", "salary_max"]:
-                values[key] = int(data.get(key, 0))
-            values["minimum_coverage"] = float(data.get("minimum_coverage", .5))
+                values[key] = data.get(key, 0)
+            values["minimum_coverage"] = data.get("minimum_coverage", .5)
             for c in values["criteria"]:
-                c["weight"] = float(data.get("weight_"+c["id"], c["weight"]))
+                c["weight"] = data.get("weight_"+c["id"], c["weight"])
             store.save_settings(user["id"], Settings.model_validate(values))
         return RedirectResponse("/preferences?saved=1", 303)
+
+    @app.get('/setup')
+    async def setup_page(request:Request):
+        user=auth(request)
+        with Store(db_path) as store:
+            settings=store.settings(user['id']).model_dump()
+            credentials=store.secret_status(user['id'])
+        settings.update({k:v for k,v in getattr(request.state,'safe_form',{}).items() if k in {'background','country','currency','salary_min','salary_max','product_interests'}})
+        return render(request,'setup.html',settings=settings,credentials=credentials)
+
+    @app.post('/setup')
+    async def finish_setup(request:Request):
+        user=auth(request)
+        data=await form(request)
+        with Store(db_path) as store:
+            values=store.settings(user['id']).model_dump()
+            for key in ['background','country','currency','salary_min','salary_max','product_interests']:
+                values[key]=data.get(key,values[key])
+            if len(str(values['background']).strip())<10:
+                raise HTTPException(400,'Describe your experience and target roles before finishing setup.')
+            settings=Settings.model_validate(values)
+            store.save_settings(user['id'],settings)
+            with store.db:
+                store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,1) ON CONFLICT(user_id) DO UPDATE SET setup_complete=1',(user['id'],))
+        return RedirectResponse('/connections?section=keys&saved=1',303)
 
     @app.get("/criteria")
     async def criteria_page(request: Request):
         user = auth(request)
         with Store(db_path) as store:
             settings = store.settings(user["id"])
-        return render(request, "criteria.html", settings=settings)
+        editing_id=request.url.path.rsplit('/',1)[-1] if request.method=='POST' else None
+        draft=getattr(request.state,'safe_form',{})
+        criterion_draft=dict(draft)
+        if draft:
+            criterion_draft['options']=[x.strip() for x in draft.get('options','').split(',') if x.strip()]
+            criterion_draft['enabled']=draft.get('enabled')=='on'
+        return render(request, "criteria.html", settings=settings,editing_id=editing_id,criterion_draft=criterion_draft)
 
     @app.post("/criteria/{criterion_id}")
     async def save_criterion(request: Request, criterion_id: str):
@@ -532,16 +750,28 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             settings = store.settings(user["id"])
             if criterion_id == "new":
-                criterion_id = str(data.get("id", ""))
+                criterion_id = str(data.get("id", "")).strip()
+                if not criterion_id:
+                    root=re.sub('[^a-z0-9_]+','_',str(data.get('name','')).lower()).strip('_')[:30]
+                    if not root or not root[0].isalpha():
+                        root='criterion_'+root
+                    if len(root)<2:
+                        root+='_1'
+                    criterion_id=root
+                    counter=2
+                    while any(c.id==criterion_id for c in settings.criteria):
+                        criterion_id=root+'_'+str(counter)
+                        counter+=1
                 if any(c.id == criterion_id for c in settings.criteria):
                     raise HTTPException(400, "Choose a new, unique criterion ID")
             if data.get("action") == "delete":
                 settings.criteria = [c for c in settings.criteria if c.id != criterion_id]
             else:
                 values = {k: str(data.get(k, "")) for k in ["name", "kind", "instructions", "low", "middle", "high"]}
-                values.update(id=criterion_id, enabled=data.get("enabled") == "on", weight=float(data.get("weight", 1)), options=[x.strip() for x in str(data.get("options", "")).split(",") if x.strip()])
+                existing=next((c for c in settings.criteria if c.id==criterion_id),None)
+                values.update(id=criterion_id, enabled=data.get("enabled") == "on", weight=data.get("weight",existing.weight if existing else 1), options=[x.strip() for x in str(data.get("options", "")).split(",") if x.strip()])
                 criterion = Criterion.model_validate(values)
-                settings.criteria = [c for c in settings.criteria if c.id != criterion_id] + [criterion]
+                settings.criteria=[criterion if c.id==criterion_id else c for c in settings.criteria] if existing else settings.criteria+[criterion]
             settings = Settings.model_validate(settings.model_dump())
             store.save_settings(user["id"], settings)
         return RedirectResponse("/criteria?saved=1", 303)
@@ -551,20 +781,43 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         with Store(db_path) as store:
             settings, credentials = store.settings(user["id"]), store.secret_status(user["id"])
+            checks={r['kind']:r['status'] for r in store.db.execute('SELECT * FROM connection_checks WHERE user_id=?',(user['id'],)) if credentials.get(r['kind'])==r['secret_updated_at']}
+            pending_link=bool(store.db.execute('SELECT 1 FROM telegram_links WHERE user_id=? AND expires_at>?',(user['id'],time.time())).fetchone())
             binding = store.db.execute("SELECT a.error AS account_error,b.error,b.last_poll FROM telegram_command_accounts a JOIN telegram_bot_state b ON b.bot_key=a.bot_key WHERE a.user_id=?", (user["id"],)).fetchone()
+            if pending_link and not binding:
+                binding=store.db.execute('SELECT NULL AS account_error,b.error,b.last_poll FROM telegram_links l JOIN telegram_bot_state b ON b.bot_key=l.bot_key WHERE l.user_id=? AND l.expires_at>?',(user['id'],time.time())).fetchone()
             command_status = "Disabled"
-            if settings.telegram_commands_enabled:
-                if "telegram" not in credentials or not controller(settings):
+            if settings.telegram_commands_enabled or pending_link:
+                if "telegram" not in credentials or not pending_link and not controller(settings):
                     command_status = "Needs a saved bot token and a positive private controller ID"
                 elif binding and binding["account_error"]:
                     command_status = "This bot and controller belong to multiple accounts; use distinct private controller IDs"
                 elif binding and binding["error"]:
                     command_status = {"webhook_active": "An existing webhook prevents polling; it was left unchanged", "polling_conflict": "Another listener is using this bot; keep only one active deployment"}.get(binding["error"], "Telegram unavailable; the listener will reconnect")
+                elif pending_link:
+                    command_status='Waiting for Start in your private chat'
                 elif binding and binding["last_poll"] and time.time()-binding["last_poll"] < 90:
                     command_status = "Listening · /run /links /history /help"
                 else:
                     command_status = "Waiting for the web listener"
-        return render(request, "connections.html", settings=settings, credentials=credentials, command_status=command_status, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
+        section=request.query_params.get('section','keys')
+        if request.method=='POST':
+            section=str(request.url.path.rsplit('/',1)[-1])
+            if '/telegram/link' in request.url.path:
+                section='telegram'
+            if section not in {'ai','queue','telegram'}:
+                section='keys'
+        if section not in {'keys','ai','queue','telegram'}:
+            section='keys'
+        values=settings.model_dump()
+        draft=getattr(request.state,'safe_form',{})
+        allowed={'openrouter_model','openrouter_jev_model','screening','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','reject_threshold','queue_fresh_days','queue_max_age_days','queue_backlog_percent','telegram_chat','telegram_command_user','telegram_enabled','telegram_commands_enabled','notification_min','notification_limit','notify_review','notify_quiet'}
+        for key in allowed:
+            if key in draft:
+                values[key]=draft[key]=='on' if isinstance(values[key],bool) else draft[key]
+            elif draft and isinstance(values[key],bool) and (key in {'summaries','auto_reject'} and section=='ai' or key in {'telegram_enabled','telegram_commands_enabled','notify_review','notify_quiet'} and section=='telegram'):
+                values[key]=False
+        return render(request, "connections.html", settings=values, credentials=credentials,checks=checks,pending_link=pending_link,section=section,command_status=command_status, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
 
     @app.post("/connections/credentials/{kind}")
     async def credential(request: Request, kind: str):
@@ -572,32 +825,88 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         data = await form(request)
         if kind not in SECRET_KINDS:
             raise HTTPException(404, "Connection not found")
+        recent_auth(request,data)
         with Store(db_path) as store:
             if data.get("action") == "delete":
                 with store.db:
                     store.db.execute("DELETE FROM user_secrets WHERE user_id=? AND kind=?", (user["id"], kind))
             elif str(data.get("token", "")).strip():
                 store.save_secret(user["id"], kind, str(data["token"]).strip(), vault)
-        return RedirectResponse("/connections?saved=1", 303)
+            if data.get('action')=='delete' or str(data.get('token','')).strip():
+                with store.db:
+                    store.db.execute('DELETE FROM connection_checks WHERE user_id=? AND kind=?',(user['id'],kind))
+                    if kind=='telegram':
+                        store.db.execute('DELETE FROM telegram_links WHERE user_id=?',(user['id'],))
+        return RedirectResponse("/connections?section=keys&saved=1", 303)
+
+    @app.post('/connections/check/{kind}')
+    async def check_connection(request:Request,kind:str):
+        user=auth(request)
+        data=await form(request)
+        if kind not in {'openrouter','telegram'}:
+            raise HTTPException(404,'Connection not found')
+        recent_auth(request,data)
+        with Store(db_path) as store:
+            token=store.secret(user['id'],kind,vault)
+            updated=store.secret_status(user['id']).get(kind)
+        if not token:
+            raise HTTPException(400,'Save your credential before checking it.')
+        result=await connection_api.check(kind,token,app.state.connection_transport)
+        with Store(db_path) as store,store.db:
+            if store.secret_status(user['id']).get(kind)==updated:
+                store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],kind,updated,result['status'],now()))
+        return RedirectResponse('/connections?section=keys&checked=1',303)
+
+    @app.post('/connections/telegram/link')
+    async def link_telegram(request:Request):
+        user=auth(request)
+        data=await form(request)
+        recent_auth(request,data)
+        with Store(db_path) as store:
+            token=store.secret(user['id'],'telegram',vault)
+        if not token:
+            raise HTTPException(400,'Save your Telegram bot token first.')
+        result=await connection_api.check('telegram',token,app.state.connection_transport)
+        if result['status']!='valid':
+            raise HTTPException(400,'Telegram could not verify this bot. Check its saved token and try again.')
+        code=secrets.token_urlsafe(32)
+        stamp=time.time()
+        with Store(db_path) as store,store.db:
+            if store.secret(user['id'],'telegram',vault)!=token:
+                raise HTTPException(409,'The bot token changed. Start linking again.')
+            store.db.execute('INSERT INTO telegram_links VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at',(user['id'],digest(token),digest(code),stamp,stamp+600))
+        return render(request,'telegram_link.html',telegram_url='https://t.me/'+result['username']+'?start='+code)
+
+    @app.post('/connections/telegram/link/cancel')
+    async def cancel_telegram_link(request:Request):
+        user=auth(request)
+        await form(request)
+        with Store(db_path) as store,store.db:
+            store.db.execute('DELETE FROM telegram_links WHERE user_id=?',(user['id'],))
+        return RedirectResponse('/connections?section=telegram&saved=1',303)
 
     @app.post("/connections")
-    async def save_connections(request: Request):
+    @app.post('/connections/{section}')
+    async def save_connections(request: Request,section:str='all'):
         user = auth(request)
         data = await form(request)
         with Store(db_path) as store:
             values = store.settings(user["id"]).model_dump()
-            for key in ["screening", "telegram_chat", "telegram_command_user"]:
-                values[key] = str(data.get(key, ""))
-            for key in ["openrouter_model", "openrouter_jev_model"]:
-                values[key] = str(data.get(key, values[key]))
-            for key in ["summaries", "auto_reject", "telegram_enabled", "telegram_commands_enabled", "notify_review", "notify_quiet"]:
-                values[key] = data.get(key) == "on"
-            for key in ["max_jobs", "collection_limit", "notification_limit", "queue_fresh_days", "queue_max_age_days", "queue_backlog_percent"]:
-                values[key] = int(data.get(key, values[key]))
-            for key in ["run_budget", "monthly_budget", "reject_threshold", "notification_min"]:
-                values[key] = float(data.get(key, values[key]))
-            store.save_settings(user["id"], Settings.model_validate(values))
-        return RedirectResponse("/connections?saved=1", 303)
+            before=dict(values)
+            groups={'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','reject_threshold'},'queue':{'queue_fresh_days','queue_max_age_days','queue_backlog_percent'},'telegram':{'telegram_chat','telegram_command_user','telegram_enabled','telegram_commands_enabled','notification_min','notification_limit','notify_review','notify_quiet'}}
+            if section not in {*groups,'all'}:
+                raise HTTPException(404,'Settings section not found')
+            allowed=set().union(*groups.values()) if section=='all' else groups[section]
+            for key in allowed:
+                if section=='telegram' and key in {'telegram_chat','telegram_command_user'} and data.get('update_destination')!='on':
+                    continue
+                values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
+            settings=Settings.model_validate(values)
+            if settings.run_budget>before['run_budget'] or settings.monthly_budget>before['monthly_budget'] or any(settings.model_dump()[k]!=before[k] for k in ['telegram_chat','telegram_command_user','telegram_commands_enabled']):
+                recent_auth(request,data)
+            store.save_settings(user["id"], settings)
+        target_section=('telegram' if any(key in data for key in groups['telegram']) else 'ai') if section=='all' else section
+        return RedirectResponse('/connections?section='+target_section+'&saved=1',303)
 
     @app.get("/runs")
     async def runs_page(request: Request):
@@ -618,10 +927,21 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         data = await form(request)
         target = int(data["job_id"]) if data.get("job_id") else None
         with Store(db_path) as store:
+            setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
+            if setup and not setup[0]:
+                return RedirectResponse('/setup',303)
             if target and not store.db.execute("SELECT 1 FROM jobs WHERE id=?", (target,)).fetchone():
                 raise HTTPException(404, "Vacancy not found")
-            store.enqueue(user["id"], str(data.get("mode", "evaluate")), target)
-        return RedirectResponse("/runs", 303)
+            try:
+                run_id=store.enqueue(user["id"], str(data.get("mode", "evaluate")), target)
+            except ValueError as exc:
+                if str(exc)!='An active run is already queued for your account':
+                    raise
+                active=store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1",(user['id'],)).fetchone()
+                if not active:
+                    raise
+                run_id=active[0]
+        return RedirectResponse('/runs/'+run_id,303)
 
     @app.get("/runs/{run_id}")
     async def run_detail(request: Request, run_id: str):
@@ -691,7 +1011,20 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         with Store(db_path) as store:
             users = [dict(r) for r in store.db.execute("SELECT id,email,is_admin,active FROM users ORDER BY created_at")] if user["is_admin"] else []
-        return render(request, "account.html", users=users)
+            devices=sessions.devices(store,user['id'])
+        return render(request, "account.html", users=users,devices=devices)
+
+    @app.post('/account/sessions/revoke')
+    async def revoke_session(request: Request):
+        user=auth(request)
+        data=await form(request)
+        recent_auth(request,data)
+        with Store(db_path) as store:
+            if data.get('device_id'):
+                sessions.revoke(store,user['id'],str(data['device_id']))
+            else:
+                sessions.revoke(store,user['id'],except_device=user.get('session_id'))
+        return RedirectResponse('/account?saved=1',303)
 
     @app.post("/account/password")
     async def change_password(request: Request):
@@ -705,6 +1038,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             with store.db:
                 store.db.execute("UPDATE users SET password_hash=? WHERE id=?", (encoded, user["id"]))
                 store.db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
+                store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user['id'],))
         response = RedirectResponse("/login", 303)
         response.delete_cookie("jr_session")
         return response
@@ -713,6 +1047,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def invitation(request: Request):
         user = auth(request, True)
         data = await form(request)
+        recent_auth(request,data)
         with Store(db_path) as store:
             token = store.invite(user["id"], str(data.get("email", "")))
         return render(request, "invitation.html", invitation_path=f"/join/{token}")
@@ -720,12 +1055,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     @app.post("/account/users/{user_id}/toggle")
     async def toggle_user(request: Request, user_id: str):
         user = auth(request, True)
-        await form(request)
+        data=await form(request)
+        recent_auth(request,data)
         if user_id == user["id"]:
             raise HTTPException(400, "You cannot disable your own account")
         with Store(db_path) as store, store.db:
             store.db.execute("UPDATE users SET active=1-active WHERE id=?", (user_id,))
             store.db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
+            store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
             store.db.execute("UPDATE app_runs SET status='cancelled' WHERE user_id=? AND status='queued'", (user_id,))
         return RedirectResponse("/account", 303)
 

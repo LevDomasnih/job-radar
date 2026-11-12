@@ -36,9 +36,8 @@ class Store(Repository):
         return user_id
 
     def session(self, token: str):
-        row = self.db.execute("""SELECT u.id,u.email,u.is_admin,s.csrf FROM sessions s JOIN users u ON u.id=s.user_id
-            WHERE s.token_hash=? AND s.expires_at>? AND u.active=1""", (digest(token), time.time())).fetchone()
-        return dict(row) if row else None
+        from job_radar.platform.sessions import lookup
+        return lookup(self, token)
 
     def invite(self, user_id: str, email: str):
         email = email.strip().lower()
@@ -47,6 +46,19 @@ class Store(Repository):
         token = secrets.token_urlsafe(32)
         with self.db:
             self.db.execute("INSERT INTO invitations VALUES (?,?,?,?,NULL)", (digest(token), email, time.time() + 86400, user_id))
+        return token
+
+    def bootstrap_invite(self,email: str):
+        email=email.strip().lower()
+        if not 3<=len(email)<=254 or '@' not in email or any(c.isspace() for c in email):
+            raise ValueError('Enter a valid email address')
+        token=secrets.token_urlsafe(32)
+        with self.db:
+            self.db.execute('BEGIN IMMEDIATE')
+            if self.db.execute('SELECT 1 FROM users LIMIT 1').fetchone():
+                raise ValueError('Initial setup is available only before the first account exists')
+            self.db.execute('UPDATE bootstrap_invitations SET used_at=? WHERE used_at IS NULL',(now(),))
+            self.db.execute('INSERT INTO bootstrap_invitations VALUES (?,?,?,NULL)',(digest(token),email,time.time()+86400))
         return token
 
     def secret_status(self, user_id: str):

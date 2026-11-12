@@ -1,0 +1,127 @@
+import os
+from pathlib import Path
+
+import pytest
+
+from test_dashboard import platform, PASSWORD
+from test_browser import dashboard_server
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
+@pytest.mark.parametrize('width',[390,1440])
+def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
+    from playwright.sync_api import sync_playwright
+    with dashboard_server(platform) as origin,sync_playwright() as pw:
+        browser=pw.chromium.launch()
+        page=browser.new_page(viewport={'width':width,'height':900})
+        page.goto(origin+'/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password',exact=True).fill(PASSWORD)
+        page.get_by_label('Keep me signed in on this trusted device',exact=True).check()
+        page.get_by_role('button',name='Sign in',exact=True).click()
+        page.wait_for_load_state('networkidle')
+        assert page.locator('.job-title').bounding_box()['y']<900
+        page.locator('.job-card').get_by_role('button',name='Want to apply',exact=True).click()
+        page.get_by_role('button',name='Undo',exact=True).click()
+        assert page.locator('.job-card .job-tags').get_by_text('New',exact=True).count()==1
+        page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True).click()
+        page.goto(origin+'/?view=applied&q=backend&sort=newest')
+        page.get_by_role('link',name='Senior Backend Engineer',exact=True).click()
+        page.wait_for_load_state('networkidle')
+        assert page.locator('.application-actions').bounding_box()['y']<900
+        page.get_by_label('Private notes',exact=True).fill('An unsaved note must stay here.')
+        page.once('dialog',lambda dialog:dialog.dismiss())
+        page.locator('.application-actions').get_by_role('button',name='Ignore',exact=True).click()
+        assert page.get_by_label('Private notes',exact=True).input_value()=='An unsaved note must stay here.'
+        assert page.get_by_label('Status',exact=True).input_value()=='applied'
+        page.get_by_role('button',name='Save your notes',exact=False).click()
+        page.locator('.back-link').click()
+        assert 'view=applied' in page.url and 'q=backend' in page.url and 'sort=newest' in page.url
+        if width<800:
+            page.get_by_role('button',name='Menu · Account & settings',exact=True).click()
+        page.get_by_role('link',name='Account',exact=True).click()
+        assert page.get_by_role('heading',name='Signed-in devices',exact=True).is_visible()
+        assert page.get_by_text('Trusted',exact=True).count()==1
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        Path('/tmp/job-radar-browser-workflows').mkdir(exist_ok=True)
+        page.screenshot(path=f'/tmp/job-radar-browser-workflows/account-{width}.png',full_page=True)
+        browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
+def test_settings_unsaved_guard_inline_errors_and_direct_active_run(platform):
+    from playwright.sync_api import sync_playwright
+    with dashboard_server(platform) as origin,sync_playwright() as pw:
+        browser=pw.chromium.launch()
+        page=browser.new_page(viewport={'width':390,'height':844})
+        page.goto(origin+'/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password',exact=True).fill(PASSWORD)
+        page.get_by_role('button',name='Sign in',exact=True).click()
+        page.goto(origin+'/connections')
+        cards=page.locator('.connection-card')
+        cards.nth(0).locator('[name=token]').fill('fake-browser-key')
+        cards.nth(1).locator('[name=token]').fill('another-unsaved-fake-key')
+        page.once('dialog',lambda dialog:dialog.dismiss())
+        cards.nth(0).get_by_role('button',name='Save securely',exact=True).click()
+        assert cards.nth(1).locator('[name=token]').input_value()=='another-unsaved-fake-key'
+        cards.nth(1).locator('[name=token]').fill('')
+        cards.nth(0).get_by_role('button',name='Save securely',exact=True).click()
+        page.wait_for_load_state('networkidle')
+        assert 'fake-browser-key' not in page.content()
+        assert page.get_by_text('Saved · not verified',exact=True).count()==1
+        page.goto(origin+'/preferences')
+        page.locator('[name=salary_min]').fill('200000')
+        page.locator('[name=salary_max]').fill('100000')
+        page.get_by_role('button',name='Save preferences',exact=False).click()
+        page.wait_for_load_state('networkidle')
+        assert page.get_by_role('alert').is_visible()
+        assert page.locator('[name=salary_min]').input_value()=='200000'
+        assert page.locator('[name=salary_max]').input_value()=='100000'
+        page.goto(origin+'/runs')
+        page.get_by_role('button',name='Evaluate stored jobs',exact=True).click()
+        page.wait_for_load_state('networkidle')
+        assert '/runs/' in page.url
+        assert page.get_by_role('button',name='Cancel run',exact=True).is_visible()
+        Path('/tmp/job-radar-browser-workflows').mkdir(exist_ok=True)
+        page.screenshot(path='/tmp/job-radar-browser-workflows/active-run-mobile.png',full_page=True)
+        browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
+def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evidence(platform):
+    from playwright.sync_api import sync_playwright
+    from job_radar.platform.store import Store
+    from job_radar.platform.models import Assessment
+    from job_radar.platform.service import record_result
+    with Store(platform[0]) as store:
+        run=store.enqueue(platform[2],'evaluate')
+        job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
+        record_result(store,platform[2],run,job,Assessment(summary='Synthetic progress summary.'),store.settings(platform[2]))
+    with dashboard_server(platform) as origin,sync_playwright() as pw:
+        browser=pw.chromium.launch()
+        page=browser.new_page(viewport={'width':390,'height':844})
+        page.goto(origin+'/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password',exact=True).fill(PASSWORD)
+        page.get_by_role('button',name='Sign in',exact=True).click()
+        page.goto(origin+'/runs/'+run)
+        page.get_by_text('Ratings and evidence',exact=True).click()
+        page.evaluate("window.reviewMarker=1; window.reviewHidden=true; Object.defineProperty(document,'hidden',{get:()=>window.reviewHidden}); document.dispatchEvent(new Event('visibilitychange'))")
+        scroll=page.evaluate('scrollY')
+        with Store(platform[0]) as store,store.db:
+            before=store.db.execute('SELECT last_seen_at FROM session_devices ORDER BY created_at DESC').fetchone()[0]
+            store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(run,))
+        page.wait_for_timeout(5500)
+        assert page.locator('[data-live=run-summary]').get_by_text('Queued',exact=True).count()==1
+        page.evaluate("window.reviewHidden=false; document.dispatchEvent(new Event('visibilitychange'))")
+        page.locator('[data-live=run-summary]').get_by_text('Complete',exact=True).wait_for(timeout=5000)
+        assert page.evaluate('window.reviewMarker')==1
+        assert page.locator('.run-result details').first.get_attribute('open') is not None
+        assert abs(page.evaluate('scrollY')-scroll)<5
+        with Store(platform[0]) as store:
+            assert store.db.execute('SELECT last_seen_at FROM session_devices ORDER BY created_at DESC').fetchone()[0]==before
+        browser.close()

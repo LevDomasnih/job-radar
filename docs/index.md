@@ -43,6 +43,8 @@
 | [0022](0022-private-company-marks.md) | Private company labels and local rating overrides | Accepted |
 | [0023](0023-application-statuses.md) | New, Want to apply, Applied and Ignore statuses | Accepted |
 | [0024](0024-focused-reviews-and-proportional-verification.md) | Focused reviews, evidence reuse and full audits on request | Accepted |
+| [0025](0025-persistent-sessions-and-account-setup.md) | Trusted-device sessions, revocation and deliberate account setup | Accepted |
+| [0026](0026-everyday-workflows.md) | Direct actions, guided connections and simpler everyday flows | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 

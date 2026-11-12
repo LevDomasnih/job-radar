@@ -1,6 +1,7 @@
 import json
 import re
 import time
+from urllib.parse import urlencode
 from concurrent.futures import ThreadPoolExecutor
 
 import httpx
@@ -31,6 +32,7 @@ def platform(tmp_path, row):
 
 
 def sign_in(client, email="alice@example.test"):
+    client.cookies.clear()
     page = client.get("/login")
     csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)[1]
     response = client.post("/login", data={"email": email, "password": PASSWORD, "csrf": csrf})
@@ -67,7 +69,7 @@ def test_private_routes_require_login(platform, path):
     with TestClient(create_app(db, key)) as client:
         response = client.get(path, follow_redirects=False)
         assert response.status_code == 303
-        assert response.headers["location"] == ("/login?next=%2F" + path[1:] if path in {"/runs", "/preferences", "/connections"} else "/login")
+        assert response.headers["location"] == ('/login?'+urlencode({'next':path}) if path in {"/runs", "/preferences", "/connections",'/account','/criteria','/jobs/1'} else "/login")
 
 
 def test_dashboard_pages_render_and_escape(platform):
