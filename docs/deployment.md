@@ -1,6 +1,6 @@
 # Deployment
 
-Production: <https://jobs.valeriizhyla.com>. Access requires an invitation or admin approval; API keys, Telegram tokens, criteria and rating weights are configured in each account's dashboard.
+Production: <https://jobs.valeriizhyla.com>. Anyone may register; access requires admin approval; API keys, Telegram tokens, criteria and rating weights are configured in each account's dashboard.
 
 ## Development
 
@@ -63,7 +63,7 @@ sudo docker compose exec web job-radar bootstrap-admin owner@example.com \
   --origin https://jobs.valeriizhyla.com --output /app/data/initial-account.txt
 ```
 
-Open the newly written private file through administrator access; do not print its bearer URL in logs, commit it or expose the data directory. It expires in 24 hours and works only before any administrator exists. Running the command again invalidates the previous unused invitation and needs a new output filename. The link creates the first administrator, signs in and opens profile setup. The existing create-user command also remains available. Subsequent accounts use email invitations or approval under Administration. Optional [Google sign-in](google-sign-in.md) reads deployment-level client credentials from the private application `.env`. No default production password or development token is imported.
+Open the newly written private file through administrator access; do not print its bearer URL in logs, commit it or expose the data directory. It expires in 24 hours and works only before any administrator exists. Running the command again invalidates the previous unused invitation and needs a new output filename. The link creates the first administrator, signs in and opens profile setup. The existing create-user command also remains available. Subsequent accounts sign up publicly and need approval under Administration. Configure [service email](signup-and-email.md) for approval notifications. Optional [Google sign-in](google-sign-in.md) reads deployment-level client credentials from the private application `.env`. No default production password or development token is imported.
 
 The release builds before stopping production. It briefly stops web, checks there are no queued/running runs, then stops worker, creates a new private DB+master-key backup and replaces containers. Existing persistent data and sessions survive. This single-VM deployment has a short maintenance interruption. If runs are active, it restarts the existing web and fails the release; rerun **Deploy production** on `main` after the runs finish. This avoids interrupting paid work.
 

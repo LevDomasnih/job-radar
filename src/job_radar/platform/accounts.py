@@ -1,4 +1,4 @@
-"""Account admission. A claimed email alone never accepts an invitation."""
+"""Open registration with administrator approval; private first-admin bootstrap only."""
 import re
 import time
 import uuid
@@ -33,14 +33,12 @@ def has_admin(store):
 
 
 def invitation(store,token_hash=None,email=None):
-    for table in ['invitations','bootstrap_invitations']:
-        if table=='bootstrap_invitations' and has_admin(store):
-            continue
-        clause,argument=('token_hash',token_hash) if token_hash else ('email',email)
-        row=store.db.execute(f'SELECT * FROM {table} WHERE {clause}=? AND expires_at>? AND used_at IS NULL ORDER BY expires_at DESC LIMIT 1',(argument,time.time())).fetchone()
-        if row:
-            return dict(row)|{'table':table,'admin':table=='bootstrap_invitations'}
-    return None
+    # Retain the operator's one-time bootstrap link. Archived ordinary invitations
+    # and email matches never grant access, including through Google sign-in.
+    if not token_hash or has_admin(store):return None
+    row=store.db.execute('SELECT * FROM bootstrap_invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',
+                         (token_hash,time.time())).fetchone()
+    return dict(row)|{'table':'bootstrap_invitations','admin':True} if row else None
 
 
 def consume(store,invite):
@@ -84,7 +82,7 @@ def google_signin(store,identity,invite_hash=None):
     with store.db:
         store.db.execute('BEGIN IMMEDIATE')
         linked=store.db.execute('SELECT u.* FROM google_identities g JOIN users u ON u.id=g.user_id WHERE g.subject=?',(subject,)).fetchone()
-        invite=invitation(store,token_hash=invite_hash) if invite_hash else invitation(store,email=email) if identity['authoritative'] else None
+        invite=invitation(store,token_hash=invite_hash) if invite_hash else None
         if invite and invite['email'].lower()!=email:
             raise ValueError('Use the Google account matching the invited email')
         if invite_hash and not invite:

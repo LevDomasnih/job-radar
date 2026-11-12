@@ -224,7 +224,6 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
             assessment = Assessment(provider="browser fixture", model="synthetic", findings=findings,
                                     summary="Own backend services and platform reliability. Review scope, growth opportunities and the supporting evidence.")
             save_evaluation(store, alice, job, evaluation_key(job, settings, []), assessment, settings)
-        invite = store.invite(alice, "invited@example.test")
         run_id = store.enqueue(alice, "evaluate")
         for raw in store.db.execute("SELECT * FROM jobs").fetchall():
             job = dict(raw)
@@ -289,7 +288,7 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         page.get_by_role("button", name="Sign out", exact=True).click()
         assert page.url.endswith("/login")
-        page.goto(origin + f"/join/{invite}")
+        page.goto(origin + "/register")
         assert page.get_by_role("button", name="Create account").is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         page.goto(origin)

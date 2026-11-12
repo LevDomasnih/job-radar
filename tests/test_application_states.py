@@ -53,7 +53,7 @@ def test_schema_14_upgrade_maps_states_and_preserves_every_other_value(tmp_path,
             for table, values in before.items():
                 actual = [dict(r) for r in store.db.execute('SELECT * FROM ' + table)]
                 if table == 'schema_migrations':
-                    assert actual[:-3] == values and [r['version'] for r in actual[-3:]] == ['015_application_states.sql','016_everyday_workflows.sql','017_google_accounts.sql']
+                    assert actual[:-4] == values and [r['version'] for r in actual[-4:]] == ['015_application_states.sql','016_everyday_workflows.sql','017_google_accounts.sql','018_approval_email.sql']
                 elif table == 'user_jobs':
                     assert actual == [r | {'state': expected.get(r['state'], r['state'])} for r in values]
                 elif table == 'users':

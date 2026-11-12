@@ -102,9 +102,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         path=request.url.path
         confirm_return='/connections?section='+('telegram' if '/telegram' in path else 'ai' if path.endswith('/ai') else 'keys') if path.startswith('/connections') else '/account' if path.startswith('/account') else '/companies/'+path.split('/')[2] if re.match(r'/companies/[0-9]+',path) else destination(path)
         if path.startswith('/admin'):
-            confirm_return='/admin?view='+('invitations' if '/invitations' in path else request.query_params.get('view','pending'))
+            confirm_return='/admin?view='+request.query_params.get('view','pending')
             confirm_return=destination(confirm_return,'/admin')
-        active='admin' if name=='invitation.html' else 'runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
+        active='runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
         notice={}
         query=request.query_params
         if query.get('notice')=='status' and query.get('job','').isdigit() and query.get('before_state') in JOB_STATES and query.get('after_state') in JOB_STATES:
@@ -268,7 +268,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             row = store.db.execute("SELECT * FROM users WHERE email=?", (email,)).fetchone()
             valid = password_matches(row["password_hash"] if row and row['password_enabled'] else DUMMY_HASH, password)
             if row and valid and row['password_enabled'] and row['approval_status']=='pending':
-                return render(request,'auth_result.html',heading='Waiting for approval',message='Your account is registered. An administrator must activate it before you can use Job Radar.')
+                return render(request,'auth_result.html',heading='Waiting for approval',message='Your account is waiting for administrator approval. We’ll email you when it is ready. You can then sign in and set up your own keys.')
             if not row or not valid or not row["active"]:
                 with store.db:
                     for attempt_key in [key, ip_key]:
@@ -1043,30 +1043,6 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         response = RedirectResponse("/login", 303)
         response.delete_cookie("jr_session")
         return response
-
-    @app.post("/account/invite")
-    @app.post('/admin/invitations')
-    async def invitation(request: Request):
-        user = auth(request, True)
-        data = await form(request)
-        recent_auth(request,data)
-        with Store(db_path) as store:
-            token = store.invite(user["id"], str(data.get("email", "")))
-        return render(request, "invitation.html", invitation_path=f"/join/{token}")
-
-    @app.post("/account/users/{user_id}/toggle")
-    async def toggle_user(request: Request, user_id: str):
-        user = auth(request, True)
-        data=await form(request)
-        recent_auth(request,data)
-        if user_id == user["id"]:
-            raise HTTPException(400, "You cannot disable your own account")
-        with Store(db_path) as store, store.db:
-            store.db.execute("UPDATE users SET approval_status=CASE WHEN active=1 THEN 'disabled' ELSE 'approved' END,active=1-active WHERE id=?", (user_id,))
-            store.db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
-            store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
-            store.db.execute("UPDATE app_runs SET status='cancelled' WHERE user_id=? AND status='queued'", (user_id,))
-        return RedirectResponse("/account", 303)
 
     from job_radar.web.auth_routes import install
     admin_page=install(app,db_path,vault,google_config,render,form,auth,recent_auth,session_response)

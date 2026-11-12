@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 
 from job_radar.platform.security import Vault
+from job_radar.platform import mail
 from job_radar.platform.service import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -30,6 +31,8 @@ def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
         signal.signal(signal.SIGTERM, stop)
         signal.signal(signal.SIGINT, stop)
         with Store(db_path) as store:
+            mail_config=mail.configuration(store)
+            mail.recover(store)
             # Owning the file lock proves the previous worker is gone. Never replay ambiguous paid requests.
             with store.db:
                 store.db.execute("UPDATE app_runs SET status='interrupted',ended_at=?,error='Worker restarted; completed assessments and cost reservations were retained.' WHERE status IN ('running','cancel_requested')", (now(),))
@@ -38,6 +41,9 @@ def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
             while not stopping:
                 with store.db:
                     store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (time.time(),))
+                    store.db.execute('UPDATE mail_state SET heartbeat=? WHERE id=1',(time.time(),))
+                mail.process_one(store,mail_config)
+                if stopping:break
                 run = store.claim()
                 if run:
                     execute_run(store, vault, run, search_config)

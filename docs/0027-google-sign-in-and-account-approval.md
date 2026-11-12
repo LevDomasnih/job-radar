@@ -1,6 +1,6 @@
 # 0027: Optional Google identity and administrator admission
 
-- Status: Accepted
+- Status: Accepted; invitation admission superseded by [0028](0028-open-signup-and-approval-email.md)
 - Date: 2026-11-12
 - Extends [0005](0005-account-owned-evaluation-and-secrets.md) and [0025](0025-persistent-sessions-and-account-setup.md); supersedes their invite-only signup and password-only confirmation assumptions.
 

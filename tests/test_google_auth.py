@@ -74,12 +74,24 @@ def test_google_absent_or_partial_configuration_hides_button_and_routes(platform
             assert client.post('/auth/google/start').status_code==404
 
 
+def archived_invite(store,user_id,email):
+    token='archived-normal-invitation'
+    with store.db:store.db.execute('INSERT INTO invitations VALUES (?,?,?,?,NULL)',(digest(token),email,time.time()+86400,user_id))
+    return token
+
+
+def approved_google(store,fixture):
+    uid,_=accounts.google_signin(store,{'email':fixture['email'],'sub':fixture['sub'],'authoritative':True})
+    with store.db:store.db.execute("UPDATE users SET active=1,approval_status='approved' WHERE id=?",(uid,))
+    return uid
+
+
 def test_local_registration_requires_approval_and_cannot_claim_invited_email(platform):
     db,key,alice,_=platform
-    with Store(db) as store:token=store.invite(alice,'new@example.test')
+    with Store(db) as store:token=archived_invite(store,alice,'new@example.test')
     with TestClient(create_app(db,key)) as client:
         page=client.get('/register');csrf=client.cookies['jr_login_csrf']
-        assert 'activated by an administrator' in page.text
+        assert 'Everyone can sign up' in page.text and 'own OpenRouter API key' in page.text
         response=client.post('/register',data={'csrf':csrf,'email':'new@example.test','password':PASSWORD,'is_admin':'1','active':'1'})
         assert response.status_code==200 and 'waiting for administrator approval' in response.text
         assert not client.cookies.get('jr_session')
@@ -88,34 +100,26 @@ def test_local_registration_requires_approval_and_cannot_claim_invited_email(pla
             row=store.db.execute("SELECT * FROM users WHERE email='new@example.test'").fetchone()
             assert not row['active'] and not row['is_admin'] and row['approval_status']=='pending'
             assert store.db.execute('SELECT used_at FROM invitations WHERE token_hash=?',(digest(token),)).fetchone()[0] is None
-        page=client.get('/join/'+token);csrf=client.cookies['jr_login_csrf']
-        response=client.post('/join/'+token,data={'csrf':csrf,'password':'different-owner-password'})
-        assert response.url.path=='/setup'
-        with Store(db) as store:
-            user=store.session(client.cookies['jr_session'])
-            row=store.db.execute('SELECT * FROM users WHERE id=?',(user['id'],)).fetchone()
-            assert row['email_verified_at'] and password_matches(row['password_hash'],'different-owner-password')
-            assert not password_matches(row['password_hash'],PASSWORD)
+        assert client.get('/join/'+token).status_code==404
+        assert client.post('/join/'+token,data={'csrf':csrf,'password':'different-owner-password'}).status_code==404
 
 
-def test_google_verified_invited_email_auto_activates_without_invite_url(google_app,platform):
+def test_google_archived_invitation_cannot_bypass_admin_approval(google_app,platform):
     app,fixture=google_app
-    with Store(platform[0]) as store:invite=store.invite(platform[2],fixture['email'])
+    with Store(platform[0]) as store:invite=archived_invite(store,platform[2],fixture['email'])
     with TestClient(app,base_url='https://testserver') as client:
         assert 'Continue with Google' in client.get('/login').text
         state=begin(client,fixture,remember='on')
         response=finish(client,state)
-        assert response.status_code==200 and response.url.path=='/setup'
+        assert response.status_code==200 and 'Waiting for approval' in response.text
+        assert not client.cookies.get('jr_session')
         assert 'fake-access-token-not-stored' not in response.text and SECRET not in response.text
         with Store(platform[0]) as store:
-            user=store.session(client.cookies['jr_session'])
-            row=store.db.execute('SELECT * FROM users WHERE id=?',(user['id'],)).fetchone()
-            assert row['active'] and not row['password_enabled'] and row['email_verified_at'] and not row['is_admin']
-            assert store.db.execute('SELECT used_at FROM invitations WHERE token_hash=?',(digest(invite),)).fetchone()[0]
+            row=store.db.execute('SELECT * FROM users WHERE email=?',(fixture['email'],)).fetchone()
+            assert not row['active'] and not row['password_enabled'] and row['email_verified_at'] and not row['is_admin']
+            assert store.db.execute('SELECT used_at FROM invitations WHERE token_hash=?',(digest(invite),)).fetchone()[0] is None
             assert not store.db.execute('SELECT 1 FROM oauth_transactions').fetchone()
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
-        cookie=next(c for c in client.cookies.jar if c.name=='jr_session')
-        assert cookie.secure and cookie.expires>time.time()+29*86400
         assert finish(client,state).status_code==400
     assert fixture['calls']==[('POST','oauth2.googleapis.com','/token'),('GET','www.googleapis.com','/oauth2/v3/certs')]
 
@@ -193,7 +197,7 @@ def test_existing_password_account_requires_explicit_authenticated_link(google_a
 
 def test_google_only_security_confirmation_checks_linked_identity_and_rotates(google_app,platform):
     app,fixture=google_app
-    with Store(platform[0]) as store:store.invite(platform[2],fixture['email'])
+    with Store(platform[0]) as store:approved_google(store,fixture)
     with TestClient(app,base_url='https://testserver') as client:
         finish(client,begin(client,fixture))
         with Store(platform[0]) as store,store.db:
@@ -213,27 +217,24 @@ def test_google_only_security_confirmation_checks_linked_identity_and_rotates(go
             assert not store.db.execute('SELECT 1 FROM google_identities WHERE user_id=?',(uid,)).fetchone()
 
 
-def test_non_authoritative_google_email_needs_bearer_invitation_or_admin(google_app,platform):
+def test_non_authoritative_google_email_needs_admin_approval(google_app,platform):
     app,fixture=google_app;fixture['email']='new@example.test'
-    with Store(platform[0]) as store:token=store.invite(platform[2],fixture['email'])
+    with Store(platform[0]) as store:token=archived_invite(store,platform[2],fixture['email'])
     with TestClient(app,base_url='https://testserver') as client:
         assert 'Waiting for approval' in finish(client,begin(client,fixture)).text
         assert not client.cookies.get('jr_session')
-        state=begin(client,fixture,invite_token=token)
-        assert finish(client,state).url.path=='/setup'
+        csrf=client.cookies['jr_login_csrf']
+        assert client.post('/auth/google/start',data={'csrf':csrf,'invite_token':token}).status_code==400
 
 
-def test_disabled_google_account_cannot_reactivate_with_invitation(google_app,platform):
+def test_disabled_google_account_cannot_reactivate(google_app,platform):
     app,fixture=google_app
-    with Store(platform[0]) as store:
-        store.invite(platform[2],fixture['email'])
+    with Store(platform[0]) as store:uid=approved_google(store,fixture)
     with TestClient(app,base_url='https://testserver') as client:
-        finish(client,begin(client,fixture))
+        assert finish(client,begin(client,fixture)).url.path=='/setup'
         with Store(platform[0]) as store,store.db:
-            uid=store.session(client.cookies['jr_session'])['id']
             store.db.execute("UPDATE users SET active=0,approval_status='disabled' WHERE id=?",(uid,))
         client.cookies.clear()
-        with Store(platform[0]) as store:store.invite(platform[2],fixture['email'])
         assert finish(client,begin(client,fixture)).status_code==400
         assert not client.cookies.get('jr_session')
 
@@ -328,12 +329,12 @@ def test_pending_google_reclaims_unverified_local_password_safely(google_app,pla
     with Store(platform[0]) as store:
         from job_radar.platform.security import password_hash
         uid,_=accounts.local_signup(store,fixture['email'],password_hash(PASSWORD))
-        store.invite(platform[2],fixture['email'])
+
     with TestClient(app,base_url='https://testserver') as client:
-        assert finish(client,begin(client,fixture)).url.path=='/setup'
+        assert 'Waiting for approval' in finish(client,begin(client,fixture)).text
         with Store(platform[0]) as store:
-            user=store.session(client.cookies['jr_session'])
-            assert user['id']==uid and not user['password_enabled']
+            user=store.db.execute('SELECT * FROM users WHERE id=?',(uid,)).fetchone()
+            assert user['id']==uid and not user['password_enabled'] and not user['active']
             assert not password_matches(store.db.execute('SELECT password_hash FROM users WHERE id=?',(uid,)).fetchone()[0],PASSWORD)
 
 
@@ -341,7 +342,7 @@ def test_google_bootstrap_accepts_only_the_invited_email(tmp_path,monkeypatch):
     with Store(tmp_path/'bootstrap.sqlite3') as store:
         token=store.bootstrap_invite('owner@gmail.com')
         with pytest.raises(ValueError):accounts.google_signin(store,{'email':'other@gmail.com','sub':'wrong','authoritative':True},digest(token))
-        uid,active=accounts.google_signin(store,{'email':'owner@gmail.com','sub':'owner','authoritative':True})
+        uid,active=accounts.google_signin(store,{'email':'owner@gmail.com','sub':'owner','authoritative':True},digest(token))
         assert active and store.db.execute('SELECT is_admin FROM users WHERE id=?',(uid,)).fetchone()[0]==1
         with pytest.raises(ValueError):store.bootstrap_invite('other@gmail.com')
 
@@ -367,12 +368,9 @@ def test_registration_rate_limit_precedes_password_hashing(platform,monkeypatch)
         assert response.status_code==429
 
 
-def test_admin_can_revoke_invites_and_bad_invite_stays_in_invitation_form(platform):
+def test_normal_invitation_and_legacy_toggle_routes_are_retired(platform):
     with TestClient(create_app(*platform[:2])) as client:
         csrf=sign_in(client)
-        response=client.post('/admin/invitations',data={'csrf':csrf,'email':'invalid-email'})
-        assert response.status_code==400 and 'Invite an email' in response.text and 'invalid-email' in response.text
-        assert client.post('/admin/invitations',data={'csrf':csrf,'email':'new@example.test'}).status_code==200
-        with Store(platform[0]) as store:token_hash=store.db.execute('SELECT token_hash FROM invitations').fetchone()[0]
-        assert client.post('/admin/invitations/'+token_hash+'/revoke',data={'csrf':csrf}).status_code==200
-        with Store(platform[0]) as store:assert store.db.execute('SELECT used_at FROM invitations').fetchone()[0]
+        assert 'Invitations' not in client.get('/admin').text
+        for path in ['/admin/invitations','/account/invite','/admin/invitations/hash/revoke','/account/users/'+platform[3]+'/toggle']:
+            assert client.post(path,data={'csrf':csrf,'email':'new@example.test'}).status_code==404

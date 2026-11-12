@@ -12,7 +12,7 @@ x-common: &common
   security_opt: [no-new-privileges:true]
   volumes:
     - ./data:/app/data
-  environment:
+  environment: &runtime
     JOB_RADAR_DB: /app/data/job-radar.sqlite3
     JOB_RADAR_MASTER_KEY_FILE: /app/data/master.key
     JOB_RADAR_ALLOWED_HOSTS: ${JOB_RADAR_ALLOWED_HOSTS:-localhost,127.0.0.1}
@@ -50,6 +50,13 @@ services:
       start_period: 20s
   worker:
     <<: *common
+    environment:
+      <<: *runtime
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
     command: [worker]
     depends_on:
       web:

@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from job_radar.platform import accounts, google_auth, sessions
+from job_radar.platform import accounts, google_auth, sessions, mail
 from job_radar.platform.security import digest, password_hash
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -28,7 +28,7 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
             raise HTTPException(429,'Too many attempts. Try again in 15 minutes.') from None
 
     def registration_received(request):
-        return render(request,'auth_result.html',heading='Registration received',message='New registrations are waiting for administrator approval. If you already have an account, sign in with its existing credentials. If you have an invitation, open its link to activate the invited email.')
+        return render(request,'auth_result.html',heading='Registration received',message='Thanks for signing up. New accounts are waiting for administrator approval. We’ll email you when your account is ready. Already registered? Sign in with your existing credentials.')
 
     @app.get('/register')
     async def register_page(request:Request):
@@ -51,7 +51,7 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
             if str(error)=='An account already exists for this email':
                 return registration_received(request)
             messages={'Enter a valid email address','Use a password of 12–256 characters'}
-            message=str(error) if str(error) in messages else 'If you already registered, sign in or use your invitation link. Otherwise contact an administrator.'
+            message=str(error) if str(error) in messages else 'If you already registered, sign in with your existing credentials. Otherwise contact an administrator.'
             response=render(request,'login.html',registering=True,email=str(data.get('email',''))[:254],errors={'form':message})
             response.status_code=400
             return response
@@ -120,7 +120,7 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
                     if request.state.user:raise google_auth.GoogleError('You are already signed in. Sign out before switching accounts.')
                     uid,active=accounts.google_signin(store,identity,transaction['invite_hash'])
                     if not active:
-                        response=render(request,'auth_result.html',heading='Waiting for approval',message='Your Google account is registered. An administrator must activate it, or invite its verified email, before you can use Job Radar.')
+                        response=render(request,'auth_result.html',heading='Waiting for approval',message='Your Google account is registered and waiting for administrator approval. We’ll email you when it is ready. You can then sign in and set up your own keys.')
                     else:
                         setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(uid,)).fetchone()
                         target='/setup' if setup and not setup[0] else transaction['next_url']
@@ -156,22 +156,25 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
     async def admin_page(request:Request):
         auth(request,True)
         selected=request.query_params.get('view','pending')
-        if request.method=='POST' and request.url.path.startswith('/admin/invitations'):selected='invitations'
-        if selected not in {'pending','approved','disabled','invitations'}:selected='pending'
+        if selected not in {'pending','approved','disabled'}:selected='pending'
         query=request.query_params.get('q','')[:200].strip()
         value=request.query_params.get('page','1')
         page=max(1,min(10000,int(value))) if value.isdigit() and len(value)<6 else 1
         with Store(db_path) as store:
             if request.method=='POST' and request.url.path.startswith('/admin/users/'):
-                target=store.db.execute('SELECT approval_status FROM users WHERE id=?',(request.url.path.rsplit('/',1)[-1],)).fetchone()
+                target=store.db.execute('SELECT approval_status FROM users WHERE id=?',(request.url.path.split('/')[3],)).fetchone()
                 if target:selected=target[0]
             counts={r[0]:r[1] for r in store.db.execute('SELECT approval_status,count(*) FROM users GROUP BY approval_status')}
             # Only account access metadata. No other user's private workspace data.
             count=store.db.execute('SELECT count(*) FROM users WHERE approval_status=? AND instr(lower(email),?)>0',(selected,query.lower())).fetchone()[0]
             pages=max(1,(count+49)//50);page=min(page,pages)
             users=[dict(r) for r in store.db.execute('SELECT id,email,is_admin,active,approval_status,password_enabled,email_verified_at,created_at,EXISTS(SELECT 1 FROM google_identities g WHERE g.user_id=users.id) AS google_linked FROM users WHERE approval_status=? AND instr(lower(email),?)>0 ORDER BY created_at DESC LIMIT 50 OFFSET ?',(selected,query.lower(),(page-1)*50))]
-            invites=[dict(r) for r in store.db.execute('SELECT token_hash,email,expires_at FROM invitations WHERE used_at IS NULL AND expires_at>? ORDER BY expires_at DESC LIMIT 100',(time.time(),))]
-        return render(request,'admin.html',users=users,counts=counts,invites=invites,selected=selected,q=query,page=page,pages=pages)
+            ids=[account['id'] for account in users]
+            notices={r['user_id']:dict(r) for r in store.db.execute('SELECT user_id,id,status,attempts,error_code,updated_at FROM approval_emails WHERE user_id IN ('+','.join('?' for _ in ids)+')',ids)} if ids else {}
+            state=store.db.execute('SELECT status,heartbeat FROM mail_state WHERE id=1').fetchone()
+            mail_status=state['status'] if state and time.time()-state['heartbeat']<180 else 'offline'
+            for account in users:account['notice']=notices.get(account['id'])
+        return render(request,'admin.html',users=users,counts=counts,mail_status=mail_status,selected=selected,q=query,page=page,pages=pages)
 
     @app.post('/admin/users/{user_id}')
     async def user_access(request:Request,user_id:str):
@@ -185,22 +188,33 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
         expected,status,active=mapping[action]
         with Store(db_path) as store,store.db:
             store.db.execute('BEGIN IMMEDIATE')
-            row=store.db.execute('SELECT approval_status FROM users WHERE id=?',(user_id,)).fetchone()
+            row=store.db.execute('SELECT approval_status,email FROM users WHERE id=?',(user_id,)).fetchone()
             if not row:raise HTTPException(404,'Account not found')
             if data.get('expected')!=row[0] or expected and expected!=row[0]:raise HTTPException(409,'This account changed. Refresh the administrator dashboard.')
             store.db.execute('UPDATE users SET active=?,approval_status=? WHERE id=?',(active,status,user_id))
             store.db.execute('DELETE FROM sessions WHERE user_id=?',(user_id,))
             store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
-            if not active:store.db.execute("UPDATE app_runs SET status='cancelled' WHERE user_id=? AND status='queued'",(user_id,))
+            if action in {'approve','enable'}:mail.enqueue(store,user_id,row['email'])
+            if not active:
+                store.db.execute("UPDATE app_runs SET status='cancelled' WHERE user_id=? AND status='queued'",(user_id,))
+                store.db.execute("UPDATE approval_emails SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user_id))
         return RedirectResponse('/admin?'+urlencode({'view':row[0],'saved':'1'}),303)
 
-    @app.post('/admin/invitations/{token_hash}/revoke')
-    async def revoke_invite(request:Request,token_hash:str):
+    @app.post('/admin/users/{user_id}/email')
+    async def retry_email(request:Request,user_id:str):
         auth(request,True)
         data=await form(request)
         recent_auth(request,data)
         with Store(db_path) as store,store.db:
-            store.db.execute('UPDATE invitations SET used_at=? WHERE token_hash=? AND used_at IS NULL',(now(),token_hash))
-        return RedirectResponse('/admin?view=invitations&saved=1',303)
+            store.db.execute('BEGIN IMMEDIATE')
+            row=store.db.execute('SELECT e.status,u.active,u.approval_status FROM approval_emails e JOIN users u ON u.id=e.user_id WHERE e.user_id=?',(user_id,)).fetchone()
+            if not row:raise HTTPException(404,'Approval email not found')
+            if not row['active'] or row['approval_status']!='approved':raise HTTPException(409,'This account is not active')
+            if row['status'] not in {'failed','uncertain','cancelled'} or data.get('expected')!=row['status']:
+                raise HTTPException(409,'This email changed. Refresh the administrator dashboard.')
+            if row['status']=='uncertain' and data.get('accept_duplicate')!='on':
+                raise HTTPException(400,'A previous send may have succeeded. Acknowledge the possible duplicate before retrying.')
+            store.db.execute("UPDATE approval_emails SET status='queued',attempts=0,next_attempt_at=0,error_code=NULL,updated_at=? WHERE user_id=?",(now(),user_id))
+        return RedirectResponse('/admin?view=approved&saved=1',303)
 
     return admin_page

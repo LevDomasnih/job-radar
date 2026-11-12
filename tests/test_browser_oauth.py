@@ -20,7 +20,7 @@ from test_dashboard import PASSWORD,platform
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width',[390,1440])
-def test_registration_admin_approval_and_google_invitation_on_mobile_and_desktop(platform,monkeypatch,width):
+def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,monkeypatch,width):
     from playwright.sync_api import sync_playwright
     sock=socket.socket();sock.bind(('127.0.0.1',0))
     origin='http://127.0.0.1:'+str(sock.getsockname()[1])
@@ -34,7 +34,7 @@ def test_registration_admin_approval_and_google_invitation_on_mobile_and_desktop
     def provider(request):
         if request.url.path=='/token':
             stamp=int(time.time())
-            token=jwt.encode({'iss':'https://accounts.google.com','aud':'browser-test.apps.googleusercontent.com','sub':'browser-user','email':'invited@gmail.com','email_verified':True,'iat':stamp,'exp':stamp+3600,'nonce':flow['nonce']},private,algorithm='RS256',headers={'kid':'browser-key'})
+            token=jwt.encode({'iss':'https://accounts.google.com','aud':'browser-test.apps.googleusercontent.com','sub':'browser-user','email':'new-user@gmail.com','email_verified':True,'iat':stamp,'exp':stamp+3600,'nonce':flow['nonce']},private,algorithm='RS256',headers={'kid':'browser-key'})
             return httpx.Response(200,json={'id_token':token})
         assert request.url.host=='www.googleapis.com'
         return httpx.Response(200,json={'keys':[jwk]})
@@ -71,7 +71,7 @@ def test_registration_admin_approval_and_google_invitation_on_mobile_and_desktop
             buttons=[page.get_by_role('button',name='Sign in',exact=True),page.get_by_role('link',name='Sign up',exact=True),page.get_by_role('button',name='Continue with Google',exact=True)]
             assert [item.bounding_box()['y'] for item in buttons]==sorted(item.bounding_box()['y'] for item in buttons)
             page.get_by_role('link',name='Sign up',exact=True).click()
-            assert page.get_by_text('Your account must be activated by an administrator.',exact=False).is_visible()
+            assert page.get_by_text('Everyone can sign up.',exact=False).is_visible()
             page.get_by_label('Email address').fill('pending@example.test')
             page.get_by_label('Password',exact=True).fill(PASSWORD)
             page.get_by_role('button',name='Create account',exact=True).click()
@@ -85,16 +85,25 @@ def test_registration_admin_approval_and_google_invitation_on_mobile_and_desktop
             page.get_by_role('link',name='Administration',exact=True).click()
             assert page.get_by_text('pending@example.test',exact=True).is_visible()
             page.once('dialog',lambda dialog:dialog.accept())
-            page.get_by_role('button',name='Approve account',exact=True).click()
+            page.get_by_role('button',name='Approve & email',exact=True).click()
             page.get_by_role('link',name='Active accounts',exact=False).click()
             assert page.get_by_text('pending@example.test',exact=True).is_visible()
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            output=Path('/tmp/job-radar-google-browser');output.mkdir(exist_ok=True)
+            output=Path('/tmp/job-radar-signup-browser');output.mkdir(exist_ok=True)
             page.screenshot(path=str(output/f'admin-{width}.png'),full_page=True)
-            page.get_by_role('link',name='Invitations',exact=True).click()
-            page.get_by_label('Email address').fill('invited@gmail.com')
-            page.get_by_role('button',name='Create invitation',exact=False).click()
-            assert page.get_by_role('heading',name='Invitation created.',exact=True).is_visible()
+            assert page.get_by_text('Approval email: queued',exact=True).is_visible()
+            assert page.get_by_role('link',name='Invitations',exact=True).count()==0
+            page.get_by_role('button',name='Sign out',exact=True).click()
+            page.get_by_role('button',name='Continue with Google',exact=True).click()
+            assert page.get_by_role('heading',name='Waiting for approval',exact=True).is_visible()
+            page.get_by_role('link',name='Back to sign in',exact=False).click()
+            page.get_by_label('Email address').fill('alice@example.test')
+            page.get_by_label('Password',exact=True).fill(PASSWORD)
+            page.get_by_role('button',name='Sign in',exact=True).click()
+            page.goto(origin+'/admin')
+            assert page.get_by_text('new-user@gmail.com',exact=True).is_visible()
+            page.once('dialog',lambda dialog:dialog.accept())
+            page.get_by_role('button',name='Approve & email',exact=True).click()
             page.get_by_role('button',name='Sign out',exact=True).click()
             page.get_by_role('button',name='Continue with Google',exact=True).click()
             try:

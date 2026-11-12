@@ -127,7 +127,7 @@ def test_private_feedback_and_sources_do_not_cross_accounts(platform):
         assert b.get("/export").json()[0]["overrides"] == {}
         b.post("/jobs/1/sources/1/delete", data={"csrf": bc})
         assert "private-alice-company-evidence" in a.get("/jobs/1").text
-        assert b.post("/account/invite", data={"csrf": bc, "email": "other@example.test"}).status_code == 403
+        assert b.get("/admin").status_code == 403
 
 
 def test_other_users_cannot_cancel_runs_or_retry_deliveries(platform):
@@ -145,20 +145,13 @@ def test_other_users_cannot_cancel_runs_or_retry_deliveries(platform):
         assert run not in client.get("/runs").text
 
 
-def test_invitation_single_use_and_password_revokes_sessions(platform):
-    db, key, alice, _ = platform
-    with Store(db) as store:
-        token = store.invite(alice, "new@example.test")
-    with TestClient(create_app(db, key)) as client:
-        page = client.get(f"/join/{token}")
-        csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)[1]
-        assert client.post(f"/join/{token}", data={"csrf": csrf, "password": PASSWORD}).status_code == 200
-        assert client.get(f"/join/{token}").status_code == 404
-        csrf = sign_in(client, "new@example.test")
-        cookie = client.cookies["jr_session"]
-        assert client.post("/account/password", data={"csrf": csrf, "current": PASSWORD, "password": "another-long-test-password"}).status_code == 200
-        with Store(db) as store:
-            assert store.session(cookie) is None
+def test_password_revokes_sessions(platform):
+    db,key,_,_=platform
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        cookie=client.cookies['jr_session']
+        assert client.post('/account/password',data={'csrf':csrf,'current':PASSWORD,'password':'another-long-test-password'}).status_code==200
+        with Store(db) as store:assert store.session(cookie) is None
 
 
 def test_criteria_and_weights_edit_through_dashboard(platform):

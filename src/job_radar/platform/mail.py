@@ -1,0 +1,162 @@
+"""Operator-owned SMTP for durable approval notices. Never sends user API keys."""
+import os
+import re
+import smtplib
+import ssl
+import time
+from dataclasses import dataclass, field
+from email.headerregistry import Address
+from email.errors import MessageError
+from email.message import EmailMessage
+from email.policy import SMTP
+from email.utils import formatdate
+from html import escape
+from urllib.parse import urlsplit
+
+from job_radar.storage.repository import now
+from job_radar.platform.accounts import email_address
+
+
+def mailbox(value):
+    try:
+        if not value or not value.isascii():raise ValueError('Invalid mail address')
+        return Address(addr_spec=email_address(value))
+    except (ValueError,IndexError,MessageError):
+        raise ValueError('Invalid mail address') from None
+
+
+@dataclass(frozen=True)
+class Config:
+    host: str
+    port: int
+    username: str
+    password: str = field(repr=False)
+    sender: str = ''
+    origin: str = ''
+
+    @classmethod
+    def environment(cls):
+        host=os.getenv('SMTP_HOST','').strip()
+        sender=os.getenv('SMTP_FROM','').strip()
+        username=os.getenv('SMTP_USERNAME','')
+        password=os.getenv('SMTP_PASSWORD','')
+        if not any((host,sender,username,password)):
+            return None
+        port=int(os.getenv('SMTP_PORT','587'))
+        origin=os.getenv('JOB_RADAR_PUBLIC_ORIGIN','').rstrip('/')
+        parsed=urlsplit(origin)
+        if (not re.fullmatch(r'[a-zA-Z0-9.-]{1,253}',host) or not 1<=port<=65535
+                or bool(username)!=bool(password) or len(username)>320 or len(password)>4096
+                or parsed.scheme not in {'http','https'} or not parsed.hostname
+                or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment
+                or (parsed.scheme=='http' and parsed.hostname not in {'localhost','127.0.0.1'})):
+            raise ValueError('Invalid mail configuration')
+        mailbox(sender)
+        return cls(host,port,username,password,sender,origin)
+
+
+def enqueue(store,user_id,email):
+    """Call inside the approval transaction; duplicate approvals cannot duplicate mail."""
+    store.db.execute('INSERT OR IGNORE INTO approval_emails (user_id,recipient,created_at,updated_at) VALUES (?,?,?,?)',
+                     (user_id,email,now(),now()))
+
+
+def recover(store):
+    with store.db:
+        store.db.execute("UPDATE approval_emails SET status='uncertain',error_code='worker_restarted',updated_at=? WHERE status='sending'",(now(),))
+
+
+def message(config,row):
+    msg=EmailMessage(policy=SMTP)
+    msg['From']=Address('Job Radar',addr_spec=mailbox(config.sender).addr_spec)
+    msg['To']=mailbox(row['recipient'])
+    msg['Subject']='Your Job Radar account is ready'
+    msg['Date']=formatdate(localtime=False)
+    # Stable across explicit retries. SMTP does not guarantee deduplication.
+    msg['Message-ID']=f"<approval-{row['user_id']}@{config.sender.rsplit('@',1)[1]}>"
+    link=config.origin+'/login'
+    msg.set_content('Your Job Radar account has been approved.\n\nSign in: '+link+
+        '\n\nSet your job preferences and add your own OpenRouter API key. Telegram is optional.'
+        '\n\nYour workspace and saved keys are private to your account.'
+        '\n\nIf you did not register, you can ignore this email.\n')
+    msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
+        '<h1>Your next move starts here.</h1><p>Your Job Radar account has been approved.</p>'
+        f'<p><a href="{escape(link,quote=True)}">Sign in to Job Radar →</a></p>'
+        '<p>Set your job preferences and add your own OpenRouter API key. Telegram is optional.</p>'
+        '<p>Your workspace and saved keys are private to your account.</p>'
+        '<p style="color:#666">If you did not register, you can ignore this email.</p></body></html>',subtype='html')
+    return msg.as_bytes()
+
+
+def send(config,row):
+    """Return fixed outcome/code, never upstream text. A lost DATA reply is ambiguous."""
+    client=None
+    data_started=False
+    try:
+        payload=message(config,row)
+        context=ssl.create_default_context()
+        # Construct without connecting so even connection/TLS failures close the socket.
+        if config.port==465:
+            client=smtplib.SMTP_SSL(timeout=10,context=context,local_hostname='job-radar')
+        else:
+            client=smtplib.SMTP(timeout=10,local_hostname='job-radar')
+        # smtplib.connect() does not update the TLS hostname normally supplied
+        # to __init__. Preserve SNI and certificate hostname verification when
+        # connecting separately for reliable cleanup on failure.
+        client._host=config.host
+        code,_=client.connect(config.host,config.port)
+        if code!=220:raise smtplib.SMTPConnectError(code,b'')
+        client.ehlo_or_helo_if_needed()
+        if config.port!=465:
+            client.starttls(context=context)
+            client.ehlo_or_helo_if_needed()
+        if config.username:client.login(config.username,config.password)
+        code,_=client.mail(config.sender)
+        if code!=250:raise smtplib.SMTPResponseException(code,b'')
+        code,_=client.rcpt(row['recipient'])
+        if code not in (250,251):raise smtplib.SMTPResponseException(code,b'')
+        data_started=True
+        code,_=client.data(payload)
+        if code!=250:raise smtplib.SMTPDataError(code,b'')
+        return 'sent',None
+    except smtplib.SMTPResponseException as error:
+        return ('retry' if 400<=error.smtp_code<500 else 'failed'),'smtp_rejected'
+    except (smtplib.SMTPNotSupportedError,ssl.SSLCertVerificationError,ValueError,UnicodeError):
+        return 'failed','configuration_or_address'
+    except (OSError,smtplib.SMTPException):
+        return ('uncertain','acceptance_unknown') if data_started else ('retry','connection_failed')
+    finally:
+        # No QUIT round trip after acceptance: its failure cannot change a sent result.
+        if client:
+            try:client.close()
+            except OSError:pass
+
+
+def process_one(store,config,send_mail=send):
+    if not config:return False
+    with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
+        row=store.db.execute("SELECT * FROM approval_emails WHERE status='queued' AND next_attempt_at<=? ORDER BY id LIMIT 1",(time.time(),)).fetchone()
+        if not row:return False
+        owner=store.db.execute('SELECT active,approval_status,email FROM users WHERE id=?',(row['user_id'],)).fetchone()
+        if not owner or not owner['active'] or owner['approval_status']!='approved' or owner['email']!=row['recipient']:
+            store.db.execute("UPDATE approval_emails SET status='cancelled',updated_at=? WHERE id=?",(now(),row['id']))
+            return True
+        store.db.execute("UPDATE approval_emails SET status='sending',attempts=attempts+1,updated_at=? WHERE id=?",(now(),row['id']))
+    outcome,code=send_mail(config,row)
+    if outcome=='retry':outcome='queued' if row['attempts']+1<3 else 'failed'
+    with store.db:
+        store.db.execute('UPDATE approval_emails SET status=?,error_code=?,next_attempt_at=?,updated_at=? WHERE id=?',
+                         (outcome,code,time.time()+60*(2**min(row['attempts'],2)),now(),row['id']))
+    return True
+
+
+def configuration(store):
+    try:
+        config=Config.environment()
+        status='ready' if config else 'unconfigured'
+    except (ValueError,TypeError):
+        config,status=None,'invalid'
+    with store.db:
+        store.db.execute('INSERT INTO mail_state VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,heartbeat=excluded.heartbeat',(status,time.time()))
+    return config

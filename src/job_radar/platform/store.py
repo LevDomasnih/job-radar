@@ -39,14 +39,6 @@ class Store(Repository):
         from job_radar.platform.sessions import lookup
         return lookup(self, token)
 
-    def invite(self, user_id: str, email: str):
-        from job_radar.platform.accounts import email_address
-        email = email_address(email)
-        token = secrets.token_urlsafe(32)
-        with self.db:
-            self.db.execute("INSERT INTO invitations VALUES (?,?,?,?,NULL)", (digest(token), email, time.time() + 86400, user_id))
-        return token
-
     def bootstrap_invite(self,email: str):
         email=email.strip().lower()
         if not 3<=len(email)<=254 or '@' not in email or any(c.isspace() for c in email):

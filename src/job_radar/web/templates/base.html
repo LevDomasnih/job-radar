@@ -24,7 +24,7 @@
   <button class="button menu-toggle" type="button" data-menu aria-controls="main-navigation" aria-expanded="false">Menu · Account & settings</button>
   <nav aria-label="Main navigation" id="main-navigation">
   {% for path,name,symbol,section in [('/', 'Opportunity inbox', 'inbox', 'inbox'),('/companies', 'Company notes', 'criteria', 'companies'),('/preferences', 'Preferences & weights', 'sliders', 'preferences'),('/criteria', 'Evaluation criteria', 'criteria', 'criteria'),('/connections', 'Connections & budget', 'key', 'connections'),('/runs', 'Runs & delivery', 'runs', 'runs'),('/account', 'Account', 'user', 'account')] %}
-    {% set selected = active == section or section == 'inbox' and active == 'detail' or section == 'companies' and active == 'company' or section == 'account' and active == 'invitation' %}
+    {% set selected = active == section or section == 'inbox' and active == 'detail' or section == 'companies' and active == 'company' %}
     <a href="{{ path }}" class="{{ 'selected' if selected else '' }}" {{ 'aria-current=page' if selected else '' }}>{{ icon(symbol) }}<span>{{ name }}</span></a>
   {% endfor %}
   {% if user.is_admin %}<a href="/admin" class="{{ 'selected' if active=='admin' else '' }}" {{ 'aria-current=page' if active=='admin' else '' }}>{{ icon('user') }}<span>Administration</span></a>{% endif %}
