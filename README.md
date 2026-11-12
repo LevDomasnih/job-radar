@@ -18,6 +18,8 @@ Open [the dashboard](http://localhost:8805), sign in and configure your interest
 
 Enable [Telegram commands](docs/telegram-commands.md) to run pipelines and check recent results from your bot.
 
+Track each vacancy as **New**, **Want to apply**, **Applied** or **Ignore**.
+
 Use [company notes](docs/company-library.md) to label employers, rate them and keep private notes across vacancies. Job Radar does not research companies on the web.
 
 See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md) or [operations](docs/operations.md). Machine guidance: [AGENTS.md](AGENTS.md).

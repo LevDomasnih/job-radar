@@ -12,6 +12,7 @@ from job_radar.platform.models import Assessment, Settings, fingerprint, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
 from job_radar.platform.companies import for_job, job_marks, rating_overrides, seed
+from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform.telegram import digest_messages, http_url, run_url
 from job_radar.storage.repository import now
 
@@ -48,7 +49,7 @@ def record_result(store, user_id, run_id, job, assessment, settings, pending=Fal
 def inbox(store, user_id, settings=None):
     settings = settings or store.settings(user_id)
     rows = store.db.execute("""SELECT j.*,e.result_json,e.evaluation_key,e.input_hash,e.created_at AS evaluated_at,
-        u.state,u.notes,u.labels_json,u.overrides_json,u.snoozed_until
+        u.state,u.notes,u.labels_json,u.overrides_json
         FROM jobs j LEFT JOIN evaluations e ON e.id=(SELECT x.id FROM evaluations x WHERE x.user_id=? AND x.job_id=j.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1)
         LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=? ORDER BY j.first_seen_at DESC,j.id DESC""", (user_id, user_id))
     items = []
@@ -150,7 +151,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     break
                 # Shortlist edits made while a run is active must still stop
                 # new paid work. Keep the run's settings and source snapshot.
-                live = store.db.execute("SELECT state,snoozed_until FROM user_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
+                live = store.db.execute("SELECT state FROM user_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
                 item.queue = queue_metadata(job | (dict(live) if live else {}), settings, explicit=run["target_job_id"] is not None) | {"selected": True}
                 if item.queue["deferred"]:
                     record_result(store, user_id, run_id, job, result, settings, pending=True, queue=item.queue)
@@ -257,8 +258,7 @@ def notify(store, vault, user_id, run_id, settings, progress, status, client=Non
     selected = []
     for job in sorted(inbox(store, user_id, settings), key=lambda j: j["ranking"]["match"] or -1, reverse=True):
         rank = job["ranking"]
-        snoozed = job["state"] == "snoozed" and (not job["snoozed_until"] or job["snoozed_until"] > now()[:10])
-        if job["queue"]["deferred"] or job["state"] == "dismissed" or snoozed or job["pending"] or job["stale"] or rank["match"] is None or rank["match"] < settings.notification_min:
+        if job["queue"]["deferred"] or job["state"] in AUTOMATICALLY_DEFERRED_STATES or job["pending"] or job["stale"] or rank["match"] is None or rank["match"] < settings.notification_min:
             continue
         if rank["status"] == "excluded" or rank["status"] == "review" and not settings.notify_review:
             continue
