@@ -52,10 +52,13 @@
 | [0028](0028-open-signup-and-approval-email.md) | Open signup, administrator approval and durable service email | Accepted |
 
 | [0029](0029-readable-typography-and-lightweight-checks.md) | Readable typography and lightweight accessibility checks | Accepted |
+| [0030](0030-stable-font-loading.md) | Preloaded, content-addressed fonts without late swaps | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Font loading verification](../reports/font-loading-verification-2026-11-12.md): reproduced navigation flashes, cache privacy and delayed/unavailable-font browser checks.
 
 - [Readability verification](../reports/readability-verification-2026-11-12.md): larger relative typography, 129 sampled layouts and before/after Lighthouse accessibility measurements.
 

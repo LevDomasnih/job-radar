@@ -47,9 +47,9 @@ def test_product_context_is_visible_bounded_and_private_overlays_stay_private(pl
 
 
 @contextmanager
-def dashboard_server(platform):
+def dashboard_server(platform, app=None):
     db, key, *_ = platform
-    app = create_app(db, key)
+    app = app if app is not None else create_app(db, key)
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
     port = sock.getsockname()[1]

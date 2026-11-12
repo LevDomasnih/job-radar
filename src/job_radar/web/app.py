@@ -32,6 +32,11 @@ from job_radar.web.navigation import destination, inbox_url
 from job_radar.storage.repository import now
 
 ROOT = Path(__file__).parent
+# Only these content-addressed, public files may outlive a deployment in cache.
+FONT_PATHS = frozenset({
+    "/static/fonts/JetBrainsMono-Regular.f1a7a03672cd.woff2",
+    "/static/fonts/JetBrainsMono-SemiBold.8f20245500c3.woff2",
+})
 
 
 def login_destination(value):
@@ -83,6 +88,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
             "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
             "Cache-Control": "no-store", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"})
+        if (request.method in {"GET", "HEAD"} and request.url.path in FONT_PATHS
+                and response.status_code in {200, 206, 304} and "set-cookie" not in response.headers):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+            if response.status_code != 304:
+                response.headers["Content-Type"] = "font/woff2"
         if secure_cookies:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if request.url.path==google_auth.CALLBACK:

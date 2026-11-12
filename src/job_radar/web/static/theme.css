@@ -1,17 +1,17 @@
 /* Adapted from personal-infra/visuals at bc75d7ac232f5972be3704366e8101f6d99122d0. */
 @font-face {
   font-family: "JetBrains Mono";
-  src: url("fonts/JetBrainsMono-Regular.woff2") format("woff2");
+  src: url("fonts/JetBrainsMono-Regular.f1a7a03672cd.woff2") format("woff2");
   font-style: normal;
   font-weight: 400;
-  font-display: swap;
+  font-display: optional;
 }
 @font-face {
   font-family: "JetBrains Mono";
-  src: url("fonts/JetBrainsMono-SemiBold.woff2") format("woff2");
+  src: url("fonts/JetBrainsMono-SemiBold.8f20245500c3.woff2") format("woff2");
   font-style: normal;
   font-weight: 600 800;
-  font-display: swap;
+  font-display: optional;
 }
 :root {
   color-scheme: dark;
