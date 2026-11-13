@@ -289,7 +289,7 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
         page.get_by_role("button", name="Sign out", exact=True).click()
         assert page.url.endswith("/login")
         page.goto(origin + "/register")
-        assert page.get_by_role("button", name="Create account").is_visible()
+        assert page.get_by_role("button", name="Send verification link").is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         page.goto(origin)
         page.keyboard.press("Tab")

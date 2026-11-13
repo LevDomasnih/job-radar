@@ -1,6 +1,6 @@
 # 0028: Open signup with approval email
 
-Status: Accepted. Supersedes invitation admission in [0027](0027-google-sign-in-and-account-approval.md).
+Status: Accepted; registration ownership proof superseded by [0034](0034-email-first-registration-and-verification.md). Supersedes invitation admission in [0027](0027-google-sign-in-and-account-approval.md).
 
 Date: 2026-11-12
 
@@ -24,3 +24,5 @@ Invitation links made it harder to discover and join Job Radar. Users supply the
 Signup becomes a short public flow with one administrator decision. Admission is independent of mail availability and provider failures cannot lose approval intent. Operators need one SMTP configuration for service mail; users continue to own their AI and Telegram connections. Password email claims remain unverified until separately established: admins must confirm the person before approving. Google identity linking, trusted sessions, account isolation and persistent data remain unchanged. Existing API credentials, histories and bootstrap files survive migration 018.
 
 See [signup and email operations](signup-and-email.md). Tests use offline SMTP/Google transports and synthetic browser users; they send no live mail or Telegram messages and make no paid AI requests.
+
+Email-first registration and proof-required approval are defined in [0034](0034-email-first-registration-and-verification.md); retain this record as admission/email history.

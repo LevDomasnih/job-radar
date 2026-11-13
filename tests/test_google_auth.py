@@ -93,7 +93,7 @@ def test_local_registration_requires_approval_and_cannot_claim_invited_email(pla
         page=client.get('/register');csrf=client.cookies['jr_login_csrf']
         assert 'Everyone can sign up' in page.text and 'own OpenRouter API key' in page.text
         response=client.post('/register',data={'csrf':csrf,'email':'new@example.test','password':PASSWORD,'is_admin':'1','active':'1'})
-        assert response.status_code==200 and 'waiting for administrator approval' in response.text
+        assert response.status_code==200 and 'Check your email' in response.text
         assert not client.cookies.get('jr_session')
         assert client.get('/export',follow_redirects=False).status_code==303
         with Store(db) as store:
@@ -217,12 +217,17 @@ def test_google_only_security_confirmation_checks_linked_identity_and_rotates(go
             assert not store.db.execute('SELECT 1 FROM google_identities WHERE user_id=?',(uid,)).fetchone()
 
 
-def test_non_authoritative_google_email_needs_admin_approval(google_app,platform):
+def test_non_authoritative_google_email_requires_mailbox_proof_before_approval(google_app,platform):
     app,fixture=google_app;fixture['email']='new@example.test'
     with Store(platform[0]) as store:token=archived_invite(store,platform[2],fixture['email'])
     with TestClient(app,base_url='https://testserver') as client:
-        assert 'Waiting for approval' in finish(client,begin(client,fixture)).text
+        assert 'Check your email' in finish(client,begin(client,fixture)).text
         assert not client.cookies.get('jr_session')
+        with Store(platform[0]) as store:
+            user=store.db.execute('SELECT * FROM users WHERE email=?',(fixture['email'],)).fetchone()
+            assert not user['email_verified_at'] and not user['password_enabled'] and not user['active']
+            assert not store.db.execute('SELECT 1 FROM google_identities WHERE user_id=?',(user['id'],)).fetchone()
+            assert store.db.execute('SELECT count(*) FROM email_verifications WHERE user_id=?',(user['id'],)).fetchone()[0]==1
         csrf=client.cookies['jr_login_csrf']
         assert client.post('/auth/google/start',data={'csrf':csrf,'invite_token':token}).status_code==400
 
@@ -319,6 +324,7 @@ def test_admin_mutations_require_role_csrf_recent_auth_and_expected_state(google
         assert response.status_code==200
         with Store(platform[0]) as store:
             assert store.db.execute('SELECT approval_status FROM users WHERE id=?',(platform[3],)).fetchone()[0]=='disabled'
+            with store.db:store.db.execute("UPDATE users SET email_verified_at='verified test mailbox' WHERE id=?",(platform[3],))
         assert client.post(path,data={'csrf':csrf,'action':'approve','expected':'disabled'}).status_code==409
         assert client.post(path,data={'csrf':csrf,'action':'enable','expected':'disabled'}).status_code==200
         assert client.post('/admin/users/'+platform[2],data={'csrf':csrf,'action':'disable','expected':'approved'}).status_code==400
@@ -326,9 +332,9 @@ def test_admin_mutations_require_role_csrf_recent_auth_and_expected_state(google
 
 def test_pending_google_reclaims_unverified_local_password_safely(google_app,platform):
     app,fixture=google_app
-    with Store(platform[0]) as store:
+    with Store(platform[0]) as store,store.db:
         from job_radar.platform.security import password_hash
-        uid,_=accounts.local_signup(store,fixture['email'],password_hash(PASSWORD))
+        uid=accounts.create(store,fixture['email'],password_hash(PASSWORD),password_enabled=True)
 
     with TestClient(app,base_url='https://testserver') as client:
         assert 'Waiting for approval' in finish(client,begin(client,fixture)).text
@@ -352,18 +358,19 @@ def test_registration_duplicate_response_does_not_enumerate_or_change_password(p
         client.get('/register');csrf=client.cookies['jr_login_csrf']
         existing=client.post('/register',data={'csrf':csrf,'email':'alice@example.test','password':'different-fake-password'})
         new=client.post('/register',data={'csrf':csrf,'email':'new@example.test','password':'different-fake-password'})
-        assert existing.status_code==new.status_code==200 and existing.text==new.text
+        assert existing.status_code==new.status_code==200
+        assert existing.text.replace('alice@example.test','submitted@example.test')==new.text.replace('new@example.test','submitted@example.test')
         with Store(platform[0]) as store:
             assert password_matches(store.db.execute('SELECT password_hash FROM users WHERE id=?',(platform[2],)).fetchone()[0],PASSWORD)
 
 
-def test_registration_rate_limit_precedes_password_hashing(platform,monkeypatch):
+def test_registration_rate_limit_precedes_verification_enqueue(platform,monkeypatch):
     from job_radar.web import auth_routes
     with TestClient(create_app(*platform[:2])) as client:
         client.get('/register');csrf=client.cookies['jr_login_csrf']
         with Store(platform[0]) as store,store.db:
             store.db.execute('INSERT INTO login_attempts VALUES (?,?,?)',(digest('registration:testclient'),10,time.time()+900))
-        monkeypatch.setattr(auth_routes,'password_hash',lambda value:pytest.fail('Rate limit must run before Argon2'))
+        monkeypatch.setattr(auth_routes.verification,'request',lambda *_:pytest.fail('Rate limit must run before enqueue'))
         response=client.post('/register',data={'csrf':csrf,'email':'new@example.test','password':PASSWORD})
         assert response.status_code==429
 

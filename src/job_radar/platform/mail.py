@@ -1,4 +1,4 @@
-"""Operator-owned SMTP for durable approval notices. Never sends user API keys."""
+"""Operator-owned SMTP for registration proofs and durable approval notices."""
 import os
 import re
 import smtplib
@@ -67,11 +67,29 @@ def recover(store):
 
 
 def message(config,row):
+    row=dict(row)
     msg=EmailMessage(policy=SMTP)
     msg['From']=Address('Job Radar',addr_spec=mailbox(config.sender).addr_spec)
     msg['To']=mailbox(row['recipient'])
-    msg['Subject']='Your Job Radar account is ready'
     msg['Date']=formatdate(localtime=False)
+    if row.get('purpose')=='verification':
+        msg['Subject']='Verify your email for Job Radar'
+        msg['Message-ID']=f"<verification-{row['id']}@{config.sender.rsplit('@',1)[1]}>"
+        link=config.origin+'/verify-email?token='+row['token']
+        msg.set_content('Verify your email to create your Job Radar account.\n\n'
+            'Open this link to choose your password: '+link+
+            '\n\nThe link expires 24 hours after your request and can complete registration only once.'
+            '\nAfter choosing a password, wait for administrator approval. We will email you when access is ready.'
+            '\n\nIf you did not request this, ignore this email. Your account will not be activated.\n')
+        msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
+            '<h1>Verify your email.</h1><p>Confirm your address and choose your Job Radar password.</p>'
+            f'<p><a href="{escape(link,quote=True)}">Verify email &amp; set password →</a></p>'
+            '<p>This link expires 24 hours after your request and can complete registration only once.</p>'
+            '<p>Administrator approval follows password setup. We will email you when access is ready.</p>'
+            '<p style="color:#666">If you did not request this, ignore this email. Your account will not be activated.</p>'
+            '</body></html>',subtype='html')
+        return msg.as_bytes()
+    msg['Subject']='Your Job Radar account is ready'
     # Stable across explicit retries. SMTP does not guarantee deduplication.
     msg['Message-ID']=f"<approval-{row['user_id']}@{config.sender.rsplit('@',1)[1]}>"
     link=config.origin+'/login'

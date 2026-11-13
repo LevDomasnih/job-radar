@@ -7,11 +7,11 @@ from email.parser import BytesParser
 import pytest
 from fastapi.testclient import TestClient
 
-from job_radar.platform import accounts,mail
-from job_radar.platform.security import password_hash
+from job_radar.platform import mail
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
-from test_dashboard import PASSWORD,platform,sign_in
+from test_dashboard import platform,sign_in
+from test_email_verification import verified_pending
 
 
 @pytest.fixture
@@ -24,9 +24,7 @@ def approve(client,uid,csrf):
 
 
 def pending(db):
-    with Store(db) as store:
-        uid,_=accounts.local_signup(store,'new@example.test',password_hash(PASSWORD))
-    return uid
+    return verified_pending(db,db.parent/'master.key')
 
 
 def test_signup_approval_and_mail_are_atomic_idempotent_and_private(platform,config):

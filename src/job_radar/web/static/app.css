@@ -28,7 +28,7 @@ a, button, input, textarea, select, summary { -webkit-tap-highlight-color: trans
 .logout-button { display: flex; align-items: center; gap: 9px; margin: 12px 0 0; padding-left: 0 !important; }
 .logout-button .icon { width: 16px; height: 16px; }
 .workspace { margin-left: var(--sidebar-width); min-height: 100svh; display: flex; flex-direction: column; }
-.window-bar { display: flex; align-items: center; gap: 12px; min-height: 57px; padding: 0 36px; border-bottom: 1px solid var(--divider); color: var(--muted); font-size: var(--text-meta); background: var(--panel); }
+.window-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; min-height: 57px; padding: 0 36px; border-bottom: 1px solid var(--divider); color: var(--muted); font-size: var(--text-meta); background: var(--panel); }
 .window-brand { display: grid; place-items: center; width: 44px; min-height: 44px; margin-left: -12px; color: var(--ink); font-size: var(--text-body); font-weight: 600; }
 .window-brand:hover { background: var(--hover); }
 .slash { color: #656565; }

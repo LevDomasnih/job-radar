@@ -50,7 +50,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     secure_cookies = secure_cookies if secure_cookies is not None else os.getenv("JOB_RADAR_SECURE_COOKIES", "false").lower() == "true"
     public_origin = os.getenv("JOB_RADAR_PUBLIC_ORIGIN", "").rstrip("/")
     with Store(db_path) as initial:
-        if not Path(key_path).exists() and initial.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone():
+        if not Path(key_path).exists() and (initial.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone()
+                or initial.db.execute('SELECT 1 FROM email_verifications WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()):
             raise ValueError("Master key is missing for existing credentials; restore it from backup")
         vault = Vault(key_path)
     app = FastAPI(title="Job Radar", docs_url=None, redoc_url=None, openapi_url=None)
@@ -99,7 +100,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 response.headers["Content-Type"] = "font/woff2"
         if secure_cookies:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        if request.url.path==google_auth.CALLBACK:
+        if request.url.path in {google_auth.CALLBACK,'/verify-email'}:
             response.headers['Referrer-Policy']='no-referrer'
         if google_config:
             response.headers['Content-Security-Policy']=response.headers['Content-Security-Policy'].replace("form-action 'self'","form-action 'self' https://accounts.google.com")
@@ -154,7 +155,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raise HTTPException(403, "Origin check failed")
         if not expected or not secrets.compare_digest(str(data.get("csrf", "")), expected):
             raise HTTPException(403, "Form expired. Reload the page and try again.")
-        request.state.safe_form={k:str(v) for k,v in data.items() if k not in {'csrf','token','password','current','current_password','invite_token'}}
+        request.state.safe_form={k:str(v) for k,v in data.items() if k not in {'csrf','token','password','password_confirmation','current','current_password','invite_token'}}
         return data
 
     def recent_auth(request,data):

@@ -55,6 +55,10 @@ def create(store,email,encoded=DUMMY_HASH,password_enabled=False,approved=False,
 
 
 def local_signup(store,email,encoded,invite_hash=None):
+    # Public registration must use email_verification and choose its password
+    # after mailbox proof. This path is only the private operator bootstrap.
+    if not invite_hash:
+        raise ValueError('Verify your email before setting a registration password')
     with store.db:
         store.db.execute('BEGIN IMMEDIATE')
         invite=invitation(store,token_hash=invite_hash) if invite_hash else None
@@ -74,6 +78,8 @@ def local_signup(store,email,encoded,invite_hash=None):
         else:
             uid=create(store,email,encoded,True,bool(invite),bool(invite and invite['admin']),bool(invite))
         if invite:consume(store,invite)
+        from job_radar.platform.email_verification import cancel
+        cancel(store,uid)
         return uid,bool(invite)
 
 
@@ -96,6 +102,8 @@ def google_signin(store,identity,invite_hash=None):
                 consume(store,invite)
             active=bool(store.db.execute('SELECT active FROM users WHERE id=?',(uid,)).fetchone()[0])
         else:
+            if not identity['authoritative'] and not invite:
+                raise ValueError('Verify your email before registering this Google account')
             existing=store.db.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
             if existing:
                 # Do not auto-link an established password account by email. An
@@ -110,4 +118,7 @@ def google_signin(store,identity,invite_hash=None):
             store.db.execute('INSERT INTO google_identities VALUES (?,?,?,?)',(subject,uid,email,now()))
             if invite:consume(store,invite)
             active=bool(invite)
+        if identity['authoritative'] or invite:
+            from job_radar.platform.email_verification import cancel
+            cancel(store,uid)
         return uid,active

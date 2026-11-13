@@ -68,7 +68,7 @@ def test_migrations_and_backup_reopen(repo, row, tmp_path):
     with Repository(destination) as restored:
         assert restored.db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert restored.db.execute("SELECT COUNT(*) FROM jobs").fetchone()[0] == 1
-        assert {r[0] for r in restored.db.execute("SELECT version FROM schema_migrations")} == {"001_initial.sql", "002_dashboard.sql", "003_openrouter_only.sql", "004_run_results.sql", "005_telegram_commands.sql", "006_company_library.sql", "007_company_research_version.sql", "008_company_source_checks.sql", "009_company_source_context.sql", "010_provider_diagnostics.sql", "011_research_excerpts.sql", "012_product_source_context.sql", "013_retire_company_research.sql", "014_company_marks.sql", "015_application_states.sql", "016_everyday_workflows.sql", "017_google_accounts.sql", "018_approval_email.sql", "019_single_salary_target.sql"}
+        assert {r[0] for r in restored.db.execute("SELECT version FROM schema_migrations")} == {"001_initial.sql", "002_dashboard.sql", "003_openrouter_only.sql", "004_run_results.sql", "005_telegram_commands.sql", "006_company_library.sql", "007_company_research_version.sql", "008_company_source_checks.sql", "009_company_source_context.sql", "010_provider_diagnostics.sql", "011_research_excerpts.sql", "012_product_source_context.sql", "013_retire_company_research.sql", "014_company_marks.sql", "015_application_states.sql", "016_everyday_workflows.sql", "017_google_accounts.sql", "018_approval_email.sql", "019_single_salary_target.sql", "020_email_verification.sql"}
 
 
 def test_parallel_journal_initialization_and_migrations_preserve_existing_data(tmp_path):
@@ -86,7 +86,7 @@ def test_parallel_journal_initialization_and_migrations_preserve_existing_data(t
             with Repository(path) as repo:
                 assert repo.db.execute('SELECT value FROM preserved_marker').fetchone()[0] == 'preserve existing data'
                 assert repo.db.execute('PRAGMA journal_mode').fetchone()[0] == 'wal'
-                assert repo.db.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0] == 19
+                assert repo.db.execute('SELECT COUNT(*) FROM schema_migrations').fetchone()[0] == 20
         with ThreadPoolExecutor(max_workers=8) as pool:
             list(pool.map(start, range(8)))
         with Repository(path) as repo:

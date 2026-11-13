@@ -49,7 +49,7 @@
 | [0026](0026-everyday-workflows.md) | Direct actions, guided connections and simpler everyday flows | Accepted |
 | [0027](0027-google-sign-in-and-account-approval.md) | Optional Google identity, public registration and admin approval | Invitation admission superseded by 0028 |
 
-| [0028](0028-open-signup-and-approval-email.md) | Open signup, administrator approval and durable service email | Accepted |
+| [0028](0028-open-signup-and-approval-email.md) | Open signup, administrator approval and durable service email | Ownership proof superseded by 0034 |
 
 | [0029](0029-readable-typography-and-lightweight-checks.md) | Readable typography and lightweight accessibility checks | Accepted |
 | [0030](0030-stable-font-loading.md) | Preloaded, content-addressed fonts without late swaps | Accepted |
@@ -57,9 +57,13 @@
 | [0032](0032-single-salary-target-and-benefit-flags.md) | One minimum base salary target and separate bonus/equity flags | Accepted |
 | [0033](0033-uniform-interface-controls.md) | Shared typography, geometry and responsive layout for interface controls | Accepted |
 
+| [0034](0034-email-first-registration-and-verification.md) | Email-first ownership verification before password setup and approval | Accepted |
+
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Registration verification](../reports/registration-verification-2026-11-13.md): ownership/replay boundaries, delivery recovery, existing authentication flows and mobile/desktop signup.
 
 - [Control verification](../reports/controls-verification-2026-11-13.md): measured uniform geometry, 108 workspace layouts, text enlargement and browser workflows.
 

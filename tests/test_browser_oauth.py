@@ -15,6 +15,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
 from test_dashboard import PASSWORD,platform
+from test_email_verification import link_token
 
 
 @pytest.mark.browser
@@ -49,6 +50,16 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
         with sync_playwright() as playwright:
             browser=playwright.chromium.launch()
             page=browser.new_page(viewport={'width':width,'height':900})
+            page.set_default_timeout(7000)
+            output=Path('/tmp/job-radar-registration-browser');output.mkdir(exist_ok=True)
+            def layout(name):
+                for size in ['100%','200%']:
+                    page.evaluate('(size)=>document.documentElement.style.fontSize=size',size)
+                    if not page.evaluate('document.documentElement.scrollWidth<=innerWidth'):
+                        (output/f'overflow-{name}-{width}.json').write_text(json.dumps(page.locator('body *').evaluate_all("els=>els.map(e=>({tag:e.tagName,cls:e.className,w:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right,text:e.innerText?.slice(0,80)})).filter(e=>e.right>innerWidth)")))
+                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),name+' '+size
+                page.evaluate("document.documentElement.style.fontSize=''")
+                page.screenshot(path=str(output/f'{name}-{width}.png'),full_page=True)
             errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
             console=[];page.on('console',lambda message:console.append(message.text) if message.type=='error' else None)
             def offline_route(route):
@@ -60,6 +71,8 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
                     headers=dict(response.headers)
                     headers['location']=origin+'/auth/google/callback?state='+parameters['state'][0]+'&code=fake-browser-code'
                     route.fulfill(status=303,headers=headers,body='')
+                elif route.request.url=='http://mail.example.test/':
+                    route.fulfill(status=200,content_type='text/html',body='<a href="'+origin+'/verify-email?token='+flow['verification_token']+'">Verify email</a>')
                 elif route.request.url.startswith(origin+'/'):
                     route.continue_()
                 else:
@@ -73,9 +86,20 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             page.get_by_role('link',name='Sign up',exact=True).click()
             assert page.get_by_text('Everyone can sign up.',exact=False).is_visible()
             page.get_by_label('Email address').fill('pending@example.test')
+            page.get_by_role('button',name='Send verification link',exact=True).click()
+            expect(page.get_by_role('heading',name='Check your email.',exact=True)).to_be_visible()
+            layout('check-email')
+            token=link_token(*platform[:2],'pending@example.test')
+            flow['verification_token']=token
+            page.goto('http://mail.example.test/')
+            page.get_by_role('link',name='Verify email',exact=True).click()
+            assert page.url==origin+'/register/complete'
+            expect(page.get_by_role('heading',name='Choose your password.',exact=True)).to_be_visible()
+            layout('password')
             page.get_by_label('Password',exact=True).fill(PASSWORD)
-            page.get_by_role('button',name='Create account',exact=True).click()
-            assert page.get_by_role('heading',name='Registration received',exact=True).is_visible()
+            page.get_by_label('Confirm password',exact=True).fill(PASSWORD)
+            page.get_by_role('button',name='Verify email & set password',exact=True).click()
+            expect(page.get_by_role('heading',name='Waiting for approval',exact=True)).to_be_visible()
             page.get_by_role('link',name='Back to sign in',exact=False).click()
             page.get_by_label('Email address').fill('alice@example.test')
             page.get_by_label('Password',exact=True).fill(PASSWORD)
@@ -89,8 +113,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             page.get_by_role('link',name='Active accounts',exact=False).click()
             expect(page.get_by_text('pending@example.test',exact=True)).to_be_visible()
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            output=Path('/tmp/job-radar-signup-browser');output.mkdir(exist_ok=True)
-            page.screenshot(path=str(output/f'admin-{width}.png'),full_page=True)
+            layout('admin')
             assert page.get_by_text('Approval email: queued',exact=True).is_visible()
             assert page.get_by_role('link',name='Invitations',exact=True).count()==0
             page.get_by_role('button',name='Sign out',exact=True).click()

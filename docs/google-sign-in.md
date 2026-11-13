@@ -1,6 +1,6 @@
 # Google sign-in and account approval
 
-Password login remains the default. Sign up creates an account awaiting administrator approval. **Administration** lists pending, active and disabled accounts; admins can approve/reject and disable/re-enable accounts. Approval queues an email linking to normal sign-in. There are no user invitations. An unverified email is clearly marked; verify the person before approving it. Admins do not gain access to other users' jobs, notes or credentials.
+Password login remains the default. Email signup verifies the mailbox before password setup and administrator approval. **Administration** separates unfinished email verification from verified pending, active and disabled accounts. Admins cannot approve or re-enable an unverified account. Approval queues an email linking to normal sign-in. There are no user invitations. Admins do not gain access to other users' jobs, notes or credentials.
 
 ## Configure Google
 
@@ -24,7 +24,7 @@ For branch development, supply a separate `JOB_RADAR_DEV_ENV_FILE` and register 
 
 ## Signup and existing accounts
 
-All new accounts need explicit administrator approval, including verified Google emails. Old invitations never activate an account. The pending screen explains that an approval email will follow; the operator configures [SMTP service email](signup-and-email.md).
+All new accounts need explicit administrator approval, including verified Google emails. Gmail and Google Workspace identities with authoritative verified-domain proof can proceed directly to approval without another email. A Google account using a third-party mailbox is not authoritative proof of current mailbox ownership: a new user receives a verification email, sets a local password and waits for approval, then can connect Google deliberately from Account. No Google identity is implicitly bound on this fallback path. Old invitations never activate an account. The pending screen explains that an approval email will follow; the operator configures [SMTP service email](signup-and-email.md).
 
 Existing password users sign in normally, open **Account → Google sign-in → Connect Google** and choose the matching Google email. This keeps their original workspace and credentials. No automatic linking to an established password account happens by email alone. An authoritative Google identity can reclaim an unverified pending email claim, clearing the previous password; the account still needs approval. Disabled users need explicit re-enabling by an administrator.
 

@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from job_radar.platform import accounts, google_auth, sessions, mail
+from job_radar.platform import accounts, google_auth, sessions, mail, email_verification as verification
 from job_radar.platform.security import digest, password_hash
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -27,14 +27,36 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
         except ValueError:
             raise HTTPException(429,'Too many attempts. Try again in 15 minutes.') from None
 
-    def registration_received(request):
-        return render(request,'auth_result.html',heading='Registration received',message='Thanks for signing up. New accounts are waiting for administrator approval. We’ll email you when your account is ready. Already registered? Sign in with your existing credentials.')
+    def csrf_value(request):
+        existing=request.cookies.get('jr_login_csrf','')
+        return existing if re.fullmatch(r'[A-Za-z0-9_-]{43}',existing) else secrets.token_urlsafe(32)
+
+    def registration_received(request,email):
+        csrf=csrf_value(request)
+        return anonymous_csrf(request,render(request,'registration_pending.html',email=email,csrf=csrf),csrf)
+
+    def invalid_verification(request):
+        response=render(request,'verification_expired.html')
+        response.status_code=400
+        response.delete_cookie('jr_email_setup',path='/register/complete')
+        return response
+
+    def password_page(request,error=None):
+        try:
+            with Store(db_path) as store:
+                row=verification.proof(store,request.cookies.get('jr_email_setup',''))
+                email=row['email']
+        except ValueError:
+            return invalid_verification(request)
+        csrf=csrf_value(request)
+        response=render(request,'registration_password.html',email=email,csrf=csrf,errors={'form':error} if error else {})
+        response.status_code=400 if error else 200
+        return anonymous_csrf(request,response,csrf)
 
     @app.get('/register')
     async def register_page(request:Request):
         if request.state.user:return RedirectResponse('/',303)
-        existing=request.cookies.get('jr_login_csrf','')
-        csrf=existing if re.fullmatch(r'[A-Za-z0-9_-]{43}',existing) else secrets.token_urlsafe(32)
+        csrf=csrf_value(request)
         return anonymous_csrf(request,render(request,'login.html',registering=True,csrf=csrf,email=''),csrf)
 
     @app.post('/register')
@@ -44,18 +66,70 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
         with Store(db_path) as store:admission_limit(request,store,'registration')
         try:
             email=accounts.email_address(data.get('email',''))
-            encoded=password_hash(str(data.get('password','')))
             with Store(db_path) as store:
-                accounts.local_signup(store,email,encoded)
+                verification.request(store,vault,email)
         except ValueError as error:
-            if str(error)=='An account already exists for this email':
-                return registration_received(request)
-            messages={'Enter a valid email address','Use a password of 12–256 characters'}
+            messages={'Enter a valid email address'}
             message=str(error) if str(error) in messages else 'If you already registered, sign in with your existing credentials. Otherwise contact an administrator.'
             response=render(request,'login.html',registering=True,email=str(data.get('email',''))[:254],errors={'form':message})
             response.status_code=400
             return response
-        return registration_received(request)
+        return registration_received(request,email)
+
+    @app.get('/verify-email')
+    async def verification_link(request:Request):
+        if request.state.user:raise HTTPException(400,'Sign out before completing another registration.')
+        if len(request.url.query)>128 or set(request.query_params)!={'token'} or len(request.query_params.getlist('token'))!=1:
+            return invalid_verification(request)
+        token=request.query_params.get('token','')
+        try:
+            with Store(db_path) as store:verification.proof(store,token)
+        except ValueError:
+            return invalid_verification(request)
+        # GET is deliberately read-only: mail scanners cannot consume the proof.
+        # Clear the bearer URL before rendering a form or any navigation links.
+        # Only this redirect uses no-referrer; the clean form keeps same-origin
+        # so browsers send a verifiable Origin on its POST.
+        response=RedirectResponse('/register/complete',303)
+        # Lax admits the top-level GET redirect from webmail. Strict would
+        # withhold a newly set proof cookie across that cross-site chain.
+        # The consuming POST still requires origin and anonymous CSRF proof.
+        response.set_cookie('jr_email_setup',token,httponly=True,secure=app.state.secure_cookies,
+                            samesite='lax',max_age=1800,path='/register/complete')
+        return response
+
+    @app.get('/register/complete')
+    async def complete_page(request:Request):
+        if request.state.user:raise HTTPException(400,'Sign out before completing another registration.')
+        return password_page(request)
+
+    @app.post('/register/complete')
+    async def complete_registration(request:Request):
+        if request.state.user:raise HTTPException(400,'Sign out before completing another registration.')
+        data=await form(request,False)
+        with Store(db_path) as store:
+            admission_limit(request,store,'verification')
+            try:verification.proof(store,request.cookies.get('jr_email_setup',''))
+            except ValueError:return invalid_verification(request)
+        password=str(data.get('password',''))
+        if password!=str(data.get('password_confirmation','')):
+            return password_page(request,'Passwords do not match.')
+        try:
+            encoded=password_hash(password)
+        except ValueError:
+            return password_page(request,'Use a password of 12–256 characters')
+        try:
+            with Store(db_path) as store:
+                verification.complete(store,request.cookies.get('jr_email_setup',''),encoded)
+        except ValueError:
+            return invalid_verification(request)
+        response=RedirectResponse('/register/done',303)
+        response.delete_cookie('jr_email_setup',path='/register/complete')
+        return response
+
+    @app.get('/register/done')
+    async def registration_done(request:Request):
+        return render(request,'auth_result.html',heading='Waiting for approval',message='Your email is verified and your password is set. An administrator will review your account. We’ll email you when you can sign in.')
 
     @app.post('/auth/google/start')
     async def google_start(request:Request):
@@ -118,13 +192,24 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
                     response=RedirectResponse(transaction['next_url'],303)
                 else:
                     if request.state.user:raise google_auth.GoogleError('You are already signed in. Sign out before switching accounts.')
-                    uid,active=accounts.google_signin(store,identity,transaction['invite_hash'])
-                    if not active:
-                        response=render(request,'auth_result.html',heading='Waiting for approval',message='Your Google account is registered and waiting for administrator approval. We’ll email you when it is ready. You can then sign in and set up your own keys.')
+                    linked=store.db.execute('SELECT user_id FROM google_identities WHERE subject=?',(identity['sub'],)).fetchone()
+                    if not identity['authoritative'] and not linked and not transaction['invite_hash']:
+                        # A third-party Google email claim is not current mailbox
+                        # proof. Do not bind it to a new account implicitly.
+                        verification.request(store,vault,identity['email'])
+                        response=registration_received(request,identity['email'])
                     else:
-                        setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(uid,)).fetchone()
-                        target='/setup' if setup and not setup[0] else transaction['next_url']
-                        response=session_response(request,store,uid,transaction['trusted'],target)
+                        uid,active=accounts.google_signin(store,identity,transaction['invite_hash'])
+                        owner=store.db.execute('SELECT email_verified_at FROM users WHERE id=?',(uid,)).fetchone()
+                        if not active and not owner['email_verified_at']:
+                            verification.request(store,vault,identity['email'])
+                            response=registration_received(request,identity['email'])
+                        elif not active:
+                            response=render(request,'auth_result.html',heading='Waiting for approval',message='Your Google account is registered and waiting for administrator approval. We’ll email you when it is ready. You can then sign in and set up your own keys.')
+                        else:
+                            setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(uid,)).fetchone()
+                            target='/setup' if setup and not setup[0] else transaction['next_url']
+                            response=session_response(request,store,uid,transaction['trusted'],target)
         except (google_auth.GoogleError,ValueError,sqlite3.IntegrityError) as error:
             safe={'Use the Google account matching the invited email','Invitation is invalid or expired','This account is disabled. Contact an administrator.','An account already uses this email. Sign in with its password and connect Google in Account, or contact an administrator.','Enter a valid email address'}
             message=str(error) if isinstance(error,google_auth.GoogleError) or str(error) in safe else 'This account could not be linked. Return to sign-in and try again.'
@@ -156,24 +241,29 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
     async def admin_page(request:Request):
         auth(request,True)
         selected=request.query_params.get('view','pending')
-        if selected not in {'pending','approved','disabled'}:selected='pending'
+        if selected not in {'unverified','pending','approved','disabled'}:selected='pending'
         query=request.query_params.get('q','')[:200].strip()
         value=request.query_params.get('page','1')
         page=max(1,min(10000,int(value))) if value.isdigit() and len(value)<6 else 1
         with Store(db_path) as store:
             if request.method=='POST' and request.url.path.startswith('/admin/users/'):
-                target=store.db.execute('SELECT approval_status FROM users WHERE id=?',(request.url.path.split('/')[3],)).fetchone()
-                if target:selected=target[0]
-            counts={r[0]:r[1] for r in store.db.execute('SELECT approval_status,count(*) FROM users GROUP BY approval_status')}
+                target=store.db.execute('SELECT approval_status,email_verified_at FROM users WHERE id=?',(request.url.path.split('/')[3],)).fetchone()
+                if target:selected='unverified' if target[0]=='pending' and not target[1] else target[0]
+            counts={r[0]:r[1] for r in store.db.execute("SELECT CASE WHEN approval_status='pending' AND email_verified_at IS NULL THEN 'unverified' ELSE approval_status END,count(*) FROM users GROUP BY 1")}
+            where="approval_status='pending' AND email_verified_at IS NULL" if selected=='unverified' else "approval_status='pending' AND email_verified_at IS NOT NULL" if selected=='pending' else 'approval_status=?'
+            params=() if selected in {'unverified','pending'} else (selected,)
             # Only account access metadata. No other user's private workspace data.
-            count=store.db.execute('SELECT count(*) FROM users WHERE approval_status=? AND instr(lower(email),?)>0',(selected,query.lower())).fetchone()[0]
+            count=store.db.execute('SELECT count(*) FROM users WHERE '+where+' AND instr(lower(email),?)>0',(*params,query.lower())).fetchone()[0]
             pages=max(1,(count+49)//50);page=min(page,pages)
-            users=[dict(r) for r in store.db.execute('SELECT id,email,is_admin,active,approval_status,password_enabled,email_verified_at,created_at,EXISTS(SELECT 1 FROM google_identities g WHERE g.user_id=users.id) AS google_linked FROM users WHERE approval_status=? AND instr(lower(email),?)>0 ORDER BY created_at DESC LIMIT 50 OFFSET ?',(selected,query.lower(),(page-1)*50))]
+            users=[dict(r) for r in store.db.execute('SELECT id,email,is_admin,active,approval_status,password_enabled,email_verified_at,created_at,EXISTS(SELECT 1 FROM google_identities g WHERE g.user_id=users.id) AS google_linked FROM users WHERE '+where+' AND instr(lower(email),?)>0 ORDER BY created_at DESC LIMIT 50 OFFSET ?',(*params,query.lower(),(page-1)*50))]
             ids=[account['id'] for account in users]
             notices={r['user_id']:dict(r) for r in store.db.execute('SELECT user_id,id,status,attempts,error_code,updated_at FROM approval_emails WHERE user_id IN ('+','.join('?' for _ in ids)+')',ids)} if ids else {}
             state=store.db.execute('SELECT status,heartbeat FROM mail_state WHERE id=1').fetchone()
             mail_status=state['status'] if state and time.time()-state['heartbeat']<180 else 'offline'
-            for account in users:account['notice']=notices.get(account['id'])
+            for account in users:
+                account['notice']=notices.get(account['id'])
+                item=store.db.execute('SELECT status,error_code,expires_at,attempts FROM email_verifications WHERE user_id=? ORDER BY requested_at DESC LIMIT 1',(account['id'],)).fetchone()
+                account['verification']=dict(item) if item else None
         return render(request,'admin.html',users=users,counts=counts,mail_status=mail_status,selected=selected,q=query,page=page,pages=pages)
 
     @app.post('/admin/users/{user_id}')
@@ -183,14 +273,18 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
         recent_auth(request,data)
         if user_id==actor['id']:raise HTTPException(400,'You cannot change your own account access')
         action=str(data.get('action',''))
-        mapping={'approve':('pending','approved',1),'disable':(None,'disabled',0),'enable':('disabled','approved',1)}
+        mapping={'approve':('pending','approved',1),'disable':(None,'disabled',0),'enable':('disabled','approved',1),'reopen':('disabled','pending',0)}
         if action not in mapping:raise HTTPException(400,'Choose a valid account action')
         expected,status,active=mapping[action]
         with Store(db_path) as store,store.db:
             store.db.execute('BEGIN IMMEDIATE')
-            row=store.db.execute('SELECT approval_status,email FROM users WHERE id=?',(user_id,)).fetchone()
+            row=store.db.execute('SELECT approval_status,email,email_verified_at,password_enabled,EXISTS(SELECT 1 FROM google_identities WHERE user_id=users.id) AS google_linked FROM users WHERE id=?',(user_id,)).fetchone()
             if not row:raise HTTPException(404,'Account not found')
             if data.get('expected')!=row[0] or expected and expected!=row[0]:raise HTTPException(409,'This account changed. Refresh the administrator dashboard.')
+            if active and (not row['email_verified_at'] or not (row['password_enabled'] or row['google_linked'])):
+                raise HTTPException(409,'Email verification and sign-in setup are required before approving or enabling access.')
+            if action=='reopen' and row['email_verified_at']:
+                raise HTTPException(409,'Use Enable account for a verified registration.')
             store.db.execute('UPDATE users SET active=?,approval_status=? WHERE id=?',(active,status,user_id))
             store.db.execute('DELETE FROM sessions WHERE user_id=?',(user_id,))
             store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
@@ -198,7 +292,23 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
             if not active:
                 store.db.execute("UPDATE app_runs SET status='cancelled' WHERE user_id=? AND status='queued'",(user_id,))
                 store.db.execute("UPDATE approval_emails SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user_id))
-        return RedirectResponse('/admin?'+urlencode({'view':row[0],'saved':'1'}),303)
+                verification.cancel(store,user_id)
+        selected='unverified' if row[0]=='pending' and not row['email_verified_at'] else row[0]
+        return RedirectResponse('/admin?'+urlencode({'view':selected,'saved':'1'}),303)
+
+    @app.post('/admin/users/{user_id}/verification-email')
+    async def new_verification_email(request:Request,user_id:str):
+        auth(request,True)
+        data=await form(request)
+        recent_auth(request,data)
+        with Store(db_path) as store:
+            admission_limit(request,store,'verification')
+            row=store.db.execute('SELECT email,approval_status,email_verified_at FROM users WHERE id=?',(user_id,)).fetchone()
+            if not row:raise HTTPException(404,'Account not found')
+            if row['approval_status']!='pending' or row['email_verified_at']:
+                raise HTTPException(409,'This registration changed. Refresh the administrator dashboard.')
+            verification.request(store,vault,row['email'])
+        return RedirectResponse('/admin?view=unverified&saved=1',303)
 
     @app.post('/admin/users/{user_id}/email')
     async def retry_email(request:Request,user_id:str):
