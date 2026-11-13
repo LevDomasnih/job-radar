@@ -9,3 +9,12 @@
 {% macro score_class(value) -%}
 {{ 'score-green' if value is number and value >= 8 else 'score-yellow' if value is number and value >= 5 else 'score-red' if value is number else 'score-neutral' }}
 {%- endmacro %}
+
+{% macro benefit_tags(assessment) -%}
+{% for name,label in [('bonus','Bonuses'),('equity','Equity')] %}{% set flag = assessment.get(name,{}) %}<span class="tag {{ 'tag-green' if flag.get('value') == 'yes' else 'tag-muted' }}">{{ label }}: {{ {'yes':'Yes','no':'No'}.get(flag.get('value'),'Unknown') }}</span>{% endfor %}
+{%- endmacro %}
+
+{% macro benefit_evidence(assessment) -%}
+<section class="panel spacing-top"><h2>Bonuses & equity</h2><p class="small muted">Separate from base salary and your match rating. Unknown means not assessed, not stated or unclear. No requires an explicit statement. Conditional awards need confirmation.</p>
+{% for name,label in [('bonus','Bonuses'),('equity','Equity')] %}{% set flag = assessment.get(name,{}) %}<details class="finding"><summary><span>{{ label }}</span><strong>{{ {'yes':'Yes','no':'No'}.get(flag.get('value'),'Unknown') }}</strong></summary><p>{{ flag.get('reason','Not assessed or not clearly stated in the posting.') }}</p>{% if flag.get('value') in ['yes','no'] %}<p class="small muted">Model confidence: {{ (flag.get('confidence',0)*100)|round|int }}%. Check the cited posting; this is not a verified accuracy estimate.</p>{% endif %}{% for passage in flag.get('evidence',[]) %}<blockquote>{{ passage }}</blockquote>{% endfor %}</details>{% endfor %}</section>
+{%- endmacro %}

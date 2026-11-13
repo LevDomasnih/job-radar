@@ -39,7 +39,6 @@ class SearchConfig(BaseModel):
 class Profile(BaseModel):
     country: str = "DE"
     target_base_min: int = 120000
-    target_base_max: int = 150000
     currency: str = "EUR"
     preferred_employment: str = "full_time"
     # Hybrid is kept separately and never enters the relevant remote pool.

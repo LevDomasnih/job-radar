@@ -1,6 +1,5 @@
 country: DE
 target_base_min: 120000
-target_base_max: 150000
 currency: EUR
 preferred_employment: full_time
 collect_germany_hybrid: true

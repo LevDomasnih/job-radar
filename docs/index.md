@@ -54,10 +54,13 @@
 | [0029](0029-readable-typography-and-lightweight-checks.md) | Readable typography and lightweight accessibility checks | Accepted |
 | [0030](0030-stable-font-loading.md) | Preloaded, content-addressed fonts without late swaps | Accepted |
 | [0031](0031-progressive-workspace-navigation.md) | Persistent workspace navigation with validated intent prefetch | Accepted |
+| [0032](0032-single-salary-target-and-benefit-flags.md) | One minimum base salary target and separate bonus/equity flags | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Compensation verification](../reports/compensation-verification-2026-11-12.md): bracket boundaries, independent posting benefits, private UI/export/digest flows and migration preservation.
 
 - [Navigation verification](../reports/navigation-verification-2026-11-12.md): persistent views, intent prefetch, browser safety checks and controlled before/after timings.
 

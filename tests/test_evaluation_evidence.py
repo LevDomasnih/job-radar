@@ -22,7 +22,7 @@ def test_matching_annual_base_pay_can_be_rated(row):
     settings = Settings()
     job = row | {"salary_currency": "EUR", "salary_period": "year", "salary_kind": "base", "salary_min": 120000}
     result = validated(Assessment(findings=[Finding(criterion_id="compensation_fit", value=8, evidence=["p0"])]), settings, context(job, settings, [])["passages"])
-    assert next(f for f in result.findings if f.criterion_id == "compensation_fit").value == 8
+    assert next(f for f in result.findings if f.criterion_id == "compensation_fit").value == 10
 
 
 def test_company_ratings_require_account_supplied_employer_evidence(row):

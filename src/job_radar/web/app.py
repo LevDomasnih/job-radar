@@ -708,7 +708,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             settings = store.settings(user["id"]).model_dump()
         draft=getattr(request.state,'safe_form',{})
-        for key in ['background','country','currency','product_interests','salary_min','salary_max','minimum_coverage']:
+        for key in ['background','country','currency','product_interests','salary_min','minimum_coverage']:
             if key in draft:
                 settings[key]=draft[key]
         for criterion in settings['criteria']:
@@ -724,7 +724,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             values = store.settings(user["id"]).model_dump()
             for key in ["background", "country", "currency", "product_interests"]:
                 values[key] = str(data.get(key, ""))
-            for key in ["salary_min", "salary_max"]:
+            for key in ["salary_min"]:
                 values[key] = data.get(key, 0)
             values["minimum_coverage"] = data.get("minimum_coverage", .5)
             for c in values["criteria"]:
@@ -738,7 +738,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             settings=store.settings(user['id']).model_dump()
             credentials=store.secret_status(user['id'])
-        settings.update({k:v for k,v in getattr(request.state,'safe_form',{}).items() if k in {'background','country','currency','salary_min','salary_max','product_interests'}})
+        settings.update({k:v for k,v in getattr(request.state,'safe_form',{}).items() if k in {'background','country','currency','salary_min','product_interests'}})
         return render(request,'setup.html',settings=settings,credentials=credentials)
 
     @app.post('/setup')
@@ -747,7 +747,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         data=await form(request)
         with Store(db_path) as store:
             values=store.settings(user['id']).model_dump()
-            for key in ['background','country','currency','salary_min','salary_max','product_interests']:
+            for key in ['background','country','currency','salary_min','product_interests']:
                 values[key]=data.get(key,values[key])
             if len(str(values['background']).strip())<10:
                 raise HTTPException(400,'Describe your experience and target roles before finishing setup.')

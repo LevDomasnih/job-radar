@@ -164,7 +164,7 @@ def test_criteria_and_weights_edit_through_dashboard(platform):
             settings = store.settings(alice)
             assert settings.criteria[-1].id == "on_call"
             before = settings.evaluation_config()
-        data = {k: getattr(settings, k) for k in ["background", "country", "currency", "product_interests", "salary_min", "salary_max", "minimum_coverage"]}
+        data = {k: getattr(settings, k) for k in ["background", "country", "currency", "product_interests", "salary_min", "minimum_coverage"]}
         data.update(csrf=csrf, weight_on_call=9)
         assert client.post("/preferences", data=data).status_code == 200
         with Store(db) as store:

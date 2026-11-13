@@ -102,6 +102,11 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
                     (job["summary"] or "No summary available. Open the assessment for evidence.", "", "\n\n")]
         if rating_line:
             segments.append((rating_line, "i", "\n\n"))
+        assessment = job.get('assessment') or {}
+        if 'bonus' in assessment or 'equity' in assessment:
+            benefits = ' · '.join(f"{label}: " + {'yes': 'Yes', 'no': 'No'}.get(assessment.get(name, {}).get('value'), 'Unknown')
+                                  for name, label in [('bonus', 'Bonuses'), ('equity', 'Equity')])
+            segments.append((benefits, '', '\n'))
         segments.append((evidence, "i", "\n"))
         if job.get("review"):
             issues = rank["unmet"] + rank["unknown"]

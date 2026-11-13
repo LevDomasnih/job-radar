@@ -50,7 +50,7 @@ def default_criteria() -> list[Criterion]:
         dict(id="company_compensation", name="Company: compensation reputation", kind="rating", weight=.25, instructions="Rate typical employer compensation standing only if explicitly supported by supplied sources. Do not infer it from brand recognition or substitute it for disclosed role salary."),
         dict(id="company_prestige", name="Company: prestige", kind="rating", weight=.25, instructions="Rate employer prestige against supplied dated evidence. Do not use unsourced model memory, and do not rate a recruiting intermediary as its unnamed client."),
         dict(id="product_interest", name="Product interest", kind="rating", instructions="Rate appeal of the product/problem against the candidate's explicit product interests. If product interests have not been specified, return unknown."),
-        dict(id="compensation_fit", name="Compensation fit", kind="rating", instructions="Compare disclosed role pay to the candidate target. Preserve currency, period and base/total distinction. Missing or incomparable salary is unknown; do not estimate or convert."),
+        dict(id="compensation_fit", name="Compensation fit", kind="rating", instructions="Check whether the minimum base salary target is inside or below the disclosed annual base pay bracket in the candidate currency. The upper bound reaching the target is sufficient; the lower bound need not reach it. Reaching the target scores 10, a known upper bound below it scores 0, otherwise unknown. Keep bonuses and equity separate; never estimate or convert pay."),
         dict(id="specialization", name="Specialization", kind="label", options=["backend", "platform", "distributed systems", "data", "fullstack", "other"], instructions="Identify the primary specialization from actual responsibilities."),
         dict(id="product_category", name="Product category", kind="label", options=["developer tools", "B2B SaaS", "fintech", "consumer", "infrastructure", "other"], instructions="Identify the product category if the supplied text establishes what the company builds."),
         dict(id="work_mode", name="Work mode", kind="label", options=["remote", "hybrid", "onsite"], instructions="Identify actual mandatory attendance requirements. Explicit hybrid/office requirements override a remote source tag."),
@@ -63,7 +63,6 @@ class Settings(BaseModel):
     background: str = Field(default="Germany-based engineer with 8 years of backend, distributed systems and platform experience. Java/Spring, Python, SQL, PostgreSQL, Kafka/NATS, Kubernetes and Docker. Seeking Senior, Staff or hands-on Tech Lead roles. Remote preferred; Germany hybrid is a separate review pool. No relocation.", max_length=6000)
     country: str = Field(default="DE", pattern=r"^[A-Z]{2}$")
     salary_min: int = Field(default=120000, ge=0, le=10000000)
-    salary_max: int = Field(default=150000, ge=0, le=10000000)
     currency: str = Field(default="EUR", pattern=r"^[A-Z]{3}$")
     product_interests: str = Field(default="", max_length=3000)
     criteria: list[Criterion] = Field(default_factory=default_criteria, max_length=30)
@@ -96,7 +95,7 @@ class Settings(BaseModel):
         # Old run snapshots remain readable, but can never re-enable research.
         # Continue rejecting all other unknown settings.
         if isinstance(value, dict):
-            return {k: v for k, v in value.items() if k not in RETIRED_RESEARCH_SETTINGS}
+            return {k: v for k, v in value.items() if k not in RETIRED_RESEARCH_SETTINGS and k != 'salary_max'}
         return value
 
     @model_validator(mode="after")
@@ -105,14 +104,12 @@ class Settings(BaseModel):
             raise ValueError("Choose a supported OpenRouter model")
         if len({c.id for c in self.criteria}) != len(self.criteria):
             raise ValueError("Criterion IDs must be unique")
-        if self.salary_max < self.salary_min:
-            raise ValueError("Maximum salary must be at least the minimum")
         if self.queue_fresh_days > self.queue_max_age_days:
             raise ValueError("Fresh window must not exceed the automatic age limit")
         return self
 
     def evaluation_config(self):
-        result = self.model_dump(include={"background", "country", "salary_min", "salary_max", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
+        result = self.model_dump(include={"background", "country", "salary_min", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
         if self.screening == "jev" and self.summaries:
             result["reject_threshold"] = self.reject_threshold
         result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.criteria if c.enabled]
@@ -128,12 +125,22 @@ class Finding(BaseModel):
     reason: str = Field(default="", max_length=1000)
 
 
+class BenefitFlag(BaseModel):
+    model_config = ConfigDict(extra='forbid', allow_inf_nan=False)
+    value: Literal['yes', 'no', 'unknown'] = 'unknown'
+    confidence: float = Field(default=0, ge=0, le=1)
+    evidence: list[str] = Field(default_factory=list, max_length=3)
+    reason: str = Field(default='Not assessed or not clearly stated in the posting.', max_length=500)
+
+
 class Assessment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     findings: list[Finding] = Field(default_factory=list, max_length=30)
     summary: str = Field(default="", max_length=3000)
     concerns: list[str] = Field(default_factory=list, max_length=10)
     questions: list[str] = Field(default_factory=list, max_length=10)
+    bonus: BenefitFlag = Field(default_factory=BenefitFlag)
+    equity: BenefitFlag = Field(default_factory=BenefitFlag)
     provider: str = "rules"
     model: str = "deterministic"
     stage: Literal["screened", "complete"] = "complete"
@@ -161,6 +168,8 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
             elif value != "met":
                 unknown.append(c.name)
         if c.kind == "rating":
+            if c.id == 'compensation_fit' and settings.salary_min == 0 and not (type(value) in {int, float} and c.id in overrides):
+                continue
             if c.id in COMPANY_RATING_IDS and (type(value) not in {int, float} or not 0 <= value <= 10):
                 continue  # Optional company context must not hold up vacancy ranking.
             total += c.weight

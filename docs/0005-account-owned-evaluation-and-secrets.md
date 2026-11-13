@@ -1,5 +1,7 @@
 # 0005: Account-owned evaluations and encrypted credentials
 
+The personal salary target is superseded by [0032](0032-single-salary-target-and-benefit-flags.md); account ownership and encrypted credential decisions remain in force.
+
 - Status: Accepted
 - Recorded: 2026-11-08
 - Extends: [0002](0002-vacancy-identity-and-ingestion-history.md), [0003](0003-evidence-based-classification.md)

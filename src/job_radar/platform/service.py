@@ -13,6 +13,7 @@ from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
 from job_radar.platform.companies import for_job, job_marks, rating_overrides, seed
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
+from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.telegram import digest_messages, http_url, run_url
 from job_radar.storage.repository import now
 
@@ -94,7 +95,7 @@ def estimate_work(store, user_id, settings):
         size = len(json.dumps(context(job, settings, sources)).encode()) + len(json.dumps(settings.evaluation_config()["criteria"]).encode()) + 16000
         screened = store.db.execute("SELECT 1 FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screening_key(job, settings, sources))).fetchone() if settings.screening == "jev" else None
         if settings.screening == "jev" and not item.cached and not screened:
-            estimate += (size + len(settings.criteria)*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
+            estimate += (size + (len(settings.criteria)+len(BENEFIT_INSTRUCTIONS))*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
         if settings.screening == "llm" or settings.summaries:
             prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
             estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000

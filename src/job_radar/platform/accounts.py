@@ -49,7 +49,7 @@ def create(store,email,encoded=DUMMY_HASH,password_enabled=False,approved=False,
     uid=str(uuid.uuid4())
     store.db.execute('INSERT INTO users (id,email,password_hash,is_admin,active,created_at,approval_status,password_enabled,email_verified_at) VALUES (?,?,?,?,?,?,?,?,?)',
                      (uid,email,encoded,int(admin),int(approved),now(),'approved' if approved else 'pending',int(password_enabled),now() if verified else None))
-    store.db.execute('INSERT INTO user_settings VALUES (?,?,?)',(uid,Settings(background='',salary_min=0,salary_max=0).model_dump_json(),now()))
+    store.db.execute('INSERT INTO user_settings VALUES (?,?,?)',(uid,Settings(background='',salary_min=0).model_dump_json(),now()))
     store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(uid,))
     return uid
 
