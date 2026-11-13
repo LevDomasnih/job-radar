@@ -29,6 +29,9 @@ Workspace links and view filters keep the sidebar and loaded assets in place. Re
 
 ## Layout and components
 
+- Use the shared `--control-*` tokens for buttons/links, text actions, inputs, selects and filter disclosures: 16px regular JetBrains Mono, 24px line height, 48px minimum single-line height, 11px/14px padding, 4px corners and 12px gaps at the default root. Primary/danger/disabled states change colors, not geometry or font weight. Keep buttons tall enough for wrapped text; avoid per-view compact sizes. Native checkboxes and multiline textareas retain their appropriate shapes. See [0033](../docs/0033-uniform-interface-controls.md).
+- Use standard controls for clickable company-label filters; reserve smaller tags for descriptive badges.
+- Align labeled field/action rows at the bottom of the field. Give sorting enough room for its text and arrow; let controls wrap/stack without clipping. Inbox search occupies a full row, with matching Filter/More controls below. Tabs share the control typography and wrap instead of hiding labels in a horizontal strip.
 - Use a quiet `vz /job-radar /section` window header. `vz` links to the personal homepage.
 - Desktop sidebar is 17.5rem (280px at the default root); main content expands to the workflow, up to 1500px. At 800px and below, navigation becomes an expandable menu with a single column on narrow phones; Account and Sign out remain available.
 - Center sign-in and first-administrator setup in a compact 480px window, matching the reference family. Keep access instructions user-facing; server commands belong in deployment docs.

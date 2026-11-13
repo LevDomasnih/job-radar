@@ -21,6 +21,12 @@
   --text-ui: 1rem;
   --text-body: 1rem;
   --text-reading: 1.0625rem;
+  --control-font: 400 var(--text-ui)/1.5 var(--mono);
+  --control-size: 3rem;
+  --control-padding-y: .6875rem;
+  --control-padding-x: .875rem;
+  --control-radius: .25rem;
+  --control-gap: .75rem;
   --sidebar-width: 17.5rem;
   --canvas: #101010;
   --panel: #111111;

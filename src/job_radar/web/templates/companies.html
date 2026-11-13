@@ -9,7 +9,7 @@
 <article class="job-card">
   <div class="section-bar"><span class="tag tag-muted">{{ company.notes_count }} private notes</span><span class="small muted">{{ company.jobs }} source jobs</span></div>
   <a class="job-title" href="/companies/{{ company.id }}">{{ company.source_name }}</a>
-  <div class="job-tags">{% for label in company.marks.labels %}<a class="tag" href="?q={{ label|urlencode }}">{{ label }}</a>{% endfor %}</div>
+  <div class="job-tags">{% for label in company.marks.labels %}<a class="button" href="?q={{ label|urlencode }}">{{ label }}</a>{% endfor %}</div>
   <p class="job-excerpt">{{ company.marks.notes or company.summary or 'Add your own labels and ratings, or keep a brief company note.' }}</p>
   {% if company.marks.ratings %}<p class="small muted">{{ company.marks.ratings|length }} personal company ratings</p>{% endif %}
   {% for product in company.products[:2] %}<div class="small spacing-top">{{ product.name }}{% if product.stale %} · stale{% endif %}</div><div class="job-tags">{% for label in product.labels[:4] %}<span class="tag">{{ label }}</span>{% endfor %}</div>{% endfor %}

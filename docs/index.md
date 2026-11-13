@@ -55,10 +55,13 @@
 | [0030](0030-stable-font-loading.md) | Preloaded, content-addressed fonts without late swaps | Accepted |
 | [0031](0031-progressive-workspace-navigation.md) | Persistent workspace navigation with validated intent prefetch | Accepted |
 | [0032](0032-single-salary-target-and-benefit-flags.md) | One minimum base salary target and separate bonus/equity flags | Accepted |
+| [0033](0033-uniform-interface-controls.md) | Shared typography, geometry and responsive layout for interface controls | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Control verification](../reports/controls-verification-2026-11-13.md): measured uniform geometry, 108 workspace layouts, text enlargement and browser workflows.
 
 - [Compensation verification](../reports/compensation-verification-2026-11-12.md): bracket boundaries, independent posting benefits, private UI/export/digest flows and migration preservation.
 

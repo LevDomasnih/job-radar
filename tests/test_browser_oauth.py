@@ -21,7 +21,7 @@ from test_dashboard import PASSWORD,platform
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width',[390,1440])
 def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,monkeypatch,width):
-    from playwright.sync_api import sync_playwright
+    from playwright.sync_api import expect, sync_playwright
     sock=socket.socket();sock.bind(('127.0.0.1',0))
     origin='http://127.0.0.1:'+str(sock.getsockname()[1])
     monkeypatch.setenv('GOOGLE_CLIENT_ID','browser-test.apps.googleusercontent.com')
@@ -83,11 +83,11 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             page.wait_for_load_state('networkidle')
             if width<800:page.get_by_role('button',name='Menu · Account & settings',exact=True).click()
             page.get_by_role('link',name='Administration',exact=True).click()
-            assert page.get_by_text('pending@example.test',exact=True).is_visible()
+            expect(page.get_by_text('pending@example.test',exact=True)).to_be_visible()
             page.once('dialog',lambda dialog:dialog.accept())
             page.get_by_role('button',name='Approve & email',exact=True).click()
             page.get_by_role('link',name='Active accounts',exact=False).click()
-            assert page.get_by_text('pending@example.test',exact=True).is_visible()
+            expect(page.get_by_text('pending@example.test',exact=True)).to_be_visible()
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             output=Path('/tmp/job-radar-signup-browser');output.mkdir(exist_ok=True)
             page.screenshot(path=str(output/f'admin-{width}.png'),full_page=True)

@@ -1,7 +1,7 @@
 {% macro status_actions(job, csrf, return_to) %}
 <form class="quick-status" action="/jobs/{{ job.id }}/state" method="post" aria-label="Application status for {{ job.title }}">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="expected" value="{{ job.state }}"><input type="hidden" name="return_to" value="{{ return_to }}">
-  {% for state,label in [('want_to_apply','Want to apply'),('applied','Mark applied'),('ignore','Ignore')] %}<button class="button compact {{ 'selected-status' if job.state==state else '' }}" name="state" value="{{ state }}" {{ 'disabled' if job.state==state else '' }}>{{ 'Applied ✓' if state=='applied' and job.state==state else label+' ✓' if job.state==state else label }}</button>{% endfor %}
+  {% for state,label in [('want_to_apply','Want to apply'),('applied','Mark applied'),('ignore','Ignore')] %}<button class="button {{ 'selected-status' if job.state==state else '' }}" name="state" value="{{ state }}" {{ 'disabled' if job.state==state else '' }}>{{ 'Applied ✓' if state=='applied' and job.state==state else label+' ✓' if job.state==state else label }}</button>{% endfor %}
   {% if job.state!='new' %}<button class="text-button" name="state" value="new">Mark new</button>{% endif %}
 </form>
 {% endmacro %}
