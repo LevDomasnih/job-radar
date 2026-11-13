@@ -54,6 +54,9 @@ def load_profile(path: str | Path) -> Profile:
 
 
 def build_params(search: Search, config: SearchConfig, query: str, country: str = "DE") -> dict[str, str | int]:
+    if hasattr(search,'search'):
+        from job_radar.platform.discovery import params
+        return params(search.search,config)
     params = {
         "q": query, "q_fields": "title", "description_format": "html",
         "seniority": search.seniority, "seniority_include_unspecified": "true",

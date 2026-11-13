@@ -77,7 +77,7 @@ class Repository:
                 self.db.execute("INSERT INTO schema_migrations VALUES (?,?)", (migration.name, now()))
 
     def search(self, search):
-        self.db.execute("""INSERT INTO searches VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
+        self.db.execute("""INSERT INTO searches (id,name,geography,config_json,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
             name=excluded.name, geography=excluded.geography, config_json=excluded.config_json,
             updated_at=excluded.updated_at""",
                         (search.id, search.name, search.geography, search.model_dump_json(), now()))

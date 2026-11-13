@@ -292,6 +292,8 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
         expected,status,active=mapping[action]
         with Store(db_path) as store,store.db:
             store.db.execute('BEGIN IMMEDIATE')
+            if store.db.execute('SELECT 1 FROM account_deletions WHERE user_id=?',(user_id,)).fetchone():
+                raise HTTPException(409,'This account is being deleted and cannot be re-enabled.')
             row=store.db.execute('SELECT approval_status,email,email_verified_at,password_enabled,EXISTS(SELECT 1 FROM google_identities WHERE user_id=users.id) AS google_linked FROM users WHERE id=?',(user_id,)).fetchone()
             if not row:raise HTTPException(404,'Account not found')
             if data.get('expected')!=row[0] or expected and expected!=row[0]:raise HTTPException(409,'This account changed. Refresh the administrator dashboard.')
@@ -304,6 +306,8 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
             store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
             if action in {'approve','enable'}:mail.enqueue(store,user_id,row['email'])
             if not active:
+                from job_radar.platform.password_recovery import cancel as cancel_recovery
+                cancel_recovery(store,user_id)
                 operations.stop_user(store,actor['id'],user_id)
                 store.db.execute("UPDATE approval_emails SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user_id))
                 store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user_id))

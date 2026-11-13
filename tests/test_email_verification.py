@@ -310,7 +310,7 @@ def test_mail_sender_can_deliver_while_a_job_run_is_active(platform,config,monke
     accepted=threading.Event();stopping=threading.Event()
     def send(*_):accepted.set();return 'sent',None
     monkeypatch.setattr(mail,'send',send)
-    thread=threading.Thread(target=worker.mail_loop,args=(db,key,config,stopping))
+    thread=threading.Thread(target=worker.mail_loop,args=(db,key,config,stopping,threading.Lock()))
     thread.start()
     try:assert accepted.wait(5)
     finally:stopping.set();thread.join(5)

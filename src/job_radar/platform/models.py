@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS
+from job_radar.platform.discovery import DiscoverySearch
 
 RETIRED_RESEARCH_SETTINGS = frozenset({
     'company_research_enabled', 'company_research_model', 'company_research_sources',
@@ -71,6 +72,7 @@ class Settings(BaseModel):
     monthly_budget: float = Field(default=5, ge=0, le=1000)
     max_jobs: int = Field(default=30, ge=1, le=500)
     collection_limit: int = Field(default=10, ge=1, le=100)
+    searches: list[DiscoverySearch] | None = Field(default=None, min_length=1, max_length=10)
     queue_fresh_days: int = Field(default=14, ge=1, le=365)
     queue_max_age_days: int = Field(default=60, ge=1, le=365)
     queue_backlog_percent: int = Field(default=20, ge=0, le=100)
@@ -119,6 +121,8 @@ class Settings(BaseModel):
         if self.screening == "jev" and self.summaries:
             result["reject_threshold"] = self.reject_threshold
         result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.active_criteria()]
+        if self.searches is not None:
+            result['role_rules'] = 'custom'
         return result
 
 

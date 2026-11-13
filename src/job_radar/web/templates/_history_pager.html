@@ -1,0 +1,3 @@
+{% macro pager(history) %}
+<nav class="pagination" aria-label="History pages"><span>{{ history.total }} records · Page {{ history.page }} of {{ history.pages }}</span><div class="actions">{% if history.page>1 %}<a class="button" href="{{ history.previous }}">Previous</a>{% endif %}{% if history.page<history.pages %}<a class="button" href="{{ history.next }}">Next</a>{% endif %}</div></nav>
+{% endmacro %}

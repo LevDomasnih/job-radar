@@ -17,6 +17,10 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/platform/applications.py` | Private manual application milestones, outcomes, revision guards, frozen match snapshots and cohort insights. |
 | `src/job_radar/platform/security.py` | Argon2 passwords, token digests and tenant/purpose-bound Fernet credentials. |
 | `src/job_radar/platform/accounts.py` | Administrator admission, private first-admin setup and deliberate identity linking. |
+| `src/job_radar/platform/discovery.py` | Validated personal search plans/presets, owner-bound source segments and personal discovery membership. |
+| `src/job_radar/platform/password_recovery.py` | Hashed single-use mailbox recovery, encrypted bounded outbox and session revocation. |
+| `src/job_radar/platform/account_deletion.py` | Immediate access/work stop and exclusive-worker private-data erasure after senders drain. |
+| `src/job_radar/platform/history.py` | Owner-scoped full run/delivery/usage pagination, filters and totals. |
 | `src/job_radar/platform/google_auth.py` | Optional Google authorization-code identity, PKCE/state/nonce, bounded JWT/JWK verification. |
 | `src/job_radar/platform/sessions.py` | Logical browser devices, inactivity/absolute limits, hashed token rotation and family revocation. |
 | `src/job_radar/platform/connections.py` | Explicit bounded OpenRouter/Telegram metadata checks without generations or messages. |
@@ -40,6 +44,7 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/platform/worker.py` | Exclusive single-worker lock, heartbeat, run processing, independent single mail thread and interruption handling. |
 | `src/job_radar/web/` | FastAPI routes, authenticated server-rendered Jinja templates and local static assets. |
 | `src/job_radar/web/auth_routes.py` | Public registration, optional Google callbacks/confirmation/linking and administrator admission UI. |
+| `src/job_radar/web/workspace_routes.py` | Personal searches, compact daily overview, anonymous password recovery and confirmed account deletion. |
 | `src/job_radar/web/application_routes.py` | Private Active/Closed/Insights workspace, cohort filters and transactional manual progress. |
 | `src/job_radar/web/navigation.py` | Validated local login/POST destinations and account-owned inbox context. |
 | `src/job_radar/web/static/app.js` | Persistent workspace navigation, validated intent prefetch, history, unsaved forms and live-region refresh. |
@@ -105,6 +110,10 @@ A page's job upserts, classifications and request/response audit metadata commit
 
 ## Account and side-effect invariants
 
+- Personal discovery uses 1–10 validated searches, fixed upstream origin and existing ignored-filter/pagination guards. Snapshot plans with run settings; keep personal query/audit/search matches owner-associated and scope configured accounts to personal discoveries/explicit job history. Retain legacy pools on first save and keep the CLI unchanged. Never let original engineering-role rules assert a custom discipline/level. A custom-scope semantic marker enters evaluation keys; query edits do not. See [0042](docs/0042-personal-discovery-and-workspace-completion.md).
+- Password recovery is only for active, approved, verified password accounts. Use uniform responses, throttles, encrypted bounded outbox, hashed 30-minute/password-version-bound tokens, scanner-safe clean-URL proof cookies and CSRF/origin-checked single-use POST. Recheck admission/hash under a write lock; invalidate other proofs and revoke sessions/linked OAuth state; never auto-login/admit/reactivate. Explicit recovery bypasses automatic-mail opt-out but includes unsubscribe. New reset ciphertext participates in missing-key guards and uncertain-mail recovery.
+- Account erasure stops admission/schedules/queued work immediately, needs recent auth + email confirmation, and protects the last active admin. Pending erasure cannot be enabled by admin. Only the exclusive worker purges, between runs, after mail/bot senders drain. Hold the shared mail-send lock while purging, including proofs invalidated during SMTP. Serialize Telegram synchronization with access rechecks. Validate all private FK deletion atomically; preserve other tenants/shared public vacancies and operator snapshots. No new backup automation. Overview and historical browsing are read-only and make no provider calls. Follow [personal workspace](docs/personal-workspace.md).
+
 - Share vacancy/source data and source employer identities only. Company notes, products, job associations, settings, assessments, overrides, research history/bills, runs, usage and deliveries remain account-owned. Existing public automatic evidence is read-only history and must never enter new evaluation prompts. Administrators manage accounts/shared identity and may see bounded per-user operational aggregates (counts, charges/reservations, tokens, schedule/current-run metadata), never another user's private workspace, prompts, job content or credentials. See [0040](docs/0040-admin-operations-and-cooperative-stop.md). Company catalog seeding is independent of private shortlist activity. See [0021](docs/0021-retire-automatic-company-research.md).
 - Keep credentials write-only in the dashboard. Store encrypted values with authenticated owner/purpose binding; keep `data/master.key` persistent, 0600 and out of Git/images/logs. Back up the key with the database. Never echo upstream bodies, credential values or exception URLs.
 - Development `.env` credentials are imported only by the opt-in tools container/CLI, never normal startup or production. Require private development mode, `.development` DB/key paths, mode 0600, ownership mapping and no active work. Never overwrite/adopt normal users. Preserve blank/unchanged tokens; password/email changes revoke only managed-user sessions. Do not source `.env` as shell code or interpolate secret values. See [development credentials](docs/development-credentials.md).
@@ -150,7 +159,7 @@ A page's job upserts, classifications and request/response audit metadata commit
 - Deduplicate by `public_slug`. Repeated retrieval must not add jobs. Material updates preserve first-seen; unchanged content advances last-seen without changing last-updated.
 - Keep raw source JSON, posting/discovery dates and local observation dates separate. Do not infer closure from search disappearance or a failed application URL.
 - Preserve different-slug vacancies and uncertain cross-postings. Keep historical associations when a query changes.
-- Only confirmed target career levels can enter the relevant pool. Explicit Principal/Distinguished, people-management and primarily consulting/customer-advisory roles are excluded. A Lead title needs hands-on evidence.
+- In legacy CLI classification, only confirmed target career levels can enter the relevant pool. Explicit Principal/Distinguished, people-management and primarily consulting/customer-advisory roles are excluded. A Lead title needs hands-on evidence.
 - German hiring eligibility is `eligible`, `ineligible` or `unknown`. A generic Remote label does not establish it. Preserve unknowns; keep Germany hybrid separate from relevant remote jobs and assume no relocation.
 - Missing salary, seniority metadata or a preferred language must not automatically reject a job. Preserve salary currency/period and unspecified range kind; never invent amounts or combine base, bonus, equity and total compensation.
 - Store decision reasons and evidence. Bump classifier `VERSION` for semantic rule changes; reclassify stored data and document their effect.

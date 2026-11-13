@@ -23,11 +23,11 @@
 <a class="skip-link" href="#main-content">Skip to content</a>
 {% if user %}
 <aside class="sidebar">
-  <a class="brand" href="/" aria-label="Job Radar home">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a>
+  <a class="brand" href="/overview" aria-label="Job Radar home">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a>
   <div class="sidebar-caption">DISCOVERY WORKSPACE</div>
   <button class="button menu-toggle" type="button" data-menu aria-controls="main-navigation" aria-expanded="false">Menu · Account & settings</button>
   <nav aria-label="Main navigation" id="main-navigation">
-  {% for path,name,symbol,section in [('/', 'Opportunity inbox', 'inbox', 'inbox'),('/applications', 'Applications', 'briefcase', 'applications'),('/companies', 'Company notes', 'companies', 'companies'),('/preferences', 'Preferences & weights', 'sliders', 'preferences'),('/criteria', 'Evaluation criteria', 'criteria', 'criteria'),('/connections', 'Connections & budget', 'key', 'connections'),('/runs', 'Runs & delivery', 'runs', 'runs'),('/account', 'Account', 'user', 'account')] %}
+  {% for path,name,symbol,section in [('/overview', 'Overview', 'overview', 'overview'),('/', 'Opportunity inbox', 'inbox', 'inbox'),('/applications', 'Applications', 'briefcase', 'applications'),('/companies', 'Company notes', 'companies', 'companies'),('/searches', 'Discovery searches', 'search', 'searches'),('/preferences', 'Preferences & weights', 'sliders', 'preferences'),('/criteria', 'Evaluation criteria', 'criteria', 'criteria'),('/connections', 'Connections & budget', 'key', 'connections'),('/runs', 'Runs & delivery', 'runs', 'runs'),('/account', 'Account', 'user', 'account')] %}
     {% set selected = active == section or section == 'inbox' and active == 'detail' or section == 'companies' and active == 'company' %}
     <a href="{{ path }}" class="{{ 'selected' if selected else '' }}" {{ 'aria-current=page' if selected else '' }}>{{ icon(symbol) }}<span>{{ name }}</span></a>
   {% endfor %}

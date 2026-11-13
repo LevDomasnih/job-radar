@@ -61,11 +61,15 @@ def enabled_accounts(store, vault):
 def synchronize(store, accounts, clock):
     """A new/changed binding starts accepting commands now, never from its backlog."""
     with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
         active_ids = {a["user_id"] for a in accounts if a['controller_id']}
         for row in store.db.execute("SELECT user_id FROM telegram_command_accounts").fetchall():
             if row[0] not in active_ids:
                 store.db.execute("DELETE FROM telegram_command_accounts WHERE user_id=?", (row[0],))
         for account in accounts:
+            # A cached polling list may outlive a deletion/access change.
+            if not store.db.execute('SELECT 1 FROM users WHERE id=? AND active=1',(account['user_id'],)).fetchone():
+                continue
             store.db.execute("INSERT OR IGNORE INTO telegram_bot_state (bot_key) VALUES (?)", (account["bot_key"],))
             if not account['controller_id']:
                 continue

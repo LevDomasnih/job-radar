@@ -16,7 +16,7 @@ from job_radar.platform.companies import for_job, job_marks, seed
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.telegram import digest_messages, http_url, run_url
-from job_radar.platform import applications, email_digests
+from job_radar.platform import applications, email_digests, discovery
 from job_radar.storage.repository import now
 
 
@@ -52,10 +52,13 @@ def record_result(store, user_id, run_id, job, assessment, settings, pending=Fal
 def inbox(store, user_id, settings=None):
     settings = settings or store.settings(user_id)
     application_records = applications.summaries(store, user_id)
+    personal = settings.searches is not None
     rows = store.db.execute("""SELECT j.*,e.result_json,e.evaluation_key,e.input_hash,e.created_at AS evaluated_at,
         u.state,u.notes,u.labels_json,u.overrides_json
         FROM jobs j LEFT JOIN evaluations e ON e.id=(SELECT x.id FROM evaluations x WHERE x.user_id=? AND x.job_id=j.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1)
-        LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=? ORDER BY j.first_seen_at DESC,j.id DESC""", (user_id, user_id))
+        LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=? """ +
+        ('WHERE '+discovery.scope() if personal else '')+' ORDER BY j.first_seen_at DESC,j.id DESC',
+        (user_id,user_id,*((user_id,)*3 if personal else ())))
     items = []
     for raw in rows:
         job = dict(raw)
@@ -130,7 +133,8 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             profile = Profile()
             token = store.secret(user_id, "freehire", vault)
             with FreehireClient(interval=config.request_interval_seconds, token=token, use_environment_token=False,cancelled=cancelled) as source:
-                results = ingest(store, source, config, profile, discovery_country=settings.country,cancelled=cancelled)
+                results = (discovery.collect(store,source,settings,user_id,cancelled) if settings.searches is not None else
+                    ingest(store, source, config, profile, discovery_country=settings.country,cancelled=cancelled))
             progress.update(collected=sum(r["retrieved"] for r in results), new=sum(r["new"] for r in results), updated=sum(r["updated"] for r in results))
             if cancelled() or any(r['status']=='cancelled' for r in results):raise CollectionCancelled
             if any(r["status"] != "complete" for r in results):

@@ -11,7 +11,7 @@ from job_radar.storage.repository import now
 logger = logging.getLogger(__name__)
 
 
-def ingest(repo, client, config, profile, search_id=None, discovery_country=None, cancelled=None):
+def ingest(repo, client, config, profile, search_id=None, discovery_country=None, cancelled=None, owner_id=None):
     def check():
         if cancelled and cancelled():raise CollectionCancelled
     selected = [s for s in config.searches if search_id is None or s.id == search_id]
@@ -23,6 +23,8 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
         if cancelled and cancelled():break
         run_id = str(uuid.uuid4())
         repo.search(search)
+        if owner_id:
+            repo.db.execute('UPDATE searches SET owner_id=? WHERE id=?',(owner_id,search.id))
         repo.db.execute("""INSERT INTO ingestion_runs
             (id,batch_id,search_id,config_json,started_at,status) VALUES (?,?,?,?,?,'running')""",
                         (run_id, batch_id, search.id, json.dumps({"search": search.model_dump(), "settings": config.model_dump(exclude={"searches"}), "discovery_country": discovery_country or profile.country}), now()))
@@ -46,6 +48,8 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                         for job, payload in zip(page.data, raw["data"], strict=True):
                             row = normalize(job, payload)
                             job_id, outcome = repo.upsert(row, search.id)
+                            if owner_id:
+                                repo.db.execute('INSERT OR IGNORE INTO user_discoveries VALUES (?,?,?)',(owner_id,job_id,now()))
                             repo.save_classification(job_id, classify(row, profile))
                             page_counts[outcome] += 1
                             page_counts["retrieved"] += 1

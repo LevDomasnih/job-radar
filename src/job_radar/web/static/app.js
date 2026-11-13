@@ -25,10 +25,11 @@ function trackForm(form) {
 }
 function initializeView() {
   registerForms();
-  document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-company-selector], [data-application-outcome]').forEach(select => {
+  document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-company-selector], [data-application-outcome], [data-search-geography]').forEach(select => {
     if (initialized.has(select)) return;
     initialized.add(select);
     const update = () => {
+      if (select.matches('[data-search-geography]')) select.closest('.search-editor').querySelectorAll('[data-location-filter]').forEach(field => { field.hidden = field.dataset.locationFilter !== select.value; });
       if (select.matches('[data-criterion-kind]')) select.form.querySelectorAll('[data-kind-fields]').forEach(group => { group.hidden = group.dataset.kindFields !== select.value; });
       if (select.name === 'screening') document.querySelectorAll('[data-screening-details]').forEach(group => { group.hidden = select.value !== 'jev'; });
       if (select.matches('[data-application-outcome]') && ['offer_accepted','offer_declined'].includes(select.value)) select.form.querySelector('[data-closing-stage]').value = 'offer';
@@ -95,7 +96,7 @@ let scrollTimer;
 function workspaceURL(value) {
   const url = new URL(value, location.href);
   if (!owner || url.origin !== location.origin || url.username || url.password || url.href.length > 2400 || url.searchParams.has('reset')) return null;
-  return /^(?:\/(?:companies(?:\/\d+)?|applications|preferences|criteria|connections|account|setup|admin|jobs\/\d+(?:\/evaluations\/\d+\/view)?|runs(?:\/[0-9a-f-]{36})?)?)$/.test(url.pathname) ? url : null;
+  return /^(?:\/(?:companies(?:\/\d+)?|overview|searches|applications|preferences|criteria|connections|account|setup|admin|jobs\/\d+(?:\/evaluations\/\d+\/view)?|runs(?:\/[0-9a-f-]{36})?)?)$/.test(url.pathname) ? url : null;
 }
 function route(url) { return url.pathname + url.search; }
 function saveScroll() {
@@ -124,7 +125,7 @@ function prefetch(event) {
   if (!link?.hasAttribute('href') || !link.matches('#main-navigation a, .tabs a') || link.contains(event.relatedTarget) || dirtyForms.size || document.hidden || navigator.connection?.saveData) return;
   const url = workspaceURL(link.href);
   // Security/account screens and live run state are fetched fresh on selection.
-  if (!url || !['/', '/companies', '/preferences', '/criteria', '/connections'].includes(url.pathname) || route(url) === route(renderedURL)) return;
+  if (!url || !['/', '/overview', '/searches', '/companies', '/preferences', '/criteria', '/connections'].includes(url.pathname) || route(url) === route(renderedURL)) return;
   const key = route(url), existing = prefetches.get(key);
   if (existing && performance.now() - existing.created < 5000) return;
   clearPrefetches();

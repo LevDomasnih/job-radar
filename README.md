@@ -16,6 +16,8 @@ docker compose exec web job-radar create-user you@example.com --admin
 
 Open [the dashboard](http://localhost:8805), sign in and configure your interests, rating weights and connections. Credentials are encrypted and private to your account. The dashboard binds to the server's loopback interface.
 
+Choose editable search presets, check your daily overview and browse full run history. See [your workspace](docs/personal-workspace.md) for searches, password recovery and account deletion.
+
 Enable [Telegram commands](docs/telegram-commands.md) to run pipelines and check recent results from your bot.
 
 Choose email, Telegram, both or neither in **Connections & budget → Notifications**. Results remain in the dashboard.

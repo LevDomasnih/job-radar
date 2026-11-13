@@ -76,10 +76,13 @@
 | [0037](0037-concise-task-focused-interface-copy.md) | Concise task headings, clear labels and relevant consequences | Accepted |
 | [0038](0038-independent-email-and-telegram-digests.md) | Independent opt-in email/Telegram digests and durable verified-address email | Accepted |
 | [0041](0041-manual-application-tracker-and-funnel.md) | Manual application milestones, closing outcomes and cohort insights | Accepted |
+| [0042](0042-personal-discovery-and-workspace-completion.md) | Personal search plans, account self-service, daily overview and complete history | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Personal workspace verification](../reports/workspace-completion-verification-2026-11-13.md): personal search plans, account recovery/erasure, daily overview, historical browsing and responsive/container checks.
 
 - [Application tracker verification](../reports/application-tracker-verification-2026-11-13.md): private milestones, ghosting, cohort counts, migration preservation and responsive browser flows.
 

@@ -51,7 +51,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     public_origin = os.getenv("JOB_RADAR_PUBLIC_ORIGIN", "").rstrip("/")
     with Store(db_path) as initial:
         if not Path(key_path).exists() and (initial.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone()
-                or initial.db.execute('SELECT 1 FROM email_verifications WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()):
+                or initial.db.execute('SELECT 1 FROM email_verifications WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
+                or initial.db.execute('SELECT 1 FROM password_resets WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()):
             raise ValueError("Master key is missing for existing credentials; restore it from backup")
         vault = Vault(key_path)
     app = FastAPI(title="Job Radar", docs_url=None, redoc_url=None, openapi_url=None)
@@ -101,7 +102,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 response.headers["Content-Type"] = "font/woff2"
         if secure_cookies:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        if request.url.path in {google_auth.CALLBACK,'/verify-email'} or request.url.path=='/email/unsubscribe' and 'token' in request.query_params:
+        if request.url.path in {google_auth.CALLBACK,'/verify-email','/reset-password'} or request.url.path=='/email/unsubscribe' and 'token' in request.query_params:
             response.headers['Referrer-Policy']='no-referrer'
         if google_config:
             response.headers['Content-Security-Policy']=response.headers['Content-Security-Policy'].replace("form-action 'self'","form-action 'self' https://accounts.google.com")
@@ -409,10 +410,12 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         view = LEGACY_VIEWS.get(view, view)
         order = request.query_params.get("sort", "match")
         label = request.query_params.get("label", "").lower()[:100]
-        segment = request.query_params.get("segment", "")[:10]
+        segment = request.query_params.get("segment", "")[:80]
+        with Store(db_path) as store:
+            segments=[dict(r) for r in store.db.execute('SELECT id,name FROM searches WHERE owner_id=? OR owner_id IS NULL ORDER BY updated_at DESC,id',(user['id'],))]
+            if segment:
+                ids = {r[0] for r in store.db.execute('SELECT m.job_id FROM job_search_matches m JOIN searches s ON s.id=m.search_id WHERE m.search_id=? AND (s.owner_id=? OR s.owner_id IS NULL)', (segment,user['id']))}
         if segment:
-            with Store(db_path) as store:
-                ids = {r[0] for r in store.db.execute("SELECT job_id FROM job_search_matches WHERE search_id=?", (segment,))}
             items = [j for j in items if j["id"] in ids]
         after = request.query_params.get("after", "")[:10]
         items = [j for j in items if (not q or q in (j["title"] + " " + j["company"] + " " + j["notes"]).lower()) and (not label or label in str(j["labels"] + j['company_marks']['labels'] + list(j["criterion_values"].values())).lower()) and (not after or j["first_seen_at"][:10] >= after)]
@@ -436,7 +439,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         total = len(items)
         page=min(page,max(1,(total+23)//24))
         return render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
-                      return_to=inbox_url(request.url.query),view_links={v:inbox_url(request.url.query,view=v,page='') for v in ['all','new','match','want_to_apply','applied','ignore','review','pending','hybrid','excluded']})
+                      segments=segments,return_to=inbox_url(request.url.query),view_links={v:inbox_url(request.url.query,view=v,page='') for v in ['all','new','match','want_to_apply','applied','ignore','review','pending','hybrid','excluded']})
 
     @app.post('/jobs/{job_id}/state')
     async def quick_status(request: Request,job_id:int):
@@ -1025,16 +1028,23 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     @app.get("/runs")
     async def runs_page(request: Request):
         user = auth(request)
+        from job_radar.platform import history
+        try:selection=history.filters(request.query_params)
+        except ValueError as error:raise HTTPException(400,str(error)) from None
+        page_value=request.query_params.get('page','1')
+        page=int(page_value) if page_value.isascii() and page_value.isdigit() and len(page_value)<10 else 1
         with Store(db_path) as store:
-            runs = [dict(r) for r in store.db.execute("SELECT r.*,COALESCE((SELECT SUM(COALESCE(charged_usd,reserved_usd)) FROM usage_ledger l WHERE l.run_id=r.id AND l.user_id=?),0) AS cost FROM app_runs r WHERE user_id=? ORDER BY created_at DESC LIMIT 50", (user["id"], user["id"]))]
-            for r in runs:
-                r["progress"] = json.loads(r["progress_json"])
-            deliveries = [dict(r) for r in store.db.execute("SELECT d.id,d.status,d.created_at,d.message_id,r.status AS run_status FROM deliveries d JOIN app_runs r ON r.id=d.run_id WHERE d.user_id=? ORDER BY d.id DESC LIMIT 20", (user["id"],))]
-            email_deliveries=[dict(r) for r in store.db.execute('SELECT d.*,r.status AS run_status FROM email_deliveries d JOIN app_runs r ON r.id=d.run_id AND r.user_id=d.user_id WHERE d.user_id=? ORDER BY d.created_at DESC LIMIT 20',(user['id'],))]
-            heartbeat = store.db.execute("SELECT heartbeat FROM worker_state WHERE id=1").fetchone()
-            estimate = estimate_work(store, user["id"], store.settings(user["id"]))
-            usage = [dict(r) for r in store.db.execute("SELECT provider,status,reserved_usd,charged_usd,input_tokens,output_tokens,created_at FROM usage_ledger WHERE user_id=? ORDER BY id DESC LIMIT 25", (user["id"],))]
-        return render(request, "runs.html", runs=runs, deliveries=deliveries,email_deliveries=email_deliveries,email_errors=email_digests.ERRORS,emailing=any(d["status"] in {"queued","sending"} for d in email_deliveries), usage=usage, estimate=estimate, worker_online=bool(heartbeat and time.time()-heartbeat[0] < 180), running=any(r["status"] in {"queued", "running", "cancel_requested"} for r in runs))
+            histories={kind:history.browse(store,user['id'],kind,selection,page) for kind in ('runs','email','telegram','usage') if selection['view'] in {'all',kind}}
+            heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
+            estimate=estimate_work(store,user['id'],store.settings(user['id']))
+        return render(request,'runs.html',runs=histories.get('runs',{}).get('rows',[]),
+            deliveries=histories.get('telegram',{}).get('rows',[]),email_deliveries=histories.get('email',{}).get('rows',[]),
+            usage=histories.get('usage',{}).get('rows',[]),histories=histories,selection=selection,
+            history_views=history.VIEWS,history_statuses=history.STATUSES.get(selection['view'],()),
+            email_errors=email_digests.ERRORS,emailing=any(d['status'] in {'queued','sending'} for d in histories.get('email',{}).get('rows',[])),
+            delivering=any(d['status'] in {'queued','sending'} for d in histories.get('telegram',{}).get('rows',[])),
+            estimate=estimate,worker_online=bool(heartbeat and time.time()-heartbeat[0]<180),
+            running=any(r['status'] in {'queued','running','cancel_requested'} for r in histories.get('runs',{}).get('rows',[])))
 
     @app.post("/runs")
     async def start_run(request: Request):
@@ -1167,6 +1177,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 raise HTTPException(400, "Current password was not accepted")
             encoded = password_hash(str(data.get("password", "")))
             with store.db:
+                from job_radar.platform.password_recovery import cancel
+                cancel(store,user["id"])
                 store.db.execute("UPDATE users SET password_hash=?,password_enabled=1 WHERE id=?", (encoded, user["id"]))
                 store.db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
                 store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user['id'],))
@@ -1174,6 +1186,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         response.delete_cookie("jr_session")
         return response
 
+    from job_radar.web.workspace_routes import install as install_workspace
+    install_workspace(app,db_path,vault,render,form,auth,recent_auth)
     from job_radar.web.application_routes import install as install_applications
     install_applications(app,db_path,render,form,auth,detail)
     from job_radar.web.auth_routes import install

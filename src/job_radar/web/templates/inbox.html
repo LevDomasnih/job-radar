@@ -26,7 +26,7 @@
   <label><span class="sr-only">Label</span><input name="label" value="{{ label }}" placeholder="Filter by label"></label>
   <label class="sort-field"><span class="sr-only">Sort</span><select name="sort"><option value="match">Best match first</option><option value="newest" {{ 'selected' if sort == 'newest' else '' }}>Newest first</option>{% for c in settings.criteria if c.kind == 'rating' and c.enabled %}<option value="{{ c.id }}" {{ 'selected' if sort == c.id else '' }}>{{ c.name }}</option>{% endfor %}</select></label>
   <button class="button">Filter</button>
-  <details class="filter-more" {{ 'open' if segment or after else '' }}><summary class="button">More</summary><div class="filter-options"><label>Search segment<input name="segment" value="{{ segment }}" placeholder="e.g. S01"></label><label>First seen from<input type="date" name="after" value="{{ after }}"></label></div></details>
+  <details class="filter-more" {{ 'open' if segment or after else '' }}><summary class="button">More</summary><div class="filter-options"><label>Discovery search<select name="segment"><option value="">All searches</option>{% for s in segments %}<option value="{{ s.id }}" {{ 'selected' if segment==s.id else '' }}>{{ s.name }}</option>{% endfor %}</select></label><label>First seen from<input type="date" name="after" value="{{ after }}"></label></div></details>
 </form>
 <div class="job-grid">
 {% for job in jobs %}

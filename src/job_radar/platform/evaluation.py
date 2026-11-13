@@ -71,6 +71,10 @@ def rule_assessment(job: dict, settings: Settings) -> Assessment:
     # The legacy geography rules include Germany-specific language; avoid exporting that conclusion to other countries.
     if settings.country != "DE":
         values["location"] = "unknown"
+    if settings.searches is not None:
+        # Custom searches and rubrics may target any level or discipline. The
+        # original engineering classifier cannot establish their scope/level.
+        engineering = values['engineering_role'] = 'unknown'
     findings = []
     for c in settings.active_criteria():
         if c.enabled:
@@ -82,6 +86,7 @@ def rule_assessment(job: dict, settings: Settings) -> Assessment:
             findings.append(Finding(criterion_id=c.id, value=value, confidence=.99 if value not in {None, "unknown"} else 0,
                                     evidence=[evidence] if value not in {None, "unknown"} else [], reason="Deterministic screening; inspect source evidence." if value is not None else "Requires AI or a manual assessment."))
     level = {"senior": "Senior", "staff": "Staff", "tech_lead": "Hands-on technical lead", "excluded": "Outside the target engineering scope", "unknown": "Seniority needs confirmation"}[result.role]
+    if settings.searches is not None:level = job['title']
     work = {"remote": "The posting has remote-work evidence.", "germany_hybrid": "The posting requires some office attendance.", "onsite": "The posting describes on-site work.", "unknown": "Working arrangements need confirmation."}[result.opportunity]
     concerns = []
     if values["location"] != "met":

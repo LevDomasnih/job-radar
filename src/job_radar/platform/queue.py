@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from job_radar.platform.evaluation import evaluation_key, rule_assessment, screening_key
 from job_radar.platform.models import Assessment, score
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
+from job_radar.platform import discovery
 
 QUEUE_REASONS = {"age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
                  "ignore": "Ignored by you", "applied": "Already applied",
@@ -72,9 +73,12 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
     """Use only current owned caches, rules and user corrections; make no paid calls."""
     at = at or datetime.now(UTC)
     items = []
+    personal = settings.searches is not None and target_job_id is None
     rows = store.db.execute("""SELECT j.*,u.state,u.overrides_json FROM jobs j
         LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
-        WHERE (? IS NULL OR j.id=?) ORDER BY j.first_seen_at DESC,j.id DESC""", (user_id, target_job_id, target_job_id))
+        WHERE (? IS NULL OR j.id=?) """ + ('AND '+discovery.scope() if personal else '')+
+        ' ORDER BY j.first_seen_at DESC,j.id DESC',
+        (user_id,target_job_id,target_job_id,*((user_id,)*3 if personal else ())))
     for row in rows:
         job = dict(row)
         sources = store.company_sources(user_id, job["company"], job["id"])

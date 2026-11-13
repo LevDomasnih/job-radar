@@ -100,6 +100,20 @@ def message(config,row):
             '<p style="color:#666">If you did not request this, ignore this email. Your account will not be activated.</p>'
             +optout_html+'</body></html>',subtype='html')
         return msg.as_bytes()
+    if row.get('purpose')=='password-reset':
+        msg['Subject']='Reset your Job Radar password'
+        msg['Message-ID']=f"<reset-{row['id']}@{config.sender.rsplit('@',1)[1]}>"
+        link=config.origin+'/reset-password?token='+row['token']
+        msg.set_content('Reset your Job Radar password: '+link+
+            '\n\nThis link expires in 30 minutes and can be used once. Resetting signs out all devices.'
+            '\nIf you did not request this, ignore the email. Your password will stay unchanged.\n'+optout_plain)
+        msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
+            '<h1>Reset your password.</h1>'
+            f'<p><a style="display:inline-block;background:#171717;color:#fff;padding:14px 20px;text-decoration:none;border-radius:6px" href="{escape(link,quote=True)}">Choose a new password →</a></p>'
+            '<p>This link expires in 30 minutes and can be used once. Resetting signs out all devices.</p>'
+            '<p>If you did not request this, ignore the email. Your password will stay unchanged.</p>'
+            +optout_html+'</body></html>',subtype='html')
+        return msg.as_bytes()
     msg['Subject']='Your Job Radar account is ready'
     # Stable across explicit retries. SMTP does not guarantee deduplication.
     msg['Message-ID']=f"<approval-{row['user_id']}@{config.sender.rsplit('@',1)[1]}>"
