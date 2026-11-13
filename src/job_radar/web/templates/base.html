@@ -18,7 +18,7 @@
   <link rel="stylesheet" href="/static/app.css">
   <script defer src="/static/app.js"></script>
 </head>
-<body{% if user %} data-workspace-user="{{ user.id }}"{% endif %}>
+<body{% if user %} data-workspace-user="{{ user.id }}"{% else %} class="auth-page"{% endif %}>
 <div class="navigation-status" data-navigation-status role="status" aria-live="polite" hidden></div>
 <a class="skip-link" href="#main-content">Skip to content</a>
 {% if user %}
@@ -40,10 +40,10 @@
 </aside>
 {% endif %}
 <div class="{{ 'workspace' if user else 'auth-workspace' }}">
-  <header class="window-bar">
+  {% if user %}<header class="window-bar">
     <a class="window-brand" href="https://valeriizhyla.com" aria-label="vz — Valerii Zhyla home">vz</a>
-    <span>/job-radar</span>{% if user %}<span class="slash">/</span><span class="breadcrumb">{% block breadcrumb %}Opportunity inbox{% endblock %}</span><a href="/export" class="export-link">Export workspace {{ icon('external') }}</a>{% else %}<span class="window-label">{{ icon('lock') }} Approved accounts only</span>{% endif %}
-  </header>
+    <span>/job-radar</span><span class="slash">/</span><span class="breadcrumb">{% block breadcrumb %}Opportunity inbox{% endblock %}</span><a href="/export" class="export-link">Export workspace {{ icon('external') }}</a>
+  </header>{% else %}<header class="auth-header"><a class="auth-brand" href="/login">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a></header>{% endif %}
   <main id="main-content" tabindex="-1" class="main-content">
     {% if request.query_params.get('saved') %}<div role="status" class="notice notice-success">Changes saved.</div>{% endif %}
     {{ problems(errors) }}
@@ -51,7 +51,7 @@
     {% if user and notice %}<div class="notice notice-success undo-notice" role="status"><span>Status updated: {{ job_states[notice.after] }}.</span><form method="post" action="/jobs/{{ notice.job }}/state"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="state" value="{{ notice.before }}"><input type="hidden" name="expected" value="{{ notice.after }}"><input type="hidden" name="return_to" value="{{ notice.return_to }}"><button class="text-button">Undo</button></form></div>{% endif %}
     {% block content %}{% endblock %}
   </main>
-  <footer class="page-footer"><span>JOB RADAR <span class="footer-separator">/</span> YOUR NEXT MOVE</span><span>Private by default.</span></footer>
+  {% if user %}<footer class="page-footer"><span>JOB RADAR <span class="footer-separator">/</span> YOUR NEXT MOVE</span><span>Private by default.</span></footer>{% endif %}
 </div>
 </body>
 </html>

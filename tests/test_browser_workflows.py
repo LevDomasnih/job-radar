@@ -19,7 +19,7 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_label('Keep me signed in on this trusted device',exact=True).check()
+        page.get_by_label('Keep me signed in',exact=True).check()
         page.get_by_role('button',name='Sign in',exact=True).click()
         page.wait_for_load_state('networkidle')
         page.locator('.job-title').scroll_into_view_if_needed()

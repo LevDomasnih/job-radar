@@ -91,7 +91,7 @@ def test_local_registration_requires_approval_and_cannot_claim_invited_email(pla
     with Store(db) as store:token=archived_invite(store,alice,'new@example.test')
     with TestClient(create_app(db,key)) as client:
         page=client.get('/register');csrf=client.cookies['jr_login_csrf']
-        assert 'Everyone can sign up' in page.text and 'own OpenRouter API key' in page.text
+        assert 'Everyone can sign up' in page.text and 'admin approval' in page.text
         response=client.post('/register',data={'csrf':csrf,'email':'new@example.test','password':PASSWORD,'is_admin':'1','active':'1'})
         assert response.status_code==200 and 'Check your email' in response.text
         assert not client.cookies.get('jr_session')
