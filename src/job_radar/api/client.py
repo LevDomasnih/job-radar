@@ -21,6 +21,10 @@ class APIError(RuntimeError):
         super().__init__(f"{code}: {message}" + (f" (HTTP {status})" if status else ""))
 
 
+class CollectionCancelled(Exception):
+    """Cooperative stop; never a provider error or reason to retry."""
+
+
 def retry_after(value: str | None) -> float | None:
     if not value:
         return None
@@ -38,7 +42,8 @@ class FreehireClient:
                  token: str | None = None, use_environment_token: bool = True,
                  transport: httpx.BaseTransport | None = None,
                  sleep: Callable[[float], None] = time.sleep,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic,
+                 cancelled: Callable[[], bool] | None = None):
         token = token or (os.environ.get("FREEHIRE_API_TOKEN") if use_environment_token else None)
         headers = {"Accept": "application/json", "User-Agent": "JobRadar/0.1 personal-research"}
         if token:
@@ -47,6 +52,7 @@ class FreehireClient:
                                  timeout=httpx.Timeout(30.0, connect=10.0), transport=transport)
         self.interval, self.retries = interval, retries
         self.sleep, self.clock = sleep, clock
+        self.cancelled = cancelled
         self.last_request: float | None = None
         self.requests = 0
 
@@ -58,25 +64,42 @@ class FreehireClient:
 
     def _pace(self):
         if self.last_request is not None:
-            self.sleep(max(0.0, self.interval - (self.clock() - self.last_request)))
+            self._wait(max(0.0, self.interval - (self.clock() - self.last_request)))
         self.last_request = self.clock()
+
+    def _check(self):
+        if self.cancelled and self.cancelled():raise CollectionCancelled
+
+    def _wait(self,seconds):
+        if not self.cancelled:
+            self.sleep(seconds)
+            return
+        while seconds>0:
+            self._check()
+            delay=min(seconds,.25)
+            self.sleep(delay)
+            seconds-=delay
+        self._check()
 
     def page(self, params: dict) -> tuple[SearchPage, dict]:
         for attempt in range(self.retries + 1):
+            self._check()
             self._pace()
+            self._check()
             self.requests += 1
             try:
                 response = self.http.get("agent/jobs/search", params=params)
             except httpx.TransportError as exc:
                 if attempt == self.retries:
                     raise APIError("transport_error", type(exc).__name__) from exc
-                self.sleep(2 ** attempt + random.uniform(0, .25))
+                self._wait(2 ** attempt + random.uniform(0, .25))
                 continue
+            self._check()
             if response.status_code in {429, 500, 502, 503, 504} and attempt < self.retries:
                 delay = retry_after(response.headers.get("Retry-After"))
                 delay = delay if delay is not None else 2 ** attempt + random.uniform(0, .25)
                 logger.warning("retry status=%d attempt=%d delay=%.2fs", response.status_code, attempt + 1, delay)
-                self.sleep(delay)
+                self._wait(delay)
                 continue
             if response.is_error:
                 # Do not echo arbitrary upstream bodies or request/auth headers.

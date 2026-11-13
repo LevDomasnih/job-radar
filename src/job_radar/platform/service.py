@@ -5,7 +5,7 @@ import time
 
 import httpx
 
-from job_radar.api.client import FreehireClient
+from job_radar.api.client import FreehireClient, CollectionCancelled
 from job_radar.config import Profile, load_searches
 from job_radar.ingestion.pipeline import ingest
 from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, context, evaluation_key, rule_assessment, screening_key, screening_config
@@ -114,7 +114,11 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
     progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "deferred": 0, "failed": 0}
     status, error = "complete", None
     evaluator = Evaluator(store, vault, user_id, run_id, settings, client=client)
+    def cancelled():
+        row=store.db.execute('SELECT r.status,u.active,u.approval_status FROM app_runs r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=?',(run_id,user_id)).fetchone()
+        return not row or row['status'] in {'cancel_requested','cancelled','interrupted'} or not row['active'] or row['approval_status']!='approved'
     try:
+        if cancelled():raise CollectionCancelled
         seed(store)
         if run["mode"] in {"collect", "pipeline"}:
             config = load_searches(search_config)
@@ -123,15 +127,17 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             # The legacy shared rule table keeps its default profile; personal results live in evaluations.
             profile = Profile()
             token = store.secret(user_id, "freehire", vault)
-            with FreehireClient(interval=config.request_interval_seconds, token=token, use_environment_token=False) as source:
-                results = ingest(store, source, config, profile, discovery_country=settings.country)
+            with FreehireClient(interval=config.request_interval_seconds, token=token, use_environment_token=False,cancelled=cancelled) as source:
+                results = ingest(store, source, config, profile, discovery_country=settings.country,cancelled=cancelled)
             progress.update(collected=sum(r["retrieved"] for r in results), new=sum(r["new"] for r in results), updated=sum(r["updated"] for r in results))
+            if cancelled() or any(r['status']=='cancelled' for r in results):raise CollectionCancelled
             if any(r["status"] != "complete" for r in results):
                 status, error = "partial", "Some collection segments failed; available jobs were retained."
         if run["mode"] in {"evaluate", "pipeline"}:
             plan = plan_queue(store, user_id, settings, run["target_job_id"], run_id)
             selected_ids = {item.job["id"] for item in plan.selected}
             for item in plan.items:
+                if cancelled():raise CollectionCancelled
                 item.queue["selected"] = item.job["id"] in selected_ids
                 if item.complete:
                     save_evaluation(store, user_id, item.job, item.key, item.assessment, settings, run_id)
@@ -240,13 +246,14 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             status, error = "cancelled", None
         elif delivery and delivery["status"] != "sent":
             status, error = "partial", "Telegram delivery did not finish. Review its status before retrying in Runs & delivery."
+    except CollectionCancelled:
+        status,error='cancelled',None
     except Exception as exc:
         # Error types only: third-party exceptions can contain credentials and request URLs.
         status, error = "failed", f"Run stopped ({type(exc).__name__}). Check settings and service health."
     finally:
         evaluator.close()
-        live=store.db.execute('SELECT status FROM app_runs WHERE id=? AND user_id=?',(run_id,user_id)).fetchone()
-        if live and live[0]=='cancel_requested':status,error='cancelled',None
+        if cancelled():status,error='cancelled',None
         bot_requested=bool(store.db.execute('SELECT 1 FROM telegram_command_updates WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone())
         if settings.telegram_enabled and (store.settings(user_id).telegram_enabled or bot_requested) and not run.get('retry_delivery_id') and run['mode']!='collect' and status!='cancelled':
             try:
@@ -259,8 +266,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                 error=(error+' ' if error else '')+'Telegram delivery could not finish. Review its status in Runs & delivery.'
         with store.db:
             if not store.db.in_transaction:store.db.execute('BEGIN IMMEDIATE')
-            live_status=store.db.execute('SELECT status FROM app_runs WHERE id=? AND user_id=?',(run_id,user_id)).fetchone()
-            if live_status and live_status[0]=='cancel_requested':status,error='cancelled',None
+            if cancelled():status,error='cancelled',None
             if settings.email_enabled and not run.get('retry_delivery_id') and run['mode']!='collect' and status!='cancelled':
                 store.db.execute('SAVEPOINT email_digest')
                 try:

@@ -72,6 +72,9 @@ class Store(Repository):
         run_id = str(uuid.uuid4())
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
+            owner=self.db.execute('SELECT active,approval_status FROM users WHERE id=?',(user_id,)).fetchone()
+            if not owner or not owner['active'] or owner['approval_status']!='approved':
+                raise ValueError('Account access is inactive.')
             if retry_delivery_id is not None:
                 delivery = self.db.execute("SELECT d.status,r.status AS run_status FROM deliveries d JOIN app_runs r ON r.id=d.run_id WHERE d.id=? AND d.user_id=?", (retry_delivery_id, user_id)).fetchone()
                 allowed = {"failed", "queued", "uncertain"} if accept_duplicate else {"failed", "queued"}
@@ -118,8 +121,8 @@ class Store(Repository):
     def reserve(self, user_id: str, run_id: str, provider: str, amount: float, settings: Settings):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            active = self.db.execute("SELECT u.active,r.status FROM users u JOIN app_runs r ON r.user_id=u.id WHERE u.id=? AND r.id=?", (user_id, run_id)).fetchone()
-            if not active or not active[0] or active[1] not in {"queued", "running"}:
+            active = self.db.execute("SELECT u.active,r.status,u.approval_status FROM users u JOIN app_runs r ON r.user_id=u.id WHERE u.id=? AND r.id=?", (user_id, run_id)).fetchone()
+            if not active or not active[0] or active[2]!='approved' or active[1] not in {"queued", "running"}:
                 return None
             spent = self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND run_id=?", (user_id, run_id)).fetchone()[0]
             # Respect reductions made after this run was queued, too.

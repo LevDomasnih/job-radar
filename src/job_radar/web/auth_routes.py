@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 
-from job_radar.platform import accounts, google_auth, sessions, mail, email_verification as verification
+from job_radar.platform import accounts, google_auth, sessions, mail, operations, email_verification as verification
 from job_radar.platform.security import digest, password_hash
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -16,6 +16,10 @@ from job_radar.web.navigation import destination
 
 
 def install(app,db_path,vault,config,render,form,auth,recent_auth,session_response):
+    def operations_destination(data):
+        period=data.get('ops_period','30')
+        if period not in {'7','30','90','all'}:period='30'
+        return '/admin?'+urlencode({'view':'operations','period':period,'q':str(data.get('ops_q',''))[:200],'saved':'1'})
     def anonymous_csrf(request,response,token):
         response.set_cookie('jr_login_csrf',token,httponly=True,secure=app.state.secure_cookies,samesite='strict',max_age=3600)
         return response
@@ -241,6 +245,16 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
     async def admin_page(request:Request):
         auth(request,True)
         selected=request.query_params.get('view','pending')
+        if request.url.path.startswith('/admin/operations/') or getattr(request.state,'safe_form',{}).get('return_operations')=='on':selected='operations'
+        if selected=='operations':
+            draft=getattr(request.state,'safe_form',{}) if request.method=='POST' else {}
+            query=draft.get('ops_q',request.query_params.get('q',''))[:200].strip()
+            period=draft.get('ops_period',request.query_params.get('period','30'))
+            if period not in {'7','30','90','all'}:period='30'
+            raw=request.query_params.get('page','1')
+            page=int(raw) if raw.isdigit() and len(raw)<6 else 1
+            with Store(db_path) as store:report=operations.report(store,query,period,page)
+            return render(request,'admin_operations.html',active='admin',selected='operations',**report)
         if selected not in {'unverified','pending','approved','disabled'}:selected='pending'
         query=request.query_params.get('q','')[:200].strip()
         value=request.query_params.get('page','1')
@@ -290,12 +304,38 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
             store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
             if action in {'approve','enable'}:mail.enqueue(store,user_id,row['email'])
             if not active:
-                store.db.execute("UPDATE app_runs SET status='cancelled' WHERE user_id=? AND status='queued'",(user_id,))
+                operations.stop_user(store,actor['id'],user_id)
                 store.db.execute("UPDATE approval_emails SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user_id))
                 store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user_id))
                 verification.cancel(store,user_id)
         selected='unverified' if row[0]=='pending' and not row['email_verified_at'] else row[0]
+        if data.get('return_operations')=='on':return RedirectResponse(operations_destination(data),303)
         return RedirectResponse('/admin?'+urlencode({'view':selected,'saved':'1'}),303)
+
+    @app.post('/admin/operations/users/{user_id}/schedule')
+    async def admin_schedule(request:Request,user_id:str):
+        actor=auth(request,True)
+        data=await form(request)
+        recent_auth(request,data)
+        if data.get('action') not in {'pause','resume'} or data.get('expected') not in {'0','1'}:raise HTTPException(400,'Choose a valid schedule action')
+        with Store(db_path) as store,store.db:
+            store.db.execute('BEGIN IMMEDIATE')
+            try:operations.pause(store,actor['id'],user_id,data['action']=='pause',int(data['expected']))
+            except LookupError:raise HTTPException(404,'Account not found')
+            except ValueError as error:raise HTTPException(409,str(error))
+        return RedirectResponse(operations_destination(data),303)
+
+    @app.post('/admin/operations/users/{user_id}/runs/{run_id}/cancel')
+    async def admin_cancel(request:Request,user_id:str,run_id:str):
+        actor=auth(request,True)
+        data=await form(request)
+        recent_auth(request,data)
+        with Store(db_path) as store,store.db:
+            store.db.execute('BEGIN IMMEDIATE')
+            try:operations.cancel(store,actor['id'],user_id,run_id,data.get('expected'))
+            except LookupError:raise HTTPException(404,'Run not found')
+            except ValueError as error:raise HTTPException(409,str(error))
+        return RedirectResponse(operations_destination(data),303)
 
     @app.post('/admin/users/{user_id}/verification-email')
     async def new_verification_email(request:Request,user_id:str):

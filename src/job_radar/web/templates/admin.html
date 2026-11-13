@@ -1,6 +1,7 @@
 {% extends 'base.html' %}{% from '_forms.html' import password_confirmation with context %}{% block breadcrumb %}Administration{% endblock %}
 {% block content %}
 <div class="page-heading"><div><h1>Account access.</h1></div></div>
+{% include '_admin_navigation.html' %}
 {% if mail_status!='ready' %}<div class="notice notice-warning" role="status">{% if mail_status=='unconfigured' %}Service email delivery is not configured. Set SMTP credentials on the server; emails stay queued until then.{% elif mail_status=='invalid' %}Service email settings are incomplete or invalid. Check the server configuration; emails stay queued.{% else %}The email worker is not ready. Verification and approval emails stay queued until it is available.{% endif %} Verified accounts can still be approved.</div>{% endif %}
 <nav class="tabs admin-tabs" aria-label="Account status">{% for value,label in [('pending','Pending approval'),('unverified','Awaiting verification'),('approved','Active accounts'),('disabled','Disabled')] %}<a href="/admin?view={{ value }}" class="{{ 'active' if selected==value else '' }}" {{ 'aria-current=page' if selected==value else '' }}>{{ label }} · {{ counts.get(value,0) }}</a>{% endfor %}</nav>
 <form class="filters" method="get"><input type="hidden" name="view" value="{{ selected }}"><label class="search-field">Find an email<input name="q" value="{{ q }}" maxlength="200" placeholder="Email address"></label><button class="button">Search</button></form>

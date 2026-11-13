@@ -26,7 +26,7 @@
 <form action="/connections/schedule" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><section class="panel" id="pipeline-schedule"><h2>Pipeline schedule</h2>
 <label class="checkbox"><input type="checkbox" name="enabled" {{ 'checked' if schedule.enabled else '' }}> Run automatically</label>
 <label>Run every, days<input type="number" name="interval_days" min="1" max="365" step="1" required value="{{ schedule.interval_days }}"></label>
-{% if schedule.enabled and schedule.next_run_at %}<p class="small">Next run: {{ schedule.next_run_at|datetime }}</p>{% endif %}
+{% if schedule.admin_paused %}<p class="notice notice-warning">Scheduled runs are paused by an administrator. Manual runs remain available.</p>{% elif schedule.enabled and schedule.next_run_at %}<p class="small">Next run: {{ schedule.next_run_at|datetime }}</p>{% endif %}
 {% if schedule.blocked_reason %}<p class="notice notice-warning">{{ schedule_reasons.get(schedule.blocked_reason,'Schedule is waiting.') }}</p>{% endif %}
 {% if schedule.last_run_id %}<a class="button" href="/runs/{{ schedule.last_run_id }}">Last scheduled run →</a>{% endif %}
 <p class="small muted">Uses your current job and spending limits. Enabling or changing the interval starts the countdown from saving. Missed runs are not replayed.</p>

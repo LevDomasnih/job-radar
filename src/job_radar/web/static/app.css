@@ -380,3 +380,14 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .notification-channels .checkbox { margin: 0; }
 
 #pipeline-schedule input[type="number"] { max-width: 14rem; }
+.operations-totals { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: 1rem; }
+.operations-totals strong { display: block; font-size: 1.5rem; overflow-wrap: anywhere; }
+.operations-metrics { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap: 1rem; }
+.operations-metrics dt { color: var(--muted); font-size: .875rem; }
+.operations-metrics dd { margin: .25rem 0 0; overflow-wrap: anywhere; }
+.operations-controls { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap: 1.5rem; }
+.operations-controls form { margin-top: .75rem; }
+@media (max-width: 600px) {
+  .operations-totals, .operations-metrics { grid-template-columns: repeat(auto-fit,minmax(min(100%,8rem),1fr)); }
+  .operations-metrics dt { overflow-wrap: anywhere; }
+}

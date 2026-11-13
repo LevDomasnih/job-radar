@@ -1,0 +1,29 @@
+{% extends 'base.html' %}{% from '_forms.html' import password_confirmation with context %}{% from '_components.html' import status_class %}
+{% block breadcrumb %}Administration{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Operations.</h1></div>
+{% include '_admin_navigation.html' %}
+<form method="get" class="filters"><input type="hidden" name="view" value="operations"><label class="search-field">Find an email<input name="q" value="{{ q }}" maxlength="200" placeholder="Email address"></label><label>Period<select name="period" aria-label="Period">{% for value,label in [('7','Last 7 days'),('30','Last 30 days'),('90','Last 90 days'),('all','All time')] %}<option value="{{ value }}" {{ 'selected' if period==value else '' }}>{{ label }}</option>{% endfor %}</select></label><button class="button">Filter</button></form>
+<div data-live="admin-operations" {{ 'data-refresh=true' if running else '' }}>
+<div class="operations-totals">
+<div class="panel"><span class="small muted">Accounts</span><strong>{{ count }}</strong></div>
+<div class="panel"><span class="small muted">Pipeline runs</span><strong>{{ totals.pipelines }}</strong></div>
+<div class="panel"><span class="small muted">Reported AI cost</span><strong>${{ '%.4f'|format(totals.reported_cost) }}</strong></div>
+<div class="panel"><span class="small muted">Unconfirmed reservations</span><strong>${{ '%.4f'|format(totals.unconfirmed) }}</strong></div>
+</div>
+{% for account in users %}<article class="panel spacing-top operations-account" data-account="{{ account.id }}">
+<div class="section-bar"><strong class="account-email">{{ account.email }}</strong><span class="tag {{ status_class(account.approval_status) }}">{{ account.approval_status|capitalize }}</span></div>
+<dl class="operations-metrics">
+<div><dt>Pipeline runs</dt><dd>{{ account.pipelines }}</dd></div><div><dt>Complete / partial</dt><dd>{{ account.completed }} / {{ account.partial }}</dd></div><div><dt>Failed / interrupted</dt><dd>{{ account.failed }} / {{ account.interrupted }}</dd></div><div><dt>Cancelled / other tasks</dt><dd>{{ account.cancelled }} / {{ account.runs-account.pipelines }}</dd></div>
+<div><dt>Jobs evaluated</dt><dd>{{ account.evaluated }}</dd></div><div><dt>Reported AI cost</dt><dd>${{ '%.4f'|format(account.reported_cost) }}</dd></div><div><dt>Unconfirmed reservations</dt><dd>${{ '%.4f'|format(account.unconfirmed) }}</dd></div><div><dt>Reported input / output tokens</dt><dd>{{ account.input_tokens }} / {{ account.output_tokens }}</dd></div>
+</dl>
+<p class="small muted">Last task: {{ account.last_run_at[:16]|replace('T',' ') ~ ' UTC' if account.last_run_at else 'None in this period' }}</p>
+<div class="operations-controls"><div><strong>Schedule</strong><p class="small">{% if account.admin_paused %}<span class="tag tag-yellow">Paused by administrator</span>{% elif not account.schedule_enabled %}Manual only{% elif not account.active %}Blocked by account access{% elif account.blocked_reason %}Waiting · {{ account.blocked_reason|replace('_',' ') }}{% else %}Every {{ account.interval_days }} days{% if account.next_run_at %} · {{ account.next_run_at|datetime }}{% endif %}{% endif %}</p>
+<form action="/admin/operations/users/{{ account.id }}/schedule" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">{% include '_operations_return.html' %}<input type="hidden" name="expected" value="{{ account.admin_paused }}">{{ password_confirmation(recent_auth_needed) }}<button class="button" name="action" value="{{ 'resume' if account.admin_paused else 'pause' }}" {{ 'disabled' if account.admin_paused and not account.active else '' }}>{{ 'Release schedule pause' if account.admin_paused else 'Pause schedule' }}</button></form></div>
+<div><strong>Current work</strong>{% for run in account.active_runs %}<p class="small">{{ run.mode|capitalize }} · <span class="tag {{ status_class(run.status) }}">{{ run.status|replace('_',' ') }}</span></p>{% if run.status in ['queued','running'] %}<form action="/admin/operations/users/{{ account.id }}/runs/{{ run.id }}/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">{% include '_operations_return.html' %}<input type="hidden" name="expected" value="{{ run.status }}">{{ password_confirmation(recent_auth_needed) }}<button class="button" data-confirm="Stop this run? Completed results and charges are retained.">Cancel run</button></form>{% endif %}{% else %}<p class="small muted">No active run</p>{% endfor %}</div>
+{% if account.id!=user.id %}<div><strong>Account access</strong><form action="/admin/users/{{ account.id }}" method="post" class="spacing-top"><input type="hidden" name="csrf" value="{{ csrf }}">{% include '_operations_return.html' %}<input type="hidden" name="expected" value="{{ account.approval_status }}">{{ password_confirmation(recent_auth_needed) }}{% if account.active %}<button class="button" name="action" value="disable" data-confirm="Disable access, sign out all devices, pause scheduling and stop current work?">Disable account</button>{% else %}<a class="button" href="/admin?view={{ account.approval_status }}">Manage access →</a>{% endif %}</form></div>{% endif %}</div>
+</article>{% else %}<section class="panel empty-state"><h2>No accounts found.</h2></section>{% endfor %}
+<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="/admin?view=operations&period={{ period }}&q={{ q|urlencode }}&page={{ page-1 }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="/admin?view=operations&period={{ period }}&q={{ q|urlencode }}&page={{ page+1 }}">Next →</a>{% endif %}</div>
+</div>
+<p class="small muted">Outcome counts cover full pipelines; other tasks and AI costs are separate. In-flight requests may finish after cancellation. Releasing a pause keeps the user's manual-only choice and restarts enabled schedules after one interval.</p>
+{% endblock %}

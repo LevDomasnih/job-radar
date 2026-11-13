@@ -18,7 +18,7 @@ def destination(value, default='/'):
     uuid=r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
     if path not in {'/','/runs','/companies','/preferences','/criteria','/connections','/account','/setup','/admin'} and not re.fullmatch(r'/jobs/[0-9]{1,10}(?:/evaluations/[0-9]{1,10}/view)?|/companies/[0-9]{1,10}|/runs/'+uuid,path):
         return default
-    allowed = INBOX_KEYS if path=='/' else {'view','q','page'} if path=='/admin' else {'q','page'} if path=='/companies' else {'job','page'} if path.startswith('/runs/') else {'section'} if path=='/connections' else set()
+    allowed = INBOX_KEYS if path=='/' else {'view','q','page','period'} if path=='/admin' else {'q','page'} if path=='/companies' else {'job','page'} if path.startswith('/runs/') else {'section'} if path=='/connections' else set()
     pairs=parse_qsl(url.query,keep_blank_values=False)
     if len(pairs)>10 or any(k not in allowed or len(v)>400 for k,v in pairs):
         return default

@@ -3,6 +3,7 @@ import logging
 import uuid
 
 from job_radar.config import build_params
+from job_radar.api.client import CollectionCancelled
 from job_radar.filtering.classifier import classify
 from job_radar.ingestion.normalize import normalize
 from job_radar.storage.repository import now
@@ -10,13 +11,16 @@ from job_radar.storage.repository import now
 logger = logging.getLogger(__name__)
 
 
-def ingest(repo, client, config, profile, search_id=None, discovery_country=None):
+def ingest(repo, client, config, profile, search_id=None, discovery_country=None, cancelled=None):
+    def check():
+        if cancelled and cancelled():raise CollectionCancelled
     selected = [s for s in config.searches if search_id is None or s.id == search_id]
     if not selected:
         raise ValueError(f"unknown search: {search_id}")
     batch_id = str(uuid.uuid4())
     summaries = []
     for search in selected:
+        if cancelled and cancelled():break
         run_id = str(uuid.uuid4())
         repo.search(search)
         repo.db.execute("""INSERT INTO ingestion_runs
@@ -30,11 +34,13 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
             budget = search.max_records or config.max_records_per_search
             # Reserve a share for each synonym query rather than letting the first exhaust the budget.
             for index, query in enumerate(search.queries):
+                check()
                 quota = budget // len(search.queries) + (index < budget % len(search.queries))
                 if not quota:
                     continue
                 params = build_params(search, config, query, country=discovery_country or profile.country)
                 for page, raw, request in client.pages(params, page_size=config.page_size, max_records=quota):
+                    check()
                     page_counts = {"new": 0, "updated": 0, "duplicate": 0, "retrieved": 0}
                     with repo.db:
                         for job, payload in zip(page.data, raw["data"], strict=True):
@@ -47,6 +53,9 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                                         (run_id, json.dumps(request), json.dumps(raw["meta"]), len(page.data), now()))
                     for key in counts:
                         counts[key] += page_counts[key]
+                    check()
+        except CollectionCancelled:
+            status='cancelled'
         except Exception as exc:
             status = "failed"
             # APIError messages are intentionally sanitized; validation failures do not dump payloads.
@@ -63,4 +72,5 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
         summaries.append(summary)
         logger.info("search=%s status=%s retrieved=%d new=%d updated=%d duplicates=%d",
                     search.id, status, counts["retrieved"], counts["new"], counts["updated"], counts["duplicate"])
+        if status=='cancelled':break
     return summaries

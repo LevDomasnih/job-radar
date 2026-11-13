@@ -222,6 +222,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             return response
         if exc.status_code in {400,428,429}:
             return await redisplay(request,{'form':str(exc.detail)},exc.status_code)
+        if exc.status_code==409 and request.url.path.startswith('/admin/operations/'):
+            return await redisplay(request,{'form':str(exc.detail)},409)
         response=render(request,'error.html',error=exc.detail,code=exc.status_code)
         response.status_code=exc.status_code
         return response
@@ -1081,7 +1083,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         await form(request)
         with Store(db_path) as store, store.db:
-            store.db.execute("UPDATE app_runs SET status=CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancel_requested' END WHERE id=? AND user_id=? AND status IN ('queued','running')", (run_id, user["id"]))
+            store.db.execute("UPDATE app_runs SET status=CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancel_requested' END,ended_at=CASE WHEN status='queued' THEN ? ELSE ended_at END WHERE id=? AND user_id=? AND status IN ('queued','running')", (now(),run_id,user["id"]))
         return RedirectResponse("/runs", 303)
 
     @app.post("/deliveries/{delivery_id}/retry")

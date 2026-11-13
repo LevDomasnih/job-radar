@@ -151,6 +151,8 @@ def test_migration_is_additive_and_enables_no_schedules_or_email(platform):
     with Store(db) as store:
         store.save_secret(alice,'telegram','synthetic-preserved',vault)
         with store.db:
+            store.db.execute('DROP TABLE admin_operation_events')
+            store.db.execute("DELETE FROM schema_migrations WHERE version='024_admin_operations.sql'")
             store.db.execute('DROP TABLE pipeline_schedules');store.db.execute('DROP TABLE email_opt_outs')
             store.db.execute("DELETE FROM schema_migrations WHERE version='023_pipeline_schedules.sql'")
         tables=[r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='schema_migrations'")]

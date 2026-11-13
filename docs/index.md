@@ -1,5 +1,9 @@
 # Documentation
 
+- [Administrator operations](admin-operations.md): per-user usage, schedule holds and cancellation.
+- [0040: Administrator operations and cooperative cancellation](0040-admin-operations-and-cooperative-stop.md).
+- [Administrator operations verification](../reports/admin-operations-verification-2026-11-13.md).
+
 - [Pipeline scheduling](scheduling.md): recurring per-user execution and timing.
 - [0039: Scheduled pipelines and mailbox opt-out](0039-scheduled-pipelines-and-email-opt-out.md).
 - [Scheduling verification](../reports/scheduling-verification-2026-11-13.md).

@@ -17,7 +17,7 @@ REASONS = {
 
 def get(store,user_id):
     row=store.db.execute('SELECT * FROM pipeline_schedules WHERE user_id=?',(user_id,)).fetchone()
-    return dict(row) if row else {'enabled':False,'interval_days':1,'next_run_at':None,'last_run_id':None,'blocked_reason':None}
+    return dict(row) if row else {'enabled':False,'interval_days':1,'next_run_at':None,'last_run_id':None,'blocked_reason':None,'admin_paused':False}
 
 
 def save(store,user_id,enabled,days,clock=None):
@@ -30,6 +30,7 @@ def save(store,user_id,enabled,days,clock=None):
         previous=get(store,user_id)
         changed=bool(enabled)!=bool(previous['enabled']) or days!=previous['interval_days']
         due=stamp+days*86400 if enabled and (changed or previous['next_run_at'] is None) else previous['next_run_at'] if enabled else None
+        if previous['admin_paused']:due=None
         store.db.execute('''INSERT INTO pipeline_schedules (user_id,enabled,interval_days,next_run_at,updated_at)
             VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,
             interval_days=excluded.interval_days,next_run_at=excluded.next_run_at,
@@ -45,7 +46,7 @@ def tick(store,clock=None):
         store.db.execute('BEGIN IMMEDIATE')
         row=store.db.execute('''SELECT s.*,u.active,u.approval_status,w.setup_complete FROM pipeline_schedules s
             JOIN users u ON u.id=s.user_id LEFT JOIN workspace_state w ON w.user_id=s.user_id
-            WHERE s.enabled=1 AND s.next_run_at<=? AND s.retry_after<=?
+            WHERE s.enabled=1 AND s.admin_paused=0 AND s.next_run_at<=? AND s.retry_after<=?
             ORDER BY s.next_run_at,s.user_id LIMIT 1''',(stamp,stamp)).fetchone()
         if not row:return None
         uid=row['user_id']
