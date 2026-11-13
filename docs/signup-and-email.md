@@ -24,7 +24,7 @@ The sender must be authorized by your provider. Configure the provider's SPF/DKI
 
 Port 465 uses implicit TLS; other ports require STARTTLS. Certificates and hostnames are verified, with no plaintext fallback. SMTP operation timeouts are ten seconds. The production Compose overlay sets the public HTTPS origin used in the email's verification link and normal approval `/login` link. For direct CLI runtime, export mail settings and `JOB_RADAR_PUBLIC_ORIGIN`; the CLI does not load `.env` itself.
 
-Only the worker receives SMTP credentials. Its single mail thread owns a separate database connection and sends verification and approval messages independently of long job-processing runs. Shutdown joins that thread before releasing the worker lock. Recreate through the reviewed release process after changing `.env`, or rerun **Deploy production** on the current `main` when only configuration changed. Do not print full rendered Compose configuration. For development, select `.env.example` or a separate private `JOB_RADAR_DEV_ENV_FILE` with sandbox SMTP credentials; do not use production mail in branch stacks.
+Only the worker receives SMTP credentials. Its single mail thread owns a separate database connection and sends verification, approval and optional job digest messages independently of long job-processing runs. Shutdown joins that thread before releasing the worker lock. Recreate through the reviewed release process after changing `.env`, or rerun **Deploy production** on the current `main` when only configuration changed. Do not print full rendered Compose configuration. For development, select `.env.example` or a separate private `JOB_RADAR_DEV_ENV_FILE` with sandbox SMTP credentials; do not use production mail in branch stacks.
 
 ## Delivery states
 
@@ -42,3 +42,7 @@ Verification failures/unknown outcomes are not automatically replayed beyond the
 Approvals for already verified registrations work even if mail is unconfigured. Their intent is retained; configuring and restarting the worker resumes due queued mail. Already approved accounts are not bulk-emailed on deployment. Repeated approval requests cannot create duplicate notices. Retries reuse the Message-ID, but SMTP cannot guarantee deduplication or delivery. Raw SMTP replies, credentials and addresses from exceptions are not logged or shown as errors.
 
 The operator's private `bootstrap-admin` setup link is retained solely for establishing the first administrator. It is not a public invitation mechanism. Existing setup files remain valid until used or expired; see [deployment](deployment.md). Optional Google setup and deliberate linking remain in [Google sign-in](google-sign-in.md).
+
+## Optional job digests
+
+The same worker-only SMTP service also delivers [opt-in vacancy digests](notifications.md) to each account’s verified sign-in email. No extra environment keys or Google scopes are required. Migration does not enable email or send old results. Digest status/retry controls belong to the owner’s Runs & delivery pages, separate from administrator approval mail. The mail loop services verification and approval before digest work; digest-specific throttling does not delay account email.

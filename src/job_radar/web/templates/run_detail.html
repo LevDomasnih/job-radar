@@ -4,12 +4,13 @@
 {% block content %}
 <div class="page-heading"><div><h1>Run results<span class="heading-dot">.</span></h1><p class="muted">{{ run.mode|capitalize }} · {{ run.created_at[:16]|replace('T',' ') }} UTC · {{ total }} vacancies</p></div><a class="button" href="/runs">All runs {{ icon('arrow') }}</a></div>
 {% include "_posting_notice.html" %}
-<div class="panel" data-live="run-summary" {{ 'data-refresh=true' if run.status in ['queued','running','cancel_requested'] else '' }}>
+<div class="panel" data-live="run-summary" {{ 'data-refresh=true' if run.status in ['queued','running','cancel_requested'] or emailing else '' }}>
   <div class="section-bar"><span class="tag {{ status_class(run.status) }}">{{ run.status|capitalize }}</span><span class="small muted">{% for k,v in run.progress.items() if v %}{{ k }}: {{ v }}{{ ' · ' if not loop.last else '' }}{% endfor %}</span></div>
   {% if run.status in ['queued','running'] %}<form action="/runs/{{ run.id }}/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Cancel run</button></form>{% endif %}
   {% if run.error %}<p class="run-error">{{ run.error }}</p>{% endif %}
   <p class="small muted">Saved results reflect this run’s settings.</p>
   {% if original_run %}<a class="button" href="/runs/{{ original_run }}">Open original digest results {{ icon('arrow') }}</a>{% endif %}
+  {% if email_deliveries %}<h3>Email delivery</h3>{% include '_email_deliveries.html' %}{% endif %}
   {% for d in deliveries %}<p class="small">Telegram: <span class="tag {{ status_class(d.status) }}">{{ d.status }}</span> {{ d.sent }} of {{ d.total }} messages accepted</p>{% endfor %}
 </div>
 {% if research %}<section class="panel spacing-top"><h2>Archived company research</h2><p class="small muted">Archived records; excluded from current evaluations.</p>{% for attempt in research %}<div class="delivery-row"><a href="/companies/{{ attempt.company_id }}">{{ attempt.source_name }}</a><span class="tag {{ status_class(attempt.status) }}">{{ attempt.status }}</span><span class="small">{{ attempt.observations }} facts · {{ attempt.products }} products</span></div>{% if attempt.sources %}<p class="small muted">{% for source,result in attempt.sources.items() %}{{ {"official":"Official website","indeed":"Indeed","comparably":"Comparably","levels":"Levels.fyi"}.get(source, source) }}: {{ result.status|replace('_', ' ') }}{{ ' · ' if not loop.last else '' }}{% endfor %}</p>{% endif %}{% if attempt.error %}<p class="run-error">{{ attempt.error }}</p>{% endif %}{% endfor %}</section>{% endif %}

@@ -375,3 +375,6 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .admin-account form { flex: 0 0 auto; max-width: 340px; }
 @media (max-width: 800px) { .admin-account { flex-direction: column; gap: 12px; } .admin-account form { width: 100%; max-width: none; } }
 @media (forced-colors: active) { select { appearance: auto; background-image: none; } }
+
+.notification-channels { display: grid; gap: .5rem; margin-bottom: 1.5rem; }
+.notification-channels .checkbox { margin: 0; }

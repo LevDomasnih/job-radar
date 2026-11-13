@@ -2,7 +2,7 @@
 
 Open the [dashboard](https://jobs.valeriizhyla.com). Sign up and wait for admin approval—we’ll email you when your account is ready. Bring your own OpenRouter key; Telegram is optional. Development runs separately; reviewed PRs merged into `main` deploy automatically. See [deployment](docs/deployment.md) for setup and recovery.
 
-Find engineering opportunities, understand the fit and keep a personal shortlist. Job Radar combines freehire collection, configurable AI evaluation through OpenRouter and Telegram digests in a dashboard with separate user accounts.
+Find engineering opportunities, understand the fit and keep a personal shortlist. Job Radar combines freehire collection, configurable AI evaluation through OpenRouter and optional email/Telegram digests in a dashboard with separate user accounts.
 
 ## Get started
 
@@ -17,6 +17,8 @@ docker compose exec web job-radar create-user you@example.com --admin
 Open [the dashboard](http://localhost:8805), sign in and configure your interests, rating weights and connections. Credentials are encrypted and private to your account. The dashboard binds to the server's loopback interface.
 
 Enable [Telegram commands](docs/telegram-commands.md) to run pipelines and check recent results from your bot.
+
+Choose email, Telegram, both or neither in **Connections & budget → Notifications**. Results remain in the dashboard.
 
 Track each vacancy as **New**, **Want to apply**, **Applied** or **Ignore**.
 

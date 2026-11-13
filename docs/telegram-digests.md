@@ -1,6 +1,6 @@
 # Telegram digests
 
-Each digest shows clear match/review labels, full AI summaries, available technical-fit/growth ratings and evidence coverage. Bold titles and named links replace raw URL blocks. Long digests continue in numbered messages; summaries are not cut at an arbitrary character count. The configured item limit and notification filters still apply.
+Each digest shows clear match/review labels, full AI summaries, available technical-fit ratings and evidence coverage. Bold titles and named links replace raw URL blocks. Long digests continue in numbered messages; summaries are not cut at an arbitrary character count. The configured item limit and notification filters still apply. Choose automatic delivery under **Connections & budget → Notifications**; email can be enabled independently. See [notifications](notifications.md).
 
 **Open run results** opens the corresponding Job Radar run. Sign in with the account that owns the run. The page keeps that run's assessment snapshots, including cached results and the selections of notification-only runs. Changing preferences or rerunning a job later does not rewrite those snapshots. Each View assessment link opens the right vacancy within that run, including across pages. Current vacancy opens the latest view separately. Older runs may have no saved snapshots.
 

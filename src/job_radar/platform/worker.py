@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from job_radar.platform.security import Vault
-from job_radar.platform import mail, email_verification
+from job_radar.platform import mail, email_verification, email_digests
 from job_radar.platform.service import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -19,6 +19,8 @@ def mail_cycle(store,vault,config,stopping):
     processed=email_verification.process_one(store,vault,config)
     if not stopping.is_set():
         processed=mail.process_one(store,config) or processed
+    if not stopping.is_set():
+        processed=email_digests.process_one(store,config) or processed
     return processed
 
 
@@ -35,6 +37,7 @@ def mail_loop(db_path,key_path,config,stopping):
                 try:
                     mail.recover(store)
                     email_verification.recover(store)
+                    email_digests.recover(store)
                 except sqlite3.Error:
                     pass
                 processed=False
@@ -67,6 +70,7 @@ def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
             mail_config=mail.configuration(store)
             mail.recover(store)
             email_verification.recover(store)
+            email_digests.recover(store)
             # Owning the file lock proves the previous worker is gone. Never replay ambiguous paid requests.
             with store.db:
                 store.db.execute("UPDATE app_runs SET status='interrupted',ended_at=?,error='Worker restarted; completed assessments and cost reservations were retained.' WHERE status IN ('running','cancel_requested')", (now(),))

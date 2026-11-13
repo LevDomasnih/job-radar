@@ -27,7 +27,7 @@ from job_radar.platform.job_states import JOB_STATES, AUTOMATICALLY_DEFERRED_STA
 from job_radar.platform import companies
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
-from job_radar.platform import accounts, google_auth
+from job_radar.platform import accounts, google_auth, email_digests, mail
 from job_radar.platform import connections as connection_api
 from job_radar.web.navigation import destination, inbox_url
 from job_radar.storage.repository import now
@@ -830,24 +830,28 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                     command_status = "Listening · /run /links /history /help"
                 else:
                     command_status = "Waiting for the web listener"
+            owner=store.db.execute('SELECT email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
+            email_verified=bool(owner and owner['email_verified_at'])
+            state=store.db.execute('SELECT status,heartbeat FROM mail_state WHERE id=1').fetchone()
+            email_available=bool(state and state['status']=='ready' and time.time()-state['heartbeat']<180)
         section=request.query_params.get('section','keys')
         if request.method=='POST':
             section=str(request.url.path.rsplit('/',1)[-1])
             if '/telegram/link' in request.url.path:
                 section='telegram'
-            if section not in {'ai','queue','telegram'}:
+            if section not in {'ai','queue','telegram','notifications'}:
                 section='keys'
-        if section not in {'keys','ai','queue','telegram'}:
+        if section not in {'keys','ai','queue','telegram','notifications'}:
             section='keys'
         values=settings.model_dump()
         draft=getattr(request.state,'safe_form',{})
-        allowed={'openrouter_model','openrouter_jev_model','screening','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','reject_threshold','queue_fresh_days','queue_max_age_days','queue_backlog_percent','telegram_chat','telegram_command_user','telegram_enabled','telegram_commands_enabled','notification_min','notification_limit','notify_review','notify_quiet'}
+        allowed={'openrouter_model','openrouter_jev_model','screening','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','reject_threshold','queue_fresh_days','queue_max_age_days','queue_backlog_percent','telegram_chat','telegram_command_user','telegram_enabled','telegram_commands_enabled','notification_min','notification_limit','notify_review','notify_quiet','email_enabled'}
         for key in allowed:
             if key in draft:
                 values[key]=draft[key]=='on' if isinstance(values[key],bool) else draft[key]
-            elif draft and isinstance(values[key],bool) and (key in {'summaries','auto_reject'} and section=='ai' or key in {'telegram_enabled','telegram_commands_enabled','notify_review','notify_quiet'} and section=='telegram'):
+            elif draft and isinstance(values[key],bool) and (key in {'summaries','auto_reject'} and section=='ai' or key=='telegram_commands_enabled' and section=='telegram' or key in {'email_enabled','telegram_enabled','notify_review','notify_quiet'} and section=='notifications'):
                 values[key]=False
-        return render(request, "connections.html", settings=values, credentials=credentials,checks=checks,pending_link=pending_link,section=section,command_status=command_status, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
+        return render(request, "connections.html", settings=values, credentials=credentials,checks=checks,pending_link=pending_link,section=section,command_status=command_status,email_verified=email_verified,email_available=email_available, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
 
     @app.post("/connections/credentials/{kind}")
     async def credential(request: Request, kind: str):
@@ -923,19 +927,32 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             values = store.settings(user["id"]).model_dump()
             before=dict(values)
-            groups={'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','reject_threshold'},'queue':{'queue_fresh_days','queue_max_age_days','queue_backlog_percent'},'telegram':{'telegram_chat','telegram_command_user','telegram_enabled','telegram_commands_enabled','notification_min','notification_limit','notify_review','notify_quiet'}}
+            groups={'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','reject_threshold'},'queue':{'queue_fresh_days','queue_max_age_days','queue_backlog_percent'},'telegram':{'telegram_chat','telegram_command_user','telegram_commands_enabled'},'notifications':{'email_enabled','telegram_enabled','notification_min','notification_limit','notify_review','notify_quiet'}}
             if section not in {*groups,'all'}:
                 raise HTTPException(404,'Settings section not found')
             allowed=set().union(*groups.values()) if section=='all' else groups[section]
+            # Older Telegram pages submitted shared digest preferences here.
+            legacy_notifications=section=='telegram' and 'notification_min' in data
+            if legacy_notifications:allowed|=groups['notifications']-{'email_enabled'}
+            elif section=='telegram':allowed|=(groups['notifications']-{'email_enabled'})&set(data)
             for key in allowed:
+                if key=='email_enabled' and section!='notifications' and key not in data:continue
                 if section=='telegram' and key in {'telegram_chat','telegram_command_user'} and data.get('update_destination')!='on':
                     continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
             settings=Settings.model_validate(values)
             if settings.run_budget>before['run_budget'] or settings.monthly_budget>before['monthly_budget'] or any(settings.model_dump()[k]!=before[k] for k in ['telegram_chat','telegram_command_user','telegram_commands_enabled']):
                 recent_auth(request,data)
+            if settings.email_enabled:
+                owner=store.db.execute('SELECT email,email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
+                if not owner or not owner['email_verified_at']:
+                    raise HTTPException(400,'Verify your sign-in email before enabling email notifications.')
+                mail.mailbox(owner['email'])
             store.save_settings(user["id"], settings)
-        target_section=('telegram' if any(key in data for key in groups['telegram']) else 'ai') if section=='all' else section
+            if not settings.email_enabled:
+                with store.db:
+                    store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user['id']))
+        target_section=('notifications' if any(key in data for key in groups['notifications']) else 'telegram' if any(key in data for key in groups['telegram']) else 'ai') if section=='all' else section
         return RedirectResponse('/connections?section='+target_section+'&saved=1',303)
 
     @app.get("/runs")
@@ -946,10 +963,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             for r in runs:
                 r["progress"] = json.loads(r["progress_json"])
             deliveries = [dict(r) for r in store.db.execute("SELECT d.id,d.status,d.created_at,d.message_id,r.status AS run_status FROM deliveries d JOIN app_runs r ON r.id=d.run_id WHERE d.user_id=? ORDER BY d.id DESC LIMIT 20", (user["id"],))]
+            email_deliveries=[dict(r) for r in store.db.execute('SELECT d.*,r.status AS run_status FROM email_deliveries d JOIN app_runs r ON r.id=d.run_id AND r.user_id=d.user_id WHERE d.user_id=? ORDER BY d.created_at DESC LIMIT 20',(user['id'],))]
             heartbeat = store.db.execute("SELECT heartbeat FROM worker_state WHERE id=1").fetchone()
             estimate = estimate_work(store, user["id"], store.settings(user["id"]))
             usage = [dict(r) for r in store.db.execute("SELECT provider,status,reserved_usd,charged_usd,input_tokens,output_tokens,created_at FROM usage_ledger WHERE user_id=? ORDER BY id DESC LIMIT 25", (user["id"],))]
-        return render(request, "runs.html", runs=runs, deliveries=deliveries, usage=usage, estimate=estimate, worker_online=bool(heartbeat and time.time()-heartbeat[0] < 180), running=any(r["status"] in {"queued", "running", "cancel_requested"} for r in runs))
+        return render(request, "runs.html", runs=runs, deliveries=deliveries,email_deliveries=email_deliveries,email_errors=email_digests.ERRORS,emailing=any(d["status"] in {"queued","sending"} for d in email_deliveries), usage=usage, estimate=estimate, worker_online=bool(heartbeat and time.time()-heartbeat[0] < 180), running=any(r["status"] in {"queued", "running", "cancel_requested"} for r in runs))
 
     @app.post("/runs")
     async def start_run(request: Request):
@@ -992,6 +1010,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             for raw in store.db.execute("SELECT id,status,payload_json FROM deliveries WHERE run_id=? AND user_id=? ORDER BY id", (run_id, user["id"])):
                 payload = json.loads(raw["payload_json"])
                 deliveries.append({"id": raw["id"], "status": raw["status"], "sent": payload.get("sent_count", 1 if raw["status"] == "sent" else 0), "total": len(payload.get("messages") or [None])})
+            email_deliveries=[dict(r) for r in store.db.execute('SELECT d.*,r.status AS run_status FROM email_deliveries d JOIN app_runs r ON r.id=d.run_id AND r.user_id=d.user_id WHERE d.user_id=? AND d.run_id=? ORDER BY d.created_at',(user['id'],run_id))]
             original_run = None
             if run["retry_delivery_id"]:
                 row = store.db.execute("SELECT run_id FROM deliveries WHERE id=? AND user_id=?", (run["retry_delivery_id"], user["id"])).fetchone()
@@ -1005,7 +1024,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 page = position // 24 + 1
         historical = json.loads(run["settings_json"])
         return render(request, "run_detail.html", run=run, results=results[(page-1)*24:page*24], total=len(results), page=page,
-                      pages=max(1, (len(results)+23)//24), deliveries=deliveries, original_run=original_run,
+                      pages=max(1, (len(results)+23)//24), deliveries=deliveries,email_deliveries=email_deliveries,email_errors=email_digests.ERRORS,emailing=any(d["status"] in {"queued","sending"} for d in email_deliveries), original_run=original_run,
                       research=research, provider_requests=provider_requests, provider_codes=PROVIDER_CODES, provider_scopes=PROVIDER_SCOPES,
                       criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
 
@@ -1028,6 +1047,17 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 raise HTTPException(400, "For an uncertain delivery, acknowledge that retrying may send a duplicate.")
             store.enqueue(user["id"], "notify", retry_delivery_id=delivery_id, accept_duplicate=data.get("accept_duplicate") == "on")
         return RedirectResponse("/runs", 303)
+
+    @app.post('/email-deliveries/{identity}/retry')
+    async def retry_digest_email(request:Request,identity:str):
+        user=auth(request)
+        data=await form(request)
+        with Store(db_path) as store:
+            row=store.db.execute('SELECT run_id FROM email_deliveries WHERE id=? AND user_id=?',(identity,user['id'])).fetchone()
+            if not row:raise HTTPException(404,'Email delivery not found')
+            accounts.throttle(store,[(f'digest-retry:{user["id"]}',5)])
+            email_digests.retry(store,user['id'],identity,data.get('expected'),data.get('accept_duplicate')=='on')
+        return RedirectResponse('/runs/'+row['run_id'],303)
 
     @app.get("/export")
     async def export(request: Request):

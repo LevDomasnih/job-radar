@@ -1,5 +1,6 @@
 import json
 import os
+import sqlite3
 import time
 
 import httpx
@@ -15,6 +16,7 @@ from job_radar.platform.companies import for_job, job_marks, seed
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.telegram import digest_messages, http_url, run_url
+from job_radar.platform import email_digests
 from job_radar.storage.repository import now
 
 
@@ -229,12 +231,13 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                 error = "Job limit reached; remaining evaluations are pending."
         store.progress(run_id, progress)
         delivery = None
+        bot_requested=bool(store.db.execute('SELECT 1 FROM telegram_command_updates WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone())
         if run.get("retry_delivery_id"):
             row = store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (run["retry_delivery_id"], user_id)).fetchone()
             if row:
                 send_delivery(store, vault, dict(row), telegram_client, active_run_id=run_id)
                 delivery = dict(store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (row["id"], user_id)).fetchone())
-        elif settings.telegram_enabled and run["mode"] != "collect" and status != "cancelled":
+        elif settings.telegram_enabled and (store.settings(user_id).telegram_enabled or bot_requested) and run["mode"] != "collect" and status != "cancelled":
             delivery = notify(store, vault, user_id, run_id, settings, progress, status, telegram_client)
         if store.db.execute("SELECT status FROM app_runs WHERE id=? AND user_id=?", (run_id, user_id)).fetchone()[0] == "cancel_requested":
             status, error = "cancelled", None
@@ -246,14 +249,25 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
     finally:
         evaluator.close()
         with store.db:
+            if not store.db.in_transaction:store.db.execute('BEGIN IMMEDIATE')
+            live_status=store.db.execute('SELECT status FROM app_runs WHERE id=? AND user_id=?',(run_id,user_id)).fetchone()
+            if live_status and live_status[0]=='cancel_requested':status,error='cancelled',None
+            if settings.email_enabled and not run.get('retry_delivery_id') and run['mode']!='collect' and status!='cancelled':
+                store.db.execute('SAVEPOINT email_digest')
+                try:
+                    email_digests.enqueue(store,user_id,run_id,settings,progress,status)
+                    store.db.execute('RELEASE email_digest')
+                except (ValueError,TypeError,KeyError,sqlite3.Error):
+                    store.db.execute('ROLLBACK TO email_digest')
+                    store.db.execute('RELEASE email_digest')
+                    if status=='complete':status='partial'
+                    error=(error+' ' if error else '')+'Email digest could not be queued. Results are retained.'
             store.db.execute("UPDATE app_runs SET status=?,ended_at=?,heartbeat=?,progress_json=?,error=? WHERE id=?", (status, now(), time.time(), json.dumps(progress), error, run_id))
     return status
 
 
-def notify(store, vault, user_id, run_id, settings, progress, status, client=None):
-    existing = store.db.execute("SELECT * FROM deliveries WHERE user_id=? AND run_id=? ORDER BY id LIMIT 1", (user_id, run_id)).fetchone()
-    if existing:
-        return dict(existing)  # Never regenerate a partially sent digest or replay it implicitly.
+def select_notifications(store,user_id,settings,channel="telegram"):
+    table = {"telegram":"notified_jobs","email":"email_notified_jobs"}[channel]
     selected = []
     for job in sorted(inbox(store, user_id, settings), key=lambda j: j["ranking"]["match"] or -1, reverse=True):
         rank = job["ranking"]
@@ -261,12 +275,28 @@ def notify(store, vault, user_id, run_id, settings, progress, status, client=Non
             continue
         if rank["status"] == "excluded" or rank["status"] == "review" and not settings.notify_review:
             continue
-        previous = store.db.execute("SELECT signature,match FROM notified_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
+        previous = store.db.execute(f"SELECT signature,match FROM {table} WHERE user_id=? AND job_id=?"+(' AND signature=?' if channel=='email' else ''),
+                                    (user_id,job['id'],job['content_hash']) if channel=='email' else (user_id,job['id'])).fetchone()
         if previous and previous["signature"] == job["content_hash"] and rank["match"] < (previous["match"] or 0) + 1:
             continue
+        if channel=='email':
+            reserved=store.db.execute("""SELECT 1 FROM email_deliveries d,json_each(d.payload_json,'$.jobs') j
+                WHERE d.user_id=? AND d.status IN ('queued','sending','uncertain')
+                AND json_extract(j.value,'$.id')=? AND json_extract(j.value,'$.signature')=?
+                AND ?<json_extract(j.value,'$.match')+1 LIMIT 1""",
+                (user_id,job['id'],job['content_hash'],rank['match'])).fetchone()
+            if reserved:continue
         selected.append(run_snapshot(job, job["assessment"], rank))
         if len(selected) >= settings.notification_limit:
             break
+    return selected
+
+
+def notify(store, vault, user_id, run_id, settings, progress, status, client=None):
+    existing = store.db.execute("SELECT * FROM deliveries WHERE user_id=? AND run_id=? ORDER BY id LIMIT 1", (user_id, run_id)).fetchone()
+    if existing:
+        return dict(existing)  # Never regenerate a partially sent digest or replay it implicitly.
+    selected = select_notifications(store,user_id,settings)
     if not selected and not settings.notify_quiet:
         return
     run = store.db.execute("SELECT mode,created_at FROM app_runs WHERE id=? AND user_id=?", (run_id, user_id)).fetchone()

@@ -292,6 +292,7 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
             if not active:
                 store.db.execute("UPDATE app_runs SET status='cancelled' WHERE user_id=? AND status='queued'",(user_id,))
                 store.db.execute("UPDATE approval_emails SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user_id))
+                store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user_id))
                 verification.cancel(store,user_id)
         selected='unverified' if row[0]=='pending' and not row['email_verified_at'] else row[0]
         return RedirectResponse('/admin?'+urlencode({'view':selected,'saved':'1'}),303)

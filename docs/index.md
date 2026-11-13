@@ -2,6 +2,8 @@
 
 ## Guides
 
+- [Notifications](notifications.md): optional email, Telegram, both or neither; filters, delivery history and retries.
+
 - [Company library](company-library.md): private manual company/product notes, identity matching and historical archives.
 
 - [Telegram commands](telegram-commands.md): private /run, dashboard links, run history, help and listener setup.
@@ -62,10 +64,13 @@
 | [0035](0035-posting-fit-without-company-or-growth-scores.md) | Advertised-role fit without company or career-growth predictions | Accepted |
 | [0036](0036-compact-mobile-authentication.md) | Compact authentication screens with readable controls and natural overflow | Accepted |
 | [0037](0037-concise-task-focused-interface-copy.md) | Concise task headings, clear labels and relevant consequences | Accepted |
+| [0038](0038-independent-email-and-telegram-digests.md) | Independent opt-in email/Telegram digests and durable verified-address email | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Email digest verification](../reports/email-digests-verification-2026-11-13.md): channel combinations, verified recipients, recovery, migration preservation and responsive email; [HTML preview](../reports/email-digest-preview.html).
 
 - [Interface copy verification](../reports/interface-copy-verification-2026-11-13.md): application-wide copy review, preserved form contracts and mobile/desktop reflow.
 

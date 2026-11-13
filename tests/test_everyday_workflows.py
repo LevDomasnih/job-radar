@@ -88,8 +88,11 @@ def test_explicit_key_checks_make_metadata_requests_only_and_discard_upstream_te
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
 
 
-def test_telegram_private_link_is_hashed_single_use_and_creates_no_run(platform):
+@pytest.mark.parametrize('digest_enabled',[False,True])
+def test_telegram_private_link_is_hashed_single_use_and_creates_no_run(platform,digest_enabled):
     db,key,alice,bob=platform
+    with Store(db) as store:
+        settings=store.settings(alice);settings.telegram_enabled=digest_enabled;store.save_settings(alice,settings)
     app=create_app(db,key)
     app.state.connection_transport=httpx.MockTransport(lambda r:httpx.Response(200,json={'ok':True,'result':{'id':123456,'is_bot':True,'username':'ReviewBot'}}))
     with TestClient(app) as client:
@@ -110,6 +113,7 @@ def test_telegram_private_link_is_hashed_single_use_and_creates_no_run(platform)
         bot.accept_update(store,app.state.vault,digest(FAKE_BOT),incoming,'https://jobs.example.test',clock)
         settings=store.settings(alice)
         assert settings.telegram_chat=='123' and settings.telegram_command_user=='123' and settings.telegram_commands_enabled
+        assert settings.telegram_enabled==digest_enabled
         assert not store.settings(bob).telegram_chat
         assert not store.db.execute('SELECT 1 FROM telegram_links').fetchone()
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()

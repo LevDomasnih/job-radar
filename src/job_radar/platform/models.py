@@ -77,6 +77,7 @@ class Settings(BaseModel):
     minimum_coverage: float = Field(default=.5, ge=0, le=1)
     reject_threshold: float = Field(default=.95, ge=.5, le=1)
     auto_reject: bool = False
+    email_enabled: bool = False
     telegram_enabled: bool = False
     telegram_chat: str = Field(default="", pattern=r"^-?\d{0,20}$")
     telegram_commands_enabled: bool = False

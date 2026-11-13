@@ -180,12 +180,11 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             if not settings.telegram_chat.startswith('-'):
                 settings.telegram_chat=str(sender['id'])
             settings.telegram_commands_enabled=True
-            settings.telegram_enabled=True
             store.db.execute('UPDATE user_settings SET settings_json=?,updated_at=? WHERE user_id=?',(settings.model_dump_json(),now(),link['user_id']))
             store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),clock))
             store.db.execute('DELETE FROM telegram_links WHERE user_id=? AND code_hash=?',(link['user_id'],link['code_hash']))
             root=run_url(origin,'placeholder').rsplit('/runs/',1)[0]
-            payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Use /run, /links, /history or /help. Your dashboard controls spending and digest preferences.','parse_mode':'HTML','link_preview_options':{'is_disabled':True},'reply_markup':{'inline_keyboard':[[button('Open dashboard →',root+'/'),button('Telegram settings →',root+'/connections?section=telegram')]]}}
+            payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Use /run, /links, /history or /help. Automatic digests follow your notification preferences.','parse_mode':'HTML','link_preview_options':{'is_disabled':True},'reply_markup':{'inline_keyboard':[[button('Open dashboard →',root+'/'),button('Notifications →',root+'/connections?section=notifications')]]}}
             store.db.execute('INSERT INTO telegram_command_updates (bot_key,update_id,user_id,command,received_at,reply_json) VALUES (?,?,?,?,?,?)',(bot_key,update_id,link['user_id'],'link',clock,json.dumps(payload)))
             return
         match = re.fullmatch(r"/([a-zA-Z_]{1,32})(?:@([a-zA-Z0-9_]{1,32}))?\s*", text)

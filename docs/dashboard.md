@@ -38,7 +38,7 @@ Default ratings compare advertised technical fit, disclosed comparable base pay 
 
 **Evaluation criteria:** add, edit, disable or remove requirements, ratings and labels. Give ratings concrete low/middle/high descriptions. Labels need a finite list of options. Requirements return met/unmet/unknown. Changing criterion meaning requires reevaluation; the old assessment remains in history.
 
-**Connections & budget:** use the Connections, AI & spending, Job queue and Telegram tabs; each section saves independently. Keys start as **Saved · not verified**. Explicit checks read provider metadata without generating AI text or sending messages. Key acceptance does not guarantee available credits or model access. Invalid settings stay in the form with safe errors, and navigation guards unsaved edits. Blank credential inputs preserve an existing value. Remove explicitly deletes that account's saved credential. Saved values are not returned to the browser, including masked suffixes.
+**Connections & budget:** use the Connections, AI & spending, Job queue, Notifications and Telegram tabs; each section saves independently. Keys start as **Saved · not verified**. Explicit checks read provider metadata without generating AI text or sending messages. Key acceptance does not guarantee available credits or model access. Invalid settings stay in the form with safe errors, and navigation guards unsaved edits. Blank credential inputs preserve an existing value. Remove explicitly deletes that account's saved credential. Saved values are not returned to the browser, including masked suffixes.
 
 | Mode | Credentials | Behavior |
 | --- | --- | --- |
@@ -115,3 +115,7 @@ Set one **Minimum base salary target**, expressed as annual base pay in your sel
 New AI assessments include separate **Bonuses** and **Equity** flags with Yes / No / Unknown. Unknown includes not yet assessed, not stated and ambiguous. No requires explicit absence; conditional eligibility is explained alongside the posting evidence. These flags do not affect match scores. Find them on vacancy/run cards, in detail/history evidence, exports and new Telegram digests. Old results remain unchanged; reevaluate explicitly to populate the new fields. No extra provider request or automatic paid processing is introduced.
 
 Ranking compares advertised technical fit, comparable base pay and configured product interest. Company metrics and career-growth predictions are retired. Postings are unverified claims: summaries attribute advertised responsibilities; learning, promotion, team and culture promises belong in interview questions. See [0035](0035-posting-fit-without-company-or-growth-scores.md).
+
+## Notification channels
+
+In **Connections & budget → Notifications**, choose email, Telegram, both or neither. Email uses the verified sign-in address and the operator’s configured mail service; no user mail token is needed. Common match/item/review filters apply to both channels, with independent deduplication and delivery history. Results remain on the website. See [notifications](notifications.md) for setup, recovery and the email preview.

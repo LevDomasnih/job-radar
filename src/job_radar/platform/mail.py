@@ -1,4 +1,4 @@
-"""Operator-owned SMTP for registration proofs and durable approval notices."""
+"""Operator-owned SMTP for registration, approval notices and opt-in job digests."""
 import os
 import re
 import smtplib
@@ -72,6 +72,14 @@ def message(config,row):
     msg['From']=Address('Job Radar',addr_spec=mailbox(config.sender).addr_spec)
     msg['To']=mailbox(row['recipient'])
     msg['Date']=formatdate(localtime=False)
+    if row.get('purpose')=='digest':
+        from job_radar.platform.email_digests import content
+        subject,plain,html=content(row['payload'],config.origin)
+        msg['Subject']=subject
+        msg['Message-ID']=f"<digest-{row['id']}@{config.sender.rsplit('@',1)[1]}>"
+        msg.set_content(plain)
+        msg.add_alternative(html,subtype='html')
+        return msg.as_bytes()
     if row.get('purpose')=='verification':
         msg['Subject']='Verify your email for Job Radar'
         msg['Message-ID']=f"<verification-{row['id']}@{config.sender.rsplit('@',1)[1]}>"
