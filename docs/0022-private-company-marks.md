@@ -1,6 +1,6 @@
 # Private company labels and ratings
 
-Status: Accepted
+Status: Accepted; company/growth ranking superseded by [0035](0035-posting-fit-without-company-or-growth-scores.md)
 Date: 2026-11-12
 Extends: [0021](0021-retire-automatic-company-research.md).
 

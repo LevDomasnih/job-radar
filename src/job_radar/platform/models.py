@@ -10,7 +10,9 @@ RETIRED_RESEARCH_SETTINGS = frozenset({
     'company_research_limit', 'company_research_budget', 'company_monthly_budget',
     'company_refresh_days',
 })
+# Retained IDs describe historical judgments only; never restore them to live AI/ranking.
 COMPANY_RATING_IDS = frozenset({'company_engineering', 'company_career', 'company_compensation', 'company_prestige'})
+RETIRED_CRITERION_IDS = COMPANY_RATING_IDS | {'career_growth'}
 
 
 def fingerprint(value) -> str:
@@ -43,12 +45,7 @@ def default_criteria() -> list[Criterion]:
     items = [
         dict(id="location", name="Hiring eligibility", kind="requirement", instructions="The role permits employment from the candidate's country without relocation. Generic remote or Europe metadata alone is insufficient. Mandatory office attendance must fit the candidate's stated preferences."),
         dict(id="engineering_role", name="Engineering scope and level", kind="requirement", instructions="A Senior, Staff or hands-on Tech Lead software engineering role. Exclude explicit Principal, Distinguished, people management, mainly consulting or customer advisory work, and physical IT operations without software engineering."),
-        dict(id="technical_fit", name="Technical fit", kind="rating", instructions="Rate actual backend, distributed systems, platform and software engineering responsibilities against the candidate background. Unfamiliar languages are not automatic exclusions."),
-        dict(id="career_growth", name="Career growth", kind="rating", instructions="Rate the candidate's opportunities to learn, own substantial systems, increase technical influence and progress. Use concrete responsibilities and mentorship/progression evidence, rather than generic promises."),
-        dict(id="company_engineering", name="Company: engineering quality", kind="rating", weight=.25, instructions="Rate the employer's engineering quality from supplied company evidence, not remembered reputation. An unnamed client must remain unknown."),
-        dict(id="company_career", name="Company: career value", kind="rating", weight=.25, instructions="Rate the employer's value as a career credential and professional network from supplied evidence. Distinguish this from the specific role's learning and promotion."),
-        dict(id="company_compensation", name="Company: compensation reputation", kind="rating", weight=.25, instructions="Rate typical employer compensation standing only if explicitly supported by supplied sources. Do not infer it from brand recognition or substitute it for disclosed role salary."),
-        dict(id="company_prestige", name="Company: prestige", kind="rating", weight=.25, instructions="Rate employer prestige against supplied dated evidence. Do not use unsourced model memory, and do not rate a recruiting intermediary as its unnamed client."),
+        dict(id="technical_fit", name="Technical fit", kind="rating", instructions="Compare the advertised technical stack and concrete engineering responsibilities against the candidate background. These are unverified employer claims, not established workplace facts. Unfamiliar languages are not automatic exclusions. Generic promises about growth, learning, mentorship, team quality or culture must never improve this score."),
         dict(id="product_interest", name="Product interest", kind="rating", instructions="Rate appeal of the product/problem against the candidate's explicit product interests. If product interests have not been specified, return unknown."),
         dict(id="compensation_fit", name="Compensation fit", kind="rating", instructions="Check whether the minimum base salary target is inside or below the disclosed annual base pay bracket in the candidate currency. The upper bound reaching the target is sufficient; the lower bound need not reach it. Reaching the target scores 10, a known upper bound below it scores 0, otherwise unknown. Keep bonuses and equity separate; never estimate or convert pay."),
         dict(id="specialization", name="Specialization", kind="label", options=["backend", "platform", "distributed systems", "data", "fullstack", "other"], instructions="Identify the primary specialization from actual responsibilities."),
@@ -95,7 +92,11 @@ class Settings(BaseModel):
         # Old run snapshots remain readable, but can never re-enable research.
         # Continue rejecting all other unknown settings.
         if isinstance(value, dict):
-            return {k: v for k, v in value.items() if k not in RETIRED_RESEARCH_SETTINGS and k != 'salary_max'}
+            value = {k: v for k, v in value.items() if k not in RETIRED_RESEARCH_SETTINGS and k != 'salary_max'}
+            if isinstance(value.get('criteria'), list):
+                value['criteria'] = [c for c in value['criteria']
+                    if (c.get('id') if isinstance(c, dict) else getattr(c, 'id', None)) not in RETIRED_CRITERION_IDS]
+            return value
         return value
 
     @model_validator(mode="after")
@@ -108,11 +109,15 @@ class Settings(BaseModel):
             raise ValueError("Fresh window must not exceed the automatic age limit")
         return self
 
+    def active_criteria(self):
+        # Defense in depth for objects modified in memory or old queued configurations.
+        return [c for c in self.criteria if c.enabled and c.id not in RETIRED_CRITERION_IDS]
+
     def evaluation_config(self):
         result = self.model_dump(include={"background", "country", "salary_min", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
         if self.screening == "jev" and self.summaries:
             result["reject_threshold"] = self.reject_threshold
-        result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.criteria if c.enabled]
+        result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.active_criteria()]
         return result
 
 
@@ -152,9 +157,7 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
     weighted = known = total = 0.0
     unmet, unknown = [], []
     components = []
-    for c in settings.criteria:
-        if not c.enabled:
-            continue
+    for c in settings.active_criteria():
         finding = findings.get(c.id, {})
         value = overrides.get(c.id, finding.get("value"))
         # A personal preference without a configured rubric is dormant, rather
@@ -170,8 +173,6 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
         if c.kind == "rating":
             if c.id == 'compensation_fit' and settings.salary_min == 0 and not (type(value) in {int, float} and c.id in overrides):
                 continue
-            if c.id in COMPANY_RATING_IDS and (type(value) not in {int, float} or not 0 <= value <= 10):
-                continue  # Optional company context must not hold up vacancy ranking.
             total += c.weight
             if isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 10:
                 weighted += value * c.weight
@@ -182,7 +183,7 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
     rejected = settings.auto_reject and any(
         (c.id in overrides and overrides[c.id] == "unmet") or
         (findings.get(c.id, {}).get("value") == "unmet" and findings[c.id].get("confidence", 0) >= settings.reject_threshold)
-        for c in settings.criteria if c.enabled and c.kind == "requirement")
+        for c in settings.active_criteria() if c.kind == "requirement")
     status = "excluded" if rejected else "review" if unmet or unknown or match is None else "match"
     return {"match": None if rejected else match, "coverage": round(coverage, 3), "status": status,
             "unmet": unmet, "unknown": unknown, "components": components, "provisional": bool(unmet or unknown or coverage < 1)}

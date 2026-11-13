@@ -51,26 +51,18 @@ def test_marks_keep_zero_unknown_and_bounded_labels():
             CompanyMarks(labels=labels)
 
 
-def test_marks_do_not_override_repurposed_or_disabled_criteria(platform):
+def test_personal_ratings_are_not_effective_overrides(platform):
     path, _, alice, _ = platform
     with Store(path) as store:
         settings, assessment = assessed(store, alice)
         companies.save_marks(store, alice, 1, CompanyMarks(ratings={'company_engineering': 0}))
-        settings.criteria[1].kind = 'requirement'
-        assessment.findings[1].value = 'met'
-        store.save_settings(alice, settings)
-        job = dict(store.db.execute('SELECT * FROM jobs').fetchone())
-        save_evaluation(store, alice, job, evaluation_key(job, settings, []), assessment, settings)
-        current = inbox(store, alice)[0]
-        assert current['ranking']['status'] == 'match'
-        assert 'company_engineering' not in current['effective_overrides']
-        assert not plan_queue(store, alice, settings).selected
-        settings.criteria[1].kind, settings.criteria[1].enabled = 'rating', False
-        store.save_settings(alice, settings)
-        assert inbox(store, alice)[0]['company_tier'] is None
+        current=inbox(store,alice)[0]
+        assert current['ranking']['match']==6 and current['company_tier'] is None
+        assert not current['effective_overrides']
+        assert not plan_queue(store,alice,settings).selected
 
 
-def test_marks_apply_to_all_employer_jobs_without_touching_ai_caches(platform, payload):
+def test_marks_annotate_all_employer_jobs_without_changing_rank_or_ai_cache(platform, payload):
     path, _, alice, bob = platform
     with Store(path) as store:
         raw = payload | {'public_slug': 'second-employer-role'}
@@ -83,8 +75,8 @@ def test_marks_apply_to_all_employer_jobs_without_touching_ai_caches(platform, p
         companies.save_marks(store, alice, 1, CompanyMarks(labels=['favourite'], notes='Personal judgment, no URL.', ratings={'company_engineering': 10}))
         mine, theirs = inbox(store, alice), inbox(store, bob)
         assert len(mine) == 2
-        assert all(j['ranking']['match'] == 6.8 and j['company_tier'] == 10 for j in mine)
-        assert all(j['ranking']['match'] == 5.2 and j['company_marks']['labels'] == [] for j in theirs)
+        assert all(j['ranking']['match'] == 6 and j['company_tier'] is None for j in mine)
+        assert all(j['ranking']['match'] == 6 and j['company_marks']['labels'] == [] for j in theirs)
         assert all(not j['pending'] and not j['stale'] for j in mine)
         assert not plan_queue(store, alice, settings).selected
         assert not store.db.execute('SELECT 1 FROM user_jobs').fetchone()
@@ -95,12 +87,12 @@ def test_marks_apply_to_all_employer_jobs_without_touching_ai_caches(platform, p
             assert (evaluation_key(job, settings, sources), screening_key(job, settings, sources)) == key
 
 
-def test_vacancy_corrections_win_and_clearing_company_marks_restores_assessment(platform):
+def test_old_company_and_vacancy_ratings_cannot_change_match_or_queue(platform):
     path, _, alice, _ = platform
     with Store(path) as store:
         settings, assessment = assessed(store, alice)
         job = dict(store.db.execute('SELECT * FROM jobs').fetchone())
-        for company_value, expected, tier in [(0, 4.8, 0), ('unknown', 6, None), (10, 6.8, 10)]:
+        for company_value, expected, tier in [(0, 6, None), ('unknown', 6, None), (10, 6, None)]:
             companies.save_marks(store, alice, 1, CompanyMarks(ratings={'company_engineering': company_value}))
             current = inbox(store, alice)[0]
             assert current['ranking']['match'] == expected
@@ -109,14 +101,14 @@ def test_vacancy_corrections_win_and_clearing_company_marks_restores_assessment(
             assert plan.items[0].priority == pytest.approx(expected * 2 ** (-(plan.items[0].queue['age_days'] or 0) / 30))
         with store.db:
             store.db.execute("INSERT INTO user_jobs VALUES (?,1,'new','','[]',?,NULL,'2026-11-12')", (alice, json.dumps({'company_engineering': 0})))
-        assert inbox(store, alice)[0]['company_tier'] == 0
+        assert inbox(store, alice)[0]['company_tier'] is None
         with store.db:
             store.db.execute("UPDATE user_jobs SET overrides_json=? WHERE user_id=?", (json.dumps({'company_engineering': 'unknown'}), alice))
         assert inbox(store, alice)[0]['company_tier'] is None
         with store.db:
             store.db.execute("UPDATE user_jobs SET overrides_json='{}' WHERE user_id=?", (alice,))
         companies.save_marks(store, alice, 1, CompanyMarks())
-        assert inbox(store, alice)[0]['company_tier'] == 2
+        assert inbox(store, alice)[0]['company_tier'] is None
 
 
 def test_private_association_and_alias_choose_marks_without_parent_inheritance(platform):
@@ -158,7 +150,7 @@ def test_company_form_private_validation_search_export_and_no_work(platform):
         assert client.get('/?label=favourite').text.count('class="job-card"') == 1
         export = client.get('/export').json()[0]
         assert export['company_marks']['ratings'] == {'company_engineering': 8.5, 'company_prestige': 'unknown'}
-        assert export['effective_overrides']['company_engineering'] == 8.5
+        assert 'company_engineering' not in export['effective_overrides']
         assert export['overrides'] == {}
         client.post('/logout', data={'csrf': csrf})
         sign_in(client, 'bob@example.test')
@@ -173,11 +165,11 @@ def test_company_form_private_validation_search_export_and_no_work(platform):
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
 
 
-def test_runs_and_telegram_keep_company_ratings_as_immutable_personal_snapshots(platform):
+def test_runs_and_telegram_keep_annotations_immutable_without_affecting_ranking(platform):
     path, key, alice, _ = platform
     with Store(path) as store:
         settings, assessment = assessed(store, alice)
-        settings.telegram_enabled, settings.telegram_chat, settings.notification_min = True, '123456', 6.5
+        settings.telegram_enabled, settings.telegram_chat, settings.notification_min = True, '123456', 5.5
         vault = Vault(key)
         store.save_secret(alice, 'telegram', 'fake-bot-token', vault)
         companies.save_marks(store, alice, 1, CompanyMarks(labels=['favourite'], ratings={'company_engineering': 10}))
@@ -188,17 +180,17 @@ def test_runs_and_telegram_keep_company_ratings_as_immutable_personal_snapshots(
             delivery = notify(store, vault, alice, run_id, settings, {}, 'complete', client)
         assert delivery['status'] == 'sent'
         payload = json.loads(delivery['payload_json'])
-        assert payload['jobs'][0]['match'] == 6.8
+        assert payload['jobs'][0]['match'] == 6
         assert payload['jobs'][0]['company_marks']['ratings'] == {'company_engineering': 10}
         before = store.run_results(alice, run_id)
         companies.save_marks(store, alice, 1, CompanyMarks(ratings={'company_engineering': 0}))
-        assert inbox(store, alice)[0]['ranking']['match'] == 4.8
+        assert inbox(store, alice)[0]['ranking']['match'] == 6
         assert store.run_results(alice, run_id) == before
-        assert before[0]['match'] == 6.8
+        assert before[0]['match'] == 6
         assert json.loads(store.db.execute('SELECT payload_json FROM deliveries').fetchone()[0]) == payload
     with TestClient(create_app(path, key)) as client:
         sign_in(client)
         page = client.get('/runs/' + run_id)
         assert page.status_code == 200
-        assert '>10.0 (company rating)<' in page.text
-        assert '>0.0 (company rating)<' not in page.text  # Current marks cannot rewrite history.
+        assert '(company rating)' not in page.text
+        assert 'unverified posting claims' in page.text

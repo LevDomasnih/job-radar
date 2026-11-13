@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from job_radar.platform.bot import controller
-from job_radar.platform.models import Criterion, Settings, fingerprint
+from job_radar.platform.models import RETIRED_CRITERION_IDS, Criterion, Settings, fingerprint
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
 from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES as PROVIDER_SCOPES
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
@@ -792,6 +792,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                         counter+=1
                 if any(c.id == criterion_id for c in settings.criteria):
                     raise HTTPException(400, "Choose a new, unique criterion ID")
+            if criterion_id in RETIRED_CRITERION_IDS:
+                raise HTTPException(400, "This automatic criterion is retired. Use company notes or interview questions instead.")
             if data.get("action") == "delete":
                 settings.criteria = [c for c in settings.criteria if c.id != criterion_id]
             else:

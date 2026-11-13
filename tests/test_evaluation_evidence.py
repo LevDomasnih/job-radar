@@ -1,7 +1,7 @@
 import pytest
 
 from job_radar.platform.evaluation import context, validated
-from job_radar.platform.models import Assessment, Finding, Settings, score
+from job_radar.platform.models import Assessment, Finding, Settings, RETIRED_CRITERION_IDS, score
 
 
 @pytest.mark.parametrize("pay", [
@@ -25,14 +25,14 @@ def test_matching_annual_base_pay_can_be_rated(row):
     assert next(f for f in result.findings if f.criterion_id == "compensation_fit").value == 10
 
 
-def test_company_ratings_require_account_supplied_employer_evidence(row):
+def test_retired_ratings_are_discarded_even_with_account_supplied_employer_evidence(row):
     settings = Settings()
     passages = context(row, settings, [{"id": 12, "observed_at": "2026-11-09", "source_url": "https://example.test/engineering", "text": "Engineering practices from a supplied employer source."}])["passages"]
-    company = [c.id for c in settings.criteria if c.id.startswith("company_")]
+    company = RETIRED_CRITERION_IDS
     for refs, expected in [(["p0"], None), (["p1"], None), (["c999"], None), (["c12"], 8)]:
         assessment = Assessment(findings=[Finding(criterion_id=cid, value=8, evidence=refs) for cid in company])
         result = validated(assessment, settings, passages)
-        assert all(f.value == expected for f in result.findings if f.criterion_id in company)
+        assert not company.intersection(f.criterion_id for f in result.findings)
 
 
 def test_metadata_alone_cannot_confirm_hiring_eligibility(row):
@@ -43,12 +43,12 @@ def test_metadata_alone_cannot_confirm_hiring_eligibility(row):
 
 
 def test_unconfigured_product_interest_is_dormant_but_manual_override_counts():
-    settings = Settings(minimum_coverage=.6)
+    settings = Settings(minimum_coverage=.5)
     assessment = Assessment(findings=[Finding(criterion_id="technical_fit", value=8), Finding(criterion_id="career_growth", value=6)])
     result = score(assessment.model_dump(), settings)
-    assert result["match"] == 7 and result["coverage"] == .667
+    assert result["match"] == 8 and result["coverage"] == .5
     settings.product_interests = "Databases"
     assert score(assessment.model_dump(), settings)["match"] is None
     settings.product_interests = ""
-    assert score(assessment.model_dump(), settings, {"product_interest": 10})["match"] == 8
-    assert score(assessment.model_dump(), settings, {"product_interest": "unknown"})["match"] == 7
+    assert score(assessment.model_dump(), settings, {"product_interest": 10})["match"] == 9
+    assert score(assessment.model_dump(), settings, {"product_interest": "unknown"})["match"] == 8

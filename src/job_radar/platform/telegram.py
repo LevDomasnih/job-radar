@@ -74,6 +74,8 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
     header = f"<b>JOB RADAR</b> · {escape(title)}\n{task} {escape(label.lower())} · {timestamp}"
     if activity:
         header += "\n" + escape(activity)
+    if jobs:
+        header += "\n<i>Based on unverified posting claims.</i>"
     pages = [{"body": [], "used": 0, "jobs": []}]
     # Leave room for the header, footer and part label, measured in visible UTF-16.
     capacity = 3400
@@ -95,7 +97,7 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
         if job.get("work_mode"):
             scope.append(job["work_mode"].capitalize())
         score_line = f"{marker} {job['match']:.1f}/10 · {state}"
-        rating_line = " · ".join(f"{c['name']} {c['value']:g}/10" for c in rank["components"] if c["id"] in {"technical_fit", "career_growth"})
+        rating_line = " · ".join(f"{c['name']} {c['value']:g}/10" for c in rank["components"] if c["id"] in {"technical_fit"})
         evidence = f"{rank['coverage']:.0%} evidence coverage"
         # (visible text, HTML wrapper). User/model data is escaped only here.
         segments = [(score_line, "b", "\n\n"), (caption(job["title"], 500), "b", "\n"), (" · ".join(scope), "", "\n"),

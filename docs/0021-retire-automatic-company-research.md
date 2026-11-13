@@ -1,6 +1,6 @@
 # Retire automatic company research
 
-Status: Accepted
+Status: Accepted; company/growth ranking superseded by [0035](0035-posting-fit-without-company-or-growth-scores.md)
 Date: 2026-11-11
 Supersedes: research portions of [0017](0017-company-product-evidence-library.md), [0018](0018-employer-review-and-pay-sources.md), company-specific behavior in [0019](0019-provider-contracts-and-private-diagnostics.md), and [0020](0020-staged-company-research.md).
 

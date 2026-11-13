@@ -3,9 +3,10 @@
 {% block breadcrumb %}Opportunity inbox{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <div><div class="eyebrow">/opportunities</div><h1>Your opportunity inbox<span class="heading-dot">.</span></h1><p class="muted">Collected roles. Clear evidence. Your priorities.</p></div>
+  <div><div class="eyebrow">/opportunities</div><h1>Your opportunity inbox<span class="heading-dot">.</span></h1><p class="muted">Advertised roles. Source passages. Your priorities.</p></div>
   {% if active_run %}<a class="button primary" href="/runs/{{ active_run }}">View active run →</a>{% else %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">{{ icon('radar') }} Run job radar</button></form>{% endif %}
 </div>
+{% include "_posting_notice.html" %}
 <details class="pool-summary"><summary>Pool summary · {{ counts.total }} opportunities · {{ counts.matches }} assessed matches</summary><section class="metrics" aria-label="Pool summary">
   <div class="metric"><span>Shared pool</span><strong>{{ counts.total }}</strong><small>Collected opportunities</small></div>
   <div class="metric"><span>Assessed matches</span><strong class="green">{{ counts.matches }}</strong><small>Requirements met</small></div>

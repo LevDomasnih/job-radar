@@ -5,7 +5,6 @@ from datetime import UTC, datetime
 
 from job_radar.platform.evaluation import evaluation_key, rule_assessment, screening_key
 from job_radar.platform.models import Assessment, score
-from job_radar.platform.companies import job_marks, rating_overrides
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 
 QUEUE_REASONS = {"age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
@@ -87,7 +86,7 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
         assessment = Assessment.model_validate_json((cached or screened)[0]) if cached or screened else rule_assessment(job, settings)
         complete = bool(cached) and assessment.stage == "complete"
         meta = queue_metadata(job, settings, at, explicit=target_job_id is not None)
-        overrides = rating_overrides(job_marks(store, user_id, job), settings) | json.loads(job["overrides_json"] or "{}")
+        overrides = json.loads(job["overrides_json"] or "{}")
         rank = score(assessment.model_dump(), settings, overrides)
         components = rank["components"]
         weight = sum(c["weight"] for c in components)
@@ -95,7 +94,7 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
         # exists to publish a match. Unknowns are a neutral prior, never zero fit.
         rating = sum(c["value"] * c["weight"] for c in components) / weight if weight else 5
         known_met = sum(overrides.get(f.criterion_id, f.value) == "met" for f in assessment.findings
-                        if any(c.id == f.criterion_id and c.kind == "requirement" and c.enabled for c in settings.criteria))
+                        if any(c.id == f.criterion_id and c.kind == "requirement" and c.enabled for c in settings.active_criteria()))
         priority = (rating + known_met) * (.25 if rank["unmet"] else 1) * 2 ** (-(meta["age_days"] or 0) / 30)
         items.append(QueueItem(job, sources, key, assessment, bool(cached), complete, meta, priority))
 

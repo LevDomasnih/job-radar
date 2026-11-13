@@ -34,7 +34,7 @@ After administrator approval, sign in to complete a short profile setup. Confirm
 
 **Preferences & weights:** edit your background, country, annual base-pay target, product interests and rating weights. Product interest stays unknown until interests are supplied; its weight is dormant for match/coverage until then, unless you enter a manual rating. Weights are relative; zero removes a rating's contribution to match. A weight change recalculates ranking without an AI request. Profile, product-interest or rubric changes mark previous assessments stale.
 
-Company tier is the weighted average of supported company-engineering, career-value, compensation-reputation and prestige ratings. The four factors also contribute individually to overall match, with defaults summing to one ordinary dimension's weight. Unknown built-in company factors are dormant and do not reduce vacancy evidence coverage. Career growth concerns the specific role's learning, ownership and progression.
+Default ratings compare advertised technical fit, disclosed comparable base pay and supported product interest. Automatic company tier and career-growth predictions are retired. Company opinions remain optional private application notes and never affect ranking.
 
 **Evaluation criteria:** add, edit, disable or remove requirements, ratings and labels. Give ratings concrete low/middle/high descriptions. Labels need a finite list of options. Requirements return met/unmet/unknown. Changing criterion meaning requires reevaluation; the old assessment remains in history.
 
@@ -88,7 +88,7 @@ Runs & delivery separates eligible pending jobs from deferred jobs and estimates
 
 ## Company and product evidence
 
-Use [company notes](company-library.md) to label employers, record personal company ratings and notes, maintain sourced observations, or associate products with vacancies. Personal marks require no URL and update ranking locally; vacancy corrections take priority. Manual information remains private. Automatic company research has been removed; archived generated records are excluded from new evaluations. Stale assessments remain available in history, while the inbox uses a pending rules baseline until reevaluation.
+Use [company notes](company-library.md) to label employers, record optional personal company opinions and notes, maintain sourced observations, or associate products with vacancies. Personal company marks require no URL and never affect ranking, processing order or AI prompts. Vacancy corrections to active job criteria remain separate. Manual information remains private. Automatic company research has been removed; archived generated records are excluded from new evaluations. Stale assessments remain available in history, while the inbox uses a pending rules baseline until reevaluation.
 
 ## Telegram and accounts
 
@@ -113,3 +113,5 @@ Telegram digests use formatted, complete summaries and link to authenticated [ru
 Set one **Minimum base salary target**, expressed as annual base pay in your selected currency. A €120k target fits €100k–140k and €140k–170k. The range's lower end does not need to reach your target. An established upper bound below target contributes 0 to compensation fit; a qualifying range contributes 10. This remains a weighted preference. Use 0 to disable it. Missing/incomparable pay stays unknown; bonus/equity are never added to base salary.
 
 New AI assessments include separate **Bonuses** and **Equity** flags with Yes / No / Unknown. Unknown includes not yet assessed, not stated and ambiguous. No requires explicit absence; conditional eligibility is explained alongside the posting evidence. These flags do not affect match scores. Find them on vacancy/run cards, in detail/history evidence, exports and new Telegram digests. Old results remain unchanged; reevaluate explicitly to populate the new fields. No extra provider request or automatic paid processing is introduced.
+
+Ranking compares advertised technical fit, comparable base pay and configured product interest. Company metrics and career-growth predictions are retired. Postings are unverified claims: summaries attribute advertised responsibilities; learning, promotion, team and culture promises belong in interview questions. See [0035](0035-posting-fit-without-company-or-growth-scores.md).

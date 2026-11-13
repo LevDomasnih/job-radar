@@ -146,7 +146,7 @@ def test_dashboard_browser_flow(platform):
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in local browser check')
 @pytest.mark.parametrize('width', [375, 1440])
-def test_company_marks_quick_form_precedence_and_account_isolation(platform, width):
+def test_company_annotations_are_optional_and_do_not_rank_jobs(platform, width):
     from playwright.sync_api import sync_playwright
     with dashboard_server(platform) as origin, sync_playwright() as playwright:
         browser = playwright.chromium.launch()
@@ -158,6 +158,7 @@ def test_company_marks_quick_form_precedence_and_account_isolation(platform, wid
         page.goto(origin + '/companies/1')
         page.get_by_label('Company labels', exact=True).fill('favourite, ' + 'x' * 60)
         page.get_by_label('Company notes', exact=True).fill('Personal company opinion without a source URL.')
+        page.get_by_text('Optional personal company ratings',exact=True).click()
         page.get_by_label('Engineering quality · 0–10', exact=True).fill('0')
         page.get_by_label('Career value · 0–10', exact=True).fill('8.5')
         page.get_by_role('button', name='Save company marks', exact=False).click()
@@ -169,10 +170,13 @@ def test_company_marks_quick_form_precedence_and_account_isolation(platform, wid
         page.goto(origin + '/jobs/1')
         assert page.get_by_text('Personal company opinion without a source URL.', exact=True).is_visible()
         page.get_by_text('Correct an assessment', exact=True).click()
-        page.locator('[name=override_company_engineering]').fill('10')
+        assert page.locator('[name=override_company_engineering]').count()==0
+        page.locator('[name=override_technical_fit]').fill('10')
         page.get_by_role('button', name='Save your notes', exact=False).click()
+        page.wait_for_load_state('networkidle')
         exported = page.request.get(origin + '/export').json()[0]
-        assert exported['effective_overrides']['company_engineering'] == 10
+        assert exported['effective_overrides']['technical_fit'] == 10
+        assert 'company_engineering' not in exported['effective_overrides']
         assert exported['company_marks']['ratings']['company_engineering'] == 0
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         page.get_by_role('button', name='Sign out', exact=True).click()

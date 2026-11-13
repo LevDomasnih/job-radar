@@ -8,10 +8,10 @@ from job_radar.api.client import FreehireClient
 from job_radar.config import Profile, load_searches
 from job_radar.ingestion.pipeline import ingest
 from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, context, evaluation_key, rule_assessment, screening_key, screening_config
-from job_radar.platform.models import Assessment, Settings, fingerprint, score
+from job_radar.platform.models import Assessment, Settings, RETIRED_CRITERION_IDS, fingerprint, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
-from job_radar.platform.companies import for_job, job_marks, rating_overrides, seed
+from job_radar.platform.companies import for_job, job_marks, seed
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.telegram import digest_messages, http_url, run_url
@@ -38,7 +38,7 @@ def record_result(store, user_id, run_id, job, assessment, settings, pending=Fal
     raw = assessment.model_dump()
     overrides = json.loads(row[0]) if row else {}
     company_marks = job_marks(store, user_id, job)
-    effective_overrides = rating_overrides(company_marks, settings) | overrides
+    effective_overrides = {k: v for k, v in overrides.items() if k not in RETIRED_CRITERION_IDS}
     snapshot = run_snapshot(job, raw, score(raw, settings, effective_overrides), pending, overrides, company_marks, effective_overrides)
     if error:
         snapshot["error"] = error
@@ -61,7 +61,7 @@ def inbox(store, user_id, settings=None):
         job["labels"] = json.loads(job["labels_json"] or "[]")
         job["overrides"] = json.loads(job["overrides_json"] or "{}")
         job['company_marks'] = job_marks(store, user_id, job)
-        job['effective_overrides'] = rating_overrides(job['company_marks'], settings) | job['overrides']
+        job['effective_overrides'] = {k: v for k, v in job['overrides'].items() if k not in RETIRED_CRITERION_IDS}
         job["queue"] = queue_metadata(job, settings)
         job["stale"] = bool(job["result_json"]) and (job["evaluation_key"] != evaluation_key(job, settings, store.company_sources(user_id, job["company"], job["id"])))
         # Previous results remain in history. Do not rank current opportunities
@@ -72,9 +72,7 @@ def inbox(store, user_id, settings=None):
         job["company_record"] = for_job(store, user_id, job)
         job["url"] = safe_url(job["original_url"])
         job["criterion_values"] = {f["criterion_id"]: f.get("value") for f in job["assessment"]["findings"]}
-        company = [(job["effective_overrides"].get(c.id, job["criterion_values"].get(c.id)), c.weight) for c in settings.criteria if c.enabled and c.id.startswith("company_") and c.kind == "rating"]
-        company = [(v, w) for v, w in company if type(v) in {int, float} and 0 <= v <= 10 and w > 0]
-        job["company_tier"] = round(sum(v*w for v, w in company) / sum(w for _, w in company), 1) if company else None
+        job['company_tier'] = None  # Retained compatibility field; company judgments never rank jobs.
         items.append(job)
     return items
 
@@ -95,7 +93,7 @@ def estimate_work(store, user_id, settings):
         size = len(json.dumps(context(job, settings, sources)).encode()) + len(json.dumps(settings.evaluation_config()["criteria"]).encode()) + 16000
         screened = store.db.execute("SELECT 1 FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screening_key(job, settings, sources))).fetchone() if settings.screening == "jev" else None
         if settings.screening == "jev" and not item.cached and not screened:
-            estimate += (size + (len(settings.criteria)+len(BENEFIT_INSTRUCTIONS))*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
+            estimate += (size + (len(settings.active_criteria())+len(BENEFIT_INSTRUCTIONS))*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
         if settings.screening == "llm" or settings.summaries:
             prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
             estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000
@@ -184,7 +182,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                         save_evaluation(store, user_id, job, key, result, settings, run_id)
                     rank = score(result.model_dump(), settings)
                     confirmed_failure = settings.screening == "jev" and any(f.value == "unmet" and f.confidence >= settings.reject_threshold and f.evidence
-                                            for f in result.findings if any(c.id == f.criterion_id and c.enabled and c.kind == "requirement" for c in settings.criteria))
+                                            for f in result.findings if any(c.id == f.criterion_id and c.enabled and c.kind == "requirement" for c in settings.active_criteria()))
                     if settings.screening == "llm":
                         result = evaluator.text(state)
                     elif settings.summaries and not confirmed_failure and rank["status"] != "excluded":

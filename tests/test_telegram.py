@@ -65,6 +65,7 @@ def test_digest_has_full_summary_escaped_formatting_and_specific_run_links():
     assert message["reply_markup"]["inline_keyboard"][0][0]["url"] == URL
     assert message["parse_mode"] == "HTML" and "Provisional match" in plain
     assert "0 evaluated" not in plain and "Digest complete" in plain
+    assert "Based on unverified posting claims." in plain
 
 
 def test_long_unicode_digests_keep_all_text_and_checkpoint_jobs_only_at_the_end():

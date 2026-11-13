@@ -127,14 +127,14 @@ def test_vacancy_processing_ignores_old_research_controls_and_public_evidence(pl
         assert all(not r[0].startswith('company:') for r in store.db.execute('SELECT provider FROM usage_ledger'))
 
 
-def test_unknown_company_dimensions_do_not_block_match_but_manual_values_count():
+def test_company_dimensions_and_manual_values_never_enter_match():
     settings=Settings(minimum_coverage=1)
     for c in settings.criteria: c.enabled=c.id in {'technical_fit','company_engineering'}
     assessment=Assessment(findings=[Finding(criterion_id='technical_fit',value=8),Finding(criterion_id='company_engineering')]).model_dump()
     assert score(assessment,settings)['match']==8
     assert score(assessment,settings)['coverage']==1
     manual=score(assessment,settings,{'company_engineering':0})
-    assert manual['match']==6.4 and len(manual['components'])==2
+    assert manual['match']==8 and len(manual['components'])==1
 
 
 @pytest.mark.parametrize('criterion',sorted(COMPANY_RATING_IDS))

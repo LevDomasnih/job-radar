@@ -51,7 +51,7 @@ def fake_text(request):
         findings = []
         for c in prompt["criteria"]:
             value = "met" if c["kind"] == "requirement" else 8 if c["kind"] == "rating" else c["options"][0]
-            findings.append({"criterion_id": c["id"], "value": value, "confidence": .99, "evidence": ["p0"], "reason": "Supported by supplied posting."})
+            findings.append({"criterion_id": c["id"], "value": value, "confidence": .99, "evidence": ["p1"], "reason": "Supported by supplied posting."})
         result["findings"] = findings
     return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}], "usage": {"prompt_tokens": 1000, "completion_tokens": 350, "completion_tokens_details": {"reasoning_tokens": 50}, "cost": .0002}})
 

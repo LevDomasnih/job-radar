@@ -59,9 +59,13 @@
 
 | [0034](0034-email-first-registration-and-verification.md) | Email-first ownership verification before password setup and approval | Accepted |
 
+| [0035](0035-posting-fit-without-company-or-growth-scores.md) | Advertised-role fit without company or career-growth predictions | Accepted |
+
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Posting ranking verification](../reports/posting-ranking-verification-2026-11-13.md): retired-score isolation, source-claim handling, migration/history preservation and application notes.
 
 - [Registration verification](../reports/registration-verification-2026-11-13.md): ownership/replay boundaries, delivery recovery, existing authentication flows and mobile/desktop signup.
 

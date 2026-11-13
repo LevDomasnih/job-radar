@@ -92,13 +92,12 @@ def test_product_association_is_owned_and_follows_current_version(platform):
 
 @pytest.mark.parametrize('field,criterion,allowed', [('engineering', 'company_engineering', True), ('overall_rating', 'company_engineering', False),
     ('employee_count', 'company_prestige', False), ('description', 'company_career', False), ('career_rating', 'company_career', True)])
-def test_company_criterion_needs_relevant_evidence_type(row, field, criterion, allowed):
+def test_company_observations_cannot_restore_retired_ratings_or_prove_eligibility(row, field, criterion, allowed):
     settings = Settings()
     ref = 'ce1_' + field
     assessment = Assessment(findings=[Finding(criterion_id=criterion, value=8, evidence=[ref])])
     result = validated(assessment, settings, {ref: 'Sourced observation', 'p0': '{}'})
-    value = next(f.value for f in result.findings if f.criterion_id == criterion)
-    assert value == (8 if allowed else None)
+    assert not any(f.criterion_id == criterion for f in result.findings)
     location = validated(Assessment(findings=[Finding(criterion_id='location', value='met', evidence=[ref])]), settings, {ref: 'Company is in Germany', 'p0': '{}'})
     assert next(f.value for f in location.findings if f.criterion_id == 'location') == 'unknown'
 

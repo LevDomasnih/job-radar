@@ -24,8 +24,6 @@ FIELDS = {
     'culture_rating': 'Workplace culture rating',
 }
 RATINGS = {'overall_rating', 'career_rating', 'management_rating', 'balance_rating', 'compensation_rating', 'culture_rating'}
-COMPANY_SUPPORT = {'company_engineering': {'engineering'}, 'company_career': {'career', 'career_rating', 'prestige'},
-                   'company_compensation': {'compensation', 'compensation_rating'}, 'company_prestige': {'prestige'}}
 RATING_NAMES = {'company_engineering': 'Engineering quality', 'company_career': 'Career value',
                 'company_compensation': 'Compensation reputation', 'company_prestige': 'Prestige'}
 RESTRICTED_DOMAINS = ('kununu.com', 'glassdoor.com', 'glassdoor.de', 'glassdoor.co.uk', 'glassdoor.fr',
@@ -173,12 +171,6 @@ def job_marks(store, user_id, job):
     company = for_job(store, user_id, job)
     return marks(store, user_id, company['id'] if company else None) | {'company_id': company['id'] if company else None}
 
-
-def rating_overrides(company_marks, settings):
-    # Criterion IDs can be edited/reused; a personal score cannot become a
-    # requirement decision or categorical label after such a configuration edit.
-    allowed = {c.id for c in settings.criteria if c.kind == 'rating'}
-    return {key: value for key, value in company_marks.get('ratings', {}).items() if key in allowed}
 
 
 def seed(store):

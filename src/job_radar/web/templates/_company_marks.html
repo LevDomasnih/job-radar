@@ -1,16 +1,15 @@
 <section class="panel spacing-top" id="marks">
   <h2>Your company marks</h2>
-  <p class="muted">Label this company and record your own judgment. These marks are private and apply across its vacancies. No source link is required.</p>
+  <p class="muted">Label this company and record your own judgment. These private annotations help with application decisions across its vacancies. They do not affect match scores, processing order or AI evaluation. Nothing here is required before processing.</p>
   <form action="/companies/{{ company.id }}/marks" method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <label>Company labels<input name="labels" maxlength="1238" value="{{ marks.labels|join(', ') }}" placeholder="e.g. product-company, startup, favourite"></label>
     <label>Company notes<textarea name="notes" maxlength="3000" rows="3" placeholder="What matters to you about this employer?">{{ marks.notes }}</textarea></label>
-    <div class="form-grid">
+    <details><summary>Optional personal company ratings</summary><div class="form-grid">
       {% for key, name in rating_names.items() %}
-      <label>{{ name }} · 0–10<input name="rating_{{ key }}" type="text" inputmode="decimal" maxlength="20" value="{{ marks.ratings.get(key, '') }}" placeholder="Use assessment, 0–10, or unknown"></label>
+      <label>{{ name }} · 0–10<input name="rating_{{ key }}" type="text" inputmode="decimal" maxlength="20" value="{{ marks.ratings.get(key, '') }}" placeholder="Your opinion, 0–10, or unknown"></label>
       {% endfor %}
-    </div>
-    <p class="small muted">Fill in the ratings you want to set; blank uses the assessment. Enter “unknown” to leave a rating unscored. Weights are configured in <a href="/preferences#weights">Preferences & weights</a>. A vacancy's own correction takes priority.</p>
+    </div><p class="small muted">Personal opinions only; these numbers never enter ranking or AI prompts. Blank clears your opinion. Enter “unknown” when undecided.</p></details>
     <button class="button primary">Save company marks ↗</button>
     {% if marks.updated_at %}<span class="small muted">Saved {{ marks.updated_at[:10] }}</span>{% endif %}
   </form>
