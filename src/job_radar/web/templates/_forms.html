@@ -1,5 +1,5 @@
 {% macro password_confirmation(needed, required=true) %}
-{% if needed %}{% if google_reauth %}<p class="small muted">Security changes need Google confirmation every 15 minutes. Ordinary browsing stays signed in.</p><a class="button" href="/account/confirm?next={{ confirm_return|urlencode }}">Confirm with Google →</a>{% else %}<label>Confirm current password{{ ' (for security changes only)' if not required else '' }}<input name="current_password" type="password" autocomplete="current-password" {{ 'required' if required else '' }}></label><p class="small muted">Security changes need confirmation every 15 minutes. Ordinary browsing stays signed in.</p>{% endif %}{% endif %}
+{% if needed %}{% if google_reauth %}<a class="button" href="/account/confirm?next={{ confirm_return|urlencode }}">Confirm with Google →</a>{% else %}<label>Confirm current password{{ ' (for security changes only)' if not required else '' }}<input name="current_password" type="password" autocomplete="current-password" {{ 'required' if required else '' }}></label>{% endif %}{% endif %}
 {% endmacro %}
 {% macro problems(errors) %}
 {% if errors %}<div class="notice notice-error" role="alert" tabindex="-1"><strong>Please check these values.</strong><ul>{% for field,message in errors.items() %}<li>{{ field|replace('_',' ')|capitalize }}: {{ message }}</li>{% endfor %}</ul></div>{% endif %}

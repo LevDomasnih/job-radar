@@ -61,10 +61,13 @@
 
 | [0035](0035-posting-fit-without-company-or-growth-scores.md) | Advertised-role fit without company or career-growth predictions | Accepted |
 | [0036](0036-compact-mobile-authentication.md) | Compact authentication screens with readable controls and natural overflow | Accepted |
+| [0037](0037-concise-task-focused-interface-copy.md) | Concise task headings, clear labels and relevant consequences | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 
 ## Experiment evidence
+
+- [Interface copy verification](../reports/interface-copy-verification-2026-11-13.md): application-wide copy review, preserved form contracts and mobile/desktop reflow.
 
 - [Authentication layout verification](../reports/auth-layout-verification-2026-11-13.md): usable phone viewports, Chromium/WebKit geometry, concise signup and accessible scrolling fallbacks.
 

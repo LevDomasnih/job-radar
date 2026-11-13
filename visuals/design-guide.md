@@ -34,12 +34,16 @@ Workspace links and view filters keep the sidebar and loaded assets in place. Re
 - Align labeled field/action rows at the bottom of the field. Give sorting enough room for its text and arrow; let controls wrap/stack without clipping. Inbox search occupies a full row, with matching Filter/More controls below. Tabs share the control typography and wrap instead of hiding labels in a horizontal strip.
 - Use a quiet `vz /job-radar /section` window header. `vz` links to the personal homepage.
 - Desktop sidebar is 17.5rem (280px at the default root); main content expands to the workflow, up to 1500px. At 800px and below, navigation becomes an expandable menu with a single column on narrow phones; Account and Sign out remain available.
-- Center sign-in and first-administrator setup in a compact 480px window, matching the reference family. Keep access instructions user-facing; server commands belong in deployment docs.
+- Use the compact shared authentication shell: a bounded 480px panel on desktop and a top-aligned, borderless form on phones. Keep controls readable and allow natural scrolling with keyboards, errors and enlarged text. See [0036](../docs/0036-compact-mobile-authentication.md).
 - Cards show real company/title, location, assessment summary, labels, match and evidence coverage. Status color supplements the text. Keep original posting and evaluation actions separate.
 - Use two card columns on normal desktops, one on smaller screens, and three only on very wide screens. Forms, detail columns and connection cards collapse to one column.
 - Keep tables within their own horizontal scroll regions. Never hide essential controls to make a narrow layout fit.
 - Use the local SVG sprite for icons. Decorative SVGs are hidden from assistive technology; buttons and links retain readable names.
 - Give different destinations within a menu distinct, recognizable icons, and keep each destination consistent across desktop/mobile navigation. Company notes uses a building, Evaluation criteria a checklist, Account a person and Administration a shield. Use the external-link icon for original postings and the horizontal arrow for internal navigation.
+
+## Interface copy
+
+Use task headings and clear control labels. Remove slogans, route captions, duplicate subtitles and prose that repeats a button or checkbox. Keep identity, real status, source context, errors and recovery actions. Put a short consequence beside actions that affect spending, privacy, other accounts or existing data; retain explicit duplicate-delivery consent and sign-out warnings. Offer longer policy details on demand rather than beside every control. See [0037](../docs/0037-concise-task-focused-interface-copy.md).
 
 ## Accessibility and checks
 

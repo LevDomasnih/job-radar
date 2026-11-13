@@ -287,7 +287,7 @@ def test_dashboard_config_validation_and_tenant_ownership(queue_store, payload, 
         assert store.settings(bob).queue_max_age_days == 60
         assert client.post('/connections', data=data | {'queue_fresh_days': '100'}).status_code == 400
         assert store.settings(alice).queue_fresh_days == 7
-        assert 'deferred by age' in client.get('/runs').text
+        assert '1 deferred' in client.get('/runs').text
         assert 'Beyond your automatic age limit' in client.get('/jobs/1').text
         assert client.post('/runs', data={'csrf': csrf, 'mode': 'evaluate'}).status_code == 200
         run = store.claim()

@@ -129,7 +129,7 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
 
     @app.get('/register/done')
     async def registration_done(request:Request):
-        return render(request,'auth_result.html',heading='Waiting for approval',message='Your email is verified and your password is set. An administrator will review your account. We’ll email you when you can sign in.')
+        return render(request,'auth_result.html',heading='Waiting for approval',message='We’ll email you when your account is approved.')
 
     @app.post('/auth/google/start')
     async def google_start(request:Request):
@@ -205,7 +205,7 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
                             verification.request(store,vault,identity['email'])
                             response=registration_received(request,identity['email'])
                         elif not active:
-                            response=render(request,'auth_result.html',heading='Waiting for approval',message='Your Google account is registered and waiting for administrator approval. We’ll email you when it is ready. You can then sign in and set up your own keys.')
+                            response=render(request,'auth_result.html',heading='Waiting for approval',message='We’ll email you when your account is approved.')
                         else:
                             setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(uid,)).fetchone()
                             target='/setup' if setup and not setup[0] else transaction['next_url']

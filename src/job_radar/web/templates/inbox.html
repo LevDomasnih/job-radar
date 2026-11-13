@@ -3,15 +3,15 @@
 {% block breadcrumb %}Opportunity inbox{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <div><div class="eyebrow">/opportunities</div><h1>Your opportunity inbox<span class="heading-dot">.</span></h1><p class="muted">Advertised roles. Source passages. Your priorities.</p></div>
+  <div><h1>Opportunity inbox<span class="heading-dot">.</span></h1></div>
   {% if active_run %}<a class="button primary" href="/runs/{{ active_run }}">View active run →</a>{% else %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">{{ icon('radar') }} Run job radar</button></form>{% endif %}
 </div>
 {% include "_posting_notice.html" %}
 <details class="pool-summary"><summary>Pool summary · {{ counts.total }} opportunities · {{ counts.matches }} assessed matches</summary><section class="metrics" aria-label="Pool summary">
-  <div class="metric"><span>Shared pool</span><strong>{{ counts.total }}</strong><small>Collected opportunities</small></div>
-  <div class="metric"><span>Assessed matches</span><strong class="green">{{ counts.matches }}</strong><small>Requirements met</small></div>
-  <div class="metric"><span>Needs review</span><strong class="yellow">{{ counts.review }}</strong><small>Uncertainty stays visible</small></div>
-  <div class="metric"><span>Pending evaluation</span><strong>{{ counts.pending }}</strong><small>New or changed evidence</small></div>
+  <div class="metric"><span>Shared pool</span><strong>{{ counts.total }}</strong></div>
+  <div class="metric"><span>Assessed matches</span><strong class="green">{{ counts.matches }}</strong></div>
+  <div class="metric"><span>Needs review</span><strong class="yellow">{{ counts.review }}</strong></div>
+  <div class="metric"><span>Pending evaluation</span><strong>{{ counts.pending }}</strong></div>
 </section></details>
 <div class="section-bar"><div><h2>Opportunities</h2><span class="small muted">{{ filtered }} in this view</span></div><span class="budget-pill">This month <strong>${{ '%.3f'|format(spending) }}</strong> / ${{ settings.monthly_budget }}</span></div>
 <label class="mobile-view-picker">Opportunity view<select aria-label="Opportunity view" data-destination-select>{% for value,name in [('all','All opportunities'),('new','New'),('match','Matches'),('want_to_apply','Want to apply'),('applied','Applied'),('ignore','Ignore'),('review','Needs review'),('hybrid','Hybrid'),('excluded','Excluded')] %}<option value="{{ view_links[value] }}" {{ 'selected' if view==value else '' }}>{{ name }}</option>{% endfor %}</select></label>
@@ -41,7 +41,7 @@
     {{ status_actions(job,csrf,return_to) }}
   </article>
 {% else %}
-  <div class="panel empty-state"><span class="empty-icon">{{ icon('search') }}</span><h2>No opportunities in this view.</h2>{% if counts.total %}<p class="muted">Your filters do not match any opportunities.</p><a class="button" href="/?reset=1">Clear filters</a>{% else %}<p class="muted">Start with your profile, then collect your first roles.</p><a class="button" href="/setup">Set up your profile {{ icon('arrow') }}</a>{% endif %}</div>
+  <div class="panel empty-state"><span class="empty-icon">{{ icon('search') }}</span><h2>No opportunities in this view.</h2>{% if counts.total %}<a class="button" href="/?reset=1">Clear filters</a>{% else %}<a class="button" href="/setup">Set up your profile {{ icon('arrow') }}</a>{% endif %}</div>
 {% endfor %}
 </div>
 <div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page > 1 %}<a class="button" href="{{ request.url.include_query_params(page=page-1).path }}?{{ request.url.include_query_params(page=page-1).query }}">← Previous</a>{% endif %}{% if page < pages %}<a class="button" href="{{ request.url.include_query_params(page=page+1).path }}?{{ request.url.include_query_params(page=page+1).query }}">Next →</a>{% endif %}</div>

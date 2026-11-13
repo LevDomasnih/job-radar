@@ -134,7 +134,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             except Exception:
                 (output/f'flow-error-{width}.json').write_text(json.dumps({'url':page.url,'console':console,'text':page.locator('body').inner_text()}))
                 raise
-            assert page.get_by_role('heading',name='Your next move starts here.',exact=True).is_visible()
+            assert page.get_by_role('heading',name='Set up your profile.',exact=True).is_visible()
             page.goto(origin+'/account')
             assert page.get_by_role('heading',name='Add a password',exact=True).is_visible()
             assert page.get_by_text('Your Google account is connected to this workspace.',exact=True).is_visible()
