@@ -57,6 +57,7 @@ Automatic exclusion is **off by default** while quality is being reviewed. A req
 
 ## Work through opportunities
 
+- After marking Applied, use [Applications](applications.md) for manual screening/interview/offer milestones, rejection or ghosting, optional follow-up details and funnel insights. Updates make no AI requests and send no messages.
 - The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Hybrid and excluded jobs have separate views.
 - Job details show the brief, component ratings, model confidence, source passages, original stored description and application link. Passage references establish provenance, not semantic correctness or employer verification.
 - Set each vacancy to New, Want to apply, Applied or Ignore using actions on its card or near its title. Undo will not overwrite a later edit. Inbox filters are remembered per account and preserved through vacancy inspection. Applied positions stay visible in All opportunities; Ignore has its own view. Add private labels, notes and corrections. A blank correction uses the model; `unknown` can clear an unsupported numerical rating. Your feedback survives reevaluation. Status edits are private, make no AI calls and do not submit applications. Existing Saved/Dismissed entries migrate to Want to apply/Ignore; Snoozed entries become New.

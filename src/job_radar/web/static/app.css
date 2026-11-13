@@ -326,6 +326,43 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .quick-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); padding: 12px 0 18px; }
 .quick-status .selected-status { color: var(--green); border-color: #34533d; background: var(--green-bg); opacity: 1; cursor: default; }
 .application-actions { margin: 0 0 8px; }
+.application-heading h1 { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.application-totals { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
+.application-totals .metric { overflow-wrap: anywhere; }
+.application-board { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.25rem; align-items: start; }
+.application-column { min-width: 0; }
+.application-column > .section-bar { padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
+.application-card { min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); margin-bottom: 1rem; overflow-wrap: anywhere; }
+.application-card > p:first-child { margin-top: 0; }
+.application-title { display: block; font: 600 1.125rem/1.5 var(--sans); }
+.application-title:hover { text-decoration: underline; text-underline-offset: .2rem; }
+.application-tags, .application-stage-actions { display: flex; flex-wrap: wrap; gap: var(--control-gap); align-items: center; margin: .75rem 0; }
+.application-disclosure { margin-top: 1rem; }
+.application-disclosure > summary { cursor: pointer; min-height: var(--control-size); align-content: center; }
+.application-disclosure[open] > summary { margin-bottom: 1rem; }
+.application-panel { scroll-margin-top: 1rem; margin-bottom: 1.25rem; }
+.application-panel form { max-width: 60rem; }
+.application-timeline, .funnel-chart, .outcome-chart { list-style: none; padding: 0; margin: 1rem 0 0; }
+.application-timeline > li { border-top: 1px solid var(--line); padding: 1rem 0; }
+.chart-label { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; margin: .5rem 0; }
+.chart-label strong { font-weight: 400; }
+.funnel-chart > li, .outcome-chart > li { margin-bottom: 1.5rem; }
+.funnel-track, .outcome-track { display: flex; height: 1.125rem; background: var(--surface); overflow: hidden; }
+.funnel-fill { display: block; height: 100%; background: var(--ink); }
+.funnel-fill.offer-fill { background: var(--green); }
+.funnel-chart p, .outcome-chart p { margin: .5rem 0 0; }
+.outcome-track > span { height: 100%; }
+.outcome-legend { display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; margin: 1rem 0; }
+.outcome-legend > span { display: inline-flex; align-items: center; gap: .5rem; }
+.outcome-swatch { display: inline-block; width: .75rem; height: .75rem; flex: 0 0 auto; }
+.outcome-rejected { background: var(--red); }
+.outcome-ghosted { background: var(--yellow); }
+.outcome-withdrawn { background: var(--muted); }
+.outcome-offer_declined { background: var(--ink); }
+.outcome-offer_accepted { background: var(--green); }
+@media (min-width: 1600px) { .application-board { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+@media (max-width: 1000px) { .application-insights { grid-template-columns: minmax(0,1fr); } }
+@media (max-width: 600px) { .application-board { grid-template-columns: minmax(0,1fr); } }
 .undo-notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .undo-notice form { margin: 0; }
 .pool-summary { margin: 0 0 22px; }

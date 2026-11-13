@@ -16,7 +16,7 @@ from job_radar.platform.companies import for_job, job_marks, seed
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.telegram import digest_messages, http_url, run_url
-from job_radar.platform import email_digests
+from job_radar.platform import applications, email_digests
 from job_radar.storage.repository import now
 
 
@@ -51,6 +51,7 @@ def record_result(store, user_id, run_id, job, assessment, settings, pending=Fal
 
 def inbox(store, user_id, settings=None):
     settings = settings or store.settings(user_id)
+    application_records = applications.summaries(store, user_id)
     rows = store.db.execute("""SELECT j.*,e.result_json,e.evaluation_key,e.input_hash,e.created_at AS evaluated_at,
         u.state,u.notes,u.labels_json,u.overrides_json
         FROM jobs j LEFT JOIN evaluations e ON e.id=(SELECT x.id FROM evaluations x WHERE x.user_id=? AND x.job_id=j.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1)
@@ -59,6 +60,7 @@ def inbox(store, user_id, settings=None):
     for raw in rows:
         job = dict(raw)
         job["state"] = job["state"] or "new"
+        job['application'] = application_records.get(job['id'])
         job["notes"] = job["notes"] or ""
         job["labels"] = json.loads(job["labels_json"] or "[]")
         job["overrides"] = json.loads(job["overrides_json"] or "{}")

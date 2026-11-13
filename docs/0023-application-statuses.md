@@ -1,6 +1,7 @@
 # Personal application statuses
 
 Status: Accepted
+Extended by: [0041](0041-manual-application-tracker-and-funnel.md) for application milestones, outcomes and cohort insights.
 Date: 2026-11-12
 Supersedes: shortlist terminology and state deferrals in [0016](0016-recency-aware-evaluation-queue.md).
 

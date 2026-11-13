@@ -338,6 +338,7 @@ def test_application_status_tracking_and_private_feedback(platform, width):
             page.wait_for_url('**/?view=ignore')
         else:
             page.get_by_role('link', name='Ignore', exact=True).click()
+            page.wait_for_url('**/?view=ignore')
         assert page.locator('.job-card').count() == 1
         page.get_by_role('button', name='Sign out', exact=True).click()
         page.get_by_label('Email address').fill('bob@example.test')

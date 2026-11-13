@@ -27,7 +27,7 @@ from job_radar.platform.job_states import JOB_STATES, AUTOMATICALLY_DEFERRED_STA
 from job_radar.platform import companies
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
-from job_radar.platform import accounts, google_auth, email_digests, mail, scheduling, unsubscribe
+from job_radar.platform import accounts, applications, google_auth, email_digests, mail, scheduling, unsubscribe
 from job_radar.platform import connections as connection_api
 from job_radar.web.navigation import destination, inbox_url
 from job_radar.storage.repository import now
@@ -71,6 +71,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     templates.env.filters['datetime']=lambda stamp:datetime.fromtimestamp(stamp,UTC).strftime('%d %b %Y %H:%M UTC')
     templates.env.globals["queue_reasons"] = QUEUE_REASONS
     templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES)
+    templates.env.globals.update(application_stages=applications.STAGES, application_outcomes=applications.OUTCOMES, application_events=applications.EVENTS)
 
     @app.middleware("http")
     async def security(request, call_next):
@@ -123,7 +124,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         notice={}
         query=request.query_params
         if query.get('notice')=='status' and query.get('job','').isdigit() and query.get('before_state') in JOB_STATES and query.get('after_state') in JOB_STATES:
-            notice={'job':int(query['job']),'before':query['before_state'],'after':query['after_state'],'return_to':destination(request.url.path) if request.url.path!='/' else inbox_url(request.url.query)}
+            notice={'job':int(query['job']),'before':query['before_state'],'after':query['after_state'],'return_to':destination(request.url.path) if request.url.path!='/' else inbox_url(request.url.query),
+                    'application_revision':query.get('application_revision') if query.get('application_revision','').isdigit() else None}
         return templates.TemplateResponse(request=request, name=name, context={"user": user, "csrf": user["csrf"] if user else request.cookies.get("jr_login_csrf", ""), "active": active, "public_origin": public_origin or str(request.base_url).rstrip("/"),
             'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'workspace_state':workspace,'active_run':active_run,
             'google_enabled':bool(google_config),'google_reauth':bool(user and not user.get('password_enabled',1)),'confirm_return':confirm_return,
@@ -452,10 +454,16 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             before=previous[0] if previous else 'new'
             if before!=expected:
                 raise HTTPException(409,'This status changed in another tab. Reload the vacancy before changing it again.')
+            current_application=applications.get(store,user['id'],job_id)
+            if 'application_revision' in data and str(data['application_revision'])!=str(current_application['revision'] if current_application else 0):
+                raise HTTPException(409,'This application changed in another tab. Reload it before changing its status.')
             store.db.execute('INSERT INTO user_jobs (user_id,job_id,state,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at',(user['id'],job_id,state,now()))
+            applications.sync_state(store,user['id'],job_id,state)
+            current_application=applications.get(store,user['id'],job_id)
+            application_revision=current_application['revision'] if current_application else 0
         target,marker,fragment=destination(data.get('return_to')).partition('#')
         separator='&' if '?' in target else '?'
-        return RedirectResponse(target+separator+urlencode({'notice':'status','job':job_id,'before_state':before,'after_state':state})+('#'+fragment if marker else ''),303)
+        return RedirectResponse(target+separator+urlencode({'notice':'status','job':job_id,'before_state':before,'application_revision':application_revision,'after_state':state})+('#'+fragment if marker else ''),303)
 
     @app.get("/jobs/{job_id}")
     async def detail(request: Request, job_id: int):
@@ -472,7 +480,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             all_products=[dict(r) for r in store.db.execute('SELECT p.id,p.name,p.company_id,c.source_name FROM company_products p JOIN companies c ON c.id=p.company_id WHERE p.owner_id=? AND p.active=1 ORDER BY c.source_name,p.name',(user['id'],))]
             state=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
             back_to=inbox_url(state[0]) if state else '/'
-        return render(request, "detail.html", job=job, settings=settings, sources=[s for s in sources if type(s["id"]) is int], history=history, company_choices=company_choices, products=products,all_products=all_products,back_to=back_to,return_to=f'/jobs/{job_id}',criteria={c.id: c for c in settings.criteria})
+            application=applications.get(store,user['id'],job_id,history=True)
+        return render(request, "detail.html", job=job, application=application, today=applications.today(), settings=settings, sources=[s for s in sources if type(s["id"]) is int], history=history, company_choices=company_choices, products=products,all_products=all_products,back_to=back_to,return_to=f'/jobs/{job_id}',criteria={c.id: c for c in settings.criteria})
 
     @app.post("/jobs/{job_id}/company")
     async def link_company(request: Request, job_id: int):
@@ -708,7 +717,15 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                         raise HTTPException(400, "Invalid override")
                     overrides[c.id] = value
             with store.db:
+                store.db.execute('BEGIN IMMEDIATE')
+                previous=store.db.execute('SELECT state FROM user_jobs WHERE user_id=? AND job_id=?',(user['id'],job_id)).fetchone()
+                if 'expected' in data and data['expected']!=(previous[0] if previous else 'new'):
+                    raise HTTPException(409,'This status changed in another tab. Reload the vacancy before saving again.')
+                current_application=applications.get(store,user['id'],job_id)
+                if state!=(previous[0] if previous else 'new') and 'application_revision' in data and str(data['application_revision'])!=str(current_application['revision'] if current_application else 0):
+                    raise HTTPException(409,'This application changed in another tab. Reload it before changing its status.')
                 store.db.execute("INSERT INTO user_jobs (user_id,job_id,state,notes,labels_json,overrides_json,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,notes=excluded.notes,labels_json=excluded.labels_json,overrides_json=excluded.overrides_json,updated_at=excluded.updated_at", (user["id"], job_id, state, notes, json.dumps(labels), json.dumps(overrides), now()))
+                applications.sync_state(store,user['id'],job_id,state)
         return RedirectResponse(f"/jobs/{job_id}?saved=1", 303)
 
     @app.post("/jobs/{job_id}/sources")
@@ -1114,7 +1131,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         with Store(db_path) as store:
             jobs = inbox(store, user["id"])
-        return JSONResponse([{k: j[k] for k in ["id", "public_slug", "title", "company", "url", "state", "notes", "labels", "overrides", "company_marks", "effective_overrides", "assessment", "ranking", "stale"]} for j in jobs], headers={"Content-Disposition": 'attachment; filename="job-radar.json"'})
+            for job in jobs:
+                if job['application']:
+                    job['application']=applications.get(store,user['id'],job['id'],history=True,history_limit=None)
+        return JSONResponse([{k: j[k] for k in ["id", "public_slug", "title", "company", "url", "state", "notes", "labels", "overrides", "company_marks", "effective_overrides", "assessment", "ranking", "stale", "application"]} for j in jobs], headers={"Content-Disposition": 'attachment; filename="job-radar.json"'})
 
     @app.get("/account")
     async def account(request: Request):
@@ -1154,6 +1174,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         response.delete_cookie("jr_session")
         return response
 
+    from job_radar.web.application_routes import install as install_applications
+    install_applications(app,db_path,render,form,auth,detail)
     from job_radar.web.auth_routes import install
     admin_page=install(app,db_path,vault,google_config,render,form,auth,recent_auth,session_response)
     return app

@@ -1,0 +1,41 @@
+# Applications
+
+After submitting an application yourself, choose **Mark applied** on the vacancy.
+Open **Applications** for Active, Closed and Insights.
+
+- **Update application** opens its progress controls on the job page.
+- Choose Screening, Interviewing or Offer when you reach that milestone. Skipping
+  stages is allowed; individual interview rounds belong in optional timeline notes.
+- **Close application** records Rejected, Ghosted, Withdrawn, Offer accepted or
+  Offer declined. Choose the last stage reached; a reason is optional. For a
+  cancelled vacancy, use Rejected and optionally "Hiring cancelled".
+- **Reopen application** restores active tracking without losing its milestones.
+- **Dates & next action** edits dates, an optional next action and follow-up date.
+  Unknown dates may stay blank. Follow-up dates are shown without sending messages.
+- **Timeline** records optional notes; the most recent 100 events appear on screen.
+  Export workspace includes the complete application history.
+
+Ghosting is recorded manually, never inferred from elapsed time or a source
+vacancy disappearing. Choosing an earlier **Correct stage** removes later
+milestones from insights while keeping timeline history. Changing discovery
+status away from Applied removes tracking; marking Applied again restores the
+same history. The MVP tracks one application per account/vacancy.
+
+## Reading insights
+
+**Application funnel** counts applications that reached each stage or further.
+An application that skips screening and enters interviews counts toward the
+screening-or-further threshold without inventing a screening meeting/date.
+Offers remain offers after acceptance or decline. **Closed by stage** separates
+rejection, ghosting and your own decisions at the last stage reached.
+
+Applied-from/through filters select an application-date cohort, including its
+later outcomes. Applications still active remain unresolved. Legacy Applied
+records start with an unknown application date and appear in All; date filters
+exclude them with an explicit count until you supply a date. Timing statistics
+use only recorded dates and display the sample size. Quick-action dates default
+to the current Europe/Berlin date and can be corrected.
+
+Your application history is private to your account. Tracking requires no AI
+key, creates no pipeline run and sends no messages. Applied jobs remain outside
+automatic evaluation and new-job digests, including after closure.

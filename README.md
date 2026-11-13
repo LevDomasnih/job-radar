@@ -20,7 +20,7 @@ Enable [Telegram commands](docs/telegram-commands.md) to run pipelines and check
 
 Choose email, Telegram, both or neither in **Connections & budget → Notifications**. Results remain in the dashboard.
 
-Track each vacancy as **New**, **Want to apply**, **Applied** or **Ignore**.
+Track [applications](docs/applications.md) through screening, interviews and offers, record rejection or ghosting, and see your funnel.
 
 Use [company notes](docs/company-library.md) to label employers, rate them and keep private notes across vacancies. Job Radar does not research companies on the web.
 

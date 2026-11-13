@@ -25,12 +25,13 @@ function trackForm(form) {
 }
 function initializeView() {
   registerForms();
-  document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-company-selector]').forEach(select => {
+  document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-company-selector], [data-application-outcome]').forEach(select => {
     if (initialized.has(select)) return;
     initialized.add(select);
     const update = () => {
       if (select.matches('[data-criterion-kind]')) select.form.querySelectorAll('[data-kind-fields]').forEach(group => { group.hidden = group.dataset.kindFields !== select.value; });
       if (select.name === 'screening') document.querySelectorAll('[data-screening-details]').forEach(group => { group.hidden = select.value !== 'jev'; });
+      if (select.matches('[data-application-outcome]') && ['offer_accepted','offer_declined'].includes(select.value)) select.form.querySelector('[data-closing-stage]').value = 'offer';
       if (select.matches('[data-company-selector]')) {
         const products = select.form.querySelector('[data-product-selector]');
         if (!products) return;
@@ -94,7 +95,7 @@ let scrollTimer;
 function workspaceURL(value) {
   const url = new URL(value, location.href);
   if (!owner || url.origin !== location.origin || url.username || url.password || url.href.length > 2400 || url.searchParams.has('reset')) return null;
-  return /^(?:\/(?:companies(?:\/\d+)?|preferences|criteria|connections|account|setup|admin|jobs\/\d+(?:\/evaluations\/\d+\/view)?|runs(?:\/[0-9a-f-]{36})?)?)$/.test(url.pathname) ? url : null;
+  return /^(?:\/(?:companies(?:\/\d+)?|applications|preferences|criteria|connections|account|setup|admin|jobs\/\d+(?:\/evaluations\/\d+\/view)?|runs(?:\/[0-9a-f-]{36})?)?)$/.test(url.pathname) ? url : null;
 }
 function route(url) { return url.pathname + url.search; }
 function saveScroll() {

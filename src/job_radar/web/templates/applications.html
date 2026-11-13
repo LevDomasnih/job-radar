@@ -1,0 +1,43 @@
+{% extends 'base.html' %}{% from '_application_components.html' import application_card, outcome_tag %}
+{% block title %}Applications · Job Radar{% endblock %}{% block breadcrumb %}Applications{% endblock %}
+{% block content %}
+<div class="page-heading application-heading"><h1>Applications<span class="heading-dot">.</span></h1><a class="button" href="/?view=want_to_apply">Want to apply →</a></div>
+<nav class="tabs" aria-label="Application views">{% for key,label in [('active','Active'),('closed','Closed'),('insights','Insights')] %}<a href="{{ view_links[key] }}" class="{{ 'active' if view==key else '' }}" {{ 'aria-current=page' if view==key else '' }}>{{ label }}{% if key=='active' %} · {{ stats.active }}{% elif key=='closed' %} · {{ stats.total-stats.active }}{% endif %}</a>{% endfor %}</nav>
+<form class="filters" action="/applications" method="get">
+  <input type="hidden" name="view" value="{{ view }}">{% if stage %}<input type="hidden" name="stage" value="{{ stage }}">{% endif %}
+  <label class="search-field">Role or company<input name="q" value="{{ q }}" maxlength="200"></label>
+  <label>Applied from<input type="date" name="after" value="{{ after }}"></label>
+  <label>Applied through<input type="date" name="before" value="{{ before }}"></label>
+  <button class="button">Filter</button>{% if q or after or before or stage %}<a class="button" href="/applications?view={{ view }}">Clear filters</a>{% endif %}
+</form>
+{% if unknown_dates and (after or before) %}<p class="small muted">{{ unknown_dates }} application{{ 's' if unknown_dates!=1 else '' }} with unknown dates excluded from this period.</p>{% endif %}
+{% if view=='insights' %}
+<section class="metrics application-totals" aria-label="Application totals">
+  <div class="metric"><span>Applications</span><strong>{{ stats.total }}</strong></div>
+  <div class="metric"><span>Still active</span><strong>{{ stats.active }}</strong></div>
+  <div class="metric"><span>Offers received</span><strong class="green">{{ stats.funnel[3].count }}</strong></div>
+  <div class="metric"><span>Median days to interview</span><strong>{{ stats.median_interview_days if stats.median_interview_days is not none else '—' }}</strong><small>{{ stats.interview_date_count }} with recorded dates</small></div>
+</section>
+{% if stats.total %}
+<div class="two-column application-insights">
+  <section class="panel"><h2>Application funnel</h2><p class="small muted">Reached this stage or further · {{ stats.active }} still active</p>
+    <ol class="funnel-chart" aria-label="Cumulative application funnel">
+    {% for row in stats.funnel %}<li><div class="chart-label"><span>{{ row.label }}</span><strong>{{ row.count }} <small class="muted">· {{ row.percent }}%</small></strong></div><div class="funnel-track" aria-hidden="true"><span class="funnel-fill {{ 'offer-fill' if row.stage=='offer' else '' }}" style="width:{{ row.percent }}%"></span></div>{% if not loop.first %}<p class="small muted">{{ row.conversion|string+'% from previous stage' if row.conversion is not none else 'No previous-stage applications' }}</p>{% endif %}</li>{% endfor %}
+    </ol>
+  </section>
+  <section class="panel"><h2>Closed by stage</h2>
+    <div class="outcome-legend">{% for key,label in application_outcomes.items() %}<span class="small"><span class="outcome-swatch outcome-{{ key }}" aria-hidden="true"></span>{{ label }} · {{ stats.outcomes[key] }}</span>{% endfor %}</div>
+    <ol class="outcome-chart" aria-label="Closing outcomes by last stage reached">{% for row in stats.closed %}<li><div class="chart-label"><span>{{ row.label }}</span><strong>{{ row.total }}</strong></div><div class="outcome-track" aria-hidden="true">{% for key,count in row.counts.items() %}{% if count %}<span class="outcome-{{ key }}" style="width:{{ 100*count/stats.max_closed if stats.max_closed else 0 }}%"></span>{% endif %}{% endfor %}</div><p class="small muted">{% for key,count in row.counts.items() if count %}{{ application_outcomes[key] }} {{ count }}{{ ' · ' if not loop.last else '' }}{% else %}No closed applications{% endfor %}</p></li>{% endfor %}</ol>
+  </section>
+</div>
+<p class="small muted spacing-top">Counts follow the application-date cohort, including later outcomes. Active applications are unresolved; ghosting is recorded manually.</p>
+{% else %}<div class="panel empty-state"><h2>No applications in this period.</h2><a class="button" href="/">Browse opportunities →</a></div>{% endif %}
+{% elif view=='active' and not stage %}
+{% if stats.active %}<div class="application-board">{% for column in board %}<section class="application-column" aria-label="{{ column.label }} applications"><div class="section-bar"><h2>{{ column.label }}</h2><span class="tag">{{ column.count }}</span></div>{% for item in column['items'] %}{{ application_card(item) }}{% else %}<p class="small muted">No active applications</p>{% endfor %}{% if column.count>12 %}<a class="button" href="{{ column.url }}">View all {{ column.count }} →</a>{% endif %}</section>{% endfor %}</div>
+{% else %}<div class="panel empty-state"><h2>No active applications.</h2><a class="button" href="/">Browse opportunities →</a></div>{% endif %}
+{% else %}
+<div class="section-bar"><h2>{{ application_stages[stage] if stage else 'Closed applications' }} · {{ filtered }}</h2>{% if stage %}<a class="button" href="{{ clear_stage }}">All stages</a>{% endif %}</div>
+<div class="job-grid">{% for item in items %}{{ application_card(item) }}{% else %}<div class="panel empty-state"><h2>No applications in this view.</h2></div>{% endfor %}</div>
+<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="{{ previous }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="{{ following }}">Next →</a>{% endif %}</div>
+{% endif %}
+{% endblock %}
