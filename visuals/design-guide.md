@@ -36,6 +36,7 @@ Workspace links and view filters keep the sidebar and loaded assets in place. Re
 - Use two card columns on normal desktops, one on smaller screens, and three only on very wide screens. Forms, detail columns and connection cards collapse to one column.
 - Keep tables within their own horizontal scroll regions. Never hide essential controls to make a narrow layout fit.
 - Use the local SVG sprite for icons. Decorative SVGs are hidden from assistive technology; buttons and links retain readable names.
+- Give different destinations within a menu distinct, recognizable icons, and keep each destination consistent across desktop/mobile navigation. Company notes uses a building, Evaluation criteria a checklist, Account a person and Administration a shield. Use the external-link icon for original postings and the horizontal arrow for internal navigation.
 
 ## Accessibility and checks
 
