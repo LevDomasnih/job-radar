@@ -1,0 +1,69 @@
+"""Durable interval schedules, serviced by the existing exclusive worker."""
+import time
+import uuid
+
+from pydantic import ValidationError
+
+from job_radar.storage.repository import now
+
+REASONS = {
+    'account': 'Account access is inactive.',
+    'setup': 'Finish your profile to resume scheduled runs.',
+    'credential': 'Save an OpenRouter key to resume scheduled runs.',
+    'settings': 'Check your AI settings to resume scheduled runs.',
+    'active_run': 'Waiting for your current run to finish.',
+}
+
+
+def get(store,user_id):
+    row=store.db.execute('SELECT * FROM pipeline_schedules WHERE user_id=?',(user_id,)).fetchone()
+    return dict(row) if row else {'enabled':False,'interval_days':1,'next_run_at':None,'last_run_id':None,'blocked_reason':None}
+
+
+def save(store,user_id,enabled,days,clock=None):
+    """New/revised schedules start one interval ahead; ordinary saves keep cadence."""
+    stamp=time.time() if clock is None else clock
+    if isinstance(days,bool) or not isinstance(days,int) or not 1<=days<=365:
+        raise ValueError('Choose an interval from 1 to 365 days.')
+    with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
+        previous=get(store,user_id)
+        changed=bool(enabled)!=bool(previous['enabled']) or days!=previous['interval_days']
+        due=stamp+days*86400 if enabled and (changed or previous['next_run_at'] is None) else previous['next_run_at'] if enabled else None
+        store.db.execute('''INSERT INTO pipeline_schedules (user_id,enabled,interval_days,next_run_at,updated_at)
+            VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET enabled=excluded.enabled,
+            interval_days=excluded.interval_days,next_run_at=excluded.next_run_at,
+            retry_after=0,blocked_reason=NULL,updated_at=excluded.updated_at''',(user_id,int(enabled),days,due,now()))
+        if not enabled and previous['last_run_id']:
+            store.db.execute("UPDATE app_runs SET status='cancelled',ended_at=? WHERE id=? AND user_id=? AND status='queued'",(now(),previous['last_run_id'],user_id))
+
+
+def tick(store,clock=None):
+    """Atomically enqueue at most one due run and advance its schedule. No catch-up."""
+    stamp=time.time() if clock is None else clock
+    with store.db:
+        store.db.execute('BEGIN IMMEDIATE')
+        row=store.db.execute('''SELECT s.*,u.active,u.approval_status,w.setup_complete FROM pipeline_schedules s
+            JOIN users u ON u.id=s.user_id LEFT JOIN workspace_state w ON w.user_id=s.user_id
+            WHERE s.enabled=1 AND s.next_run_at<=? AND s.retry_after<=?
+            ORDER BY s.next_run_at,s.user_id LIMIT 1''',(stamp,stamp)).fetchone()
+        if not row:return None
+        uid=row['user_id']
+        reason=None
+        settings=None
+        if not row['active'] or row['approval_status']!='approved':reason='account'
+        elif row['setup_complete']==0:reason='setup'
+        else:
+            try:settings=store.settings(uid)
+            except ValidationError:reason='settings'
+            if settings and (settings.screening!='rules' or settings.summaries) and not store.db.execute("SELECT 1 FROM user_secrets WHERE user_id=? AND kind='openrouter'",(uid,)).fetchone():
+                reason='credential'
+        if not reason and store.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested')",(uid,)).fetchone():reason='active_run'
+        if reason:
+            store.db.execute('UPDATE pipeline_schedules SET blocked_reason=?,retry_after=?,updated_at=? WHERE user_id=?',(reason,stamp+60 if reason=='active_run' else stamp+300,now(),uid))
+            return None
+        identity=str(uuid.uuid4())
+        store.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,created_at) VALUES (?,?,'pipeline',?,?)",(identity,uid,settings.model_dump_json(),now()))
+        store.db.execute('''UPDATE pipeline_schedules SET last_run_id=?,next_run_at=?,retry_after=0,
+            blocked_reason=NULL,updated_at=? WHERE user_id=?''',(identity,stamp+row['interval_days']*86400,now(),uid))
+        return identity

@@ -21,7 +21,7 @@ ERRORS = {
 DAILY_LIMIT = 24
 
 
-def content(payload, origin):
+def content(payload, origin, unsubscribe_url=None):
     """Complete summaries, local assessment links, inline styles, no remote assets."""
     url = run_url(origin, str(uuid.UUID(payload['run_id'])))
     jobs = payload['jobs']
@@ -72,6 +72,8 @@ def content(payload, origin):
         cards.append('<tr><td style="padding:24px 0">No new vacancies meet your notification settings.</td></tr>')
     settings_url = origin.rstrip('/')+'/connections?section=notifications'
     plain += ['',f'Notification preferences: {settings_url}']
+    from job_radar.platform.unsubscribe import footer
+    optout_plain,optout_html=footer(unsubscribe_url or origin.rstrip('/')+'/email/unsubscribe')
     html = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Job Radar</title></head>'
         '<body style="margin:0;padding:16px;background:#f1f1f1;color:#171717;font:16px/1.6 Arial,sans-serif">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;margin:0 auto;background:#fff;border:1px solid #dedede">'
@@ -82,9 +84,9 @@ def content(payload, origin):
         +f'<a href="{escape(url,quote=True)}" style="display:inline-block;background:#111;color:#fff;padding:14px 20px;text-decoration:none;border-radius:4px">Open run results →</a>'
         '<p style="margin:16px 0 0;color:#555;font-size:14px">Based on unverified posting claims.</p>'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0">'+''.join(cards)+'</table></td></tr>'
-        f'<tr><td style="padding:24px;color:#555;font-size:14px"><a href="{escape(settings_url,quote=True)}" style="color:#555">Notification preferences</a></td></tr>'
+        f'<tr><td style="padding:24px;color:#555;font-size:14px"><a href="{escape(settings_url,quote=True)}" style="color:#555">Notification preferences</a>{optout_html}</td></tr>'
         '</table></body></html>')
-    return 'Job Radar · '+('Run failed' if payload['status']=='failed' else heading),'\n'.join(x for x in plain if x is not None)+'\n',html
+    return 'Job Radar · '+('Run failed' if payload['status']=='failed' else heading),'\n'.join(x for x in plain if x is not None)+optout_plain,html
 
 
 def eligible(store,user_id,recipient=None):
@@ -95,6 +97,7 @@ def eligible(store,user_id,recipient=None):
         return None
     if not store.settings(user_id).email_enabled:
         return None
+    if store.db.execute('SELECT 1 FROM email_opt_outs WHERE user_id=? AND recipient=?',(user_id,owner['email'])).fetchone():return None
     try:mail.mailbox(owner['email'])
     except ValueError:return None
     return owner['email']
@@ -108,10 +111,8 @@ def enqueue(store,user_id,run_id,settings,progress,status):
     if existing:return existing[0]
     from job_radar.platform.service import select_notifications
     selected = select_notifications(store,user_id,settings,channel='email')
-    # A bot command requests a quiet Telegram reply, not a new email preference.
-    bot_run = store.db.execute('SELECT 1 FROM telegram_command_updates WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone()
-    quiet = store.settings(user_id).notify_quiet if bot_run else settings.notify_quiet
-    if not selected and not quiet:return
+    # Email is for new qualifying results; Telegram reports quiet runs as well.
+    if not selected:return
     run = store.db.execute('SELECT mode,created_at FROM app_runs WHERE id=? AND user_id=?',(run_id,user_id)).fetchone()
     if not run:raise ValueError('Run not found')
     briefs = []

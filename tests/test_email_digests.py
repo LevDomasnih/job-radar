@@ -292,9 +292,11 @@ def test_daily_new_digest_allowance_keeps_extra_work_queued_without_blocking_ser
     db,key,alice,_=platform
     monkeypatch.setattr(digest,'DAILY_LIMIT',1)
     with Store(db) as store:
-        settings=enable(store,alice);settings.notify_quiet=True;store.save_settings(alice,settings)
+        enable(store,alice)
         run_digest(store,key,alice)
         assert digest.process_one(store,config,lambda *_:('sent',None))
+        with store.db:store.db.execute("UPDATE jobs SET content_hash='fresh-notification-version' WHERE id=1")
+        seed(store,alice,'Updated posting.')
         run_digest(store,key,alice)
         assert digest.process_one(store,config,lambda *_:pytest.fail('Daily allowance'))
         row=store.db.execute('SELECT * FROM email_deliveries ORDER BY created_at DESC LIMIT 1').fetchone()

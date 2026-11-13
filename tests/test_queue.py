@@ -227,9 +227,13 @@ def test_age_deferred_cached_jobs_are_not_announced_unless_saved(queue_store, pa
     # Persist an intent without making any Telegram request.
     monkeypatch.setattr(service, 'send_delivery', lambda *a, **k: None)
     vault = Vault(tmp_path / 'master.key')
-    assert service.notify(store, vault, alice, run_id, options, {}, 'complete') is None
+    quiet=service.notify(store,vault,alice,run_id,options,{},'complete')
+    assert not json.loads(quiet['payload_json'])['jobs']
+    with store.db:store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(run_id,))
     state(store, alice, job, 'want_to_apply')
-    assert service.notify(store, vault, alice, run_id, options, {}, 'complete')['status'] == 'queued'
+    run_id=store.enqueue(alice,'notify')
+    result=service.notify(store,vault,alice,run_id,options,{},'complete')
+    assert result['status']=='queued' and json.loads(result['payload_json'])['jobs'][0]['id']==job['id']
 
 
 @pytest.mark.parametrize('new_state', ['ignore', 'applied'])

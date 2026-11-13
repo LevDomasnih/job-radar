@@ -2,7 +2,7 @@
 {% block breadcrumb %}Connections & budget{% endblock %}
 {% block content %}
 <div class="page-heading"><div><h1>Connections & budget.</h1></div></div>
-<nav class="tabs settings-tabs" aria-label="Connection settings">{% for key,name in [('keys','Connections'),('ai','AI & spending'),('queue','Job queue'),('notifications','Notifications'),('telegram','Telegram')] %}<a href="/connections?section={{ key }}" class="{{ 'active' if section==key else '' }}" {{ 'aria-current=page' if section==key else '' }}>{{ name }}</a>{% endfor %}</nav>
+<nav class="tabs settings-tabs" aria-label="Connection settings">{% for key,name in [('keys','Connections'),('ai','AI & spending'),('schedule','Schedule'),('queue','Job queue'),('notifications','Notifications'),('telegram','Telegram')] %}<a href="/connections?section={{ key }}" class="{{ 'active' if section==key else '' }}" {{ 'aria-current=page' if section==key else '' }}>{{ name }}</a>{% endfor %}</nav>
 {% if section=='keys' %}
 <p class="muted">Saved keys are encrypted and never displayed. Checks validate account metadata without AI generation or messages.</p>
 <div class="connection-grid">{% for kind,name in [('openrouter','OpenRouter'),('telegram','Telegram')] %}
@@ -22,6 +22,15 @@
 <details><summary>Advanced exclusion controls</summary><label class="checkbox"><input type="checkbox" name="auto_reject" {{ 'checked' if settings.auto_reject else '' }}> Enable automatic exclusion for evidenced requirement failures</label><label>Minimum confidence for exclusion<input type="number" name="reject_threshold" min="0.5" max="1" step="0.01" value="{{ settings.reject_threshold }}"></label><p class="small muted">Failed evaluations stay pending.</p></details>
 {{ password_confirmation(recent_auth_needed,false) }}<p class="small muted">Increasing limits requires confirmation. Model changes require reevaluation. Unconfirmed charges keep their reservation.</p>
 <div class="form-footer sticky-save"><button class="button primary">Save AI & spending</button></div></section></form>
+{% elif section=='schedule' %}
+<form action="/connections/schedule" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><section class="panel" id="pipeline-schedule"><h2>Pipeline schedule</h2>
+<label class="checkbox"><input type="checkbox" name="enabled" {{ 'checked' if schedule.enabled else '' }}> Run automatically</label>
+<label>Run every, days<input type="number" name="interval_days" min="1" max="365" step="1" required value="{{ schedule.interval_days }}"></label>
+{% if schedule.enabled and schedule.next_run_at %}<p class="small">Next run: {{ schedule.next_run_at|datetime }}</p>{% endif %}
+{% if schedule.blocked_reason %}<p class="notice notice-warning">{{ schedule_reasons.get(schedule.blocked_reason,'Schedule is waiting.') }}</p>{% endif %}
+{% if schedule.last_run_id %}<a class="button" href="/runs/{{ schedule.last_run_id }}">Last scheduled run →</a>{% endif %}
+<p class="small muted">Uses your current job and spending limits. Enabling or changing the interval starts the countdown from saving. Missed runs are not replayed.</p>
+{{ password_confirmation(recent_auth_needed,false) }}<button class="button primary">Save schedule</button></section></form>
 {% elif section=='queue' %}
 <form action="/connections/queue" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><section class="panel" id="evaluation-queue"><h2>Evaluation queue</h2><div class="form-grid"><label>Fresh posting window, days<input type="number" name="queue_fresh_days" min="1" max="365" value="{{ settings.queue_fresh_days }}"></label><label>Automatic age limit, days<input type="number" name="queue_max_age_days" min="1" max="365" value="{{ settings.queue_max_age_days }}"></label><label>Older / want-to-apply jobs share, %<input type="number" name="queue_backlog_percent" min="0" max="100" value="{{ settings.queue_backlog_percent }}"></label></div><p class="small muted">Want-to-apply jobs bypass the age limit. Applied, ignored and source-closed jobs are skipped.</p><details><summary>How job age works</summary><p class="small muted">The age limit also sets the collection window. Posting date takes precedence over discovery date. Priority declines with age; match scores stay unchanged. Older-job shares carry across small runs. Any job can still be evaluated from its page.</p></details><button class="button primary">Save queue priorities</button></section></form>
 {% elif section=='notifications' %}
@@ -32,7 +41,7 @@
 {% if not email_available %}<div class="notice notice-warning">Email delivery is unavailable; messages stay queued.</div>{% endif %}
 {% if 'telegram' not in credentials or not settings.telegram_chat %}<a class="button" href="/connections?section=telegram">Connect Telegram →</a>{% endif %}
 <h2>Digest selection</h2><div class="form-grid"><label>Minimum match, 0–10<input type="number" name="notification_min" min="0" max="10" step="0.1" value="{{ settings.notification_min }}"></label><label>Maximum jobs per digest<input type="number" name="notification_limit" min="1" max="10" value="{{ settings.notification_limit }}"></label></div>
-<label class="checkbox"><input type="checkbox" name="notify_review" {{ 'checked' if settings.notify_review else '' }}> Include jobs needing review</label><label class="checkbox"><input type="checkbox" name="notify_quiet" {{ 'checked' if settings.notify_quiet else '' }}> Notify when there are no new matches</label>
+<label class="checkbox"><input type="checkbox" name="notify_review" {{ 'checked' if settings.notify_review else '' }}> Include jobs needing review</label><p class="small muted">Telegram reports every evaluation run, including no new matches. Email sends new qualifying jobs only.</p>
 <button class="button primary">Save notifications</button></section></form>
 {% elif section=='telegram' %}
 <section class="panel"><h2>Your private chat</h2>

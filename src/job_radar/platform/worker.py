@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from job_radar.platform.security import Vault
-from job_radar.platform import mail, email_verification, email_digests
+from job_radar.platform import mail, email_verification, email_digests, scheduling, unsubscribe
 from job_radar.platform.service import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -16,11 +16,15 @@ from job_radar.storage.repository import now
 def mail_cycle(store,vault,config,stopping):
     with store.db:
         store.db.execute('UPDATE mail_state SET heartbeat=? WHERE id=1',(time.time(),))
-    processed=email_verification.process_one(store,vault,config)
+    def deliver(config,row):
+        row=dict(row)
+        row['unsubscribe_url']=unsubscribe.link(vault,row['user_id'],row['recipient'],config.origin)
+        return mail.send(config,row)
+    processed=email_verification.process_one(store,vault,config,send_mail=deliver)
     if not stopping.is_set():
-        processed=mail.process_one(store,config) or processed
+        processed=mail.process_one(store,config,send_mail=deliver) or processed
     if not stopping.is_set():
-        processed=email_digests.process_one(store,config) or processed
+        processed=email_digests.process_one(store,config,send_mail=deliver) or processed
     return processed
 
 
@@ -88,6 +92,7 @@ def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
                         store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (time.time(),))
                     if once:mail_cycle(store,vault,mail_config,mail_stopping)
                     if stopping:break
+                    scheduling.tick(store)
                     run = store.claim()
                     if run:
                         execute_run(store, vault, run, search_config)

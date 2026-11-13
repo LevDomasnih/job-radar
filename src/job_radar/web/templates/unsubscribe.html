@@ -1,0 +1,6 @@
+{% extends 'base.html' %}
+{% block title %}Unsubscribe · Job Radar{% endblock %}
+{% block content %}<section class="auth-panel"><h1>{{ 'Email stopped.' if done else 'Unsubscribe from email?' }}</h1>
+{% if done %}<p class="auth-description" role="status">Job digests and automatic account notices are off. Registration emails you request can still arrive.</p><a class="button full" href="/login">Sign in →</a>
+{% elif invalid %}<p class="auth-description" role="alert">This unsubscribe link is invalid. Use the link in a recent email.</p><a class="button full" href="/login">Sign in →</a>
+{% else %}<form method="post" action="/email/unsubscribe"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button primary full">Unsubscribe</button></form>{% endif %}</section>{% endblock %}

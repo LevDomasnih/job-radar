@@ -27,7 +27,7 @@ from job_radar.platform.job_states import JOB_STATES, AUTOMATICALLY_DEFERRED_STA
 from job_radar.platform import companies
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
-from job_radar.platform import accounts, google_auth, email_digests, mail
+from job_radar.platform import accounts, google_auth, email_digests, mail, scheduling, unsubscribe
 from job_radar.platform import connections as connection_api
 from job_radar.web.navigation import destination, inbox_url
 from job_radar.storage.repository import now
@@ -100,7 +100,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 response.headers["Content-Type"] = "font/woff2"
         if secure_cookies:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        if request.url.path in {google_auth.CALLBACK,'/verify-email'}:
+        if request.url.path in {google_auth.CALLBACK,'/verify-email'} or request.url.path=='/email/unsubscribe' and 'token' in request.query_params:
             response.headers['Referrer-Policy']='no-referrer'
         if google_config:
             response.headers['Content-Security-Policy']=response.headers['Content-Security-Policy'].replace("form-action 'self'","form-action 'self' https://accounts.google.com")
@@ -115,7 +115,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 row=store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1",(user['id'],)).fetchone()
                 active_run=row[0] if row else None
         path=request.url.path
-        confirm_return='/connections?section='+('telegram' if '/telegram' in path else 'ai' if path.endswith('/ai') else 'keys') if path.startswith('/connections') else '/account' if path.startswith('/account') else '/companies/'+path.split('/')[2] if re.match(r'/companies/[0-9]+',path) else destination(path)
+        confirm_return='/connections?section='+('telegram' if '/telegram' in path else 'schedule' if path.endswith('/schedule') else 'ai' if path.endswith('/ai') else 'keys') if path.startswith('/connections') else '/account' if path.startswith('/account') else '/companies/'+path.split('/')[2] if re.match(r'/companies/[0-9]+',path) else destination(path)
         if path.startswith('/admin'):
             confirm_return='/admin?view='+request.query_params.get('view','pending')
             confirm_return=destination(confirm_return,'/admin')
@@ -280,6 +280,36 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             empty = not accounts.has_admin(store)
         response = render(request, "login.html", csrf=token, empty=empty, destination=destination)
         response.set_cookie("jr_login_csrf", token, httponly=True, secure=secure_cookies, samesite="strict", max_age=3600)
+        return response
+
+    @app.get('/email/unsubscribe')
+    async def unsubscribe_page(request:Request):
+        token=request.query_params.get('token')
+        if token is not None:
+            with Store(db_path) as store:
+                try:unsubscribe.owner(store,vault,token)
+                except ValueError:return render(request,'unsubscribe.html',user=None,invalid=True)
+            response=RedirectResponse('/email/unsubscribe',303)
+            response.set_cookie('jr_unsubscribe',token,httponly=True,secure=secure_cookies,samesite='lax',path='/email/unsubscribe',max_age=1800)
+            return response
+        proof=request.cookies.get('jr_unsubscribe','')
+        with Store(db_path) as store:
+            try:unsubscribe.owner(store,vault,proof)
+            except ValueError:return render(request,'unsubscribe.html',user=None,invalid=True)
+        csrf=secrets.token_urlsafe(32)
+        response=render(request,'unsubscribe.html',user=None,csrf=csrf)
+        response.set_cookie('jr_login_csrf',csrf,httponly=True,secure=secure_cookies,samesite='strict',max_age=1800)
+        return response
+
+    @app.post('/email/unsubscribe')
+    async def unsubscribe_confirm(request:Request):
+        await form(request,False)
+        with Store(db_path) as store:
+            try:unsubscribe.confirm(store,vault,request.cookies.get('jr_unsubscribe',''))
+            except ValueError:raise HTTPException(400,'This unsubscribe link is invalid.')
+        response=render(request,'unsubscribe.html',user=None,done=True)
+        response.delete_cookie('jr_unsubscribe',path='/email/unsubscribe')
+        response.delete_cookie('jr_login_csrf')
         return response
 
     @app.post("/login")
@@ -834,14 +864,15 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             email_verified=bool(owner and owner['email_verified_at'])
             state=store.db.execute('SELECT status,heartbeat FROM mail_state WHERE id=1').fetchone()
             email_available=bool(state and state['status']=='ready' and time.time()-state['heartbeat']<180)
+            schedule=scheduling.get(store,user['id'])
         section=request.query_params.get('section','keys')
         if request.method=='POST':
             section=str(request.url.path.rsplit('/',1)[-1])
             if '/telegram/link' in request.url.path:
                 section='telegram'
-            if section not in {'ai','queue','telegram','notifications'}:
+            if section not in {'ai','queue','telegram','notifications','schedule'}:
                 section='keys'
-        if section not in {'keys','ai','queue','telegram','notifications'}:
+        if section not in {'keys','ai','queue','telegram','notifications','schedule'}:
             section='keys'
         values=settings.model_dump()
         draft=getattr(request.state,'safe_form',{})
@@ -851,7 +882,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 values[key]=draft[key]=='on' if isinstance(values[key],bool) else draft[key]
             elif draft and isinstance(values[key],bool) and (key in {'summaries','auto_reject'} and section=='ai' or key=='telegram_commands_enabled' and section=='telegram' or key in {'email_enabled','telegram_enabled','notify_review','notify_quiet'} and section=='notifications'):
                 values[key]=False
-        return render(request, "connections.html", settings=values, credentials=credentials,checks=checks,pending_link=pending_link,section=section,command_status=command_status,email_verified=email_verified,email_available=email_available, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
+        if draft and section=='schedule':schedule.update(enabled=draft.get('enabled')=='on',interval_days=draft.get('interval_days',schedule['interval_days']))
+        return render(request, "connections.html", settings=values,schedule=schedule,schedule_reasons=scheduling.REASONS, credentials=credentials,checks=checks,pending_link=pending_link,section=section,command_status=command_status,email_verified=email_verified,email_available=email_available, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
 
     @app.post("/connections/credentials/{kind}")
     async def credential(request: Request, kind: str):
@@ -919,6 +951,20 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             store.db.execute('DELETE FROM telegram_links WHERE user_id=?',(user['id'],))
         return RedirectResponse('/connections?section=telegram&saved=1',303)
 
+    @app.post('/connections/schedule')
+    async def save_schedule(request:Request):
+        user=auth(request)
+        data=await form(request)
+        enabled=data.get('enabled')=='on'
+        try:days=int(str(data.get('interval_days','')))
+        except ValueError:raise HTTPException(400,'Choose an interval from 1 to 365 days.')
+        if not 1<=days<=365:raise HTTPException(400,'Choose an interval from 1 to 365 days.')
+        with Store(db_path) as store:
+            previous=scheduling.get(store,user['id'])
+            if enabled and (not previous['enabled'] or days<previous['interval_days']):recent_auth(request,data)
+            scheduling.save(store,user['id'],enabled,days)
+        return RedirectResponse('/connections?section=schedule&saved=1',303)
+
     @app.post("/connections")
     @app.post('/connections/{section}')
     async def save_connections(request: Request,section:str='all'):
@@ -949,6 +995,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                     raise HTTPException(400,'Verify your sign-in email before enabling email notifications.')
                 mail.mailbox(owner['email'])
             store.save_settings(user["id"], settings)
+            if settings.email_enabled and section in {'all','notifications'} and data.get('email_enabled')=='on':
+                with store.db:store.db.execute('DELETE FROM email_opt_outs WHERE user_id=?',(user['id'],))
             if not settings.email_enabled:
                 with store.db:
                     store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user['id']))

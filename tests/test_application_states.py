@@ -54,7 +54,7 @@ def test_schema_14_upgrade_maps_states_and_preserves_every_other_value(tmp_path,
                 actual = [dict(r) for r in store.db.execute('SELECT * FROM ' + table)]
                 if table == 'schema_migrations':
                     assert actual[:len(values)] == values
-                    assert [r['version'] for r in actual[len(values):]] == ['015_application_states.sql','016_everyday_workflows.sql','017_google_accounts.sql','018_approval_email.sql','019_single_salary_target.sql','020_email_verification.sql','021_posting_based_ranking.sql','022_email_job_digests.sql']
+                    assert [r['version'] for r in actual[len(values):]] == ['015_application_states.sql','016_everyday_workflows.sql','017_google_accounts.sql','018_approval_email.sql','019_single_salary_target.sql','020_email_verification.sql','021_posting_based_ranking.sql','022_email_job_digests.sql','023_pipeline_schedules.sql']
                 elif table == 'user_jobs':
                     assert actual == [r | {'state': expected.get(r['state'], r['state'])} for r in values]
                 elif table == 'users':
@@ -98,7 +98,7 @@ def test_status_form_transitions_filters_export_and_tenant_boundaries(platform):
 
 
 @pytest.mark.parametrize('state', ['applied', 'ignore'])
-def test_handled_positions_have_no_automatic_work_or_new_digest(platform, state):
+def test_handled_positions_have_no_automatic_work_or_digest_job_cards(platform, state):
     path, key, alice, _ = platform
     with Store(path) as store:
         settings = store.settings(alice)
@@ -114,9 +114,11 @@ def test_handled_positions_have_no_automatic_work_or_new_digest(platform, state)
         assert inbox(store, alice, settings)[0]['ranking']['match'] == 9
         assert evaluation_key(job, settings, []) == key_before
         run_id = store.enqueue(alice, 'notify')
-        def forbidden(request):
-            raise AssertionError('Handled positions must not generate a new Telegram message')
-        with httpx.Client(transport=httpx.MockTransport(forbidden)) as client:
-            assert notify(store, Vault(key), alice, run_id, settings, {}, 'complete', client) is None
-        assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
+        store.save_secret(alice,'telegram','synthetic-token',Vault(key))
+        with httpx.Client(transport=httpx.MockTransport(lambda _:httpx.Response(200,json={'ok':True,'result':{'message_id':42}}))) as client:
+            delivery=notify(store,Vault(key),alice,run_id,settings,{},'complete',client)
+            saved=json.loads(delivery['payload_json'])
+            assert not saved['jobs'] and 'No new matches' in saved['messages'][0]['text']
+            assert not store.db.execute('SELECT 1 FROM notified_jobs').fetchone()
+        assert store.db.execute('SELECT count(*) FROM deliveries').fetchone()[0]==1
         assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()

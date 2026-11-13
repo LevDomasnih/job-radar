@@ -231,14 +231,11 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                 error = "Job limit reached; remaining evaluations are pending."
         store.progress(run_id, progress)
         delivery = None
-        bot_requested=bool(store.db.execute('SELECT 1 FROM telegram_command_updates WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone())
         if run.get("retry_delivery_id"):
             row = store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (run["retry_delivery_id"], user_id)).fetchone()
             if row:
                 send_delivery(store, vault, dict(row), telegram_client, active_run_id=run_id)
                 delivery = dict(store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (row["id"], user_id)).fetchone())
-        elif settings.telegram_enabled and (store.settings(user_id).telegram_enabled or bot_requested) and run["mode"] != "collect" and status != "cancelled":
-            delivery = notify(store, vault, user_id, run_id, settings, progress, status, telegram_client)
         if store.db.execute("SELECT status FROM app_runs WHERE id=? AND user_id=?", (run_id, user_id)).fetchone()[0] == "cancel_requested":
             status, error = "cancelled", None
         elif delivery and delivery["status"] != "sent":
@@ -248,6 +245,18 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
         status, error = "failed", f"Run stopped ({type(exc).__name__}). Check settings and service health."
     finally:
         evaluator.close()
+        live=store.db.execute('SELECT status FROM app_runs WHERE id=? AND user_id=?',(run_id,user_id)).fetchone()
+        if live and live[0]=='cancel_requested':status,error='cancelled',None
+        bot_requested=bool(store.db.execute('SELECT 1 FROM telegram_command_updates WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone())
+        if settings.telegram_enabled and (store.settings(user_id).telegram_enabled or bot_requested) and not run.get('retry_delivery_id') and run['mode']!='collect' and status!='cancelled':
+            try:
+                delivery=notify(store,vault,user_id,run_id,settings,progress,status,telegram_client)
+                if delivery and delivery['status']!='sent':
+                    if status=='complete':status='partial'
+                    error=(error+' ' if error else '')+'Telegram delivery did not finish. Review its status before retrying in Runs & delivery.'
+            except Exception:
+                if status=='complete':status='partial'
+                error=(error+' ' if error else '')+'Telegram delivery could not finish. Review its status in Runs & delivery.'
         with store.db:
             if not store.db.in_transaction:store.db.execute('BEGIN IMMEDIATE')
             live_status=store.db.execute('SELECT status FROM app_runs WHERE id=? AND user_id=?',(run_id,user_id)).fetchone()
@@ -297,8 +306,6 @@ def notify(store, vault, user_id, run_id, settings, progress, status, client=Non
     if existing:
         return dict(existing)  # Never regenerate a partially sent digest or replay it implicitly.
     selected = select_notifications(store,user_id,settings)
-    if not selected and not settings.notify_quiet:
-        return
     run = store.db.execute("SELECT mode,created_at FROM app_runs WHERE id=? AND user_id=?", (run_id, user_id)).fetchone()
     if not run:
         raise ValueError("Run not found")

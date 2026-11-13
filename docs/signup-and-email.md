@@ -46,3 +46,5 @@ The operator's private `bootstrap-admin` setup link is retained solely for estab
 ## Optional job digests
 
 The same worker-only SMTP service also delivers [opt-in vacancy digests](notifications.md) to each account’s verified sign-in email. No extra environment keys or Google scopes are required. Migration does not enable email or send old results. Digest status/retry controls belong to the owner’s Runs & delivery pages, separate from administrator approval mail. The mail loop services verification and approval before digest work; digest-specific throttling does not delay account email.
+
+All outgoing email includes **Unsubscribe**, with anonymous confirmation. Opt-out stops job digests and automatic account notices, cancels queued mail and preserves Telegram/schedules. Explicit registration requests can still receive verification mail without clearing automatic-mail suppression. See [0039](0039-scheduled-pipelines-and-email-opt-out.md).

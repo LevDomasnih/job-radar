@@ -38,7 +38,7 @@ Default ratings compare advertised technical fit, disclosed comparable base pay 
 
 **Evaluation criteria:** add, edit, disable or remove requirements, ratings and labels. Give ratings concrete low/middle/high descriptions. Labels need a finite list of options. Requirements return met/unmet/unknown. Changing criterion meaning requires reevaluation; the old assessment remains in history.
 
-**Connections & budget:** use the Connections, AI & spending, Job queue, Notifications and Telegram tabs; each section saves independently. Keys start as **Saved · not verified**. Explicit checks read provider metadata without generating AI text or sending messages. Key acceptance does not guarantee available credits or model access. Invalid settings stay in the form with safe errors, and navigation guards unsaved edits. Blank credential inputs preserve an existing value. Remove explicitly deletes that account's saved credential. Saved values are not returned to the browser, including masked suffixes.
+**Connections & budget:** use the Connections, AI & spending, Schedule, Job queue, Notifications and Telegram tabs; each section saves independently. Keys start as **Saved · not verified**. Explicit checks read provider metadata without generating AI text or sending messages. Key acceptance does not guarantee available credits or model access. Invalid settings stay in the form with safe errors, and navigation guards unsaved edits. Blank credential inputs preserve an existing value. Remove explicitly deletes that account's saved credential. Saved values are not returned to the browser, including masked suffixes.
 
 | Mode | Credentials | Behavior |
 | --- | --- | --- |
@@ -76,7 +76,7 @@ Use the inbox's **Run job radar** button, or individual controls in **Runs & del
 
 Starting a web run opens its progress/results directly. If a run is already active, the app opens that run. Progress updates preserve scroll and expanded evidence, and resume when you return to the tab. One queued/running run per user is allowed. A single worker serializes runs across accounts. Runs snapshot preferences; later changes make the result stale when appropriate. A reduced spending limit is respected even by an already queued run. Cancelling stops between evaluation jobs; an in-flight upstream request may complete. Collection completes its current bounded batch before evaluation cancellation takes effect.
 
-Manual run controls, dashboard, run-triggered digests and optional private bot commands are implemented. Automatic scheduling, application submission and CV tailoring remain later extensions.
+Manual run controls, dashboard, run-triggered digests and optional private bot commands are implemented. Opt-in [pipeline scheduling](scheduling.md) runs every 1–365 days. Application submission and CV tailoring remain later extensions.
 
 ### Queue priorities
 
@@ -92,7 +92,7 @@ Use [company notes](company-library.md) to label employers, record optional pers
 
 ## Telegram and accounts
 
-Create a bot through BotFather, then save its token in Connections. Under Telegram choose **Link my Telegram chat**, open the one-time link and press Start. The bot links your private chat automatically and confirms with dashboard links. The link works once, expires in ten minutes and enables private commands/digests. Manual and group IDs remain under Advanced. Enable digests and choose the match threshold, maximum items, review inclusion and quiet-run behavior. Each account owns its destination and token. Bot tokens/chat IDs must belong to the destination the user intends. Enable [private commands](telegram-commands.md) to use /run, /links, /history and /help. A positive personal chat ID also authorizes commands; group digests need a separate positive private controller ID. Enable polling in one deployment per bot.
+Create a bot through BotFather, then save its token in Connections. Under Telegram choose **Link my Telegram chat**, open the one-time link and press Start. The bot links your private chat automatically and confirms with dashboard links. The link works once, expires in ten minutes and enables private commands. Automatic digest choices remain unchanged. Manual and group IDs remain under Advanced. Under Notifications, enable delivery and choose the match threshold, maximum items and review inclusion. Telegram reports quiet runs; email requires new results. Each account owns its destination and token. Bot tokens/chat IDs must belong to the destination the user intends. Enable [private commands](telegram-commands.md) to use /run, /links, /history and /help. A positive personal chat ID also authorizes commands; group digests need a separate positive private controller ID. Enable polling in one deployment per bot.
 
 Unchanged already-announced jobs are suppressed. Changed vacancy content or a match increase of at least one point can trigger a new alert. Applied and ignored jobs are skipped. Pending/stale assessments are skipped. Unknown eligibility is included only when review notifications are enabled and is visibly marked.
 

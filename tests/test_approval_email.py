@@ -219,7 +219,7 @@ def test_worker_once_publishes_mail_configuration_and_delivers_durable_notice(pl
         mail.enqueue(store,uid,'new@example.test')
     monkeypatch.setattr(mail.Config,'environment',classmethod(lambda cls:config))
     process=mail.process_one
-    monkeypatch.setattr(mail,'process_one',lambda store,config:process(store,config,lambda *_:('sent',None)))
+    monkeypatch.setattr(mail,'process_one',lambda store,config,**kwargs:process(store,config,lambda *_:('sent',None)))
     worker(*platform[:2],once=True)
     with Store(platform[0]) as store:
         assert store.db.execute('SELECT status FROM mail_state').fetchone()[0]=='ready'

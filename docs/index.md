@@ -1,5 +1,9 @@
 # Documentation
 
+- [Pipeline scheduling](scheduling.md): recurring per-user execution and timing.
+- [0039: Scheduled pipelines and mailbox opt-out](0039-scheduled-pipelines-and-email-opt-out.md).
+- [Scheduling verification](../reports/scheduling-verification-2026-11-13.md).
+
 ## Guides
 
 - [Notifications](notifications.md): optional email, Telegram, both or neither; filters, delivery history and retries.

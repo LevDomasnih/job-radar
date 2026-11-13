@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 from job_radar.storage.repository import now
 from job_radar.platform.accounts import email_address
+from job_radar.platform.unsubscribe import footer
 
 
 def mailbox(value):
@@ -72,9 +73,11 @@ def message(config,row):
     msg['From']=Address('Job Radar',addr_spec=mailbox(config.sender).addr_spec)
     msg['To']=mailbox(row['recipient'])
     msg['Date']=formatdate(localtime=False)
+    unsubscribe_url=row.get('unsubscribe_url') or config.origin+'/email/unsubscribe'
+    optout_plain,optout_html=footer(unsubscribe_url)
     if row.get('purpose')=='digest':
         from job_radar.platform.email_digests import content
-        subject,plain,html=content(row['payload'],config.origin)
+        subject,plain,html=content(row['payload'],config.origin,unsubscribe_url)
         msg['Subject']=subject
         msg['Message-ID']=f"<digest-{row['id']}@{config.sender.rsplit('@',1)[1]}>"
         msg.set_content(plain)
@@ -88,14 +91,14 @@ def message(config,row):
             'Open this link to choose your password: '+link+
             '\n\nThe link expires 24 hours after your request and can complete registration only once.'
             '\nAfter choosing a password, wait for administrator approval. We will email you when access is ready.'
-            '\n\nIf you did not request this, ignore this email. Your account will not be activated.\n')
+            '\n\nIf you did not request this, ignore this email. Your account will not be activated.\n'+optout_plain)
         msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
             '<h1>Verify your email.</h1><p>Confirm your address and choose your Job Radar password.</p>'
             f'<p><a href="{escape(link,quote=True)}">Verify email &amp; set password →</a></p>'
             '<p>This link expires 24 hours after your request and can complete registration only once.</p>'
             '<p>Administrator approval follows password setup. We will email you when access is ready.</p>'
             '<p style="color:#666">If you did not request this, ignore this email. Your account will not be activated.</p>'
-            '</body></html>',subtype='html')
+            +optout_html+'</body></html>',subtype='html')
         return msg.as_bytes()
     msg['Subject']='Your Job Radar account is ready'
     # Stable across explicit retries. SMTP does not guarantee deduplication.
@@ -104,13 +107,13 @@ def message(config,row):
     msg.set_content('Your Job Radar account has been approved.\n\nSign in: '+link+
         '\n\nSet your job preferences and add your own OpenRouter API key. Telegram is optional.'
         '\n\nYour workspace and saved keys are private to your account.'
-        '\n\nIf you did not register, you can ignore this email.\n')
+        '\n\nIf you did not register, you can ignore this email.\n'+optout_plain)
     msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
         '<h1>Your next move starts here.</h1><p>Your Job Radar account has been approved.</p>'
         f'<p><a href="{escape(link,quote=True)}">Sign in to Job Radar →</a></p>'
         '<p>Set your job preferences and add your own OpenRouter API key. Telegram is optional.</p>'
         '<p>Your workspace and saved keys are private to your account.</p>'
-        '<p style="color:#666">If you did not register, you can ignore this email.</p></body></html>',subtype='html')
+        '<p style="color:#666">If you did not register, you can ignore this email.</p>'+optout_html+'</body></html>',subtype='html')
     return msg.as_bytes()
 
 
@@ -165,7 +168,8 @@ def process_one(store,config,send_mail=send):
         row=store.db.execute("SELECT * FROM approval_emails WHERE status='queued' AND next_attempt_at<=? ORDER BY id LIMIT 1",(time.time(),)).fetchone()
         if not row:return False
         owner=store.db.execute('SELECT active,approval_status,email FROM users WHERE id=?',(row['user_id'],)).fetchone()
-        if not owner or not owner['active'] or owner['approval_status']!='approved' or owner['email']!=row['recipient']:
+        opted_out=store.db.execute('SELECT 1 FROM email_opt_outs WHERE user_id=? AND recipient=?',(row['user_id'],row['recipient'])).fetchone()
+        if not owner or not owner['active'] or owner['approval_status']!='approved' or owner['email']!=row['recipient'] or opted_out:
             store.db.execute("UPDATE approval_emails SET status='cancelled',updated_at=? WHERE id=?",(now(),row['id']))
             return True
         store.db.execute("UPDATE approval_emails SET status='sending',attempts=attempts+1,updated_at=? WHERE id=?",(now(),row['id']))

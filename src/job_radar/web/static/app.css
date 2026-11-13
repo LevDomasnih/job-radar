@@ -378,3 +378,5 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 
 .notification-channels { display: grid; gap: .5rem; margin-bottom: 1.5rem; }
 .notification-channels .checkbox { margin: 0; }
+
+#pipeline-schedule input[type="number"] { max-width: 14rem; }

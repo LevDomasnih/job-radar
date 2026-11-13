@@ -1,6 +1,6 @@
 # 0038: Independent email and Telegram digests
 
-Status: Accepted
+Status: Accepted; shared quiet-message behavior superseded by [0039](0039-scheduled-pipelines-and-email-opt-out.md)
 
 Date: 2026-11-13
 

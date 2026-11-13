@@ -27,3 +27,5 @@ Use [company notes](docs/company-library.md) to label employers, rate them and k
 See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md) or [operations](docs/operations.md). Machine guidance: [AGENTS.md](AGENTS.md).
 
 For a separate test account and OpenRouter/Telegram credentials from `.env`, see [development credentials](docs/development-credentials.md).
+
+Set an optional [pipeline schedule](docs/scheduling.md) to run every few days.
