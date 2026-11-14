@@ -119,6 +119,10 @@ New AI assessments include separate **Bonuses** and **Equity** flags with Yes / 
 
 Ranking compares advertised technical fit, comparable base pay and configured product interest. Company metrics and career-growth predictions are retired. Postings are unverified claims: summaries attribute advertised responsibilities; learning, promotion, team and culture promises belong in interview questions. See [0035](0035-posting-fit-without-company-or-growth-scores.md).
 
+## Your profile
+
+Your profile keeps **Experience & skills**, **Roles & work you want** and optional **Work preferences** separate. **Current title** and **Additional context** are optional; no years or career-level selection is needed. Describe the responsibilities you want, alternatives and exclusions in your own words. Edit the same fields under **Preferences & weights**. Existing mixed profile text is preserved until you reorganize it. Your profile guides matching; **Discovery searches** controls collection and remains separately editable. See [the profile decision](0045-profile-experience-and-expectations.md).
+
 ## Notification channels
 
 In **Connections & budget → Notifications**, choose email, Telegram, both or neither. Email uses the verified sign-in address and the operator’s configured mail service; no user mail token is needed. Common match/item/review filters apply to both channels, with independent deduplication and delivery history. Results remain on the website. See [notifications](notifications.md) for setup, recovery and the email preview.

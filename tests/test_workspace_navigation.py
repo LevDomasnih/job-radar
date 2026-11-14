@@ -90,7 +90,7 @@ def test_navigation_preserves_shell_history_forms_and_filter_context(platform, w
         expect(page).to_have_url(re.compile(r'view=new.*q=backend'))
         sidebar(page, '/preferences', width)
         expect(page.get_by_role('heading', name='Preferences & weights.', exact=True)).to_be_visible()
-        field = page.get_by_label('Experience, target roles and working preferences', exact=True)
+        field = page.get_by_label('Experience & skills', exact=True)
         field.fill('Private unsaved navigation draft')
         dialogs = []
         page.once('dialog', lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
@@ -191,7 +191,7 @@ def test_rapid_navigation_and_network_failure_keep_the_current_view_and_draft(pl
         expect(page.get_by_role('heading', name='Company notes.', exact=True)).to_be_visible()
         sidebar(page, '/preferences')
         expect(page).to_have_url(origin + '/preferences')
-        draft = page.get_by_label('Experience, target roles and working preferences', exact=True)
+        draft = page.get_by_label('Experience & skills', exact=True)
         page.locator('#main-navigation a[href="/criteria"]').evaluate('a => a.click()')
         draft.fill('Keep this private draft after a network failure')
         page.once('dialog', lambda dialog: dialog.dismiss())

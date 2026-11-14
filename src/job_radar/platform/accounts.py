@@ -50,7 +50,11 @@ def create(store,email,encoded=DUMMY_HASH,password_enabled=False,approved=False,
     store.db.execute('INSERT INTO users (id,email,password_hash,is_admin,active,created_at,approval_status,password_enabled,email_verified_at) VALUES (?,?,?,?,?,?,?,?,?)',
                      (uid,email,encoded,int(admin),int(approved),now(),'approved' if approved else 'pending',int(password_enabled),now() if verified else None))
     from job_radar.platform.discovery import preset
-    store.db.execute('INSERT INTO user_settings VALUES (?,?,?)',(uid,Settings(background='',salary_min=0,searches=preset('backend')).model_dump_json(),now()))
+    searches = preset('backend')
+    # New profiles do not silently exclude positions by source career tags.
+    for search in searches:
+        search.seniority = []
+    store.db.execute('INSERT INTO user_settings VALUES (?,?,?)',(uid,Settings(profile_version=2,background='',salary_min=0,searches=searches).model_dump_json(),now()))
     store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(uid,))
     return uid
 

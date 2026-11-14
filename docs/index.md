@@ -37,6 +37,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0045 | [Separate experience from expectations](0045-profile-experience-and-expectations.md) | Accepted |
 | 0044 | [Google sign-in for password accounts](0044-google-sign-in-for-password-accounts.md) | Accepted |
 | 0043 | [Reliable discovery and private presets](0043-reliable-discovery-and-private-presets.md) | Accepted |
 | [0001](0001-python-cli-and-sqlite.md) | A local Python CLI with SQLite | Accepted |

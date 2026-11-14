@@ -137,7 +137,7 @@ def test_invitation_finishes_signup_and_bootstrap_is_single_use(tmp_path):
         assert 'name="background"' in response.text and client.cookies.get('jr_session')
         assert client.get('/join/'+token).status_code==404
         csrf=re.search(r'name="csrf" value="([^"]+)"',response.text)[1]
-        response=client.post('/setup',data={'csrf':csrf,'background':'Engineer seeking reliable platform ownership.','country':'DE','currency':'EUR','salary_min':'100000','salary_max':'150000'})
+        response=client.post('/setup',data={'csrf':csrf,'profile_version':'2','background':'Experience building reliable platforms.','target_roles':'Hands-on platform ownership.','country':'DE','currency':'EUR','salary_min':'100000','salary_max':'150000'})
         assert response.status_code==200 and response.url.path=='/connections'
         with Store(db) as store:
             user=store.session(client.cookies['jr_session'])

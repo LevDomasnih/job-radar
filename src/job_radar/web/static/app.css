@@ -17,6 +17,7 @@ a, button, input, textarea, select, summary { -webkit-tap-highlight-color: trans
 .sidebar-caption { color: var(--muted); font-size: var(--text-meta); letter-spacing: 1.4px; margin: 39px 12px 12px; }
 .sidebar nav { display: flex; flex-direction: column; gap: 5px; }
 .sidebar nav a { min-height: 46px; padding: 11px 12px; display: flex; align-items: center; gap: 11px; color: var(--secondary); font-size: var(--text-meta); border: 1px solid transparent; border-radius: 4px; }
+.sidebar nav a > span { min-width: 0; overflow-wrap: anywhere; }
 .sidebar nav a:hover { background: var(--surface); color: var(--ink); }
 .sidebar nav a.selected { background: var(--hover); border-color: var(--line); color: var(--ink); }
 .sidebar nav a.selected .icon { color: var(--ink); }
@@ -158,7 +159,7 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.8; }
 .notice-error { border-color: #68403d; background: var(--red-bg); }
 .notice code { display: block; white-space: normal; overflow-wrap: anywhere; margin-top: 10px; }
 .weight-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 34px; }
-.weight-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; margin: 0; border-bottom: 1px solid var(--line); }
+.weight-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 0; margin: 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .weight-row input { width: 88px; flex: 0 0 auto; margin: 0; }
 .weight-row small { display: block; color: var(--yellow); }
 .compact-field { max-width: 330px; }

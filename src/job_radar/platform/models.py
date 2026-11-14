@@ -15,6 +15,11 @@ RETIRED_RESEARCH_SETTINGS = frozenset({
 COMPANY_RATING_IDS = frozenset({'company_engineering', 'company_career', 'company_compensation', 'company_prestige'})
 RETIRED_CRITERION_IDS = COMPANY_RATING_IDS | {'career_growth'}
 
+LEGACY_ROLE_INSTRUCTIONS = "A Senior, Staff or hands-on Tech Lead software engineering role. Exclude explicit Principal, Distinguished, people management, mainly consulting or customer advisory work, and physical IT operations without software engineering."
+LEGACY_LOCATION_INSTRUCTIONS = "The role permits employment from the candidate's country without relocation. Generic remote or Europe metadata alone is insufficient. Mandatory office attendance must fit the candidate's stated preferences."
+PROFILE_ROLE_INSTRUCTIONS = "Compare the advertised responsibilities, scope and requirements with the candidate's target_roles and experience. Respect their stated expectations and exclusions. Current title is context, not a required next title, a career level or a ceiling. Never infer suitability from years of experience or a standardized career ladder. Unclear or conflicting scope stays unknown."
+PROFILE_LOCATION_INSTRUCTIONS = "Compare explicit employment eligibility and mandatory attendance with the candidate's country and work_preferences. Do not assume willingness to relocate or commute. Generic remote or regional metadata alone is insufficient. Missing or conflicting arrangements stay unknown."
+
 
 def fingerprint(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
@@ -44,8 +49,8 @@ class Criterion(BaseModel):
 
 def default_criteria() -> list[Criterion]:
     items = [
-        dict(id="location", name="Hiring eligibility", kind="requirement", instructions="The role permits employment from the candidate's country without relocation. Generic remote or Europe metadata alone is insufficient. Mandatory office attendance must fit the candidate's stated preferences."),
-        dict(id="engineering_role", name="Engineering scope and level", kind="requirement", instructions="A Senior, Staff or hands-on Tech Lead software engineering role. Exclude explicit Principal, Distinguished, people management, mainly consulting or customer advisory work, and physical IT operations without software engineering."),
+        dict(id="location", name="Hiring eligibility", kind="requirement", instructions=LEGACY_LOCATION_INSTRUCTIONS),
+        dict(id="engineering_role", name="Engineering scope and level", kind="requirement", instructions=LEGACY_ROLE_INSTRUCTIONS),
         dict(id="technical_fit", name="Technical fit", kind="rating", instructions="Compare the advertised technical stack and concrete engineering responsibilities against the candidate background. These are unverified employer claims, not established workplace facts. Unfamiliar languages are not automatic exclusions. Generic promises about growth, learning, mentorship, team quality or culture must never improve this score."),
         dict(id="product_interest", name="Product interest", kind="rating", instructions="Rate appeal of the product/problem against the candidate's explicit product interests. If product interests have not been specified, return unknown."),
         dict(id="compensation_fit", name="Compensation fit", kind="rating", instructions="Check whether the minimum base salary target is inside or below the disclosed annual base pay bracket in the candidate currency. The upper bound reaching the target is sufficient; the lower bound need not reach it. Reaching the target scores 10, a known upper bound below it scores 0, otherwise unknown. Keep bonuses and equity separate; never estimate or convert pay."),
@@ -58,7 +63,14 @@ def default_criteria() -> list[Criterion]:
 
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    # Version 1 keeps legacy mixed background text/snapshots readable without
+    # inventing a structured profile or overwriting a user's custom rubric.
+    profile_version: Literal[1, 2] = 1
+    current_title: str = Field(default="", max_length=200)
     background: str = Field(default="Germany-based engineer with 8 years of backend, distributed systems and platform experience. Java/Spring, Python, SQL, PostgreSQL, Kafka/NATS, Kubernetes and Docker. Seeking Senior, Staff or hands-on Tech Lead roles. Remote preferred; Germany hybrid is a separate review pool. No relocation.", max_length=6000)
+    target_roles: str = Field(default="", max_length=2000)
+    work_preferences: str = Field(default="", max_length=2000)
+    profile_notes: str = Field(default="", max_length=2000)
     country: str = Field(default="DE", pattern=r"^[A-Z]{2}$")
     salary_min: int = Field(default=120000, ge=0, le=10000000)
     currency: str = Field(default="EUR", pattern=r"^[A-Z]{3}$")
@@ -110,6 +122,15 @@ class Settings(BaseModel):
             raise ValueError("Criterion IDs must be unique")
         if self.queue_fresh_days > self.queue_max_age_days:
             raise ValueError("Fresh window must not exceed the automatic age limit")
+        if self.profile_version == 2:
+            criteria = []
+            for c in self.criteria:
+                if (c.id, c.kind, c.name, c.instructions) == ('engineering_role', 'requirement', 'Engineering scope and level', LEGACY_ROLE_INSTRUCTIONS):
+                    c = c.model_copy(update={'name': 'Role fit', 'instructions': PROFILE_ROLE_INSTRUCTIONS})
+                if (c.id, c.kind, c.name, c.instructions) == ('location', 'requirement', 'Hiring eligibility', LEGACY_LOCATION_INSTRUCTIONS):
+                    c = c.model_copy(update={'instructions': PROFILE_LOCATION_INSTRUCTIONS})
+                criteria.append(c)
+            self.criteria = criteria
         return self
 
     def active_criteria(self):
@@ -118,6 +139,8 @@ class Settings(BaseModel):
 
     def evaluation_config(self):
         result = self.model_dump(include={"background", "country", "salary_min", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
+        if self.profile_version == 2:
+            result.update(self.model_dump(include={"profile_version", "current_title", "target_roles", "work_preferences", "profile_notes"}))
         if self.screening == "jev" and self.summaries:
             result["reject_threshold"] = self.reject_threshold
         result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.active_criteria()]

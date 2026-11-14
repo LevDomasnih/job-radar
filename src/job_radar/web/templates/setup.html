@@ -1,10 +1,10 @@
 {% extends 'base.html' %}{% block breadcrumb %}Set up your workspace{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>Set up your profile.</h1><p class="muted">AI and Telegram can be connected later.</p></div></div>
+<div class="page-heading"><h1>Set up your profile.</h1></div>
 <section class="panel narrow-panel"><form action="/setup" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
-<label>Experience and target roles<textarea name="background" rows="5" required minlength="10" maxlength="6000" placeholder="Experience, target roles and working preferences">{{ settings.background }}</textarea></label>
+{% include '_profile_fields.html' %}
 <div class="form-grid"><label>Country code<input name="country" pattern="[A-Z]{2}" maxlength="2" value="{{ settings.country }}" required></label><label>Salary currency<input name="currency" pattern="[A-Z]{3}" maxlength="3" value="{{ settings.currency }}" required></label><label>Minimum base salary target<input type="number" name="salary_min" min="0" max="10000000" value="{{ settings.salary_min }}" required></label><p class="small muted">Annual base pay; 0 disables the target. A range qualifies if its upper end reaches your target.</p></div>
 <label>Product interests (optional)<textarea name="product_interests" maxlength="3000" rows="3">{{ settings.product_interests }}</textarea></label>
-<p class="small muted">Default roles: Senior, Staff and hands-on Tech Lead. Change them in <a href="/criteria">Evaluation criteria</a>.</p><button class="button primary">Save profile and continue</button></form></section>
+<button class="button primary">Save profile and continue</button></form></section>
 
 {% endblock %}

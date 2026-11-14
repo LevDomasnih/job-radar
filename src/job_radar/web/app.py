@@ -18,6 +18,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from job_radar.platform.bot import controller
 from job_radar.platform.models import RETIRED_CRITERION_IDS, Criterion, Settings, fingerprint
+from job_radar.platform.profile import PROFILE_FIELDS, update_profile
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
 from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES as PROVIDER_SCOPES
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
@@ -247,7 +248,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
 
     @app.exception_handler(ValueError)
     async def value_error(request, exc):
-        allowed = {"An active run is already queued for your account", "Invalid credential", "Credential could not be unlocked", "Enter a valid email", "Enter a valid email address", "Use a password of 12–256 characters", "An account already exists for this email"}
+        allowed = {"An active run is already queued for your account", "Invalid credential", "Credential could not be unlocked", "Enter a valid email", "Enter a valid email address", "Use a password of 12–256 characters", "An account already exists for this email", "Describe your experience and skills.", "Describe the roles or work you want next."}
         message = str(exc) if str(exc) in allowed else "Check the submitted values and allowed ranges, then try again."
         return await redisplay(request,{'form':message})
 
@@ -761,7 +762,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             settings = store.settings(user["id"]).model_dump()
         draft=getattr(request.state,'safe_form',{})
-        for key in ['background','country','currency','product_interests','salary_min','minimum_coverage']:
+        for key in (*PROFILE_FIELDS, 'minimum_coverage'):
             if key in draft:
                 settings[key]=draft[key]
         for criterion in settings['criteria']:
@@ -775,14 +776,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         data = await form(request)
         with Store(db_path) as store:
             values = store.settings(user["id"]).model_dump()
-            for key in ["background", "country", "currency", "product_interests"]:
-                values[key] = str(data.get(key, ""))
-            for key in ["salary_min"]:
-                values[key] = data.get(key, 0)
             values["minimum_coverage"] = data.get("minimum_coverage", .5)
             for c in values["criteria"]:
                 c["weight"] = data.get("weight_"+c["id"], c["weight"])
-            store.save_settings(user["id"], Settings.model_validate(values))
+            store.save_settings(user["id"], update_profile(values, data))
         return RedirectResponse("/preferences?saved=1", 303)
 
     @app.get('/setup')
@@ -791,7 +788,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             settings=store.settings(user['id']).model_dump()
             credentials=store.secret_status(user['id'])
-        settings.update({k:v for k,v in getattr(request.state,'safe_form',{}).items() if k in {'background','country','currency','salary_min','product_interests'}})
+        settings.update({k:v for k,v in getattr(request.state,'safe_form',{}).items() if k in PROFILE_FIELDS})
         return render(request,'setup.html',settings=settings,credentials=credentials)
 
     @app.post('/setup')
@@ -800,11 +797,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         data=await form(request)
         with Store(db_path) as store:
             values=store.settings(user['id']).model_dump()
-            for key in ['background','country','currency','salary_min','product_interests']:
-                values[key]=data.get(key,values[key])
-            if len(str(values['background']).strip())<10:
-                raise HTTPException(400,'Describe your experience and target roles before finishing setup.')
-            settings=Settings.model_validate(values)
+            settings=update_profile(values,data,setup=True)
             store.save_settings(user['id'],settings)
             with store.db:
                 store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,1) ON CONFLICT(user_id) DO UPDATE SET setup_complete=1',(user['id'],))
