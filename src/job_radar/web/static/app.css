@@ -231,6 +231,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .auth-panel .checkbox { margin: 0; align-items: center; padding-block: .5rem; }
 .auth-panel .checkbox input { margin: 0; }
 .auth-panel .full { margin-top: .5rem; }
+.auth-panel .google-button { margin-top: 1.5rem; }
 .auth-panel .notice { margin: 0 0 1rem; font-size: var(--text-meta); line-height: 1.5; padding: .75rem; }
 .auth-workspace .main-content > .notice { margin: 1rem 1.5rem 0; }
 .auth-workspace .error-panel { margin: 1rem 1.5rem 1.5rem; padding: 1rem; }
