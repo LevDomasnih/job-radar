@@ -6,9 +6,9 @@ from datetime import UTC, datetime
 from job_radar.platform.evaluation import evaluation_key, rule_assessment, screening_key
 from job_radar.platform.models import Assessment, score
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
-from job_radar.platform import discovery
+from job_radar.platform import discovery, attempts
 
-QUEUE_REASONS = {"age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
+QUEUE_REASONS = {"billing_uncertain": "AI cost unconfirmed · confirm retry on the vacancy", "attempt_limit": "AI attempt limit reached · confirm retry on the vacancy", "retry_cooldown": "AI retry cooldown · up to 24 hours", "age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
                  "ignore": "Ignored by you", "applied": "Already applied",
                  "dismissed": "Dismissed by you", "snoozed": "Snoozed by you"}  # Old run snapshots only.
 
@@ -90,6 +90,8 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
         assessment = Assessment.model_validate_json((cached or screened)[0]) if cached or screened else rule_assessment(job, settings)
         complete = bool(cached) and assessment.stage == "complete"
         meta = queue_metadata(job, settings, at, explicit=target_job_id is not None)
+        if not complete and not meta['deferred']:
+            meta['deferred']=attempts.pending_reason(store,user_id,job,settings,sources,run_id=run_id,at=at.timestamp())
         overrides = json.loads(job["overrides_json"] or "{}")
         rank = score(assessment.model_dump(), settings, overrides)
         components = rank["components"]

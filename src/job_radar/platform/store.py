@@ -64,11 +64,13 @@ class Store(Repository):
         with self.db:
             self.db.execute("INSERT INTO user_secrets VALUES (?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at", (user_id, kind, encrypted, now()))
 
-    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False, target_company_id: int | None = None):
+    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False, target_company_id: int | None = None, retry_ai: bool = False):
         if mode not in {"evaluate", "collect", "pipeline", "notify"}:
             raise ValueError("Unknown run mode")
         if target_company_id is not None:
             raise ValueError("Company research has been retired")
+        if retry_ai and (mode!="evaluate" or target_job_id is None):
+            raise ValueError("AI retry confirmation requires a single vacancy")
         run_id = str(uuid.uuid4())
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
@@ -86,6 +88,8 @@ class Store(Repository):
             if retry_delivery_id is not None:
                 self.db.execute("UPDATE deliveries SET status='queued',updated_at=? WHERE id=? AND user_id=?", (now(), retry_delivery_id, user_id))
             self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at,retry_delivery_id,target_company_id) VALUES (?,?,?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now(), retry_delivery_id, target_company_id))
+            if retry_ai:
+                self.db.execute('UPDATE app_runs SET retry_ai=1 WHERE id=? AND user_id=?',(run_id,user_id))
         return run_id
 
     def save_run_result(self, user_id, run_id, job_id, snapshot, replace=True):
@@ -118,7 +122,7 @@ class Store(Repository):
         month = datetime.now(UTC).strftime("%Y-%m")
         return self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?", (user_id, month)).fetchone()[0]
 
-    def reserve(self, user_id: str, run_id: str, provider: str, amount: float, settings: Settings):
+    def reserve(self, user_id: str, run_id: str, provider: str, amount: float, settings: Settings, *, attempt=None):
         with self.db:
             self.db.execute("BEGIN IMMEDIATE")
             active = self.db.execute("SELECT u.active,r.status,u.approval_status FROM users u JOIN app_runs r ON r.user_id=u.id WHERE u.id=? AND r.id=?", (user_id, run_id)).fetchone()
@@ -131,7 +135,15 @@ class Store(Repository):
                 return None
             if spent + amount > min(settings.run_budget, current.run_budget) or self.spending(user_id) + amount > min(settings.monthly_budget, current.monthly_budget):
                 return None
-            return self.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,created_at) VALUES (?,?,?,?,?)", (user_id, run_id, provider, amount, now())).lastrowid
+            if attempt:
+                from job_radar.platform.attempts import reason, RetryBlocked
+                job_id, stage, key = attempt
+                blocked=reason(self,user_id,job_id,stage,key,run_id=run_id)
+                if blocked:raise RetryBlocked(blocked)
+            ledger=self.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,created_at) VALUES (?,?,?,?,?)", (user_id, run_id, provider, amount, now())).lastrowid
+            if attempt:
+                self.db.execute('INSERT INTO ai_attempts VALUES (?,?,?,?,?,?)',(ledger,user_id,job_id,stage,key,now()))
+            return ledger
 
     def settle(self, ledger_id: int, cost: float | None, input_tokens: int | None, output_tokens: int | None, status="complete"):
         with self.db:

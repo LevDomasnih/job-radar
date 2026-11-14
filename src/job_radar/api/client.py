@@ -1,5 +1,7 @@
 """Synchronous, paced public API client with bounded retries and fail-closed filters."""
 import logging
+import math
+import zlib
 import os
 import random
 import time
@@ -11,6 +13,8 @@ import httpx
 from pydantic import ValidationError
 
 from job_radar.models import SearchPage
+from job_radar.platform.deadlines import http_deadline, SOURCE_REQUEST_SECONDS, RUN_SECONDS
+from job_radar.platform.provider_protocol import object_json
 
 logger = logging.getLogger(__name__)
 
@@ -26,13 +30,14 @@ class CollectionCancelled(Exception):
 
 
 def retry_after(value: str | None) -> float | None:
-    if not value:
+    if not value or len(value)>128:
         return None
     try:
-        return max(0.0, float(value))
+        result = float(value)
+        return min(30., max(0., result)) if math.isfinite(result) else None
     except ValueError:
         try:
-            return max(0.0, (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds())
+            return min(30., max(0.0, (parsedate_to_datetime(value) - datetime.now(UTC)).total_seconds()))
         except (TypeError, ValueError, OverflowError):
             return None
 
@@ -43,13 +48,14 @@ class FreehireClient:
                  transport: httpx.BaseTransport | None = None,
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic,
-                 cancelled: Callable[[], bool] | None = None):
+                 cancelled: Callable[[], bool] | None = None, deadline: float | None = None):
         token = token or (os.environ.get("FREEHIRE_API_TOKEN") if use_environment_token else None)
-        headers = {"Accept": "application/json", "User-Agent": "JobRadar/0.1 personal-research"}
+        self.deadline = deadline if deadline is not None else time.monotonic() + RUN_SECONDS
+        headers = {"Accept-Encoding": "identity", "Accept": "application/json", "User-Agent": "JobRadar/0.1 personal-research"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         self.http = httpx.Client(base_url="https://freehire.me/api/v1/", headers=headers,
-                                 timeout=httpx.Timeout(30.0, connect=10.0), transport=transport)
+                                 timeout=httpx.Timeout(30.0, connect=10.0), transport=transport, follow_redirects=False, trust_env=False)
         self.interval, self.retries = interval, retries
         self.sleep, self.clock = sleep, clock
         self.cancelled = cancelled
@@ -69,10 +75,16 @@ class FreehireClient:
 
     def _check(self):
         if self.cancelled and self.cancelled():raise CollectionCancelled
+        if time.monotonic() >= self.deadline:
+            raise APIError("deadline", "collection wall-clock limit reached")
 
     def _wait(self,seconds):
         if not self.cancelled:
+            self._check()
+            if seconds > self.deadline-time.monotonic():
+                raise APIError("deadline", "retry wait exceeds collection deadline")
             self.sleep(seconds)
+            self._check()
             return
         while seconds>0:
             self._check()
@@ -88,7 +100,7 @@ class FreehireClient:
             self._check()
             self.requests += 1
             try:
-                response = self.http.get("agent/jobs/search", params=params)
+                response = self._response(params)
             except httpx.TransportError as exc:
                 if attempt == self.retries:
                     raise APIError("transport_error", type(exc).__name__) from exc
@@ -97,21 +109,23 @@ class FreehireClient:
             self._check()
             if response.status_code in {429, 500, 502, 503, 504} and attempt < self.retries:
                 delay = retry_after(response.headers.get("Retry-After"))
+                if delay is not None and delay >= 30:
+                    raise APIError('retry_later', 'source cooldown exceeds bounded retry window', response.status_code)
                 delay = delay if delay is not None else 2 ** attempt + random.uniform(0, .25)
                 logger.warning("retry status=%d attempt=%d delay=%.2fs", response.status_code, attempt + 1, delay)
                 self._wait(delay)
                 continue
-            if response.is_error:
+            if response.status_code != 200:
                 # Do not echo arbitrary upstream bodies or request/auth headers.
                 raise APIError("http_error", "search request failed", response.status_code)
             try:
-                raw = response.json()
+                raw = object_json(response.content.decode("utf-8"))
                 page = SearchPage.model_validate(raw)
             except (ValueError, ValidationError) as exc:
                 raise APIError("schema_error", "invalid JSON or vacancy schema") from exc
             ignored = [v if isinstance(v, str) else v.get("param", "?") for v in page.meta.ignored_params]
             if ignored or page.meta.ignored_values:
-                raise APIError("ignored_filter", f"ignored parameters={ignored}; invalid values reported={bool(page.meta.ignored_values)}")
+                raise APIError("ignored_filter", "source ignored a requested filter or value")
             if page.meta.offset != params["offset"] or page.meta.limit != params["limit"]:
                 raise APIError("pagination_mismatch", "response limit/offset differs from request")
             if len(page.data) > params["limit"]:
@@ -119,12 +133,39 @@ class FreehireClient:
             return page, raw
         raise AssertionError("unreachable")
 
-    def pages(self, params: dict, *, page_size: int = 20, max_records: int = 30):
+    def _response(self, params):
+        # Bound both compressed wire bytes and decoded output, before JSON parsing.
+        cap = 2 * 1024 * 1024
+        with http_deadline(min(SOURCE_REQUEST_SECONDS, self.deadline-time.monotonic())):
+            with self.http.stream("GET", "agent/jobs/search", params=params, follow_redirects=False) as response:
+                body = bytearray()
+                encoding = response.headers.get('Content-Encoding', 'identity').strip().lower()
+                if encoding not in {'identity', 'gzip', 'deflate'}:
+                    raise APIError('response_encoding', 'unsupported content encoding')
+                decoder = zlib.decompressobj(16+zlib.MAX_WBITS if encoding=='gzip' else zlib.MAX_WBITS) if encoding!='identity' and not response.is_stream_consumed else None
+                wire = 0
+                try:
+                    chunks = response.iter_bytes() if response.is_stream_consumed else response.iter_raw()
+                    for chunk in chunks:
+                        self._check()
+                        wire += len(chunk)
+                        if wire > cap:raise APIError('too_large', 'search response exceeds size limit')
+                        body.extend(decoder.decompress(chunk, cap-len(body)+1) if decoder else chunk)
+                        if len(body)>cap:raise APIError('too_large', 'search response exceeds size limit')
+                        if decoder and decoder.unused_data:raise APIError('response_encoding', 'invalid content encoding')
+                    if decoder and not decoder.eof:raise APIError('response_encoding', 'truncated content encoding')
+                except zlib.error:
+                    raise APIError('response_encoding', 'invalid content encoding') from None
+                return httpx.Response(response.status_code, content=bytes(body), headers={'Retry-After': response.headers.get('Retry-After','')}, request=response.request)
+
+    def pages(self, params: dict, *, page_size: int = 20, max_records: int = 30, start_offset: int = 0):
         if not 1 <= page_size <= 100 or not 1 <= max_records <= 10000:
             raise ValueError("page_size must be 1..100; max_records must be 1..10000")
-        offset = 0
-        while offset < max_records:
-            limit = min(page_size, max_records - offset, 10000 - offset)
+        if not 0 <= start_offset < 10000:raise ValueError("start_offset must be 0..9999")
+        offset = start_offset
+        end = min(10000, start_offset+max_records)
+        while offset < end:
+            limit = min(page_size, end - offset)
             request = dict(params, limit=limit, offset=offset)
             page, raw = self.page(request)
             yield page, raw, request

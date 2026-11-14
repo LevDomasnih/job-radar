@@ -41,6 +41,30 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         page.get_by_role('button',name='Save searches',exact=True).click()
         expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
         with Store(platform[0]) as store:assert store.settings(platform[2]).searches[0].query=='junior frontend'
+        page.get_by_label('Preset name',exact=True).fill('Remote platform library')
+        page.get_by_role('button',name='Save as preset',exact=True).click()
+        expect(page.get_by_text('Preset saved. Active searches are unchanged.',exact=True)).to_be_visible()
+        row=page.locator('.preset-row').filter(has=page.get_by_text('Remote platform library',exact=True))
+        row.get_by_role('button',name='Duplicate',exact=True).click()
+        expect(page.locator('.preset-row')).to_have_count(2)
+        row=page.locator('.preset-row').filter(has=page.get_by_text('Remote platform library',exact=True))
+        row.get_by_text('Rename',exact=True).first.click()
+        row.get_by_label('Preset name',exact=True).fill('Renamed private library')
+        row.get_by_role('button',name='Rename',exact=True).click()
+        page.wait_for_load_state('load')  # Exercise enhancement after its deferred script is ready.
+        row=page.locator('.preset-row').filter(has=page.get_by_text('Renamed private library',exact=True))
+        page.locator('[name="0_query"]').fill('unsaved query')
+        page.once('dialog',lambda dialog:dialog.dismiss())
+        row.get_by_role('button',name='Apply',exact=True).click()
+        expect(page.locator('[name="0_query"]')).to_have_value('unsaved query')
+        page.once('dialog',lambda dialog:dialog.accept())
+        row.get_by_role('button',name='Apply',exact=True).click()
+        expect(page.locator('[name="0_query"]')).to_have_value('junior frontend')
+        page.locator('[name="0_enabled"]').uncheck()
+        page.get_by_role('button',name='Save searches',exact=True).click()
+        expect(page.locator('[name="0_enabled"]')).not_to_be_checked()
+        page.locator('[name="0_enabled"]').check()
+        page.get_by_role('button',name='Save searches',exact=True).click()
         for path,name in [('/overview','overview'),('/searches','searches'),('/runs?view=runs','runs'),('/runs?view=email','email'),('/runs?view=usage&page=4','usage'),('/account','account')]:
             page.goto(origin+path)
             for scale in ['100%','200%']:
@@ -75,10 +99,58 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         expect(plain.get_by_text('65 records · Page 3 of 4',exact=True)).to_be_visible()
         plain.goto(origin+'/searches')
         expect(plain.locator('[name="0_query"]')).to_have_value('junior frontend')
+        library_row=plain.locator('.preset-row').filter(has=plain.get_by_text('Renamed private library',exact=True))
+        library_row.get_by_role('button',name='Apply',exact=True).click()
+        expect(plain.locator('[name="0_query"]')).to_have_value('junior frontend')
         plain_context.close()
         page.goto(origin+'/forgot-password')
         page.get_by_label('Email address').fill('missing@example.test')
         page.get_by_role('button',name='Send reset link',exact=True).click()
         expect(page.get_by_role('heading',name='Check your email.',exact=True)).to_be_visible()
         assert not errors
+        browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
+def test_confirmed_ai_retry_and_coverage_on_phone(platform):
+    import json
+    import httpx
+    from playwright.sync_api import sync_playwright,expect
+    from test_reliable_discovery import prepare,evaluate
+    db,key,alice,bob=platform
+    with Store(db) as store:
+        prepare(store,key,alice)
+        run,_=evaluate(store,key,alice,lambda _:httpx.Response(503))
+        with store.db:
+            store.db.execute("INSERT INTO ingestion_runs(id,batch_id,search_id,config_json,started_at,status,app_run_id,coverage_json) VALUES ('synthetic-coverage','batch','S01',?,'now','complete',?,?)",
+                (json.dumps({'search':{'name':'Synthetic coverage'}}),run,json.dumps([{'query':1,'retrieved':5,'cap_reached':True,'next_offset':8,'query_bound_reached':False}])))
+    with dashboard_server(platform) as origin,sync_playwright() as pw:
+        browser=pw.webkit.launch()
+        context=browser.new_context(viewport={'width':375,'height':812})
+        context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
+        page=context.new_page()
+        page.goto(origin+'/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password',exact=True).fill(PASSWORD)
+        page.get_by_role('button',name='Sign in',exact=True).click()
+        for path in ['/runs/'+run,'/jobs/1']:
+            page.goto(origin+path)
+            for scale in ['100%','200%']:
+                page.evaluate('(value)=>document.documentElement.style.fontSize=value',scale)
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(path,scale)
+            page.evaluate('document.documentElement.style.fontSize="100%"')
+            if path.startswith('/runs/'):
+                expect(page.get_by_role('heading',name='Discovery coverage')).to_be_visible()
+                expect(page.get_by_text('Query 1: 5 retrieved · run cap reached · backfill offset 8',exact=True)).to_be_visible()
+        check=page.get_by_label('I accept another AI charge; earlier unconfirmed charges stay reserved.',exact=True)
+        expect(check).not_to_be_checked()
+        page.get_by_role('button',name='Retry evaluation',exact=True).click()
+        with Store(db) as store:assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
+        check.check()
+        page.get_by_role('button',name='Retry evaluation',exact=True).click()
+        expect(page.get_by_role('heading',name='Run results.')).to_be_visible()
+        with Store(db) as store:
+            queued=store.db.execute("SELECT retry_ai,target_job_id FROM app_runs WHERE status='queued'").fetchone()
+            assert queued['retry_ai']==1 and queued['target_job_id']==1
         browser.close()

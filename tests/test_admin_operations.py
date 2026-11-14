@@ -141,7 +141,7 @@ def test_cancellation_interrupts_retry_wait_without_another_request():
         waits.append(delay);stopped=True
     def handler(request):
         calls.append(request)
-        return httpx.Response(429,headers={'Retry-After':'600'})
+        return httpx.Response(429,headers={'Retry-After':'20'})
     with FreehireClient(interval=0,sleep=wait,cancelled=lambda:stopped,transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(CollectionCancelled):client.page({'limit':1,'offset':0})
     assert len(calls)==1 and waits==[.25]

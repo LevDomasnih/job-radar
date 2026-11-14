@@ -164,6 +164,8 @@ class Evaluator:
         self.client = client or httpx.Client(timeout=httpx.Timeout(75, connect=10), follow_redirects=False, trust_env=False)
         self.owned_client = client is None
         self.last_ledger = None
+        self.job_attempt = None
+        self.deadline = None
         self.request_diagnostic = {}
 
     def diagnostic(self, code, source=None, **fields):
@@ -218,7 +220,16 @@ class Evaluator:
         input_price, output_price = OPENROUTER_MODELS[model][1:] if stage == "text" else (JEV_INPUT_PRICE, 0)
         reserved = (upper_input * input_price + MAX_OUTPUT * output_price) / 1_000_000
         provider = f"openrouter:{payload['model']}"
-        ledger = self.store.reserve(self.user_id, self.run_id, provider, reserved, self.settings)
+        from job_radar.platform.attempts import RetryBlocked
+        from job_radar.platform.deadlines import AI_REQUEST_SECONDS
+        import time
+        seconds=min(AI_REQUEST_SECONDS, self.deadline-time.monotonic()) if self.deadline is not None else AI_REQUEST_SECONDS
+        if seconds<=0:raise ProviderError("Run time limit reached; remaining work is pending.")
+        attempt=(self.job_attempt[0],stage,self.job_attempt[1][stage]) if self.job_attempt else None
+        try:
+            ledger = self.store.reserve(self.user_id, self.run_id, provider, reserved, self.settings, attempt=attempt)
+        except RetryBlocked:
+            raise ProviderError("This assessment needs a confirmed retry or its cooldown to expire; no request was made.") from None
         if ledger is None:
             raise BudgetReached("Run or monthly budget reached; remaining work is pending.")
         self.last_ledger = ledger
@@ -226,7 +237,7 @@ class Evaluator:
         settled = False
         try:
             endpoint = "systemone" if stage == "jev" else "chat/completions"
-            response = bounded_response(self.client, f"https://openrouter.ai/api/v1/{endpoint}", secret, payload)
+            response = bounded_response(self.client, f"https://openrouter.ai/api/v1/{endpoint}", secret, payload, seconds=seconds)
             self.diagnostic('received', http_status=response.status_code, response_bytes=len(response.content))
             retry_after = response.headers.get('Retry-After', '')
             if re.fullmatch(r'[0-9]{1,5}', retry_after):

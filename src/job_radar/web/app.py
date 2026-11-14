@@ -148,7 +148,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         return user
 
     async def form(request, authenticated=True):
-        data = await request.form(max_fields=200, max_files=0)
+        data = await request.form(max_fields=300, max_files=0)
         if authenticated:
             expected = auth(request)["csrf"]
         else:
@@ -1050,7 +1050,12 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def start_run(request: Request):
         user = auth(request)
         data = await form(request)
-        target = int(data["job_id"]) if data.get("job_id") else None
+        target_text=str(data.get('job_id',''))
+        if target_text and (not target_text.isascii() or not target_text.isdigit() or len(target_text)>10):
+            raise HTTPException(400,'Invalid vacancy')
+        target=int(target_text) if target_text else None
+        if data.get('retry_ai')=='on' and (not target or data.get('mode')!='evaluate'):
+            raise HTTPException(400,'Confirm retries for a single vacancy')
         with Store(db_path) as store:
             setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
             if setup and not setup[0]:
@@ -1058,7 +1063,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             if target and not store.db.execute("SELECT 1 FROM jobs WHERE id=?", (target,)).fetchone():
                 raise HTTPException(404, "Vacancy not found")
             try:
-                run_id=store.enqueue(user["id"], str(data.get("mode", "evaluate")), target)
+                run_id=store.enqueue(user["id"], str(data.get("mode", "evaluate")), target, retry_ai=data.get("retry_ai")=="on")
             except ValueError as exc:
                 if str(exc)!='An active run is already queued for your account':
                     raise
@@ -1088,6 +1093,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 payload = json.loads(raw["payload_json"])
                 deliveries.append({"id": raw["id"], "status": raw["status"], "sent": payload.get("sent_count", 1 if raw["status"] == "sent" else 0), "total": len(payload.get("messages") or [None])})
             email_deliveries=[dict(r) for r in store.db.execute('SELECT d.*,r.status AS run_status FROM email_deliveries d JOIN app_runs r ON r.id=d.run_id AND r.user_id=d.user_id WHERE d.user_id=? AND d.run_id=? ORDER BY d.created_at',(user['id'],run_id))]
+            collection=[dict(r) for r in store.db.execute("SELECT json_extract(i.config_json,'$.search.name') AS name,i.status,i.new_records,i.updated_records,i.duplicate_records,i.records_retrieved,i.coverage_json,i.errors FROM ingestion_runs i JOIN searches s ON s.id=i.search_id JOIN app_runs a ON a.id=i.app_run_id WHERE a.id=? AND a.user_id=? ORDER BY i.started_at,i.id",(run_id,user['id']))]
+            for segment in collection:segment['coverage']=json.loads(segment['coverage_json'])
             original_run = None
             if run["retry_delivery_id"]:
                 row = store.db.execute("SELECT run_id FROM deliveries WHERE id=? AND user_id=?", (run["retry_delivery_id"], user["id"])).fetchone()
@@ -1102,7 +1109,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         historical = json.loads(run["settings_json"])
         return render(request, "run_detail.html", run=run, results=results[(page-1)*24:page*24], total=len(results), page=page,
                       pages=max(1, (len(results)+23)//24), deliveries=deliveries,email_deliveries=email_deliveries,email_errors=email_digests.ERRORS,emailing=any(d["status"] in {"queued","sending"} for d in email_deliveries), original_run=original_run,
-                      research=research, provider_requests=provider_requests, provider_codes=PROVIDER_CODES, provider_scopes=PROVIDER_SCOPES,
+                      collection=collection, research=research, provider_requests=provider_requests, provider_codes=PROVIDER_CODES, provider_scopes=PROVIDER_SCOPES,
                       criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
 
     @app.post("/runs/{run_id}/cancel")

@@ -16,6 +16,7 @@ PRESETS = {'backend': 'Backend engineering', 'platform': 'Platform & reliability
 class DiscoverySearch(BaseModel):
     model_config = ConfigDict(extra='forbid')
     name: str = Field(min_length=1, max_length=80)
+    enabled: bool = True
     query: str = Field(min_length=1, max_length=600)
     fields: Literal['title', 'title,description', 'title,company,description,location'] = 'title'
     geography: Literal['country', 'region', 'anywhere'] = 'country'
@@ -60,19 +61,20 @@ def params(search, config):
     return result
 
 
-def collect(store, source, settings, user_id, cancelled):
+def collect(store, source, settings, user_id, cancelled, *, run_id=None):
     """Use the proven ingestion transaction/protocol, with opaque owner-scoped IDs."""
     from job_radar.config import Profile
     from job_radar.ingestion.pipeline import ingest
     from job_radar.platform.models import fingerprint
     searches=[]
     for search in settings.searches:
-        ident='P'+digest(user_id)[:20]+'-'+fingerprint(search.model_dump())[:20]
+        if not search.enabled:continue
+        ident='P'+digest(user_id)[:20]+'-'+fingerprint(search.model_dump(exclude={"name","enabled"}))[:20]
         searches.append(PersonalSegment(id=ident,name=search.name,search=search))
     config=PersonalConfig(searches=searches,open_within_days=settings.queue_max_age_days,
                         max_records_per_search=settings.collection_limit)
     return ingest(store,source,config,Profile(),discovery_country=settings.country,
-                  cancelled=cancelled,owner_id=user_id)
+                  cancelled=cancelled,owner_id=user_id,cursor_owner=user_id,app_run_id=run_id)
 
 
 class PersonalSegment(BaseModel):

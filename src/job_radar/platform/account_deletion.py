@@ -39,6 +39,8 @@ def purge_one(store):
             # Cyclic historical delivery/run pointers are deleted together.
             store.db.execute('PRAGMA defer_foreign_keys=ON')
             store.db.execute('DELETE FROM run_results WHERE run_id IN (SELECT id FROM app_runs WHERE user_id=?)',(uid,))
+            store.db.execute('DELETE FROM ingestion_pages WHERE run_id IN (SELECT i.id FROM ingestion_runs i JOIN app_runs r ON r.id=i.app_run_id WHERE r.user_id=?)',(uid,))
+            store.db.execute('DELETE FROM ingestion_runs WHERE app_run_id IN (SELECT id FROM app_runs WHERE user_id=?)',(uid,))
             store.db.execute('DELETE FROM ingestion_pages WHERE run_id IN (SELECT r.id FROM ingestion_runs r JOIN searches s ON s.id=r.search_id WHERE s.owner_id=?)',(uid,))
             store.db.execute('DELETE FROM ingestion_runs WHERE search_id IN (SELECT id FROM searches WHERE owner_id=?)',(uid,))
             store.db.execute('DELETE FROM job_search_matches WHERE search_id IN (SELECT id FROM searches WHERE owner_id=?)',(uid,))

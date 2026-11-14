@@ -8,6 +8,8 @@
 - [0039: Scheduled pipelines and mailbox opt-out](0039-scheduled-pipelines-and-email-opt-out.md).
 - [Scheduling verification](../reports/scheduling-verification-2026-11-13.md).
 
+- [Reliable discovery verification](../reports/reliable-discovery-verification-2026-11-14.md): retries, HTTP limits, backfill and private presets.
+
 ## Guides
 
 - [Applications](applications.md): manual milestones, ghosting, outcomes and cohort insights.
@@ -33,6 +35,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0043 | [Reliable discovery and private presets](0043-reliable-discovery-and-private-presets.md) | Accepted |
 | [0001](0001-python-cli-and-sqlite.md) | A local Python CLI with SQLite | Accepted |
 | [0002](0002-vacancy-identity-and-ingestion-history.md) | Source identity, idempotent ingestion and audit history | Accepted |
 | [0003](0003-evidence-based-classification.md) | Deterministic classification with explicit uncertainty | Accepted |

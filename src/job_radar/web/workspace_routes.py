@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
 
-from job_radar.platform import accounts, applications, account_deletion, discovery, password_recovery, scheduling
+from job_radar.platform import accounts, applications, account_deletion, discovery, password_recovery, scheduling, search_presets
 from job_radar.platform.models import Settings
 from job_radar.platform.security import password_hash
 from job_radar.platform.service import inbox
@@ -15,13 +15,37 @@ from job_radar.platform.store import Store
 
 
 def install(app,db_path,vault,render,form,auth,recent_auth):
+    def search_page(request,store,user_id,**context):
+        settings=store.settings(user_id)
+        return render(request,'searches.html',library=search_presets.listing(store,user_id),
+            plan_version=search_presets.plan_version(settings),legacy=settings.searches is None,
+            presets=discovery.PRESETS,levels=discovery.LEVELS,regions=discovery.REGIONS,**context)
+
     @app.get('/searches')
     async def searches(request:Request):
         user=auth(request)
-        with Store(db_path) as store:settings=store.settings(user['id'])
-        entries=settings.searches or discovery.preset('backend',settings.country)
-        return render(request,'searches.html',entries=entries,legacy=settings.searches is None,
-                      presets=discovery.PRESETS,levels=discovery.LEVELS,regions=discovery.REGIONS)
+        with Store(db_path) as store:
+            settings=store.settings(user['id'])
+            entries=settings.searches or discovery.preset('backend',settings.country)
+            return search_page(request,store,user['id'],entries=entries)
+
+    @app.post('/searches/presets/{ident}')
+    async def change_preset(request:Request,ident:str):
+        user=auth(request)
+        data=await form(request)
+        with Store(db_path) as store:
+            try:
+                with store.db:
+                    store.db.execute('BEGIN IMMEDIATE')
+                    search_presets.mutate(store,user['id'],ident,str(data.get('revision','')),str(data.get('action','')),
+                        name=str(data.get('name','')),version=str(data.get('plan_version','')))
+            except LookupError:
+                raise HTTPException(404,'Preset not found')
+            except ValueError as exc:
+                response=search_page(request,store,user['id'],entries=store.settings(user['id']).searches or discovery.preset('backend'),errors={'form':str(exc)})
+                response.status_code=409
+                return response
+        return RedirectResponse('/searches?saved=1',303)
 
     @app.post('/searches')
     async def save_searches(request:Request):
@@ -43,7 +67,7 @@ def install(app,db_path,vault,render,form,auth,recent_auth):
                     entries=[]
                     for i in range(count):
                         def val(key,default=''):return str(data.get(f'{i}_{key}',default)).strip()
-                        entries.append(discovery.DiscoverySearch(name=val('name'),query=val('query'),fields=val('fields','title'),
+                        entries.append(discovery.DiscoverySearch(name=val('name'),enabled=val('enabled')=='on' if val('enabled_present') else True,query=val('query'),fields=val('fields','title'),
                             geography=val('geography','country'),country=val('country','DE').upper(),region=val('region','eu'),
                             seniority=data.getlist(f'{i}_seniority'),include_unspecified=val('include_unspecified')=='on',
                             work_mode=data.getlist(f'{i}_work_mode'),categories=[c.strip() for c in val('categories').split(',') if c.strip()]))
@@ -54,28 +78,39 @@ def install(app,db_path,vault,render,form,auth,recent_auth):
                         index=int(action.split(':')[1])
                         if not 0<=index<count or count<=1:raise ValueError('Keep at least one search.')
                         entries.pop(index)
-                    elif action=='save':
+                    elif action in {'save','save_preset','update_preset'}:
                         updated=Settings.model_validate(settings.model_dump()|{'searches':[e.model_dump() for e in entries]})
                         with store.db:
-                            discovery.retain_legacy_pool(store,user['id'])
-                            store.save_settings(user['id'],updated)
-                        return RedirectResponse('/searches?saved=1',303)
+                            store.db.execute('BEGIN IMMEDIATE')
+                            if action=='save_preset':
+                                search_presets.insert(store,user['id'],str(data.get('preset_name','')),entries)
+                            elif action=='update_preset':
+                                search_presets.replace(store,user['id'],str(data.get('preset_target','')),entries)
+                            else:
+                                current=store.settings(user['id'])
+                                version=str(data.get('plan_version',''))
+                                if version and version!=search_presets.plan_version(current):
+                                    raise ValueError('Active searches changed. Reload before saving.')
+                                updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
+                                discovery.retain_legacy_pool(store,user['id'])
+                                store.save_settings(user['id'],updated)
+                        if action=='save':return RedirectResponse('/searches?saved=1',303)
+                        return search_page(request,store,user['id'],entries=entries,preview=True,preset_saved=True)
                     else:raise ValueError('Choose a valid action.')
-            except (ValueError,ValidationError):
+            except (ValueError,ValidationError) as exc:
                 # Re-render raw drafts so one invalid field cannot discard other edits.
                 drafts=[]
                 for i in range(min(10,max(1,count))):
                     raw={k:str(data.get(f'{i}_{k}','')) for k in ('name','query','fields','geography','country','region')}
-                    raw.update(categories=[c.strip() for c in str(data.get(f'{i}_categories','')).split(',') if c.strip()],
+                    raw.update(enabled=data.get(f'{i}_enabled')=='on' if data.get(f'{i}_enabled_present') else True,categories=[c.strip() for c in str(data.get(f'{i}_categories','')).split(',') if c.strip()],
                                seniority=data.getlist(f'{i}_seniority'),work_mode=data.getlist(f'{i}_work_mode'),include_unspecified=data.get(f'{i}_include_unspecified')=='on')
                     drafts.append(raw)
-                response=render(request,'searches.html',entries=drafts,legacy=settings.searches is None,
-                    presets=discovery.PRESETS,levels=discovery.LEVELS,regions=discovery.REGIONS,
-                    errors={'form':'Check your search fields. Use 1–10 searches, a name and query, valid filters and at most five OR alternatives.'})
+                response=search_page(request,store,user['id'],entries=drafts,
+                    preset_name=str(data.get('preset_name','')),
+                    errors={'form':str(exc) if isinstance(exc,ValueError) and not isinstance(exc,ValidationError) else 'Check your search fields: names, queries, valid filters and at most five OR alternatives.'})
                 response.status_code=400
                 return response
-        return render(request,'searches.html',entries=entries,legacy=settings.searches is None,
-                      presets=discovery.PRESETS,levels=discovery.LEVELS,regions=discovery.REGIONS,preview=True)
+            return search_page(request,store,user['id'],entries=entries,preview=True)
 
     @app.get('/overview')
     async def overview(request:Request):

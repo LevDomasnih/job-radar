@@ -1,6 +1,8 @@
 # Searches, overview and history
 
-**Discovery searches** offers backend, platform/reliability, frontend and data presets. Preview one or start from scratch, edit its fields, then **Save searches**. Add or remove searches up to ten. Existing opportunities remain; new runs use the saved plan. A queued run keeps the plan it was started with.
+**Discovery searches** offers backend, platform/reliability, frontend and data presets. Preview one or start from scratch, edit its fields, then **Save searches**. Add or remove searches up to ten, or switch an individual search off. Pausing every search stops collection; existing jobs can still be evaluated. Existing opportunities remain; new runs use the saved plan. A queued run keeps the plan it was started with.
+
+**My presets** is private to your account. **Save as preset** stores the edited plan without changing active searches. **Apply** makes a saved plan active. **Duplicate**, **Rename**, **Update preset** and **Delete** manage up to 50 plans; deleting one leaves active searches intact. Changes never start a pipeline.
 
 Choose a country, region or anywhere for each search. Only the selected location filter is sent. Seniority and work-mode checkboxes are optional; none selected means any. Categories in Advanced use source facet slugs such as `backend`, `frontend`, `data_engineering`, `software_engineering`, `devops` or `sre`. Unsupported facets fail visibly. Queries support up to five uppercase `OR` alternatives, quotes and source query syntax. Collection age/quantity stay under **Connections & budget → Job queue**.
 
@@ -9,6 +11,12 @@ Searches collect; **Preferences & weights** and **Evaluation criteria** judge th
 **Overview** shows new matching opportunities, Want to apply, active applications, due follow-ups, schedule state, spending and recent runs. New means untouched status, not unread. Follow-ups use the existing application calendar and remain manual. Run dates/history use UTC. Click the brand to return here; Opportunity inbox stays separate.
 
 **Runs & delivery** has Recent activity, Runs, Email, Telegram and AI usage tabs. Browse every page, filter by UTC date and applicable status, and filter runs by task. Every delivery/usage row links to its run. The latest activity view is a compact sample, not a retention limit. Charges and uncertain reservations remain distinguishable in Overview and the underlying usage ledger.
+
+## Pipeline safeguards
+
+Each run refreshes newest postings and advances bounded backfill through older results. **Run results → Discovery coverage** shows new, updated and duplicate counts, capped searches and the next backfill offset. The source's changing offset pagination cannot guarantee exhaustive coverage.
+
+Unconfirmed AI charges block retries for that vacancy/stage and unchanged evaluation inputs. Open the vacancy and explicitly acknowledge another charge to **Retry evaluation**; earlier reservations stay counted. Known-charge failures wait 24 hours before another automatic attempt, with a three-attempt automatic limit. Completed Jev screening is reused. Source requests time out after 60 seconds, AI requests after 90 seconds, and new processing stops after 15 minutes; completed work is retained. Notifications may finish afterwards.
 
 ## Account recovery and removal
 

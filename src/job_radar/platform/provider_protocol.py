@@ -216,7 +216,13 @@ def retry_delay(value):
         return None
 
 
-def bounded_response(client, url, secret, payload):
+def bounded_response(client, url, secret, payload, *, seconds=90):
+    from job_radar.platform.deadlines import http_deadline
+    with http_deadline(seconds):
+        return _bounded_response(client, url, secret, payload)
+
+
+def _bounded_response(client, url, secret, payload):
     # Force redirect refusal even when an injected client enables redirects.
     with client.stream('POST', url, headers={'Authorization': f'Bearer {secret}', 'Accept-Encoding': 'identity'},
                        json=payload, follow_redirects=False) as response:
@@ -238,7 +244,7 @@ def bounded_response(client, url, secret, payload):
             decoder = zlib.decompressobj(16 + zlib.MAX_WBITS if encoding == 'gzip' else zlib.MAX_WBITS) if encoding != 'identity' else None
             wire_bytes = 0
             try:
-                for chunk in response.iter_raw(chunk_size=65536):
+                for chunk in response.iter_raw():
                     wire_bytes += len(chunk)
                     if wire_bytes > MAX_RESPONSE_BYTES:
                         raise ResponseTooLarge(response.status_code)

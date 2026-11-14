@@ -168,6 +168,9 @@ def test_luna_failure_keeps_jev_and_a_later_explicit_run_reuses_it(platform, pay
         assert pending["assessment"]["provider"] == "jev" and pending["assessment"]["stage"] == "screened"
         store.enqueue(alice, "evaluate", pending["id"])
         assert execute_run(store, vault, store.claim(), client=client) == "complete"
+        assert len(calls)==4  # An ordinary single-job run cannot bypass the retry guard.
+        store.enqueue(alice, "evaluate", pending["id"],retry_ai=True)
+        assert execute_run(store, vault, store.claim(), client=client) == "complete"
         assert len(calls) == 5 and calls[-1] == "/api/v1/chat/completions"
 
 

@@ -16,7 +16,7 @@ from job_radar.platform.companies import for_job, job_marks, seed
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.telegram import digest_messages, http_url, run_url
-from job_radar.platform import applications, email_digests, discovery
+from job_radar.platform import applications, email_digests, discovery, attempts
 from job_radar.storage.repository import now
 
 
@@ -76,6 +76,9 @@ def inbox(store, user_id, settings=None):
         job["assessment"] = json.loads(job["result_json"]) if job["result_json"] and not job["stale"] else rule_assessment(job, settings).model_dump()
         job["ranking"] = score(job["assessment"], settings, job["effective_overrides"])
         job["pending"] = job["stale"] or not job["result_json"] or job["assessment"].get("stage") != "complete"
+        if job['pending']:
+            job['retry_reason']=attempts.pending_reason(store,user_id,job,settings,store.company_sources(user_id,job['company'],job['id']))
+            if not job['queue']['deferred']:job['queue']['deferred']=job['retry_reason']
         job["company_record"] = for_job(store, user_id, job)
         job["url"] = safe_url(job["original_url"])
         job["criterion_values"] = {f["criterion_id"]: f.get("value") for f in job["assessment"]["findings"]}
@@ -117,8 +120,13 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
         return "cancelled"
     settings = Settings.model_validate_json(run["settings_json"])
     progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "deferred": 0, "failed": 0}
+    from job_radar.platform.deadlines import RUN_SECONDS
+    deadline=time.monotonic()+RUN_SECONDS
     status, error = "complete", None
     evaluator = Evaluator(store, vault, user_id, run_id, settings, client=client)
+    evaluator.deadline=deadline
+    def check_deadline():
+        if time.monotonic()>=deadline:raise ProviderError("Run time limit reached; completed work is retained.")
     def cancelled():
         row=store.db.execute('SELECT r.status,u.active,u.approval_status FROM app_runs r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=?',(run_id,user_id)).fetchone()
         return not row or row['status'] in {'cancel_requested','cancelled','interrupted'} or not row['active'] or row['approval_status']!='approved'
@@ -132,9 +140,9 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             # The legacy shared rule table keeps its default profile; personal results live in evaluations.
             profile = Profile()
             token = store.secret(user_id, "freehire", vault)
-            with FreehireClient(interval=config.request_interval_seconds, token=token, use_environment_token=False,cancelled=cancelled) as source:
-                results = (discovery.collect(store,source,settings,user_id,cancelled) if settings.searches is not None else
-                    ingest(store, source, config, profile, discovery_country=settings.country,cancelled=cancelled))
+            with FreehireClient(interval=config.request_interval_seconds, token=token, use_environment_token=False,cancelled=cancelled,deadline=deadline) as source:
+                results = (discovery.collect(store,source,settings,user_id,cancelled,run_id=run_id) if settings.searches is not None else
+                    ingest(store, source, config, profile, discovery_country=settings.country,cancelled=cancelled,cursor_owner=user_id,app_run_id=run_id))
             progress.update(collected=sum(r["retrieved"] for r in results), new=sum(r["new"] for r in results), updated=sum(r["updated"] for r in results))
             if cancelled() or any(r['status']=='cancelled' for r in results):raise CollectionCancelled
             if any(r["status"] != "complete" for r in results):
@@ -153,6 +161,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             store.progress(run_id, progress)
             consecutive_job_errors = 0
             for item in plan.selected:
+                check_deadline()
                 job, sources, key, cached = item.job, item.sources, item.key, item.cached
                 result = item.assessment
                 current = store.db.execute("SELECT status FROM app_runs WHERE id=?", (run_id,)).fetchone()[0]
@@ -186,6 +195,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                             progress["cached"] += 1
                             progress["pending"] -= 1
                             continue
+                    evaluator.job_attempt=(job["id"], {"jev":screening_key(job,settings,sources),"text":key})
                     state = context(job, settings, sources)
                     if not cached and settings.screening == "jev":
                         stage_key = screening_key(job, settings, sources)
@@ -252,6 +262,8 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             status, error = "cancelled", None
         elif delivery and delivery["status"] != "sent":
             status, error = "partial", "Telegram delivery did not finish. Review its status before retrying in Runs & delivery."
+    except ProviderError as exc:
+        status,error="partial",str(exc)
     except CollectionCancelled:
         status,error='cancelled',None
     except Exception as exc:
