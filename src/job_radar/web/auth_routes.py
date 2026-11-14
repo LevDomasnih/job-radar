@@ -200,6 +200,9 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
                     if not identity['authoritative'] and not linked and not transaction['invite_hash']:
                         # A third-party Google email claim is not current mailbox
                         # proof. Do not bind it to a new account implicitly.
+                        existing=store.db.execute('SELECT 1 FROM users WHERE email=? AND password_enabled=1 AND email_verified_at IS NOT NULL',(identity['email'],)).fetchone()
+                        if existing:
+                            raise google_auth.GoogleError('Sign in with your password once, then connect Google in Account to use this Google account.')
                         verification.request(store,vault,identity['email'])
                         response=registration_received(request,identity['email'])
                     else:
@@ -215,7 +218,7 @@ def install(app,db_path,vault,config,render,form,auth,recent_auth,session_respon
                             target='/setup' if setup and not setup[0] else transaction['next_url']
                             response=session_response(request,store,uid,transaction['trusted'],target)
         except (google_auth.GoogleError,ValueError,sqlite3.IntegrityError) as error:
-            safe={'Use the Google account matching the invited email','Invitation is invalid or expired','This account is disabled. Contact an administrator.','An account already uses this email. Sign in with its password and connect Google in Account, or contact an administrator.','Enter a valid email address'}
+            safe={'Use the Google account matching the invited email','Invitation is invalid or expired','This account is disabled. Contact an administrator.','An account already uses this email. Sign in with its password and connect Google in Account, or contact an administrator.','This account has a different Google connection. Sign in with your password and manage Google in Account.','Enter a valid email address'}
             message=str(error) if isinstance(error,google_auth.GoogleError) or str(error) in safe else 'This account could not be linked. Return to sign-in and try again.'
             response=render(request,'auth_result.html',heading='Sign-in could not be completed',message=message)
             response.status_code=400

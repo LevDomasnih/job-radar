@@ -4,6 +4,8 @@
 - Date: 2026-11-12
 - Extends [0005](0005-account-owned-evaluation-and-secrets.md) and [0025](0025-persistent-sessions-and-account-setup.md); supersedes their invite-only signup and password-only confirmation assumptions.
 
+The explicit-link-only rule for verified password accounts is superseded by [0044](0044-google-sign-in-for-password-accounts.md). Other identity/admission rules have their later superseding records.
+
 ## Context
 
 Users need ordinary password login, public registration awaiting approval, email-bound invitations and an optional Google sign-in button. Production and development must retain separate data and account-owned AI/Telegram keys. Public registration cannot let an attacker claim an invited email, replace an established identity or prevent initial administrator provisioning.

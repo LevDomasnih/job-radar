@@ -107,18 +107,29 @@ def google_signin(store,identity,invite_hash=None):
                 raise ValueError('Verify your email before registering this Google account')
             existing=store.db.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
             if existing:
-                # Do not auto-link an established password account by email. An
-                # authoritative Google identity may reclaim an unverified pending claim.
-                if existing['approval_status']!='pending' or existing['email_verified_at'] or not (identity['authoritative'] or invite):
+                if existing['approval_status']=='disabled' or existing['approval_status']=='approved' and not existing['active']:
+                    raise ValueError('This account is disabled. Contact an administrator.')
+                # Both sides prove the same mailbox. Add an authentication
+                # method to the existing owner, without changing admission,
+                # password, roles, sessions or any private workspace data.
+                if not invite and identity['authoritative'] and existing['email_verified_at'] and existing['password_enabled']:
+                    if store.db.execute('SELECT 1 FROM google_identities WHERE user_id=?',(existing['id'],)).fetchone():
+                        raise ValueError('This account has a different Google connection. Sign in with your password and manage Google in Account.')
+                    uid=existing['id']
+                elif existing['approval_status']=='pending' and not existing['email_verified_at'] and (identity['authoritative'] or invite):
+                    # An unverified pending claim is still reclaimed, never
+                    # adopted with a potentially preclaimed password intact.
+                    uid=existing['id']
+                    store.db.execute('DELETE FROM google_identities WHERE user_id=?',(uid,))
+                    store.db.execute("UPDATE users SET password_hash=?,password_enabled=0,email_verified_at=?,active=?,approval_status=?,is_admin=? WHERE id=?",(DUMMY_HASH,now(),int(bool(invite)),'approved' if invite else 'pending',int(bool(invite and invite['admin'])),uid))
+                else:
                     raise ValueError('An account already uses this email. Sign in with its password and connect Google in Account, or contact an administrator.')
-                uid=existing['id']
-                store.db.execute('DELETE FROM google_identities WHERE user_id=?',(uid,))
-                store.db.execute("UPDATE users SET password_hash=?,password_enabled=0,email_verified_at=?,active=?,approval_status=?,is_admin=? WHERE id=?",(DUMMY_HASH,now(),int(bool(invite)),'approved' if invite else 'pending',int(bool(invite and invite['admin'])),uid))
             else:
                 uid=create(store,email,approved=bool(invite),admin=bool(invite and invite['admin']),verified=bool(invite) or identity['authoritative'])
             store.db.execute('INSERT INTO google_identities VALUES (?,?,?,?)',(subject,uid,email,now()))
             if invite:consume(store,invite)
-            active=bool(invite)
+            owner=store.db.execute('SELECT active,approval_status FROM users WHERE id=?',(uid,)).fetchone()
+            active=bool(owner['active'] and owner['approval_status']=='approved')
         if identity['authoritative'] or invite:
             from job_radar.platform.email_verification import cancel
             cancel(store,uid)

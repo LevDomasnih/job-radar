@@ -10,6 +10,8 @@
 
 - [Reliable discovery verification](../reports/reliable-discovery-verification-2026-11-14.md): retries, HTTP limits, backfill and private presets.
 
+- [Existing-password Google verification](../reports/google-existing-accounts-verification-2026-11-14.md): account preservation, admission, identity conflicts and phone/desktop OAuth flows.
+
 ## Guides
 
 - [Applications](applications.md): manual milestones, ghosting, outcomes and cohort insights.
@@ -35,6 +37,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0044 | [Google sign-in for password accounts](0044-google-sign-in-for-password-accounts.md) | Accepted |
 | 0043 | [Reliable discovery and private presets](0043-reliable-discovery-and-private-presets.md) | Accepted |
 | [0001](0001-python-cli-and-sqlite.md) | A local Python CLI with SQLite | Accepted |
 | [0002](0002-vacancy-identity-and-ingestion-history.md) | Source identity, idempotent ingestion and audit history | Accepted |

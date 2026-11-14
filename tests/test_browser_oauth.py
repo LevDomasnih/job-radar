@@ -32,14 +32,24 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
     private=rsa.generate_private_key(public_exponent=65537,key_size=2048)
     jwk=json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private.public_key()))|{'kid':'browser-key','use':'sig','alg':'RS256'}
     flow={}
+    with Store(platform[0]) as store,store.db:
+        store.db.execute('UPDATE users SET email=?,email_verified_at=? WHERE id=?',('password-user@gmail.com','original-proof',platform[3]))
     def provider(request):
         if request.url.path=='/token':
             stamp=int(time.time())
-            token=jwt.encode({'iss':'https://accounts.google.com','aud':'browser-test.apps.googleusercontent.com','sub':'browser-user','email':'new-user@gmail.com','email_verified':True,'iat':stamp,'exp':stamp+3600,'nonce':flow['nonce']},private,algorithm='RS256',headers={'kid':'browser-key'})
+            token=jwt.encode({'iss':'https://accounts.google.com','aud':'browser-test.apps.googleusercontent.com','sub':flow.get('sub','browser-user'),'email':flow.get('email','new-user@gmail.com'),'email_verified':True,'iat':stamp,'exp':stamp+3600,'nonce':flow['nonce']},private,algorithm='RS256',headers={'kid':'browser-key'})
             return httpx.Response(200,json={'id_token':token})
         assert request.url.host=='www.googleapis.com'
         return httpx.Response(200,json={'keys':[jwk]})
     app.state.google.transport=httpx.MockTransport(provider)
+    @app.middleware('http')
+    async def offline_google_redirect(request,call_next):
+        response=await call_next(request)
+        if request.url.path=='/auth/google/start' and response.status_code==303:
+            parameters=parse_qs(urlsplit(response.headers['location']).query)
+            flow['nonce']=parameters['nonce'][0]
+            response.headers['location']=origin+'/auth/google/callback?state='+parameters['state'][0]+'&code=fake-browser-code'
+        return response
     server=uvicorn.Server(uvicorn.Config(app,access_log=False,log_level='error'))
     thread=threading.Thread(target=server.run,kwargs={'sockets':[sock]},daemon=True);thread.start()
     try:
@@ -48,7 +58,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             time.sleep(.025)
         assert server.started
         with sync_playwright() as playwright:
-            browser=playwright.chromium.launch()
+            browser=(playwright.webkit if width==390 else playwright.chromium).launch()
             page=browser.new_page(viewport={'width':width,'height':900})
             page.set_default_timeout(7000)
             output=Path('/tmp/job-radar-registration-browser');output.mkdir(exist_ok=True)
@@ -63,28 +73,20 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
             console=[];page.on('console',lambda message:console.append(message.text) if message.type=='error' else None)
             def offline_route(route):
-                if route.request.url==origin+'/auth/google/start':
-                    response=route.fetch(max_redirects=0)
-                    assert response.status==303
-                    parameters=parse_qs(urlsplit(response.headers['location']).query)
-                    flow['nonce']=parameters['nonce'][0]
-                    headers=dict(response.headers)
-                    headers['location']=origin+'/auth/google/callback?state='+parameters['state'][0]+'&code=fake-browser-code'
-                    route.fulfill(status=303,headers=headers,body='')
-                elif route.request.url=='http://mail.example.test/':
+                if route.request.url=='http://mail.example.test/':
                     route.fulfill(status=200,content_type='text/html',body='<a href="'+origin+'/verify-email?token='+flow['verification_token']+'">Verify email</a>')
                 elif route.request.url.startswith(origin+'/'):
                     route.continue_()
                 else:
                     route.abort()
-            # Playwright does not re-route every hop of an HTTP redirect chain.
-            # Complete the mocked provider hop at the local start response instead.
+            # Mock the provider redirect at the server boundary; both browsers
+            # exercise real local redirects/cookies and make no external requests.
             page.route('**/*',offline_route)
             page.goto(origin+'/login')
             buttons=[page.get_by_role('button',name='Sign in',exact=True),page.get_by_role('link',name='Sign up',exact=True),page.get_by_role('button',name='Continue with Google',exact=True)]
             assert [item.bounding_box()['y'] for item in buttons]==sorted(item.bounding_box()['y'] for item in buttons)
             page.get_by_role('link',name='Sign up',exact=True).click()
-            assert page.get_by_text('Everyone can sign up.',exact=False).is_visible()
+            expect(page.get_by_role('button',name='Send verification link',exact=True)).to_be_visible()
             page.get_by_label('Email address').fill('pending@example.test')
             page.get_by_role('button',name='Send verification link',exact=True).click()
             expect(page.get_by_role('heading',name='Check your email.',exact=True)).to_be_visible()
@@ -118,7 +120,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             assert page.get_by_role('link',name='Invitations',exact=True).count()==0
             page.get_by_role('button',name='Sign out',exact=True).click()
             page.get_by_role('button',name='Continue with Google',exact=True).click()
-            assert page.get_by_role('heading',name='Waiting for approval',exact=True).is_visible()
+            expect(page.get_by_role('heading',name='Waiting for approval',exact=True)).to_be_visible()
             page.get_by_role('link',name='Back to sign in',exact=False).click()
             page.get_by_label('Email address').fill('alice@example.test')
             page.get_by_label('Password',exact=True).fill(PASSWORD)
@@ -141,6 +143,20 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             assert page.get_by_role('link',name='Administration',exact=True).count()==0
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth') and not errors
             page.screenshot(path=str(output/f'google-account-{width}.png'),full_page=True)
+            page.get_by_role('button',name='Sign out',exact=True).click()
+            flow.update(email='password-user@gmail.com',sub='existing-password-user')
+            page.get_by_role('button',name='Continue with Google',exact=True).click()
+            page.wait_for_url(origin+'/',timeout=7000)
+            page.goto(origin+'/account')
+            expect(page.get_by_role('heading',name='Change password',exact=True)).to_be_visible()
+            expect(page.get_by_text('Your Google account is connected to this workspace.',exact=True)).to_be_visible()
+            expect(page.locator('.page-heading').get_by_text('password-user@gmail.com',exact=True)).to_be_visible()
+            assert page.get_by_role('link',name='Administration',exact=True).count()==0
+            with Store(platform[0]) as store:
+                assert store.db.execute('SELECT user_id FROM google_identities WHERE subject=?',('existing-password-user',)).fetchone()[0]==platform[3]
+                assert store.db.execute('SELECT password_enabled FROM users WHERE id=?',(platform[3],)).fetchone()[0]==1
+            layout('existing-password-google-account')
+            assert not errors
             browser.close()
     finally:
         server.should_exit=True;thread.join(timeout=10);sock.close()

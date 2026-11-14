@@ -1,0 +1,10 @@
+# Google access for password accounts — 2026-11-14
+
+Offline verification for [0044](../docs/0044-google-sign-in-for-password-accounts.md). No real Google consent, provider credits, email or Telegram sends; synthetic signed ID tokens and mocked Google transport only.
+
+- Eleven added OAuth cases cover direct Gmail/Workspace sign-in to the original verified password owner, preserved password/settings/credentials/devices/roles, ordinary password and subsequent subject-based login, pending/disabled/inactive admission, conflicting subjects, cross-tenant email changes, third-party-mail guidance, invalid signature-context claims and concurrent competing bindings.
+- Google authentication and mailbox-verification regressions pass. The Google module's 45 cases passed before the final concurrency case was added; a targeted four-case delta passed including concurrency and the three invalid-proof cases. Earlier combined Google/verification run passed 65 cases; unchanged results were reused. Required PR CI runs the full offline suite, package and both Compose checks on the final head.
+- Two browser flows pass: WebKit at 390px and Chromium at 1440px, including registration/approval, existing-password Google access, normal/200% text, no page overflow and no external browser requests. The mock authorization redirect is applied on the local test server so both engines exercise real redirects and callback cookies.
+- Separate Compose web/worker healthy on loopback port 8871, using synthetic configuration and a new private data directory. Before/after container recreation: original owner/password/settings/key/credential and one Google subject preserved, no duplicate account, authenticated Account page renders both sign-in methods; SQLite integrity/FKs clean. Approximately 80 MiB combined idle RAM at observation.
+
+No database migration, new Google scopes, runtime credential changes or production account edits are needed. Third-party Google mailbox assertions still require one deliberate password-authenticated connection. Real provider consent is not exercised by offline validation.

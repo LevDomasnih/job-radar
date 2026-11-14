@@ -175,7 +175,7 @@ def test_callback_is_browser_bound_one_time_and_denial_does_not_call_provider(go
         with Store(platform[0]) as store:assert not store.db.execute('SELECT 1 FROM oauth_transactions').fetchone()
 
 
-def test_existing_password_account_requires_explicit_authenticated_link(google_app,platform):
+def test_unverified_password_account_requires_explicit_authenticated_link(google_app,platform):
     app,fixture=google_app;fixture['email']='alice@example.test'
     fixture['changes']={'hd':'example.test'}
     with TestClient(app,base_url='https://testserver') as client:
@@ -381,3 +381,129 @@ def test_normal_invitation_and_legacy_toggle_routes_are_retired(platform):
         assert 'Invitations' not in client.get('/admin').text
         for path in ['/admin/invitations','/account/invite','/admin/invitations/hash/revoke','/account/users/'+platform[3]+'/toggle']:
             assert client.post(path,data={'csrf':csrf,'email':'new@example.test'}).status_code==404
+
+
+@pytest.mark.parametrize('email,claims',[('alice@gmail.com',{}),('alice@example.test',{'hd':'example.test'})])
+def test_verified_password_user_can_sign_in_directly_with_google(google_app,platform,email,claims):
+    app,fixture=google_app
+    db,key,alice,bob=platform
+    fixture['email'],fixture['changes']=email,claims
+    with Store(db) as store:
+        with store.db:store.db.execute('UPDATE users SET email=?,email_verified_at=? WHERE id=?',(email,'original-proof',alice))
+        before=dict(store.db.execute('SELECT * FROM users WHERE id=?',(alice,)).fetchone())
+        settings=store.settings(alice).model_dump_json()
+        store.save_secret(alice,'openrouter','synthetic-preserved-credential',app.state.vault)
+        old_session=sessions.issue(store,alice,True)
+    with TestClient(app,base_url='https://testserver') as client:
+        state=begin(client,fixture,next='/searches',remember='on')
+        response=finish(client,state)
+        assert response.url.path=='/searches' and response.status_code==200
+        with Store(db) as store:
+            assert store.session(client.cookies['jr_session'])['id']==alice
+            assert store.session(old_session)['id']==alice
+            assert dict(store.db.execute('SELECT * FROM users WHERE id=?',(alice,)).fetchone())==before
+            assert store.db.execute('SELECT count(*) FROM users').fetchone()[0]==2
+            assert store.settings(alice).model_dump_json()==settings
+            assert store.secret(alice,'openrouter',app.state.vault)=='synthetic-preserved-credential'
+            assert store.db.execute('SELECT subject FROM google_identities WHERE user_id=?',(alice,)).fetchone()[0]==fixture['sub']
+            assert password_matches(before['password_hash'],PASSWORD)
+        csrf=client.get('/account').text.split('name="csrf" value="')[1].split('"')[0]
+        client.post('/logout',data={'csrf':csrf})
+        # Password login remains usable, and subsequent Google login uses sub.
+        sign_in(client,email)
+        client.cookies.clear()
+        state=begin(client,fixture)
+        assert finish(client,state).status_code==200
+        with Store(db) as store:assert store.session(client.cookies['jr_session'])['id']==alice
+
+
+@pytest.mark.parametrize('approval,active',[('pending',0),('disabled',0),('approved',0)])
+def test_google_matching_password_account_never_changes_admission(google_app,platform,approval,active):
+    app,fixture=google_app
+    db,key,alice,bob=platform
+    fixture['email']='alice@gmail.com'
+    with Store(db) as store,store.db:
+        store.db.execute('UPDATE users SET email=?,email_verified_at=?,is_admin=0,approval_status=?,active=? WHERE id=?',
+                         (fixture['email'],'original-proof',approval,active,alice))
+        before=dict(store.db.execute('SELECT * FROM users WHERE id=?',(alice,)).fetchone())
+    with TestClient(app,base_url='https://testserver') as client:
+        response=finish(client,begin(client,fixture))
+        assert not client.cookies.get('jr_session')
+        if approval=='pending':assert 'Waiting for approval' in response.text
+        else:assert response.status_code==400 and 'disabled' in response.text
+    with Store(db) as store:
+        assert dict(store.db.execute('SELECT * FROM users WHERE id=?',(alice,)).fetchone())==before
+        assert store.db.execute('SELECT count(*) FROM google_identities WHERE user_id=?',(alice,)).fetchone()[0]==(1 if approval=='pending' else 0)
+
+
+def test_google_email_match_cannot_replace_existing_subject_or_cross_tenants(google_app,platform):
+    app,fixture=google_app
+    db,key,alice,bob=platform
+    fixture['email']='alice@gmail.com'
+    with Store(db) as store,store.db:
+        store.db.execute('UPDATE users SET email=?,email_verified_at=? WHERE id=?',(fixture['email'],'original-proof',alice))
+        store.db.execute('INSERT INTO google_identities VALUES (?,?,?,?)',('original-subject',alice,fixture['email'],'original-time'))
+    with TestClient(app,base_url='https://testserver') as client:
+        response=finish(client,begin(client,fixture))
+        assert response.status_code==400 and 'different Google connection' in response.text
+        assert not client.cookies.get('jr_session')
+        fixture['sub']='original-subject'
+        fixture['email']='bob@example.test';fixture['changes']={'hd':'example.test'}
+        response=finish(client,begin(client,fixture))
+        assert response.status_code==200
+        with Store(db) as store:
+            assert store.session(client.cookies['jr_session'])['id']==alice
+            assert not store.db.execute('SELECT 1 FROM google_identities WHERE user_id=?',(bob,)).fetchone()
+            assert store.db.execute('SELECT subject FROM google_identities WHERE user_id=?',(alice,)).fetchone()[0]=='original-subject'
+
+
+def test_non_authoritative_existing_password_user_gets_link_guidance(google_app,platform):
+    app,fixture=google_app
+    fixture['email']='alice@example.test'
+    with Store(platform[0]) as store,store.db:
+        store.db.execute('UPDATE users SET email_verified_at=? WHERE id=?',('original-proof',platform[2]))
+    with TestClient(app,base_url='https://testserver') as client:
+        response=finish(client,begin(client,fixture))
+        assert response.status_code==400 and 'password once, then connect Google in Account' in response.text
+        assert not client.cookies.get('jr_session')
+    with Store(platform[0]) as store:
+        assert not store.db.execute('SELECT 1 FROM google_identities').fetchone()
+        assert not store.db.execute('SELECT 1 FROM email_verifications').fetchone()
+
+
+@pytest.mark.parametrize('claims',[{'email_verified':False},{'aud':'another-client'},{'nonce':'another-browser'}])
+def test_matching_email_with_invalid_google_proof_cannot_link_existing_account(google_app,platform,claims):
+    app,fixture=google_app
+    fixture['email']='alice@gmail.com';fixture['changes']=claims
+    with Store(platform[0]) as store,store.db:
+        store.db.execute('UPDATE users SET email=?,email_verified_at=? WHERE id=?',(fixture['email'],'original-proof',platform[2]))
+    with TestClient(app,base_url='https://testserver') as client:
+        assert finish(client,begin(client,fixture)).status_code==400
+        assert not client.cookies.get('jr_session')
+    with Store(platform[0]) as store:
+        assert not store.db.execute('SELECT 1 FROM google_identities').fetchone()
+        assert store.db.execute('SELECT count(*) FROM users').fetchone()[0]==2
+
+
+def test_competing_google_subjects_cannot_both_link_one_password_account(platform):
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+    db,key,alice,bob=platform
+    with Store(db) as store,store.db:
+        store.db.execute('UPDATE users SET email=?,email_verified_at=? WHERE id=?',('alice@gmail.com','original-proof',alice))
+    barrier=threading.Barrier(2)
+    def connect(subject):
+        with Store(db) as store:
+            barrier.wait()
+            try:
+                uid,active=accounts.google_signin(store,{'email':'alice@gmail.com','sub':subject,'authoritative':True})
+                return uid,active
+            except ValueError:
+                return None
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results=list(pool.map(connect,['subject-one','subject-two']))
+    assert sum(r==(alice,True) for r in results)==1 and results.count(None)==1
+    with Store(db) as store:
+        assert store.db.execute('SELECT count(*) FROM google_identities WHERE user_id=?',(alice,)).fetchone()[0]==1
+        assert store.db.execute('SELECT count(*) FROM users').fetchone()[0]==2
+        assert not store.db.execute('PRAGMA foreign_key_check').fetchone()
