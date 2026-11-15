@@ -1,4 +1,5 @@
 """Progressive navigation, private prefetch validation and native fallbacks."""
+from browser_helpers import reveal_navigation
 import asyncio
 import os
 import re
@@ -57,9 +58,7 @@ def browser_page(playwright, origin, platform, width=1440, javascript=True):
 
 
 def sidebar(page, path, width=1440):
-    if width < 800 and page.locator('[data-menu]').get_attribute('aria-expanded') != 'true':
-        page.locator('[data-menu]').click()
-    page.locator(f'#main-navigation a[href="{path}"]').click()
+    reveal_navigation(page, path).click()
 
 
 browser_check = pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in navigation browser checks')
@@ -142,7 +141,7 @@ def test_intent_prefetch_avoids_slow_render_but_revalidates_identity_on_click(pl
     with dashboard_server(platform, app=app) as origin, sync_playwright() as pw:
         browser, context, page = browser_page(pw, origin, platform)
         page.evaluate('window.navigationMarker=42')
-        link = page.locator('#main-navigation a[href="/preferences"]')
+        link = reveal_navigation(page, '/preferences')
         with page.expect_response(lambda response: '/preferences' in response.url and response.request.headers.get('x-job-radar-prefetch') == '1'):
             link.hover()
         page.evaluate('''() => {

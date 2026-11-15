@@ -211,10 +211,13 @@ async function navigate(value, options = {}) {
       link.classList.toggle('selected', Boolean(selected));
       if (selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
     });
+    document.querySelectorAll('[data-navigation-group]').forEach(group => {
+      group.open = Boolean(next.querySelector(`[data-navigation-group="${group.dataset.navigationGroup}"]`)?.open);
+    });
     if (options.pop) historyIndex = options.index;
     else history.pushState({jrIndex: ++historyIndex, scroll: [0, 0]}, '', target.href);
     renderedURL = target; viewEpoch++; dirtyForms.clear(); submitting = false;
-    menu?.setAttribute('aria-expanded', 'false'); document.getElementById('main-navigation')?.classList.remove('open');
+    menu?.setAttribute('aria-expanded', 'false'); document.getElementById(menu?.getAttribute('aria-controls'))?.classList.remove('open');
     main.focus({preventScroll: true}); initializeView(); scrollView(target, options.scroll);
   } catch (error) {
     if (sequence !== navigationSequence || controller.signal.aborted && error.name === 'AbortError' && navigationController !== controller) return true;

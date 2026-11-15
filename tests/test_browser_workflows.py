@@ -1,3 +1,4 @@
+from browser_helpers import reveal_navigation
 import os
 import re
 from pathlib import Path
@@ -41,9 +42,7 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
         page.locator('.back-link').click()
         expect(page).to_have_url(re.compile(r'/\?view=applied'))
         assert 'view=applied' in page.url and 'q=backend' in page.url and 'sort=newest' in page.url
-        if width<800:
-            page.get_by_role('button',name='Menu · Account & settings',exact=True).click()
-        page.get_by_role('link',name='Account',exact=True).click()
+        reveal_navigation(page, '/account').click()
         expect(page.get_by_role('heading',name='Signed-in devices',exact=True)).to_be_visible()
         assert page.get_by_text('Trusted',exact=True).count()==1
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')

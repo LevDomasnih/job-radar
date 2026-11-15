@@ -334,6 +334,7 @@ def test_authoritative_google_cancels_unverified_claims_and_new_third_party_clai
 
 def test_concurrent_public_requests_enqueue_exactly_one_mail(platform):
     db,key,*_=platform
+    Vault(key)  # Application startup creates the persistent key before requests.
     barrier=threading.Barrier(8)
     def submit(_):
         with Store(db) as store:

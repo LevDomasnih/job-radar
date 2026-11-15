@@ -1,4 +1,5 @@
 """Cache privacy and paint-time checks for navigation font flashes."""
+from browser_helpers import reveal_navigation
 import asyncio
 import hashlib
 from html.parser import HTMLParser
@@ -113,7 +114,7 @@ def test_fonts_do_not_change_after_text_is_visible_or_refetch_on_navigation(plat
             if path == '/':
                 page.goto(origin, wait_until='domcontentloaded')
             else:
-                page.locator(f'nav a[href="{path}"]').click(no_wait_after=True)
+                reveal_navigation(page, path).click(no_wait_after=True)
                 page.wait_for_url(origin + path, wait_until='domcontentloaded')
             # Inspect actual rendered glyphs before delayed fonts finish. Waiting for
             # document.fonts.ready here would hide the original bug.

@@ -24,19 +24,43 @@
 {% if user %}
 <aside class="sidebar">
   <a class="brand" href="/overview" aria-label="Job Radar home">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a>
-  <div class="sidebar-caption">DISCOVERY WORKSPACE</div>
-  <button class="button menu-toggle" type="button" data-menu aria-controls="main-navigation" aria-expanded="false">Menu · Account & settings</button>
-  <nav aria-label="Main navigation" id="main-navigation">
-  {% for path,name,symbol,section in [('/overview', 'Overview', 'overview', 'overview'),('/', 'Opportunity inbox', 'inbox', 'inbox'),('/applications', 'Applications', 'briefcase', 'applications'),('/companies', 'Company notes', 'companies', 'companies'),('/searches', 'Discovery searches', 'search', 'searches'),('/preferences', 'Preferences & weights', 'sliders', 'preferences'),('/criteria', 'Evaluation criteria', 'criteria', 'criteria'),('/connections', 'Connections & budget', 'key', 'connections'),('/runs', 'Runs & delivery', 'runs', 'runs'),('/account', 'Account', 'user', 'account')] %}
+  <button class="button menu-toggle" type="button" data-menu aria-controls="secondary-navigation" aria-expanded="false">More</button>
+  {% macro navigation_link(path, name, symbol, section) -%}
     {% set selected = active == section or section == 'inbox' and active == 'detail' or section == 'companies' and active == 'company' %}
     <a href="{{ path }}" class="{{ 'selected' if selected else '' }}" {{ 'aria-current=page' if selected else '' }}>{{ icon(symbol) }}<span>{{ name }}</span></a>
-  {% endfor %}
-  {% if user.is_admin %}<a href="/admin" class="{{ 'selected' if active=='admin' else '' }}" {{ 'aria-current=page' if active=='admin' else '' }}>{{ icon('admin') }}<span>Administration</span></a>{% endif %}
+  {%- endmacro %}
+  <nav aria-label="Main navigation" id="main-navigation">
+    <section class="primary-navigation" aria-labelledby="job-search-heading">
+      <h2 class="sidebar-caption" id="job-search-heading">Job search</h2>
+      <div class="navigation-links">
+        {{ navigation_link('/overview', 'Overview', 'overview', 'overview') }}
+        {{ navigation_link('/', 'Inbox', 'inbox', 'inbox') }}
+        {{ navigation_link('/applications', 'Applications', 'briefcase', 'applications') }}
+        {{ navigation_link('/runs', 'Runs', 'runs', 'runs') }}
+      </div>
+    </section>
+    <div id="secondary-navigation" class="secondary-navigation">
+      {% for group, name, sections, links in [
+        ('customization', 'Search customization', ['preferences', 'criteria', 'searches'], [('/preferences', 'Preferences & weights', 'sliders', 'preferences'), ('/criteria', 'Evaluation criteria', 'criteria', 'criteria'), ('/searches', 'Discovery searches', 'search', 'searches')]),
+        ('metadata', 'Metadata', ['companies', 'company'], [('/companies', 'Company notes', 'companies', 'companies')]),
+        ('settings', 'Settings', ['connections', 'account', 'admin'], [('/connections', 'Connections & budget', 'key', 'connections'), ('/account', 'Account', 'user', 'account')])
+      ] %}
+      <details class="navigation-group" data-navigation-group="{{ group }}" {{ 'open' if active in sections else '' }}>
+        <summary>{{ name }}</summary>
+        <div class="navigation-links">
+          {% for path, label, symbol, section in links %}{{ navigation_link(path, label, symbol, section) }}{% endfor %}
+          {% if group == 'settings' %}
+            {% if user.is_admin %}{{ navigation_link('/admin', 'Administration', 'admin', 'admin') }}{% endif %}
+            <div class="navigation-session">
+              <span class="account-email">{{ user.email }}</span>
+              <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button logout-button">{{ icon('logout') }} Sign out</button></form>
+            </div>
+          {% endif %}
+        </div>
+      </details>
+      {% endfor %}
+    </div>
   </nav>
-  <div class="sidebar-bottom">
-    <div class="session-details"><span class="account-email">{{ user.email }}</span></div>
-    <form action="/logout" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button logout-button">{{ icon('logout') }} Sign out</button></form>
-  </div>
 </aside>
 {% endif %}
 <div class="{{ 'workspace' if user else 'auth-workspace' }}">

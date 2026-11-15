@@ -1,4 +1,5 @@
 """Controlled click-to-paint checks, hover churn and the real navigation fallback."""
+from browser_helpers import reveal_navigation
 import asyncio
 import json
 import os
@@ -76,14 +77,14 @@ def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platfor
         }''')
         page.wait_for_timeout(160)
         assert len(calls)==before
-        target=page.locator('#main-navigation a[href="/preferences"]')
+        target=reveal_navigation(page, '/preferences')
         with page.expect_response(lambda response:response.url==origin+'/preferences' and response.request.headers.get('x-job-radar-prefetch')=='1'):
             target.hover()
         target.click()
         expect(page).to_have_url(origin+'/preferences')
         prefetched=[]
         for path in ['/overview','/companies','/criteria','/searches','/connections','/','/preferences']:
-            target=page.locator('#main-navigation a[href="'+path+'"]')
+            target=reveal_navigation(page, path)
             with page.expect_response(lambda response:response.request.headers.get('x-job-radar-prefetch')=='1' and response.request.url==origin+path):
                 target.hover()
             page.wait_for_timeout(25)  # Let the complete unused response become available.

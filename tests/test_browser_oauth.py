@@ -1,3 +1,4 @@
+from browser_helpers import open_navigation_group, reveal_navigation
 import json
 import os
 import socket
@@ -107,8 +108,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             page.get_by_label('Password',exact=True).fill(PASSWORD)
             page.get_by_role('button',name='Sign in',exact=True).click()
             page.wait_for_load_state('networkidle')
-            if width<800:page.get_by_role('button',name='Menu · Account & settings',exact=True).click()
-            page.get_by_role('link',name='Administration',exact=True).click()
+            reveal_navigation(page, '/admin').click()
             expect(page.get_by_text('pending@example.test',exact=True)).to_be_visible()
             page.once('dialog',lambda dialog:dialog.accept())
             page.get_by_role('button',name='Approve & email',exact=True).click()
@@ -118,6 +118,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             layout('admin')
             assert page.get_by_text('Approval email: queued',exact=True).is_visible()
             assert page.get_by_role('link',name='Invitations',exact=True).count()==0
+            open_navigation_group(page, 'settings')
             page.get_by_role('button',name='Sign out',exact=True).click()
             page.get_by_role('button',name='Continue with Google',exact=True).click()
             expect(page.get_by_role('heading',name='Waiting for approval',exact=True)).to_be_visible()
@@ -129,6 +130,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             assert page.get_by_text('new-user@gmail.com',exact=True).is_visible()
             page.once('dialog',lambda dialog:dialog.accept())
             page.get_by_role('button',name='Approve & email',exact=True).click()
+            open_navigation_group(page, 'settings')
             page.get_by_role('button',name='Sign out',exact=True).click()
             page.get_by_role('button',name='Continue with Google',exact=True).click()
             try:
@@ -143,6 +145,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             assert page.get_by_role('link',name='Administration',exact=True).count()==0
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth') and not errors
             page.screenshot(path=str(output/f'google-account-{width}.png'),full_page=True)
+            open_navigation_group(page, 'settings')
             page.get_by_role('button',name='Sign out',exact=True).click()
             flow.update(email='password-user@gmail.com',sub='existing-password-user')
             page.get_by_role('button',name='Continue with Google',exact=True).click()

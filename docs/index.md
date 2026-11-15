@@ -16,6 +16,8 @@
 
 - [Private criteria verification](../reports/private-criteria-verification-2026-11-15.md): account isolation, default toggles, internal identities and phone/desktop type explanations.
 
+- [Grouped navigation verification](../reports/grouped-navigation-verification-2026-11-15.md): daily views, secondary disclosures, mobile access, history and native fallbacks.
+
 ## Guides
 
 - [Applications](applications.md): manual milestones, ghosting, outcomes and cohort insights.
@@ -41,6 +43,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0048 | [Task-focused workspace navigation](0048-task-focused-workspace-navigation.md) | Accepted |
 | 0047 | [Private defaults and custom criteria](0047-private-default-and-custom-criteria.md) | Accepted |
 | 0046 | [Fast workspace reads](0046-fast-workspace-reads.md) | Accepted |
 | 0045 | [Separate experience from expectations](0045-profile-experience-and-expectations.md) | Accepted |

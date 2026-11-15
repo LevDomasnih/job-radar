@@ -1,4 +1,5 @@
 """Offline notification preferences, background delivery state and email layout."""
+from browser_helpers import reveal_navigation
 import os
 import time
 from pathlib import Path
@@ -89,8 +90,7 @@ def test_schedule_and_anonymous_unsubscribe(platform,width):
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
         page.get_by_role('button',name='Sign in',exact=True).click()
-        if width<600:page.get_by_role('button',name='Menu · Account & settings',exact=True).click()
-        page.get_by_role('link',name='Connections & budget',exact=True).click()
+        reveal_navigation(page, '/connections').click()
         page.get_by_role('link',name='Schedule',exact=True).click()
         page.get_by_label('Run automatically',exact=True).check()
         page.get_by_label('Run every, days',exact=True).fill('3')

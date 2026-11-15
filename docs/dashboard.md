@@ -28,6 +28,8 @@ uv run job-radar worker
 
 ## Configure your workspace
 
+**Job search** keeps Overview, Inbox, Applications and Runs (progress, results and delivery history) visible for everyday use. **Search customization** holds Preferences & weights, Evaluation criteria and Discovery searches; **Metadata** holds Company notes; **Settings** holds Connections & budget, Account, Sign out and Administration for admins. Secondary groups expand when needed and open for their active page. On phones, use **More** for those groups; the four daily views remain visible.
+
 Use [Discovery searches, Overview and complete history](personal-workspace.md) for a personal collection plan and daily navigation. Existing accounts keep legacy searches until saving a plan; new signups start with editable backend searches.
 
 After administrator approval, sign in to complete a short profile setup. Confirm your background and target roles before starting work. AI and Telegram are optional next steps. Choose **Keep me signed in** on a trusted device for a 30-day inactivity limit and 90-day maximum. Leave it unchecked on shared computers. **Account → Signed-in devices** lists and revokes sessions. Sensitive changes ask for password or connected-Google confirmation after 15 minutes; ordinary use stays signed in.
