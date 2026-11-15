@@ -33,7 +33,8 @@ from job_radar.platform.store import Store
 from job_radar.platform import sessions
 from job_radar.platform import accounts, applications, google_auth, email_digests, mail, scheduling, unsubscribe
 from job_radar.platform import connections as connection_api
-from job_radar.web.navigation import destination, inbox_url
+from job_radar.web.navigation import destination, inbox_url, opportunities_url, list_destination, job_url, detail_destination
+from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, RESULT_LABELS, processing_result, legacy_shortlist
 from job_radar.storage.repository import now
 
 ROOT = Path(__file__).parent
@@ -98,7 +99,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     )).hexdigest()[:16]
     templates.env.filters['datetime']=lambda stamp:datetime.fromtimestamp(stamp,UTC).strftime('%d %b %Y %H:%M UTC')
     templates.env.globals["queue_reasons"] = QUEUE_REASONS
-    templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES)
+    templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES, job_url=job_url, result_labels=RESULT_LABELS)
     templates.env.globals.update(application_stages=applications.STAGES, application_outcomes=applications.OUTCOMES, application_events=applications.EVENTS)
 
     @app.middleware("http")
@@ -147,6 +148,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             confirm_return='/admin?view='+request.query_params.get('view','pending')
             confirm_return=destination(confirm_return,'/admin')
         active='runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
+        origin=list_destination(context.get('back_to'), '')
+        if name=='detail.html' and origin.startswith(('/matches','/tracking','/applications')):
+            active='matches' if origin.startswith('/matches') else 'tracking'
         notice={}
         query=request.query_params
         if query.get('notice')=='status' and query.get('job','').isdigit() and query.get('before_state') in JOB_STATES and query.get('after_state') in JOB_STATES:
@@ -411,33 +415,40 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             return session_response(request,store,uid,data.get('remember')=='on','/setup')
 
-    @read_page("/")
-    def home(request: Request):
+    def opportunity_page(request: Request, shortlist=False):
         user = auth(request)
+        path='/matches' if shortlist else '/'
+        views=MATCH_VIEWS if shortlist else INBOX_VIEWS
+        if not shortlist and legacy_shortlist(request.url.query):
+            return RedirectResponse(legacy_shortlist(request.url.query),303)
         params, query_string, canonical = request.query_params, request.url.query, None
         with Store(db_path) as store:
             remembered=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
-            if params.get('reset')=='1':
+            if not shortlist and params.get('reset')=='1':
                 with store.db:
                     store.db.execute("INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,'') ON CONFLICT(user_id) DO UPDATE SET inbox_query=''",(user['id'],))
                 return RedirectResponse('/',303)
-            if not query_string and remembered and remembered[0]:
-                canonical = inbox_url(remembered[0])
+            if not shortlist and not query_string and remembered and remembered[0]:
+                canonical = inbox_url(remembered[0], view='all') if legacy_shortlist(remembered[0]) else inbox_url(remembered[0])
                 if not request.headers.get('x-job-radar-navigation'):
                     return RedirectResponse(canonical,303)
                 query_string = canonical.partition('?')[2]
                 params = QueryParams(query_string)
             current_query=inbox_url(query_string).partition('?')[2]
-            if not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
+            if not shortlist and not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
                 with store.db:
                     store.db.execute('INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query',(user['id'],current_query))
             settings = store.settings(user["id"])
             items = workspace_inbox(store, user["id"], settings)
             spending = store.spending(user["id"])
-        counts = {"total": len(items), "matches": sum(j["ranking"]["status"] == "match" and not j["pending"] for j in items), "review": sum(j["ranking"]["status"] == "review" for j in items), "pending": sum((j["pending"] or j["stale"]) and not j['queue']['deferred'] for j in items)}
+        counts = {"total": len(items), "matches": sum(processing_result(j) == "match" for j in items), "review": sum(processing_result(j) == "review" for j in items), "pending": sum((j["pending"] or j["stale"]) and not j['queue']['deferred'] for j in items)}
         q = params.get("q", "").lower()[:200]
-        view = params.get("view", "all")
+        view = params.get("view", "want_to_apply" if shortlist else "all")
         view = LEGACY_VIEWS.get(view, view)
+        if view not in views and view not in {"new","pending","hybrid","excluded"}:
+            view="want_to_apply" if shortlist else "all"
+        if not shortlist and view in {"new","hybrid"}:
+            view="all"
         order = params.get("sort", "match")
         label = params.get("label", "").lower()[:100]
         segment = params.get("segment", "")[:80]
@@ -449,16 +460,16 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             items = [j for j in items if j["id"] in ids]
         after = params.get("after", "")[:10]
         items = [j for j in items if (not q or q in (j["title"] + " " + j["company"] + " " + j["notes"]).lower()) and (not label or label in str(j["labels"] + j['company_marks']['labels'] + list(j["criterion_values"].values())).lower()) and (not after or j["first_seen_at"][:10] >= after)]
-        if view in JOB_STATES:
-            items = [j for j in items if j["state"] == view]
-        elif view == "pending":
-            items = [j for j in items if (j["pending"] or j["stale"]) and not j['queue']['deferred']]
-        elif view == "hybrid":
-            items = [j for j in items if j["criterion_values"].get("work_mode") == "hybrid"]
-        elif view in {"match", "review", "excluded"}:
-            items = [j for j in items if j["ranking"]["status"] == view]
-        if view != "ignore":
-            items = [j for j in items if j["state"] != "ignore"]
+        if shortlist:
+            view=view if view in MATCH_VIEWS else 'want_to_apply'
+            items=[j for j in items if j['state']==view]
+        elif view=='processed':
+            items=[j for j in items if processing_result(j) is not None]
+        elif view=='pending':
+            items=[j for j in items if (j['pending'] or j['stale']) and not j['queue']['deferred']]
+        elif view in {'match','review','excluded'}:
+            items=[j for j in items if processing_result(j)==view]
+        items=[dict(j, processing=processing_result(j)) for j in items]
         def sort_key(job):
             if order == "newest":
                 return -(job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000)
@@ -469,10 +480,18 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         total = len(items)
         page=min(page,max(1,(total+23)//24))
         response = render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
-                      segments=segments,return_to=inbox_url(query_string),view_links={v:inbox_url(query_string,view=v,page='') for v in ['all','new','match','want_to_apply','applied','ignore','review','pending','hybrid','excluded']})
+                      segments=segments,return_to=opportunities_url(path,query_string,view=view if shortlist else None),view_links={v:opportunities_url(path,query_string,view=v,page='') for v in views},views=views,shortlist=shortlist,active='matches' if shortlist else 'inbox')
         if canonical:
             response.headers['X-Job-Radar-URL'] = canonical
         return response
+
+    @read_page('/')
+    def home(request: Request):
+        return opportunity_page(request)
+
+    @read_page('/matches')
+    def matches(request: Request):
+        return opportunity_page(request, shortlist=True)
 
     @app.post('/jobs/{job_id}/state')
     async def quick_status(request: Request,job_id:int):
@@ -515,9 +534,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             history = [dict(r) for r in store.db.execute("SELECT id,created_at,evaluation_key FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC", (user["id"], job_id))]
             all_products=[dict(r) for r in store.db.execute('SELECT p.id,p.name,p.company_id,c.source_name FROM company_products p JOIN companies c ON c.id=p.company_id WHERE p.owner_id=? AND p.active=1 ORDER BY c.source_name,p.name',(user['id'],))]
             state=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
-            back_to=inbox_url(state[0]) if state else '/'
+            back_to=list_destination(request.query_params.get('from'), inbox_url(state[0]) if state else '/')
             application=applications.get(store,user['id'],job_id,history=True)
-        return render(request, "detail.html", job=job, application=application, today=applications.today(), settings=settings, sources=[s for s in sources if type(s["id"]) is int], history=history, company_choices=company_choices, products=products,all_products=all_products,back_to=back_to,return_to=f'/jobs/{job_id}',criteria={c.id: c for c in settings.criteria})
+        return render(request, "detail.html", job=job, application=application, today=applications.today(), settings=settings, sources=[s for s in sources if type(s["id"]) is int], history=history, company_choices=company_choices, products=products,all_products=all_products,back_to=back_to,back_label='Matches' if back_to.startswith('/matches') else 'Tracking' if back_to.startswith(('/tracking','/applications')) else 'Inbox',return_to=job_url(job_id,back_to),criteria={c.id: c for c in settings.criteria})
 
     @app.post("/jobs/{job_id}/company")
     async def link_company(request: Request, job_id: int):
@@ -762,7 +781,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                     raise HTTPException(409,'This application changed in another tab. Reload it before changing its status.')
                 store.db.execute("INSERT INTO user_jobs (user_id,job_id,state,notes,labels_json,overrides_json,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,notes=excluded.notes,labels_json=excluded.labels_json,overrides_json=excluded.overrides_json,updated_at=excluded.updated_at", (user["id"], job_id, state, notes, json.dumps(labels), json.dumps(overrides), now()))
                 applications.sync_state(store,user['id'],job_id,state)
-        return RedirectResponse(f"/jobs/{job_id}?saved=1", 303)
+        target=detail_destination(data.get('return_to'),job_id)
+        return RedirectResponse(target+('&' if '?' in target else '?')+'saved=1',303)
 
     @app.post("/jobs/{job_id}/sources")
     async def add_source(request: Request, job_id: int):

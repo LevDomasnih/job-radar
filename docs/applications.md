@@ -1,7 +1,8 @@
-# Applications
+# Matches and Tracking
 
-After submitting an application yourself, choose **Mark applied** on the vacancy.
-Open **Applications** for Active, Closed and Insights.
+Choose **Want to apply** in Inbox to add a vacancy to your private **Matches**. AI approval alone does not add it. Matches offers Want to apply, Applied and Ignored; manually selected jobs can be included before evaluation.
+
+After submitting an application yourself, choose **Mark applied** in Matches or on the vacancy. Open **Tracking** for In progress, Rejected, Ghosted, Offer and Insights. In progress covers Applied, Screening and Interviewing. Offer includes pending, accepted and declined offers. **All closed** retains withdrawn and other closed outcomes. Existing `/applications` bookmarks still work.
 
 - **Update application** opens its progress controls on the job page.
 - Choose Screening, Interviewing or Offer when you reach that milestone. Skipping

@@ -87,7 +87,7 @@ def test_status_form_transitions_filters_export_and_tenant_boundaries(platform):
             assert exported['state'] == state and exported['notes'] == 'Private application note'
             assert exported['labels'] == ['my-label'] and exported['overrides']['technical_fit'] == 0
             assert client.get('/?view=' + state).text.count('class="job-card"') == 1
-            assert client.get('/?view=all').text.count('class="job-card"') == (state != 'ignore')
+            assert client.get('/?view=all').text.count('class="job-card"') == 1
             assert client.get('/?view=pending').text.count('class="job-card"') == (state in {'new', 'want_to_apply'})
         for state in ['saved', 'dismissed', 'snoozed', 'invalid']:
             assert client.post('/jobs/1', data={'csrf': csrf, 'state': state}).status_code == 400

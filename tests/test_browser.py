@@ -90,8 +90,8 @@ def test_dashboard_browser_flow(platform):
             page.get_by_role("button", name="Sign in").click()
             page.wait_for_load_state("networkidle")
             page.screenshot(path=str(directory / "after-login.png"), full_page=True)
-            assert "Opportunity inbox" in page.locator("h1").inner_text(), page.locator(".error-panel").inner_text() if page.locator(".error-panel").count() else page.locator("h1").inner_text()
-            page.get_by_role("heading", name="Opportunity inbox").wait_for()
+            assert "Inbox" in page.locator("h1").inner_text(), page.locator(".error-panel").inner_text() if page.locator(".error-panel").count() else page.locator("h1").inner_text()
+            page.get_by_role("heading", name="Inbox").wait_for()
             page.screenshot(path=str(directory / "inbox-desktop.png"), full_page=True)
             reveal_navigation(page, "/preferences").click()
             page.get_by_label("Roles & work you want", exact=True).fill("Build backend and platform services")
@@ -332,18 +332,18 @@ def test_application_status_tracking_and_private_feedback(platform, width):
             assert page.get_by_label('Private notes', exact=True).input_value() == 'My private application tracking note.'
             page.goto(origin + '/?view=' + state)
             assert page.locator('.job-card').count() == 1
-            assert page.locator('.job-card .job-tags').get_by_text(label, exact=True).is_visible()
+            assert page.locator('.job-card .job-tags').get_by_text('Ignored' if label=='Ignore' else label, exact=True).is_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.goto(origin + '/jobs/1')
         page.screenshot(path=f'/tmp/job-radar-browser-check/application-status-{width}.png', full_page=True)
         page.goto(origin + '/?view=all')
-        assert page.locator('.job-card').count() == 0
+        assert page.locator('.job-card').count() == 1
+        reveal_navigation(page, '/matches').click()
         if width<800:
-            page.get_by_label('Opportunity view',exact=True).select_option(label='Ignore')
-            page.wait_for_url('**/?view=ignore')
+            page.get_by_label('Matches view',exact=True).select_option(label='Ignored')
         else:
-            page.get_by_role('link', name='Ignore', exact=True).click()
-            page.wait_for_url('**/?view=ignore')
+            page.locator('nav[aria-label="Matches views"]').get_by_role('link', name='Ignored', exact=True).click()
+        page.wait_for_url('**/matches?view=ignore')
         assert page.locator('.job-card').count() == 1
         open_navigation_group(page, 'settings')
         page.get_by_role('button', name='Sign out', exact=True).click()

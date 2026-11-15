@@ -16,13 +16,15 @@ def destination(value, default='/'):
         return default
     path=url.path
     uuid=r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-    if path not in {'/','/overview','/searches','/runs','/applications','/companies','/preferences','/criteria','/connections','/account','/setup','/admin'} and not re.fullmatch(r'/jobs/[0-9]{1,10}(?:/evaluations/[0-9]{1,10}/view)?|/companies/[0-9]{1,10}|/runs/'+uuid,path):
+    if path not in {'/','/matches','/tracking','/overview','/searches','/runs','/applications','/companies','/preferences','/criteria','/connections','/account','/setup','/admin'} and not re.fullmatch(r'/jobs/[0-9]{1,10}(?:/evaluations/[0-9]{1,10}/view)?|/companies/[0-9]{1,10}|/runs/'+uuid,path):
         return default
-    allowed = INBOX_KEYS if path=='/' else {'view','stage','q','after','before','page'} if path=='/applications' else {'view','q','page','period'} if path=='/admin' else {'q','page'} if path=='/companies' else {'view','status','mode','after','before','page'} if path=='/runs' else {'job','page'} if path.startswith('/runs/') else {'section'} if path=='/connections' else set()
+    allowed = INBOX_KEYS if path in {'/','/matches'} else {'view','stage','q','after','before','page'} if path in {'/applications','/tracking'} else {'view','q','page','period'} if path=='/admin' else {'q','page'} if path=='/companies' else {'view','status','mode','after','before','page'} if path=='/runs' else {'job','page'} if path.startswith('/runs/') else {'section'} if path=='/connections' else {'from'} if re.fullmatch(r'/jobs/[0-9]{1,10}',path) else set()
     pairs=parse_qsl(url.query,keep_blank_values=False)
-    if len(pairs)>10 or any(k not in allowed or len(v)>400 for k,v in pairs):
+    if len(pairs)>10 or any(k not in allowed or len(v)>(1800 if k=='from' else 400) for k,v in pairs):
         return default
     if len({k for k,v in pairs})!=len(pairs):
+        return default
+    if any(k=='from' and not list_destination(v, '') for k,v in pairs):
         return default
     if url.fragment and not re.fullmatch(r'job-[0-9]{1,10}|application|marks|evaluation-queue|weights',url.fragment):
         return default
@@ -33,8 +35,33 @@ def destination(value, default='/'):
     return result+('#'+fragment if fragment else '')
 
 
-def inbox_url(query='', **updates):
+def opportunities_url(path, query='', **updates):
+    if path not in {'/', '/matches'}:
+        raise ValueError('Choose an opportunity workspace')
     pairs={k:v[:200] for k,v in parse_qsl(query) if k in INBOX_KEYS}
     pairs.update({k:str(v) for k,v in updates.items() if k in INBOX_KEYS and v is not None})
     pairs={k:v for k,v in pairs.items() if v}
-    return destination('/'+('?' + urlencode(pairs) if pairs else ''))
+    return destination(path+('?' + urlencode(pairs) if pairs else ''))
+
+
+def inbox_url(query='', **updates):
+    return opportunities_url('/', query, **updates)
+
+
+def list_destination(value, default='/'):
+    try:
+        if not isinstance(value, str) or urlsplit(value).path not in {'/', '/matches', '/tracking', '/applications'}:
+            return default
+    except ValueError:
+        return default
+    return destination(value, default)
+
+
+def job_url(job_id, back_to='/'):
+    context = list_destination(back_to)
+    return '/jobs/'+str(job_id)+('?' + urlencode({'from': context}) if urlsplit(context).path != '/' else '')
+
+
+def detail_destination(value, job_id):
+    target = destination(value, '')
+    return target if urlsplit(target).path == '/jobs/'+str(job_id) else '/jobs/'+str(job_id)

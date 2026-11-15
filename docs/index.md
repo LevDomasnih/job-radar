@@ -18,6 +18,8 @@
 
 - [Grouped navigation verification](../reports/grouped-navigation-verification-2026-11-15.md): daily views, secondary disclosures, mobile access, history and native fallbacks.
 
+- [Workspace split verification](../reports/workspace-split-verification-2026-11-15.md): AI processing, explicit private selection, submitted-application outcomes and context preservation.
+
 ## Guides
 
 - [Applications](applications.md): manual milestones, ghosting, outcomes and cohort insights.
@@ -43,6 +45,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0049 | [Separate Inbox, Matches and Tracking](0049-separate-inbox-matches-and-tracking.md) | Accepted |
 | 0048 | [Task-focused workspace navigation](0048-task-focused-workspace-navigation.md) | Accepted |
 | 0047 | [Private defaults and custom criteria](0047-private-default-and-custom-criteria.md) | Accepted |
 | 0046 | [Fast workspace reads](0046-fast-workspace-reads.md) | Accepted |

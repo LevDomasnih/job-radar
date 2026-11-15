@@ -54,13 +54,13 @@ def test_application_tracking_funnel_and_outcomes(platform, row, width):
         panel.get_by_role('button', name='Close application', exact=True).click()
         expect(panel.locator('.application-tags').get_by_text('Ghosted', exact=True)).to_be_visible()
         page.evaluate('window.__applicationNavigationMarker=1')
-        panel.get_by_role('link', name='All applications', exact=False).click()
-        expect(page.get_by_role('heading', name='Applications.', exact=True)).to_be_visible()
+        panel.get_by_role('link', name='Tracking', exact=False).click()
+        expect(page.get_by_role('heading', name='Tracking.', exact=True)).to_be_visible()
         assert page.evaluate('window.__applicationNavigationMarker')==1
-        for view in ['active','closed','insights']:
-            page.locator('nav[aria-label="Application views"] a').filter(has_text=view.title()).click()
+        for view,label in [('active','In progress'),('ghosted','Ghosted'),('offer','Offer'),('insights','Insights')]:
+            page.locator('nav[aria-label="Tracking views"] a').filter(has_text=label).click()
             if view=='insights':expect(page.get_by_role('heading', name='Application funnel', exact=True)).to_be_visible()
-            if view=='closed':expect(page.get_by_text('Ghosted', exact=True)).to_be_visible()
+            if view=='ghosted':expect(page.locator('.application-card').get_by_text('Ghosted', exact=True)).to_be_visible()
             for scale in ['100%','200%']:
                 page.evaluate('(scale)=>document.documentElement.style.fontSize=scale',scale)
                 if not page.evaluate('document.documentElement.scrollWidth<=innerWidth'):
@@ -88,7 +88,7 @@ def test_application_tracking_funnel_and_outcomes(platform, row, width):
         fallback=browser.new_context(java_script_enabled=False,viewport={'width':width,'height':1000})
         fallback.add_cookies(context.cookies())
         plain=fallback.new_page();plain.goto(origin+'/applications?view=closed')
-        expect(plain.get_by_role('heading',name='Applications.',exact=True)).to_be_visible()
+        expect(plain.get_by_role('heading',name='Tracking.',exact=True)).to_be_visible()
         assert not errors,errors
         with Store(path) as store:
             assert tracker.get(store,alice,1)['outcome']=='offer_accepted'

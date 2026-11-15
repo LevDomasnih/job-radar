@@ -27,9 +27,11 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
         assert page.locator('.job-title').is_visible()
         page.locator('.job-card').get_by_role('button',name='Want to apply',exact=True).click()
         page.get_by_role('button',name='Undo',exact=True).click()
-        assert page.locator('.job-card .job-tags').get_by_text('New',exact=True).count()==1
+        expect(page.locator('.job-card').get_by_role('button',name='Want to apply',exact=True)).to_be_enabled()
+        page.locator('.job-card').get_by_role('button',name='Want to apply',exact=True).click()
+        reveal_navigation(page, '/matches').click()
         page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True).click()
-        page.goto(origin+'/?view=applied&q=backend&sort=newest')
+        page.goto(origin+'/matches?view=applied&q=backend&sort=newest')
         page.get_by_role('link',name='Senior Backend Engineer',exact=True).click()
         page.wait_for_load_state('networkidle')
         assert page.locator('.application-actions').bounding_box()['y']<900
@@ -40,7 +42,7 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
         assert page.get_by_label('Status',exact=True).input_value()=='applied'
         page.get_by_role('button',name='Save your notes',exact=False).click()
         page.locator('.back-link').click()
-        expect(page).to_have_url(re.compile(r'/\?view=applied'))
+        expect(page).to_have_url(re.compile(r'/matches\?view=applied'))
         assert 'view=applied' in page.url and 'q=backend' in page.url and 'sort=newest' in page.url
         reveal_navigation(page, '/account').click()
         expect(page.get_by_role('heading',name='Signed-in devices',exact=True)).to_be_visible()

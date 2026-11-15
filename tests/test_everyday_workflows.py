@@ -26,14 +26,14 @@ def test_quick_status_preserves_notes_ratings_filters_and_supports_guarded_undo(
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
         client.post('/jobs/1',data={'csrf':csrf,'state':'new','notes':'Keep this note','labels':'my-label','override_technical_fit':'0'})
-        client.get('/?q=backend&sort=newest&view=new')
-        response=client.post('/jobs/1/state',data={'csrf':csrf,'state':'ignore','expected':'new','return_to':'/?q=backend&sort=newest&view=new'})
+        client.get('/?q=backend&sort=newest&view=all')
+        response=client.post('/jobs/1/state',data={'csrf':csrf,'state':'ignore','expected':'new','return_to':'/?q=backend&sort=newest&view=all'})
         assert response.status_code==200 and 'Undo' in response.text and 'Status updated: Ignore.' in response.text
-        assert 'class="job-card"' not in response.text
-        assert client.get('/jobs/1').text.find('href="/?q=backend&amp;sort=newest&amp;view=new"')!=-1
+        assert 'class="job-card"' in response.text and 'Ignored by you' in response.text
+        assert client.get('/jobs/1').text.find('href="/?q=backend&amp;sort=newest&amp;view=all"')!=-1
         assert client.post('/jobs/1/state',data={'csrf':csrf,'state':'applied','expected':'new'}).status_code==409
         assert client.post('/jobs/1/state',data={'state':'applied','expected':'ignore'}).status_code==403
-        response=client.post('/jobs/1/state',data={'csrf':csrf,'state':'new','expected':'ignore','return_to':'/?q=backend&sort=newest&view=new','user_id':bob})
+        response=client.post('/jobs/1/state',data={'csrf':csrf,'state':'new','expected':'ignore','return_to':'/?q=backend&sort=newest&view=all','user_id':bob})
         assert response.status_code==200
         data=client.get('/export').json()[0]
         assert data['state']=='new' and data['notes']=='Keep this note' and data['overrides']['technical_fit']==0

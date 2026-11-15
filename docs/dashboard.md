@@ -28,7 +28,9 @@ uv run job-radar worker
 
 ## Configure your workspace
 
-**Job search** keeps Overview, Inbox, Applications and Runs (progress, results and delivery history) visible for everyday use. **Search customization** holds Preferences & weights, Evaluation criteria and Discovery searches; **Metadata** holds Company notes; **Settings** holds Connections & budget, Account, Sign out and Administration for admins. Secondary groups expand when needed and open for their active page. On phones, use **More** for those groups; the four daily views remain visible.
+**Job search** keeps Overview, Inbox, Matches and Tracking visible. Inbox shows AI results (Matches, Needs review, Processed and All opportunities); Processed contains current complete assessments labeled Approved, Needs review or Mismatch. Want to apply explicitly adds a job to your private Matches, which offers Want to apply, Applied and Ignored. Mark Applied after submitting it yourself, then use Tracking for In progress, Rejected, Ghosted, Offer and Insights. Other closed outcomes remain under All closed.
+
+**Search customization** holds preferences, criteria and discovery searches; **Execution** holds Runs and Connections & budget; **Metadata** holds Company notes; **Settings** holds Account, Sign out and admin-only Administration. Use **More** on phones for these secondary groups.
 
 Use [Discovery searches, Overview and complete history](personal-workspace.md) for a personal collection plan and daily navigation. Existing accounts keep legacy searches until saving a plan; new signups start with editable backend searches.
 
@@ -61,10 +63,10 @@ Automatic exclusion is **off by default** while quality is being reviewed. A req
 
 ## Work through opportunities
 
-- After marking Applied, use [Applications](applications.md) for manual screening/interview/offer milestones, rejection or ghosting, optional follow-up details and funnel insights. Updates make no AI requests and send no messages.
-- The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Hybrid and excluded jobs have separate views.
+- After marking Applied, use [Tracking](applications.md) for manual screening/interview/offer milestones, rejection or ghosting, optional follow-up details and funnel insights. Updates make no AI requests and send no messages.
+- The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Working arrangements remain labels. AI approval does not add jobs to Matches; your selection is required. All opportunities retains jobs regardless of personal state.
 - Job details show the brief, component ratings, model confidence, source passages, original stored description and application link. Passage references establish provenance, not semantic correctness or employer verification.
-- Set each vacancy to New, Want to apply, Applied or Ignore using actions on its card or near its title. Undo will not overwrite a later edit. Inbox filters are remembered per account and preserved through vacancy inspection. Applied positions stay visible in All opportunities; Ignore has its own view. Add private labels, notes and corrections. A blank correction uses the model; `unknown` can clear an unsupported numerical rating. Your feedback survives reevaluation. Status edits are private, make no AI calls and do not submit applications. Existing Saved/Dismissed entries migrate to Want to apply/Ignore; Snoozed entries become New.
+- Set each vacancy to New, Want to apply, Applied or Ignore using actions on its card or near its title. Undo will not overwrite a later edit. Inbox filters are remembered per account. Matches and Tracking retain their own list/filter return links through vacancy inspection and notes/progress saves. Applied positions stay visible in All opportunities; Ignored has its own view under Matches. Add private labels, notes and corrections. A blank correction uses the model; `unknown` can clear an unsupported numerical rating. Your feedback survives reevaluation. Status edits are private, make no AI calls and do not submit applications. Existing Saved/Dismissed entries migrate to Want to apply/Ignore; Snoozed entries become New.
 - Add sourced company evidence on a job detail page. Notes are dated, private and reused for that company's vacancies. Manual source URLs are stored for inspection. Company notes are supplied manually; the server does not research or fetch source URLs.
 - Assessment history opens a readable saved assessment with its original JSON available under Technical export. Export workspace downloads the full account pool, current assessments and feedback as JSON.
 

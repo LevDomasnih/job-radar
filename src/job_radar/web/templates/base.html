@@ -35,15 +35,16 @@
       <div class="navigation-links">
         {{ navigation_link('/overview', 'Overview', 'overview', 'overview') }}
         {{ navigation_link('/', 'Inbox', 'inbox', 'inbox') }}
-        {{ navigation_link('/applications', 'Applications', 'briefcase', 'applications') }}
-        {{ navigation_link('/runs', 'Runs', 'runs', 'runs') }}
+        {{ navigation_link('/matches', 'Matches', 'bookmark', 'matches') }}
+        {{ navigation_link('/tracking', 'Tracking', 'briefcase', 'tracking') }}
       </div>
     </section>
     <div id="secondary-navigation" class="secondary-navigation">
       {% for group, name, sections, links in [
         ('customization', 'Search customization', ['preferences', 'criteria', 'searches'], [('/preferences', 'Preferences & weights', 'sliders', 'preferences'), ('/criteria', 'Evaluation criteria', 'criteria', 'criteria'), ('/searches', 'Discovery searches', 'search', 'searches')]),
+        ('execution', 'Execution', ['runs', 'connections'], [('/runs', 'Runs', 'runs', 'runs'), ('/connections', 'Connections & budget', 'key', 'connections')]),
         ('metadata', 'Metadata', ['companies', 'company'], [('/companies', 'Company notes', 'companies', 'companies')]),
-        ('settings', 'Settings', ['connections', 'account', 'admin'], [('/connections', 'Connections & budget', 'key', 'connections'), ('/account', 'Account', 'user', 'account')])
+        ('settings', 'Settings', ['account', 'admin'], [('/account', 'Account', 'user', 'account')])
       ] %}
       <details class="navigation-group" data-navigation-group="{{ group }}" {{ 'open' if active in sections else '' }}>
         <summary>{{ name }}</summary>

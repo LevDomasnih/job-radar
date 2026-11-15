@@ -261,13 +261,13 @@ def test_batched_queue_estimate_keeps_worker_decisions_and_prices(platform):
 def test_enhanced_inbox_uses_canonical_url_without_redirect_and_keeps_native_fallback(platform):
     db,key,alice,_=platform
     with TestClient(create_app(db,key)) as client:
-        sign_in(client); client.get('/?view=want_to_apply&sort=newest')
+        sign_in(client); client.get('/?view=review&sort=newest')
         headers={'X-Job-Radar-Navigation':'1','X-Job-Radar-Prefetch':'1'}
         page=client.get('/',headers=headers,follow_redirects=False)
-        assert page.status_code==200 and page.headers['X-Job-Radar-URL']=='/?view=want_to_apply&sort=newest'
+        assert page.status_code==200 and page.headers['X-Job-Radar-URL']=='/?view=review&sort=newest'
         assert page.headers['Cache-Control']=='no-store'
         native=client.get('/',follow_redirects=False)
-        assert native.status_code==303 and native.headers['location']=='/?view=want_to_apply&sort=newest'
+        assert native.status_code==303 and native.headers['location']=='/?view=review&sort=newest'
 
 
 def test_slow_workspace_read_does_not_block_unrelated_authenticated_reads(platform, monkeypatch):

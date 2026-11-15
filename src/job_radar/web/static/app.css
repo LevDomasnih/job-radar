@@ -351,7 +351,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .application-heading h1 { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .application-totals { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
 .application-totals .metric { overflow-wrap: anywhere; }
-.application-board { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.25rem; align-items: start; }
+.application-board { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,18rem),1fr)); gap: 1.25rem; align-items: start; }
 .application-column { min-width: 0; }
 .application-column > .section-bar { padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
 .application-card { min-width: 0; padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); margin-bottom: 1rem; overflow-wrap: anywhere; }
@@ -382,7 +382,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .outcome-withdrawn { background: var(--muted); }
 .outcome-offer_declined { background: var(--ink); }
 .outcome-offer_accepted { background: var(--green); }
-@media (min-width: 1600px) { .application-board { grid-template-columns: repeat(4,minmax(0,1fr)); } }
+@media (min-width: 1600px) { .application-board { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @media (max-width: 1000px) { .application-insights { grid-template-columns: minmax(0,1fr); } }
 @media (max-width: 600px) { .application-board { grid-template-columns: minmax(0,1fr); } }
 .undo-notice { display: flex; align-items: center; justify-content: space-between; gap: 16px; }

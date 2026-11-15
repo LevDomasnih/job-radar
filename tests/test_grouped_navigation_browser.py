@@ -38,8 +38,8 @@ def test_daily_views_disclosures_history_and_session_access(platform, width, jav
         expect(page.locator('nav a[href="/preferences"]')).to_be_hidden()
         page.evaluate('window.originalSidebar = document.querySelector(".sidebar")')
         # Daily views need no menu expansion, including on phones.
-        reveal_navigation(page, '/applications').click()
-        expect(page).to_have_url(origin + '/applications')
+        reveal_navigation(page, '/tracking').click()
+        expect(page).to_have_url(origin + '/tracking')
         if width < 800 and javascript:
             expect(page.get_by_role('button', name='More', exact=True)).to_have_attribute('aria-expanded', 'false')
         if javascript:
@@ -71,7 +71,7 @@ def test_daily_views_disclosures_history_and_session_access(platform, width, jav
         open_navigation_group(page, 'settings')
         expect(page.locator('nav a[href="/admin"]')).to_be_visible()
         # Enlarged text and all expanded groups must remain usable without clipping.
-        for group in ['customization', 'metadata']:
+        for group in ['customization', 'execution', 'metadata']:
             open_navigation_group(page, group)
         for scale in ['100%', '200%']:
             page.evaluate('value => document.documentElement.style.fontSize = value', scale)

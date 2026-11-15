@@ -55,7 +55,7 @@ def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platfor
             if (!status.hidden && status.textContent.includes('Opening')) window.openingLabels.push(status.textContent);
           }).observe(document.querySelector('[data-navigation-status]'),{childList:true,attributes:true,subtree:true});
         }''')
-        paths=['/overview','/companies','/preferences','/criteria','/searches','/applications','/connections','/runs','/']
+        paths=['/overview','/companies','/preferences','/criteria','/searches','/matches','/tracking','/connections','/runs','/']
         for _ in range(2):
             for path in paths:
                 before=page.evaluate('workspaceTimings.length')

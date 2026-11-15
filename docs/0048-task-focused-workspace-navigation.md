@@ -1,6 +1,6 @@
 # 0048: Task-focused workspace navigation
 
-Status: Accepted. Extends [0031](0031-progressive-workspace-navigation.md), [0033](0033-uniform-interface-controls.md) and [0037](0037-concise-task-focused-interface-copy.md).
+Status: Daily destinations and Execution placement superseded by [0049](0049-separate-inbox-matches-and-tracking.md). Extends [0031](0031-progressive-workspace-navigation.md), [0033](0033-uniform-interface-controls.md) and [0037](0037-concise-task-focused-interface-copy.md).
 
 Date: 2026-11-15
 
