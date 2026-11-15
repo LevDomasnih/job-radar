@@ -50,20 +50,20 @@ def evaluated_pool(platform,row):
     return ids
 
 
-def test_inbox_only_uses_current_completed_results_and_never_shortlists_automatically(platform,evaluated_pool):
+def test_ai_tabs_use_current_results_and_processed_includes_all_position_activity(platform,evaluated_pool):
     db,key,alice,_=platform
     with TestClient(create_app(db,key)) as client:
         sign_in(client)
         assert cards(client.get('/?view=match'))==['approved-role']
         assert cards(client.get('/?view=review'))==['review-role']
         processed=client.get('/?view=processed')
-        assert set(cards(processed))=={'approved-role','review-role','mismatch-role'}
-        assert all(label in processed.text for label in ['>Approved<','>Needs review<','>Mismatch<'])
-        assert 'stale-role' not in cards(processed) and 'screened-role' not in cards(processed)
+        assert set(cards(processed))=={'approved-role','review-role','mismatch-role','manual-role','stale-role','screened-role'}
+        assert all(label in processed.text for label in ['>Approved<','>Needs human review<','>Mismatch<'])
+        assert 'stale-role' in cards(processed) and 'screened-role' in cards(processed)
         assert len(cards(client.get('/?view=all')))==7  # Includes ignored and unprocessed postings.
         assert cards(client.get('/matches'))==['manual-role']
         nav=re.search(r'<nav class="tabs opportunity-tabs".*?</nav>',processed.text,re.S)[0]
-        assert all('>'+label+'</a>' in nav for label in ['Selected for you','Needs review','Processed','All opportunities'])
+        assert all('>'+label+'</a>' in nav for label in ['Selected for you by AI','Needs human review','Processed','Ignored','All positions'])
         assert all('>'+label+'</a>' not in nav for label in ['Hybrid','Excluded','Applied','Ignore','Want to apply','New'])
     with Store(db) as store:
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
@@ -131,7 +131,10 @@ def test_legacy_personal_views_redirect_without_overwriting_inbox_context(platfo
         client.get('/?view=processed&q=backend')
         for old,current in [('saved','want_to_apply'),('applied','applied'),('dismissed','ignore')]:
             response=client.get('/?view='+old+'&q=backend',headers={'X-Job-Radar-Prefetch':'1'},follow_redirects=False)
-            assert response.status_code==303 and response.headers['location']==('/tracking?view=applied&q=backend' if current=='applied' else '/matches?view='+current+'&q=backend')
+            if current=='ignore':
+                assert response.status_code==200 and '<h1>Inbox' in response.text
+            else:
+                assert response.status_code==303 and response.headers['location']==('/tracking?view=applied&q=backend' if current=='applied' else '/matches?view='+current+'&q=backend')
         client.get('/matches?view=applied')
         assert client.post('/navigation/context',data={'csrf':csrf,'destination':'/matches?view=ignore'}).status_code==200
         with Store(db) as store:

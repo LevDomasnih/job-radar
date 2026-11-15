@@ -126,7 +126,7 @@ def test_tracking_starts_with_all_applied_and_old_applied_links_redirect(platfor
             response=client.get(path,follow_redirects=False)
             assert response.status_code==303 and response.headers['location'].startswith('/tracking?view=applied')
         assert '>Applied</a>' not in client.get('/matches').text
-        assert '>Selected for you</a>' in client.get('/?view=match').text
+        assert '>Selected for you by AI</a>' in client.get('/?view=match').text
         assert 'data-navigation-group="notes"' in client.get('/position-notes').text
         assert destination('/jobs/1?from=https%3A%2F%2Fevil.example','')==''
         assert destination(job_url(1,'/companies/1'))==job_url(1,'/companies/1')

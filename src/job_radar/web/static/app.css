@@ -115,10 +115,10 @@ p { margin: 8px 0 16px; }
 .job-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .job-card { min-width: 0; padding: 23px 24px 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
 .job-card:hover { border-color: var(--hover-line); }
-.card-top { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; min-height: 32px; }
+.card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; min-height: 32px; }
 .company-avatar { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto; font-size: var(--text-body); border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--secondary); }
-.company-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui); }
-.card-top .tag { margin-left: auto; flex-shrink: 0; }
+.company-name { min-width: 0; flex: 1 1 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui); }
+.card-top .tag { margin-left: auto; flex-shrink: 1; max-width: 100%; }
 .tag { display: inline-block; padding: 4px 8px; border: 1px solid #414141; border-radius: 3px; color: var(--secondary); background: var(--surface); font: var(--text-meta)/1.5 var(--mono); overflow-wrap: anywhere; }
 .tag-green { color: var(--green); background: var(--green-bg); border-color: #34533d; }
 .tag-yellow { color: var(--yellow); background: var(--yellow-bg); border-color: #665330; }

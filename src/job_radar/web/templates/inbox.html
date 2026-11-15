@@ -1,26 +1,26 @@
 {% extends "base.html" %}{% from "_components.html" import icon, status_class, score_class, benefit_tags %}
 {% from '_job_actions.html' import status_actions %}
-{% block title %}{{ 'Matches' if shortlist else 'Inbox' }} · Job Radar{% endblock %}
-{% block breadcrumb %}{{ 'Matches' if shortlist else 'Inbox' }}{% endblock %}
+{% block title %}{{ 'Want to Apply' if shortlist else 'Inbox' }} · Job Radar{% endblock %}
+{% block breadcrumb %}{{ 'Want to Apply' if shortlist else 'Inbox' }}{% endblock %}
 {% block content %}
 <div class="page-heading">
-  <div><h1>{{ 'Matches' if shortlist else 'Inbox' }}<span class="heading-dot">.</span></h1></div>
+  <div><h1>{{ 'Want to Apply' if shortlist else 'Inbox' }}<span class="heading-dot">.</span></h1></div>
   {% if not shortlist %}{% if active_run %}<a class="button primary" href="/runs/{{ active_run }}">View active run →</a>{% else %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">{{ icon('radar') }} Run job radar</button></form>{% endif %}{% endif %}
 </div>
 {% if not shortlist %}{% include "_posting_notice.html" %}
-<details class="pool-summary"><summary>Pool summary · {{ counts.total }} opportunities · {{ counts.matches }} assessed matches</summary><section class="metrics" aria-label="Pool summary">
+<details class="pool-summary"><summary>Pool summary · {{ counts.total }} positions · {{ counts.matches }} assessed matches</summary><section class="metrics" aria-label="Pool summary">
   <div class="metric"><span>Shared pool</span><strong>{{ counts.total }}</strong></div>
   <div class="metric"><span>Assessed matches</span><strong class="green">{{ counts.matches }}</strong></div>
-  <div class="metric"><span>Needs review</span><strong class="yellow">{{ counts.review }}</strong></div>
+  <div class="metric"><span>Needs human review</span><strong class="yellow">{{ counts.review }}</strong></div>
   <div class="metric"><span>Pending evaluation</span><strong>{{ counts.pending }}</strong></div>
 </section></details>{% endif %}
-<div class="section-bar"><div><h2>{{ views.get(view,'Opportunities') }}</h2><span class="small muted">{{ filtered }} in this view</span></div>{% if not shortlist %}<span class="budget-pill">This month <strong>${{ '%.3f'|format(spending) }}</strong> / ${{ settings.monthly_budget }}</span>{% endif %}</div>
-<label class="mobile-view-picker">{{ 'Matches view' if shortlist else 'Opportunity view' }}<select aria-label="{{ 'Matches view' if shortlist else 'Opportunity view' }}" data-destination-select>{% for value,name in views.items() %}<option value="{{ view_links[value] }}" {{ 'selected' if view==value else '' }}>{{ name }}</option>{% endfor %}</select></label>
-<nav class="tabs opportunity-tabs" aria-label="{{ 'Matches views' if shortlist else 'Inbox views' }}">
+<div class="section-bar"><div>{% if not shortlist %}<h2>{{ views.get(view,'Positions') }}</h2>{% endif %}<span class="small muted">{{ filtered }} positions</span></div>{% if not shortlist %}<span class="budget-pill">This month <strong>${{ '%.3f'|format(spending) }}</strong> / ${{ settings.monthly_budget }}</span>{% endif %}</div>
+{% if not shortlist %}<label class="mobile-view-picker">Opportunity view<select aria-label="Opportunity view" data-destination-select>{% for value,name in views.items() %}<option value="{{ view_links[value] }}" {{ 'selected' if view==value else '' }}>{{ name }}</option>{% endfor %}</select></label>
+<nav class="tabs opportunity-tabs" aria-label="Inbox views">
 {% for value,name in views.items() %}
   <a class="{{ 'active' if view == value else '' }}" {{ 'aria-current=page' if view == value else '' }} href="{{ view_links[value] }}">{{ name }}</a>
 {% endfor %}
-</nav>
+</nav>{% endif %}
 <form class="filters opportunity-filters" method="get" action="{{ '/matches' if shortlist else '/' }}">
   <input type="hidden" name="view" value="{{ view }}">
   <label class="search-field"><span class="sr-only">Search role or company</span>{{ icon('search') }}<input name="q" value="{{ q }}" placeholder="Search role, company or notes"></label>
@@ -37,12 +37,12 @@
     <div class="job-location">{{ job.location or 'Location needs confirmation' }}</div>
     <p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} days {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since discovery · posting date unknown' }}{% endif %}{% if job.queue.deferred %} · {{ queue_reasons[job.queue.deferred] }}{% endif %}</p>
     <p class="job-excerpt">{{ job.assessment.summary[:190] }}{{ '…' if job.assessment.summary|length > 190 else '' }}</p>
-    <div class="job-tags">{{ benefit_tags(job.assessment) }}{% if job.state!='new' %}<span class="tag {{ status_class(job.state) }}">{{ 'Ignored' if job.state=='ignore' else job_states[job.state] }}</span>{% endif %}{% for f in job.assessment.findings if f.value and f.criterion_id in ['specialization','work_mode','product_category'] %}<span class="tag">{{ f.value }}</span>{% endfor %}{% for label in job.labels[:3] %}<span class="tag">{{ label }}</span>{% endfor %}{% for label in job.company_marks.labels[:3] %}<span class="tag">Company · {{ label }}</span>{% endfor %}</div>
+    <div class="job-tags">{{ benefit_tags(job.assessment) }}{% if job.state!='new' or view=='processed' %}<span class="tag {{ status_class(job.position_state[0]) }}" data-position-state="{{ job.position_state[0] }}">{{ job.position_state[1] }}</span>{% endif %}{% for f in job.assessment.findings if f.value and f.criterion_id in ['specialization','work_mode','product_category'] %}<span class="tag">{{ f.value }}</span>{% endfor %}{% for label in job.labels[:3] %}<span class="tag">{{ label }}</span>{% endfor %}{% for label in job.company_marks.labels[:3] %}<span class="tag">Company · {{ label }}</span>{% endfor %}</div>
     <div class="card-bottom"><div class="match-number {{ score_class(job.ranking.match) }}">{{ job.ranking.match if job.ranking.match is not none else '—' }}<span>/ 10 <small>match</small></span></div><div class="coverage">{{ (job.ranking.coverage*100)|round|int }}% evidence{% if job.ranking.provisional %}<small>Provisional</small>{% endif %}</div><a class="card-arrow" href="{{ job_url(job.id,return_to) }}" aria-label="Open {{ job.title }}">{{ icon('arrow') }}</a></div>
     {{ status_actions(job,csrf,return_to,'matches' if shortlist else 'inbox') }}
   </article>
 {% else %}
-  <div class="panel empty-state"><span class="empty-icon">{{ icon('search') }}</span><h2>No opportunities in this view.</h2>{% if counts.total %}<a class="button" href="{{ '/matches?view='+view if shortlist else '/?reset=1' }}">Clear filters</a>{% else %}<a class="button" href="/setup">Set up your profile {{ icon('arrow') }}</a>{% endif %}</div>
+  <div class="panel empty-state"><span class="empty-icon">{{ icon('search') }}</span><h2>No positions in this view.</h2>{% if counts.total %}<a class="button" href="{{ '/matches' if shortlist else '/?reset=1' }}">Clear filters</a>{% else %}<a class="button" href="/setup">Set up your profile {{ icon('arrow') }}</a>{% endif %}</div>
 {% endfor %}
 </div>
 <div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page > 1 %}<a class="button" href="{{ request.url.include_query_params(page=page-1).path }}?{{ request.url.include_query_params(page=page-1).query }}">← Previous</a>{% endif %}{% if page < pages %}<a class="button" href="{{ request.url.include_query_params(page=page+1).path }}?{{ request.url.include_query_params(page=page+1).query }}">Next →</a>{% endif %}</div>

@@ -260,12 +260,12 @@ def test_application_status_tracking_and_private_feedback(platform, width):
         page.screenshot(path=f'/tmp/job-radar-browser-check/application-status-{width}.png', full_page=True)
         page.goto(origin + '/?view=all')
         assert page.locator('.job-card').count() == 1
-        reveal_navigation(page, '/matches').click()
+        reveal_navigation(page, '/').click()
         if width<800:
-            page.get_by_label('Matches view',exact=True).select_option(label='Ignored')
+            page.get_by_label('Opportunity view',exact=True).select_option(label='Ignored')
         else:
-            page.locator('nav[aria-label="Matches views"]').get_by_role('link', name='Ignored', exact=True).click()
-        page.wait_for_url('**/matches?view=ignore')
+            page.locator('nav[aria-label="Inbox views"]').get_by_role('link', name='Ignored', exact=True).click()
+        page.wait_for_url('**/?view=ignore')
         assert page.locator('.job-card').count() == 1
         open_navigation_group(page, 'settings')
         page.get_by_role('button', name='Sign out', exact=True).click()

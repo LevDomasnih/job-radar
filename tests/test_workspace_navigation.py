@@ -76,9 +76,9 @@ def test_navigation_preserves_shell_history_forms_and_filter_context(platform, w
         page.on('request', lambda request: documents.append(request.url) if request.is_navigation_request() else None)
         page.evaluate('window.navigationMarker = 42; window.originalSidebar = document.querySelector(".sidebar")')
         if width < 800:
-            page.get_by_label('Opportunity view', exact=True).select_option(label='All opportunities')
+            page.get_by_label('Opportunity view', exact=True).select_option(label='All positions')
         else:
-            page.get_by_role('link', name='All opportunities', exact=True).click()
+            page.get_by_role('link', name='All positions', exact=True).click()
         expect(page).to_have_url(re.compile(r'view=all'))
         page.get_by_label('Search role or company', exact=True).fill('backend')
         page.get_by_role('button', name='Filter', exact=True).click()

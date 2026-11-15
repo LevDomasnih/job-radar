@@ -1,6 +1,6 @@
 # 0050: Simple notes and Applied in Tracking
 
-Status: Accepted. Supersedes the Applied destination and Metadata name in [0049](0049-separate-inbox-matches-and-tracking.md), and the editable company-library interface in [0017](0017-company-product-evidence-library.md) and [0022](0022-private-company-marks.md).
+Status: Accepted; shortlist/Inbox changes superseded by [0051](0051-position-activity-and-single-shortlist.md). Supersedes the Applied destination and Metadata name in [0049](0049-separate-inbox-matches-and-tracking.md), and the editable company-library interface in [0017](0017-company-product-evidence-library.md) and [0022](0022-private-company-marks.md).
 
 Date: 2026-11-15
 

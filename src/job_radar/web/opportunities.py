@@ -2,11 +2,30 @@
 from urllib.parse import parse_qsl, urlencode
 
 from job_radar.platform.job_states import LEGACY_VIEWS
+from job_radar.platform.applications import STAGES, OUTCOMES
+from job_radar.platform.job_states import JOB_STATES
 from job_radar.web.navigation import opportunities_url
 
-INBOX_VIEWS = {'match': 'Selected for you', 'review': 'Needs review', 'processed': 'Processed', 'all': 'All opportunities'}
-MATCH_VIEWS = {'want_to_apply': 'Want to apply', 'ignore': 'Ignored'}
-RESULT_LABELS = {'match': 'Approved', 'review': 'Needs review', 'excluded': 'Mismatch'}
+INBOX_VIEWS = {'match': 'Selected for you by AI', 'review': 'Needs human review', 'processed': 'Processed', 'ignore': 'Ignored', 'all': 'All positions'}
+MATCH_VIEWS = {'want_to_apply': 'Want to Apply'}
+RESULT_LABELS = {'match': 'Approved', 'review': 'Needs human review', 'excluded': 'Mismatch'}
+
+
+def activity_ids(store, owner):
+    """Position-specific owner activity; merely collecting a position does not count."""
+    tables=('user_jobs','evaluations','ai_attempts','applications','company_job_links')
+    sql=' UNION '.join('SELECT job_id FROM '+table+' WHERE user_id=?' for table in tables)
+    sql+=' UNION SELECT x.job_id FROM run_results x JOIN app_runs r ON r.id=x.run_id WHERE r.user_id=?'
+    return {r[0] for r in store.db.execute(sql,[owner]*(len(tables)+1))}
+
+
+def position_state(job):
+    application=job.get('application')
+    state=job['state']
+    if state=='applied' and application and application['tracked']:
+        value=application['outcome'] or application['stage']
+        return value, OUTCOMES.get(value,STAGES.get(value,JOB_STATES[state]))
+    return state, 'Ignored' if state=='ignore' else JOB_STATES[state]
 
 
 def processing_result(job):

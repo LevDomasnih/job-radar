@@ -78,10 +78,10 @@ def test_notes_from_positions_private_library_and_tracking(platform,row,width,ja
         expect(page.locator('nav[aria-label="Tracking views"] a').first).to_have_attribute('aria-current','page')
         expect(page.locator('.application-card')).to_have_count(1)
         reveal_navigation(page,'/matches').click()
-        assert page.locator('nav[aria-label="Matches views"] a').filter(has_text='Applied').count()==0
+        assert page.locator('nav[aria-label="Matches views"],.mobile-view-picker').count()==0
         page.goto(origin+'/?view=match')
         if width<=800 and javascript:expect(page.get_by_label('Opportunity view',exact=True)).to_have_value('/?view=match')
-        else:expect(page.locator('nav[aria-label="Inbox views"] a').first).to_have_text('Selected for you')
+        else:expect(page.locator('nav[aria-label="Inbox views"] a').first).to_have_text('Selected for you by AI')
         with Store(db) as store:
             token=sessions.issue(store,bob)
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()

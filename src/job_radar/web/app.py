@@ -34,7 +34,7 @@ from job_radar.platform import sessions
 from job_radar.platform import accounts, applications, google_auth, email_digests, mail, scheduling, unsubscribe
 from job_radar.platform import connections as connection_api
 from job_radar.web.navigation import destination, inbox_url, opportunities_url, list_destination, job_url, detail_destination
-from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, RESULT_LABELS, processing_result, legacy_shortlist
+from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, RESULT_LABELS, processing_result, legacy_shortlist, activity_ids, position_state
 from job_radar.storage.repository import now
 
 ROOT = Path(__file__).parent
@@ -420,8 +420,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
 
     def opportunity_page(request: Request, shortlist=False):
         user = auth(request)
-        if shortlist and request.query_params.get('view')=='applied':
-            return RedirectResponse(legacy_shortlist(request.url.query),303)
+        old_view=LEGACY_VIEWS.get(request.query_params.get('view'),request.query_params.get('view'))
+        if shortlist and old_view in {'applied','ignore'}:
+            return RedirectResponse(legacy_shortlist(request.url.query) if old_view=='applied' else inbox_url(request.url.query,view='ignore'),303)
         path='/matches' if shortlist else '/'
         views=MATCH_VIEWS if shortlist else INBOX_VIEWS
         if not shortlist and legacy_shortlist(request.url.query):
@@ -446,6 +447,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             settings = store.settings(user["id"])
             items = workspace_inbox(store, user["id"], settings)
             spending = store.spending(user["id"])
+            activities = activity_ids(store,user['id']) if params.get('view')=='processed' else set()
         counts = {"total": len(items), "matches": sum(processing_result(j) == "match" for j in items), "review": sum(processing_result(j) == "review" for j in items), "pending": sum((j["pending"] or j["stale"]) and not j['queue']['deferred'] for j in items)}
         q = params.get("q", "").lower()[:200]
         view = params.get("view", "want_to_apply" if shortlist else "all")
@@ -469,12 +471,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             view=view if view in MATCH_VIEWS else 'want_to_apply'
             items=[j for j in items if j['state']==view]
         elif view=='processed':
-            items=[j for j in items if processing_result(j) is not None]
+            items=[j for j in items if j['id'] in activities]
+        elif view=='ignore':
+            items=[j for j in items if j['state']=='ignore']
         elif view=='pending':
             items=[j for j in items if (j['pending'] or j['stale']) and not j['queue']['deferred']]
         elif view in {'match','review','excluded'}:
             items=[j for j in items if processing_result(j)==view]
-        items=[dict(j, processing=processing_result(j)) for j in items]
+        items=[dict(j, processing=processing_result(j),position_state=position_state(j)) for j in items]
         def sort_key(job):
             if order == "newest":
                 return -(job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000)
@@ -539,7 +543,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             state=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
             back_to=list_destination(request.query_params.get('from'), inbox_url(state[0]) if state else '/')
             application=applications.get(store,user['id'],job_id,history=True)
-        label='Matches' if back_to.startswith('/matches') else 'Tracking' if back_to.startswith(('/tracking','/applications')) else 'Position notes' if back_to.startswith('/position-notes') else 'Company notes' if back_to.startswith('/companies') else 'Inbox'
+        label='Want to Apply' if back_to.startswith('/matches') else 'Tracking' if back_to.startswith(('/tracking','/applications')) else 'Position notes' if back_to.startswith('/position-notes') else 'Company notes' if back_to.startswith('/companies') else 'Inbox'
         return render(request, "detail.html", job=job, application=application, today=applications.today(), settings=settings, history=history, company_notes=company_notes,
                       company_id=company_id, notes_hash=digest(job['notes']), back_to=back_to,back_label=label,return_to=job_url(job_id,back_to),criteria={c.id: c for c in settings.criteria})
 
