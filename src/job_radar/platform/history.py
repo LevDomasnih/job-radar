@@ -18,7 +18,7 @@ def filters(query):
     if view not in VIEWS:view='all'
     result={'view':view,'status':query.get('status',''),'mode':query.get('mode',''),'after':'','before':''}
     if result['status'] not in STATUSES.get(view,()):result['status']=''
-    if view!='runs' or result['mode'] not in {'pipeline','collect','evaluate','notify'}:result['mode']=''
+    if view!='runs' or result['mode'] not in {'pipeline','collect','evaluate','notify','suggest_searches'}:result['mode']=''
     for name in ('after','before'):
         value=query.get(name,'')
         if value:

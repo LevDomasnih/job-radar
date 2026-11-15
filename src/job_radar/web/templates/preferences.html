@@ -27,6 +27,6 @@
 <p class="small muted">Jobs below this coverage stay unscored. Unknown ratings are not zero.</p>
 {% endif %}
 </section>
-<div class="form-footer"><button class="button primary">{{ 'Save profile' if section == 'profile' else 'Save preferences' if section in ['location', 'products'] else 'Save compensation' if section == 'compensation' else 'Save weights' }}</button></div>
+<div class="form-footer"><button class="button primary">{{ 'Save profile' if section == 'profile' else 'Save preferences' if section in ['location', 'products'] else 'Save compensation' if section == 'compensation' else 'Save weights' }}</button>{% if section == 'profile' %}<a class="button" href="/searches#search-suggestions">Suggest searches →</a>{% endif %}</div>
 </form>
 {% endblock %}

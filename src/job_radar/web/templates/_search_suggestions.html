@@ -1,0 +1,37 @@
+{% from '_components.html' import status_class %}
+<section class="panel search-suggestions" id="search-suggestions" data-live="search-suggestions" {{ 'data-refresh=true' if suggestion and suggestion.pending else '' }}>
+  <div class="section-bar"><h2>Suggest searches from your profile</h2>{% if suggestion %}<span class="tag {{ status_class(suggestion.status) }}">{{ suggestion.status|replace('_',' ')|capitalize }}</span>{% endif %}</div>
+  <p class="small muted">Sends your role, experience and location preferences to OpenRouter using your key and AI budget. Review the draft before applying.</p>
+  {% if not suggestion_ready %}<p><a href="/preferences">Complete your experience and target roles →</a></p>{% elif not suggestion_key %}<p><a href="/connections?section=keys">Connect OpenRouter →</a></p>{% else %}
+  <form action="/searches/suggestions" method="post" class="actions">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="intent" value="{{ suggestion_token }}"><input type="hidden" name="profile_hash" value="{{ suggestion_profile }}"><input type="hidden" name="plan_version" value="{{ plan_version }}">
+    <button class="button" {{ 'disabled' if active_run else '' }}>{{ 'Generate again' if suggestion else 'Suggest searches' }}</button><span class="small muted">GPT-6 Luna</span>
+  </form>{% endif %}
+  {% if suggestion %}
+    <p class="small muted">{{ suggestion.model }} · {{ suggestion.created_at[:16]|replace('T',' ') }} UTC · ${{ '%.4f'|format(suggestion.cost) }} spent/reserved · <a href="/runs?view=usage">AI usage</a></p>
+    {% if suggestion.pending %}<p role="status">{{ 'Waiting for worker' if suggestion.status=='queued' else 'Generating and checking source samples…' if suggestion.status=='running' else 'Cancelling…' }}</p><form action="/runs/{{ suggestion.run_id }}/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Cancel task</button></form><noscript><p><a href="/searches?suggestion={{ suggestion.run_id }}">Refresh suggestions</a></p></noscript>{% endif %}
+    {% if suggestion.error %}<p class="run-error">{{ suggestion.error }}</p>{% endif %}
+    {% if suggestion.draft and not suggestion.pending %}
+      <p>{{ suggestion.draft.summary }}</p>
+      {% if suggestion.applied %}<p class="notice" role="status">These queries are your active setup.</p>{% elif suggestion.stale %}<p class="notice notice-warning">Your profile or active setup changed. Generate a new draft, or edit these queries before saving.</p>{% endif %}
+      <p class="small muted">Draft only. Source counts can overlap; samples are not AI-evaluated matches.</p>
+      {% for query in suggestion.queries %}{% set index=loop.index0 %}{% set sample=suggestion.previews[index] if index<suggestion.previews|length else none %}
+      <article class="suggested-query spacing-top">
+        <h3>{{ query.name }}</h3><p>{{ query.purpose }}</p>
+        <p class="small muted">{{ query.location }} · {{ query.modes }} · Job titles</p>
+        <p class="suggestion-terms">{{ query.query }}</p>
+        {% if sample and sample.status=='ready' %}
+          <p><strong>{{ sample.total }}{{ '+' if sample.lower_bound else '' }}</strong> source positions</p>
+          {% if not sample.total %}<p class="notice notice-warning">No positions found in this sample check. Broaden the terms or location before applying.</p>{% endif %}
+          {% if sample.total>10000 %}<p class="notice notice-warning">This query exceeds Freehire’s 10,000-position paging window. Narrow or split it to improve coverage.</p>{% endif %}
+          {% for job in sample.samples %}<div class="position-row spacing-top"><div class="position-row-body">{% if job.url %}<a class="position-row-title" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">{{ job.title }} ↗</a>{% else %}<strong class="position-row-title">{{ job.title }}</strong>{% endif %}<p class="small muted">{{ job.company }}{% if job.location %} · {{ job.location }}{% endif %}</p></div></div>{% endfor %}
+        {% else %}<p class="notice notice-warning">{{ 'Freehire rejected or ignored a filter. Edit this query before using it.' if sample and sample.code in ['ignored_filter','pagination_mismatch'] else 'Source preview unavailable. The draft is saved; its breadth has not been checked.' }}</p>{% endif %}
+        <details class="spacing-top"><summary>API request</summary><button type="button" class="button copy-control spacing-top" data-copy-target="suggestion-request-{{ index }}">Copy API request</button><pre class="suggestion-code" id="suggestion-request-{{ index }}">{{ query.request }}</pre></details>
+      </article>{% endfor %}
+      <details class="spacing-top"><summary>Search plan JSON</summary><button type="button" class="button copy-control spacing-top" data-copy-target="suggestion-json">Copy JSON</button><pre class="suggestion-code" id="suggestion-json">{{ suggestion.plan_json }}</pre></details>
+      <form action="/searches/suggestions/{{ suggestion.run_id }}" method="post" class="actions spacing-top">
+        <input type="hidden" name="csrf" value="{{ csrf }}"><button class="button primary" name="action" value="apply" {{ 'disabled' if suggestion.applied or suggestion.stale or suggestion.invalid_filters or suggestion.status not in ['complete','partial'] else '' }} data-confirm="Replace your active setup with these suggested queries?">{{ 'Queries active' if suggestion.applied else 'Apply suggestions' }}</button><button class="button" name="action" value="edit">Edit queries</button>
+      </form>
+    {% endif %}
+  {% endif %}
+</section>

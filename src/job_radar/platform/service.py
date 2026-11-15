@@ -157,6 +157,9 @@ def estimate_work(store, user_id, settings, *, baselines=None):
 
 
 def execute_run(store, vault, run, search_config="config/searches.yaml", client=None, telegram_client=None):
+    if run['mode'] == 'suggest_searches':
+        from job_radar.platform.search_suggestions import execute
+        return execute(store, vault, run, client=client)
     user_id, run_id = run["user_id"], run["id"]
     if run["mode"] not in {"collect", "evaluate", "pipeline", "notify"}:
         with store.db:

@@ -2,6 +2,7 @@
 {% block breadcrumb %}Search setup{% endblock %}
 {% block content %}
 <div class="page-heading search-heading"><h1>Search setup.</h1><a class="button" href="/runs">Run pipeline →</a></div>
+{% include '_search_suggestions.html' %}
 {% if legacy %}<div class="notice">Your original engineering searches stay active until you save a personal plan. Existing opportunities will stay in your inbox.</div>{% endif %}
 {% if preset_saved %}<div class="notice" role="status">Preset saved. Your active setup is unchanged.</div>{% endif %}
 {% if entries|selectattr('enabled')|list|length==0 %}<div class="notice notice-warning">All queries are paused. Runs can still evaluate previously discovered jobs.</div>{% endif %}

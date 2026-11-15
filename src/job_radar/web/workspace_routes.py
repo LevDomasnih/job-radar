@@ -7,7 +7,7 @@ from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
 from pydantic import ValidationError
 
-from job_radar.platform import accounts, applications, account_deletion, discovery, password_recovery, scheduling, search_presets
+from job_radar.platform import accounts, applications, account_deletion, discovery, password_recovery, scheduling, search_presets, search_suggestions
 from job_radar.platform.models import Settings
 from job_radar.platform.security import password_hash
 from job_radar.platform.service import inbox
@@ -17,17 +17,27 @@ from job_radar.platform.store import Store
 def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
     def search_page(request,store,user_id,**context):
         settings=store.settings(user_id)
+        ident=request.query_params.get('suggestion')
+        suggestion=search_suggestions.get(store,user_id,ident)
+        if ident and not suggestion:raise HTTPException(404,'Suggestions not found')
         return render(request,'searches.html',library=search_presets.listing(store,user_id),
             plan_version=search_presets.plan_version(settings),legacy=settings.searches is None,
+            suggestion=search_suggestions.present(suggestion,settings),suggestion_token=secrets.token_urlsafe(24),
+            suggestion_profile=search_suggestions.profile_hash(settings),suggestion_ready=search_suggestions.ready(settings),
+            suggestion_key='openrouter' in store.secret_status(user_id),
             presets=discovery.PRESETS,levels=discovery.LEVELS,regions=discovery.REGIONS,**context)
 
-    @app.get('/searches')
-    async def searches(request:Request):
+    @read_page('/searches')
+    def searches(request:Request):
         user=auth(request)
-        with Store(db_path) as store:
+        with Store(db_path) as store, store.db:
+            store.db.execute('BEGIN')
             settings=store.settings(user['id'])
             entries=settings.searches or discovery.preset('backend',settings.country)
             return search_page(request,store,user['id'],entries=entries)
+
+    from job_radar.web.search_suggestion_routes import install as install_suggestions
+    install_suggestions(app,db_path,form,auth,search_page)
 
     @app.post('/searches/presets/{ident}')
     async def change_preset(request:Request,ident:str):

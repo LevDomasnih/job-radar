@@ -1054,6 +1054,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raw = store.db.execute("SELECT * FROM app_runs WHERE id=? AND user_id=?", (run_id, user["id"])).fetchone()
             if not raw:
                 raise HTTPException(404, "Run not found")
+            if raw['mode']=='suggest_searches':
+                return RedirectResponse('/searches?suggestion='+run_id,303)
             run = dict(raw)
             run["progress"] = json.loads(run["progress_json"])
             results = store.run_results(user["id"], run_id)

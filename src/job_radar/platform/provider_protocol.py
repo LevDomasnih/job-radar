@@ -27,7 +27,7 @@ CODES = {
     'no_data': 'No usable source data', 'accepted': 'Validated result', 'partial': 'Some source results were rejected',
 }
 SCOPES = {'company': 'Company research', 'official': 'Official website', 'ratings': 'Review and pay sources',
-          'jev': 'Preliminary screening', 'text': 'Job evaluation'}
+          'jev': 'Preliminary screening', 'text': 'Job evaluation', 'search': 'Search suggestions'}
 SCHEMA_FIELDS = set(('identity website observations products name description labels source_url source_context field text value '
     'scale unit review_count scope as_of source_kind sources source status profile_url findings criterion_id confidence evidence '
     'reason summary concerns questions provider model stage').split())
@@ -35,7 +35,7 @@ SCHEMA_FIELDS = set(('identity website observations products name description la
 
 class Diagnostic(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    scope: Literal['company', 'official', 'ratings', 'jev', 'text']
+    scope: Literal['company', 'official', 'ratings', 'jev', 'text', 'search']
     code: str
     http_status: int | None = Field(default=None, ge=100, le=999)
     finish: Literal['stop', 'length', 'tool_calls', 'content_filter', 'error', 'unknown'] | None = None

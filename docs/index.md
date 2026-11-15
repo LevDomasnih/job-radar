@@ -1,5 +1,8 @@
 # Documentation
 
+- [0054: Profile-based search suggestions](0054-profile-based-search-suggestions.md): manual Luna drafts, read-only source samples and explicit application.
+- [Search suggestion verification](../reports/profile-search-suggestions-verification-2026-11-15.md): owner/budget/failure contracts, browser flows and isolated deployment.
+
 - [Administrator operations](admin-operations.md): per-user usage, schedule holds and cancellation.
 - [0040: Administrator operations and cooperative cancellation](0040-admin-operations-and-cooperative-stop.md).
 - [Administrator operations verification](../reports/admin-operations-verification-2026-11-13.md).

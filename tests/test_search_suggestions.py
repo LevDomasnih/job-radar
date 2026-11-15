@@ -1,0 +1,304 @@
+"""Offline contracts for paid drafts, read-only samples and explicit application."""
+import json
+import re
+import secrets
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from job_radar.api.client import FreehireClient
+from job_radar.platform import account_deletion, search_presets, search_suggestions as suggestions
+from job_radar.platform.models import Settings
+from job_radar.platform.providers import OPENROUTER_MODELS
+from job_radar.platform.security import Vault
+from job_radar.platform.service import execute_run
+from job_radar.platform.store import Store
+from job_radar.web.app import create_app
+from job_radar.web.navigation import destination
+from test_dashboard import platform, sign_in
+
+
+def plan():
+    return {'summary': 'Backend work and adjacent platform roles.', 'searches': [
+        {'name': 'Backend roles', 'purpose': 'Cover backend title variations.',
+         'terms': ['backend engineer', 'backend developer'], 'geography': 'country',
+         'region': 'eu', 'work_mode': [], 'categories': []},
+        {'name': 'Platform roles', 'purpose': 'Find adjacent infrastructure ownership.',
+         'terms': ['platform engineer', 'SRE'], 'geography': 'country',
+         'region': 'eu', 'work_mode': [], 'categories': []}]}
+
+
+def prepare(store, key, uid):
+    settings = Settings(target_roles='Backend and platform roles', product_anti_interests='Gambling',
+        product_interests='Developer tools', salary_min=120000, equity_expected=True)
+    store.save_settings(uid, settings)
+    store.save_secret(uid, 'openrouter', 'synthetic-openrouter-credential', Vault(key))
+    return settings
+
+
+def enqueue(store, uid, token=None):
+    settings = store.settings(uid)
+    return suggestions.enqueue(store, uid, token or secrets.token_urlsafe(24),
+        suggestions.profile_hash(settings), search_presets.plan_version(settings))
+
+
+def response(value=None):
+    return httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(value or plan())}}],
+        'usage': {'cost': .0004, 'prompt_tokens': 500, 'completion_tokens': 300}})
+
+
+def source_factory(payload, calls, *, total=12, ignored=False, error=False):
+    def handler(request):
+        calls.append(request)
+        if error:
+            return httpx.Response(503)
+        return httpx.Response(200, json={'data': [payload | {'title': '<b>Backend role</b>', 'url': 'javascript:alert(1)'}] if total else [],
+            'meta': {'total': total, 'total_is_lower_bound': True, 'limit': int(request.url.params['limit']),
+                     'offset': 0, 'ignored_params': ['category'] if ignored else []}})
+    def factory(**kwargs):
+        kwargs.update(interval=0, retries=0)
+        return FreehireClient(transport=httpx.MockTransport(handler), **kwargs)
+    return factory
+
+
+def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, payload, monkeypatch):
+    db, key, alice, bob = platform
+    ai, source = [], []
+    def model(request):
+        ai.append(request)
+        value = json.loads(request.content)
+        assert value['model'] == suggestions.MODEL and value['provider']['require_parameters']
+        assert 'synthetic-openrouter-credential' not in request.content.decode()
+        context = json.loads(value['messages'][1]['content'])
+        assert set(context['profile']) == set(suggestions.PROFILE_FIELDS)
+        assert not {'education', 'salary_min', 'product_interests', 'product_anti_interests', 'equity_expected'} & set(context['profile'])
+        return response()
+    monkeypatch.setattr(suggestions, 'FreehireClient', source_factory(payload, source))
+    with Store(db) as store:
+        settings = prepare(store, key, alice)
+        settings = settings.model_copy(update={'openrouter_model': next(m for m in OPENROUTER_MODELS if m != suggestions.MODEL)})
+        store.save_settings(alice, settings)
+        before = store.db.execute('SELECT count(*) FROM jobs').fetchone()[0]
+        token = secrets.token_urlsafe(24)
+        ident = enqueue(store, alice, token)
+        assert enqueue(store, alice, token) == ident
+        with httpx.Client(transport=httpx.MockTransport(model)) as client:
+            assert execute_run(store, Vault(key), store.claim(), client=client) == 'complete'
+        assert enqueue(store, alice, token) == ident  # Lost POST response after completion.
+        assert len(ai) == 1 and len(source) == 2
+        assert all(r.url.path == '/api/v1/agent/jobs/search' and r.url.params['limit'] == '3' for r in source)
+        assert all('seniority' not in r.url.params and 'salary_min' not in r.url.params for r in source)
+        assert store.db.execute('SELECT count(*) FROM jobs').fetchone()[0] == before
+        assert not store.db.execute('SELECT 1 FROM user_discoveries').fetchone()
+        assert store.settings(alice) == settings
+        assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
+        assert not store.db.execute('SELECT 1 FROM email_deliveries').fetchone()
+        assert store.spending(alice) == .0004
+        row = suggestions.get(store, alice, ident)
+        view = suggestions.present(row, settings)
+        assert view['previews'][0]['total'] == 12 and view['previews'][0]['lower_bound']
+        assert not view['previews'][0]['samples'][0]['url']
+        assert 'Authorization' not in view['queries'][0]['request']
+        assert view['queries'][0]['request'].startswith('GET '+suggestions.ENDPOINT)
+        assert suggestions.get(store, bob, ident) is None
+        with pytest.raises(LookupError): suggestions.apply(store, bob, ident)
+        suggestions.apply(store, alice, ident)
+        applied = store.settings(alice)
+        suggestions.apply(store, alice, ident)
+        assert suggestions.present(suggestions.get(store, alice, ident), applied)['applied']
+        assert len(applied.searches) == 2 and applied.searches[0].query == '"backend engineer" OR "backend developer"'
+        assert applied.product_anti_interests == settings.product_anti_interests and applied.equity_expected
+        assert applied.openrouter_model == settings.openrouter_model
+        assert all(s.seniority == [] and s.include_unspecified for s in applied.searches)
+        assert store.settings(bob).searches is None
+        assert not store.db.execute('PRAGMA foreign_key_check').fetchone()
+
+
+@pytest.mark.parametrize('change', ['profile', 'searches'])
+def test_stale_draft_does_not_replace_newer_profile_or_plan(platform, payload, change):
+    db, key, alice, _ = platform
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as client:
+        settings = prepare(store, key, alice)
+        ident = enqueue(store, alice)
+        assert suggestions.execute(store, Vault(key), store.claim(), client=client,
+            source_factory=source_factory(payload, [])) == 'complete'
+        changed = Settings.model_validate(settings.model_dump() | ({'target_roles': 'Frontend work'} if change == 'profile' else
+            {'searches': [{'name': 'My new search', 'query': 'designer'}]}))
+        store.save_settings(alice, changed)
+        assert suggestions.present(suggestions.get(store, alice, ident), changed)['stale']
+        with pytest.raises(ValueError, match='changed'): suggestions.apply(store, alice, ident)
+        assert store.settings(alice) == changed
+
+
+@pytest.mark.parametrize('failure', ['empty', 'http', 'ignored'])
+def test_empty_or_unavailable_sources_preserve_valid_draft(platform, payload, failure):
+    db, key, alice, _ = platform
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as client:
+        prepare(store, key, alice)
+        ident = enqueue(store, alice)
+        status = suggestions.execute(store, Vault(key), store.claim(), client=client,
+            source_factory=source_factory(payload, [], total=0 if failure == 'empty' else 1,
+                ignored=failure == 'ignored', error=failure == 'http'))
+        assert status == ('complete' if failure == 'empty' else 'partial')
+        view = suggestions.present(suggestions.get(store, alice, ident), store.settings(alice))
+        assert view['draft'] and len(view['previews']) == 2
+        assert view['previews'][0]['status'] == ('ready' if failure == 'empty' else 'unavailable')
+        assert store.settings(alice).searches is None and store.spending(alice) == .0004
+        if failure == 'ignored':
+            with pytest.raises(ValueError, match='rejected'): suggestions.apply(store, alice, ident)
+
+
+@pytest.mark.parametrize('failure', ['invalid_category', 'operator', 'blank_name', 'timeout', 'credit', 'truncated'])
+def test_invalid_model_response_or_uncertain_charge_never_retried(platform, failure):
+    db, key, alice, _ = platform
+    calls = []
+    def model(request):
+        calls.append(1)
+        if failure == 'timeout': raise httpx.ReadTimeout('synthetic')
+        if failure == 'credit': return httpx.Response(402, json={'error': {'message': 'private body'}})
+        draft = plan()
+        if failure == 'invalid_category': draft['searches'][0]['categories'] = ['invented']
+        if failure == 'operator': draft['searches'][0]['terms'] = ['title:engineer']
+        if failure == 'blank_name': draft['searches'][0]['name'] = '   '
+        if failure == 'truncated':
+            return httpx.Response(200, json={'choices': [{'finish_reason': 'length', 'message': {'content': '{}'}}], 'usage': {'cost': .001}})
+        return response(draft)
+    def no_source(**kwargs): raise AssertionError('Source must not be called')
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(model)) as client:
+        prepare(store, key, alice)
+        ident = enqueue(store, alice)
+        assert suggestions.execute(store, Vault(key), store.claim(), client=client, source_factory=no_source) == 'failed'
+        row = suggestions.get(store, alice, ident)
+        assert row['result_json'] is None and 'private body' not in row['error']
+        assert len(calls) == 1 and store.spending(alice) > 0
+        assert store.settings(alice).searches is None
+        assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
+
+
+def test_admission_budget_cancellation_and_stale_queue(platform):
+    db, key, alice, bob = platform
+    def never(_): raise AssertionError('No paid request allowed')
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(never)) as client:
+        with pytest.raises(ValueError, match='Complete'): enqueue(store, alice)
+        prepare(store, key, alice)
+        ident = enqueue(store, alice)
+        with pytest.raises(ValueError, match='active task'): enqueue(store, alice)
+        run = store.claim()
+        with store.db: store.db.execute("UPDATE app_runs SET status='cancel_requested' WHERE id=?", (ident,))
+        assert suggestions.execute(store, Vault(key), run, client=client) == 'cancelled'
+        ident = enqueue(store, alice)
+        store.save_settings(alice, Settings.model_validate(store.settings(alice).model_dump() | {'run_budget': 0}))
+        assert suggestions.execute(store, Vault(key), store.claim(), client=client) == 'failed'
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+        prepare(store, key, alice)
+        ident = enqueue(store, alice)
+        store.save_settings(alice, Settings.model_validate(store.settings(alice).model_dump() | {'target_roles': 'Other roles'}))
+        assert suggestions.execute(store, Vault(key), store.claim(), client=client) == 'failed'
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+        with store.db: store.db.execute("UPDATE users SET active=0,approval_status='disabled' WHERE id=?", (alice,))
+        with pytest.raises(ValueError, match='inactive'): enqueue(store, alice)
+
+
+def test_revocation_during_paid_request_preserves_charge_and_cancels(platform):
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        prepare(store, key, alice)
+        ident = enqueue(store, alice)
+        def model(_):
+            with store.db: store.db.execute("UPDATE users SET active=0,approval_status='disabled' WHERE id=?", (alice,))
+            return response()
+        with httpx.Client(transport=httpx.MockTransport(model)) as client:
+            assert suggestions.execute(store, Vault(key), store.claim(), client=client) == 'cancelled'
+        assert store.spending(alice) == .0004 and not suggestions.get(store, alice, ident)['result_json']
+
+
+def test_web_flow_csrf_owner_isolation_edit_and_apply(platform, payload, monkeypatch):
+    db, key, alice, bob = platform
+    monkeypatch.setattr(suggestions, 'FreehireClient', source_factory(payload, []))
+    with Store(db) as store: prepare(store, key, alice)
+    with TestClient(create_app(db, key)) as web:
+        csrf = sign_in(web)
+        page = web.get('/searches')
+        def hidden(name): return re.search(r'name="'+name+r'" value="([^"]+)"', page.text)[1]
+        fields = {'csrf': csrf, 'intent': hidden('intent'), 'profile_hash': hidden('profile_hash'), 'plan_version': hidden('plan_version')}
+        assert web.post('/searches/suggestions', data=fields | {'csrf': 'wrong'}).status_code == 403
+        assert web.post('/searches/suggestions', data=fields, headers={'origin': 'https://other.test'}).status_code == 403
+        generated = web.post('/searches/suggestions', data=fields)
+        assert generated.status_code == 200 and 'Waiting for worker' in generated.text
+        with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as client:
+            ident = store.claim()['id']
+            assert execute_run(store, Vault(key), dict(store.db.execute('SELECT * FROM app_runs WHERE id=?', (ident,)).fetchone()), client=client) == 'complete'
+        page = web.get('/searches?suggestion='+ident)
+        assert 'Apply suggestions' in page.text and '&lt;b&gt;Backend role&lt;/b&gt;' in page.text
+        assert 'href="javascript:' not in page.text and '12+' in page.text
+        assert web.get('/runs/'+ident, follow_redirects=False).headers['location'] == '/searches?suggestion='+ident
+        edited = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
+        assert 'Preview — save setup' in edited.text and 'backend engineer' in edited.text
+        with Store(db) as store: assert store.settings(alice).searches is None
+        applied = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'apply'})
+        assert applied.status_code == 200 and 'Changes saved' in applied.text
+        sign_in(web, 'bob@example.test')
+        assert web.get('/searches?suggestion='+ident).status_code == 404
+        assert web.post('/searches/suggestions/'+ident, data={'csrf': sign_in(web, 'bob@example.test'), 'action': 'apply'}).status_code == 404
+
+
+def test_account_erasure_includes_private_suggestions(platform):
+    db, key, _, bob = platform
+    with Store(db) as store:
+        prepare(store, key, bob)
+        enqueue(store, bob)
+        account_deletion.request(store, bob)
+        assert account_deletion.purge_one(store)
+        assert not store.db.execute('SELECT 1 FROM search_suggestions WHERE user_id=?', (bob,)).fetchone()
+        assert not store.db.execute('PRAGMA foreign_key_check').fetchone()
+
+
+def test_restart_keeps_saved_draft_editable_without_replaying_generation(platform, payload):
+    db, key, alice, _ = platform
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as client:
+        prepare(store, key, alice)
+        ident = enqueue(store, alice)
+        suggestions.execute(store, Vault(key), store.claim(), client=client, source_factory=source_factory(payload, []))
+        # Restart recovery can interrupt between saving a valid draft and its last preview.
+        with store.db: store.db.execute("UPDATE app_runs SET status='interrupted' WHERE id=?", (ident,))
+        with pytest.raises(ValueError, match='not ready'): suggestions.apply(store, alice, ident)
+    with TestClient(create_app(db, key)) as web:
+        csrf = sign_in(web)
+        page = web.get('/searches?suggestion='+ident)
+        assert 'Search plan JSON' in page.text and 'Apply suggestions' in page.text
+        result = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
+        assert result.status_code == 200 and 'Preview — save setup' in result.text
+    with Store(db) as store:
+        assert store.settings(alice).searches is None
+        assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
+
+
+def test_suggestion_destinations_preserve_only_valid_local_draft_ids():
+    ident = '77c702b2-8f92-4bb5-b45c-11eff1f31993'
+    target = '/searches?suggestion='+ident+'#search-suggestions'
+    assert destination(target) == target
+    assert destination('/searches#search-suggestions') == '/searches#search-suggestions'
+    assert destination('/searches?suggestion=https://other.test') == '/'
+    assert destination('/searches?suggestion='+ident+'&other=1') == '/'
+
+
+def test_schema_28_upgrade_only_adds_empty_private_draft_storage(platform):
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        prepare(store, key, alice)
+        with store.db:
+            store.db.execute('DROP TABLE search_suggestions')
+            store.db.execute("DELETE FROM schema_migrations WHERE version='029_search_suggestions.sql'")
+        tables = [r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
+        before = {t: [tuple(r) for r in store.db.execute('SELECT * FROM "'+t+'" ORDER BY rowid')] for t in tables}
+    for _ in range(2):
+        with Store(db) as store:
+            for table, rows in before.items():
+                actual = [tuple(r) for r in store.db.execute('SELECT * FROM "'+table+'" ORDER BY rowid')]
+                if table == 'schema_migrations':
+                    assert actual[:len(rows)] == rows and len(actual) == len(rows)+1
+                else:
+                    assert actual == rows, table
+            assert not store.db.execute('SELECT 1 FROM search_suggestions').fetchone()
+            assert not store.db.execute('PRAGMA foreign_key_check').fetchone()

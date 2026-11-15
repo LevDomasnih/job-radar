@@ -237,8 +237,8 @@ class Evaluator:
     def request(self, stage, payload):
         self.last_ledger = None
         self.request_diagnostic = {'scope': stage}
-        if stage not in {"jev", "text"} or any(key in payload for key in ("tools", "plugins", "web_search_options")):
-            raise ValueError("Only vacancy screening and text assessment requests are supported")
+        if stage not in {"jev", "text", "search"} or any(key in payload for key in ("tools", "plugins", "web_search_options")):
+            raise ValueError("Only screening, text assessment and search suggestions are supported")
         secret = self.store.secret(self.user_id, "openrouter", self.vault)
         if not secret:
             raise ProviderError("Add your OpenRouter API credential in Connections.")
@@ -248,7 +248,7 @@ class Evaluator:
         # A byte-count upper estimate is deliberately conservative; retain reservations on ambiguous failures.
         upper_input = len(encoded) + 4000
         model = self.settings.openrouter_model
-        input_price, output_price = OPENROUTER_MODELS[model][1:] if stage == "text" else (JEV_INPUT_PRICE, 0)
+        input_price, output_price = OPENROUTER_MODELS[model][1:] if stage in {"text", "search"} else (JEV_INPUT_PRICE, 0)
         reserved = (upper_input * input_price + MAX_OUTPUT * output_price) / 1_000_000
         provider = f"openrouter:{payload['model']}"
         from job_radar.platform.attempts import RetryBlocked
