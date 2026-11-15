@@ -1,6 +1,6 @@
 # 0031: Progressive navigation within the workspace
 
-Status: Accepted. Extends [0007](0007-python-dashboard-and-private-compose.md), [0026](0026-everyday-workflows.md) and [0030](0030-stable-font-loading.md).
+Status: Accepted. Read performance and intent timing extended by [0046](0046-fast-workspace-reads.md). Extends [0007](0007-python-dashboard-and-private-compose.md), [0026](0026-everyday-workflows.md) and [0030](0030-stable-font-loading.md).
 
 Date: 2026-11-12
 

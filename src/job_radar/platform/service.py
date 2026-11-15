@@ -8,7 +8,7 @@ import httpx
 from job_radar.api.client import FreehireClient, CollectionCancelled
 from job_radar.config import Profile, load_searches
 from job_radar.ingestion.pipeline import ingest
-from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, context, evaluation_key, rule_assessment, screening_key, screening_config
+from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, context, evaluation_key, rule_assessment, screening_key, screening_config, key_builder
 from job_radar.platform.models import Assessment, Settings, RETIRED_CRITERION_IDS, fingerprint, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
@@ -49,17 +49,51 @@ def record_result(store, user_id, run_id, job, assessment, settings, pending=Fal
     store.save_run_result(user_id, run_id, job["id"], snapshot)
 
 
-def inbox(store, user_id, settings=None):
+def inbox(store, user_id, settings=None, *, baselines=None, full=True, target_job_id=None):
+    own_snapshot = not store.db.in_transaction
+    if own_snapshot: store.db.execute('BEGIN')
+    try:
+        return _read_inbox(store,user_id,settings,baselines=baselines,full=full,target_job_id=target_job_id)
+    finally:
+        if own_snapshot: store.db.rollback()  # A read snapshot never commits unrelated caller work.
+
+
+def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, target_job_id=None):
+    from job_radar.platform.workspace import Inputs
     settings = settings or store.settings(user_id)
+    inputs = Inputs(store, user_id)
+    final_key = key_builder(settings)
+    screen_key = key_builder(settings, screening=True) if settings.screening == 'jev' else None
+    load = lambda ident: dict(store.db.execute('SELECT * FROM jobs WHERE id=?', (ident,)).fetchone())
+    baseline = baselines.bind(user_id, settings, load, payload=True) if baselines is not None else lambda job: rule_assessment(job, settings).model_dump()
     application_records = applications.summaries(store, user_id)
     personal = settings.searches is not None
-    rows = store.db.execute("""SELECT j.*,e.result_json,e.evaluation_key,e.input_hash,e.created_at AS evaluated_at,
+    columns = 'j.*' if full or baselines is None else ','.join('j."'+r[1].replace('"','""')+'"' for r in store.db.execute('PRAGMA table_info(jobs)') if r[1] not in {'description','raw_payload'})
+    where, args = [], [user_id, user_id]
+    if personal:
+        where.append(discovery.scope()); args.extend([user_id]*3)
+    if target_job_id is not None:
+        where.append('j.id=?'); args.append(target_job_id)
+    rows = list(store.db.execute("SELECT "+columns+""",json_extract(j.raw_payload,'$.enrichment.relocation') AS _relocation,
+        e.result_json,e.evaluation_key,e.input_hash,e.created_at AS evaluated_at,
         u.state,u.notes,u.labels_json,u.overrides_json
         FROM jobs j LEFT JOIN evaluations e ON e.id=(SELECT x.id FROM evaluations x WHERE x.user_id=? AND x.job_id=j.id ORDER BY x.created_at DESC,x.id DESC LIMIT 1)
         LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=? """ +
-        ('WHERE '+discovery.scope() if personal else '')+' ORDER BY j.first_seen_at DESC,j.id DESC',
-        (user_id,user_id,*((user_id,)*3 if personal else ())))
+        ('WHERE '+' AND '.join(where) if where else '')+' ORDER BY j.first_seen_at DESC,j.id DESC', args))
+    signature = inputs.signature(settings, rows, application_records) if baselines is not None and not full else None
+    cached = baselines.view(user_id, signature) if signature is not None else None
+    if cached is not None:
+        for job in cached['items']:
+            job['queue'] = queue_metadata(job, settings)
+            if job['pending']:
+                final, screen = cached['retry_keys'][str(job['id'])]
+                sources = inputs.sources(job, job['company_record'])
+                job['retry_reason'] = attempts.pending_reason(store,user_id,job,settings,sources,
+                    inputs=inputs,final_key=final,screen_key=screen)
+                if not job['queue']['deferred']: job['queue']['deferred'] = job['retry_reason']
+        return cached['items']
     items = []
+    retry_keys = {}
     for raw in rows:
         job = dict(raw)
         job["state"] = job["state"] or "new"
@@ -67,23 +101,29 @@ def inbox(store, user_id, settings=None):
         job["notes"] = job["notes"] or ""
         job["labels"] = json.loads(job["labels_json"] or "[]")
         job["overrides"] = json.loads(job["overrides_json"] or "{}")
-        job['company_marks'] = job_marks(store, user_id, job)
+        company = inputs.company(job)
+        sources = inputs.sources(job, company)
+        key = final_key(job, sources)
+        job['company_marks'] = inputs.job_marks(company)
         job['effective_overrides'] = {k: v for k, v in job['overrides'].items() if k not in RETIRED_CRITERION_IDS}
         job["queue"] = queue_metadata(job, settings)
-        job["stale"] = bool(job["result_json"]) and (job["evaluation_key"] != evaluation_key(job, settings, store.company_sources(user_id, job["company"], job["id"])))
+        job["stale"] = bool(job["result_json"]) and job["evaluation_key"] != key
         # Previous results remain in history. Do not rank current opportunities
         # using retired research or other inputs that no longer match the cache.
-        job["assessment"] = json.loads(job["result_json"]) if job["result_json"] and not job["stale"] else rule_assessment(job, settings).model_dump()
+        job["assessment"] = json.loads(job["result_json"]) if job["result_json"] and not job["stale"] else baseline(job)
         job["ranking"] = score(job["assessment"], settings, job["effective_overrides"])
         job["pending"] = job["stale"] or not job["result_json"] or job["assessment"].get("stage") != "complete"
         if job['pending']:
-            job['retry_reason']=attempts.pending_reason(store,user_id,job,settings,store.company_sources(user_id,job['company'],job['id']))
+            screen = screen_key(job,sources) if screen_key else None
+            retry_keys[str(job['id'])] = [key, screen]
+            job['retry_reason']=attempts.pending_reason(store,user_id,job,settings,sources,inputs=inputs,final_key=key,screen_key=screen)
             if not job['queue']['deferred']:job['queue']['deferred']=job['retry_reason']
-        job["company_record"] = for_job(store, user_id, job)
+        job["company_record"] = company
         job["url"] = safe_url(job["original_url"])
         job["criterion_values"] = {f["criterion_id"]: f.get("value") for f in job["assessment"]["findings"]}
         job['company_tier'] = None  # Retained compatibility field; company judgments never rank jobs.
         items.append(job)
+    if signature is not None: baselines.remember(user_id, signature, items, retry_keys)
     return items
 
 
@@ -95,15 +135,20 @@ def save_evaluation(store, user_id, job, key, assessment, settings=None, run_id=
                          (user_id, job["id"], key, job["content_hash"], assessment.model_dump_json(), now(), json.dumps(config if config is not None else settings.evaluation_config() if settings else {}), run_id))
 
 
-def estimate_work(store, user_id, settings):
+def estimate_work(store, user_id, settings, *, baselines=None):
     """Offline planning estimate; the exact atomic reservation still happens before each call."""
-    plan, estimate = plan_queue(store, user_id, settings), 0.0
+    from job_radar.platform.workspace import Inputs
+    inputs = Inputs(store, user_id) if baselines is not None else None
+    plan, estimate = plan_queue(store, user_id, settings, inputs=inputs, baselines=baselines), 0.0
+    criteria_size = len(json.dumps(settings.evaluation_config()["criteria"]).encode())
+    screen_key = key_builder(settings, screening=True)
     for item in plan.selected:
         job, sources = item.job, item.sources
-        size = len(json.dumps(context(job, settings, sources)).encode()) + len(json.dumps(settings.evaluation_config()["criteria"]).encode()) + 16000
-        screened = store.db.execute("SELECT 1 FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screening_key(job, settings, sources))).fetchone() if settings.screening == "jev" else None
+        state = context(job, settings, sources)
+        size = len(json.dumps(state).encode()) + criteria_size + 16000
+        screened = ((job['id'],screen_key(job,sources)) in inputs.cached if inputs is not None else store.db.execute("SELECT 1 FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screen_key(job,sources))).fetchone()) if settings.screening == "jev" else None
         if settings.screening == "jev" and not item.cached and not screened:
-            estimate += (size + (len(settings.active_criteria())+len(BENEFIT_INSTRUCTIONS))*len(context(job, settings, sources)["passages"])*100) * .042 / 1_000_000
+            estimate += (size + (len(settings.active_criteria())+len(BENEFIT_INSTRUCTIONS))*len(state["passages"])*100) * .042 / 1_000_000
         if settings.screening == "llm" or settings.summaries:
             prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
             estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000

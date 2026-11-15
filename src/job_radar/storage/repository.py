@@ -58,9 +58,17 @@ class Repository:
         self.db.close()
 
     def migrate(self):
-        self.db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
-        self.db.commit()
+        try:
+            applied = {r[0] for r in self.db.execute('SELECT version FROM schema_migrations')}
+        except sqlite3.OperationalError as exc:
+            if str(exc) != 'no such table: schema_migrations':
+                raise
+            self.db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
+            self.db.commit()
+            applied = set()
         for migration in sorted(Path(__file__).with_name("migrations").glob("*.sql")):
+            if migration.name in applied:
+                continue
             # Web and worker can start together. Recheck while holding the write lock.
             with self.db:
                 self.db.execute("BEGIN IMMEDIATE")

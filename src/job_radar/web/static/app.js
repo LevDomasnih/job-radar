@@ -86,6 +86,7 @@ const owner = document.body.dataset.workspaceUser;
 const uiVersion = document.querySelector('meta[name="job-radar-ui"]')?.content;
 const status = document.querySelector('[data-navigation-status]');
 const prefetches = new Map();
+let prefetchTimer;
 let navigationController;
 let navigationSequence = 0;
 let viewEpoch = 0;
@@ -108,6 +109,7 @@ window.addEventListener('scroll', () => {
   if (!navigationController) scrollTimer = setTimeout(saveScroll, 100);
 }, {passive: true});
 function clearPrefetches() {
+  clearTimeout(prefetchTimer);
   for (const entry of prefetches.values()) { clearTimeout(entry.expiry); entry.controller.abort(); }
   prefetches.clear();
 }
@@ -115,7 +117,10 @@ async function loadView(url, controller, prefetch = false) {
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
     const response = await fetch(url, {signal: controller.signal, cache: 'no-store', headers: {'X-Job-Radar-Navigation': '1', ...(prefetch ? {'X-Job-Radar-Prefetch': '1'} : {})}});
-    const finalURL = new URL(response.url);
+    const actualURL = new URL(response.url);
+    const canonical = response.headers.get('X-Job-Radar-URL');
+    const finalURL = canonical ? workspaceURL(canonical) : actualURL;
+    if (!finalURL || finalURL.origin !== actualURL.origin || finalURL.pathname !== actualURL.pathname) return {full: url.href};
     if (!response.ok || !response.headers.get('content-type')?.includes('text/html') || !workspaceURL(finalURL)) return {full: finalURL.origin === location.origin ? finalURL.href : url.href};
     return {html: await response.text(), url: finalURL};
   } finally { clearTimeout(timer); }
@@ -129,14 +134,22 @@ function prefetch(event) {
   const key = route(url), existing = prefetches.get(key);
   if (existing && performance.now() - existing.created < 5000) return;
   clearPrefetches();
-  const controller = new AbortController();
-  const entry = {controller, created: performance.now()};
-  entry.promise = loadView(url, controller, true).catch(() => null);
-  prefetches.set(key, entry);
-  entry.expiry = setTimeout(() => { if (prefetches.get(key) === entry) { prefetches.delete(key); controller.abort(); } }, 5000);
+  // Crossing several menu items must not start several expensive server reads.
+  prefetchTimer = setTimeout(() => {
+    if (dirtyForms.size || document.hidden) return;
+    const controller = new AbortController();
+    const entry = {controller, created: performance.now()};
+    entry.promise = loadView(url, controller, true).catch(() => null);
+    prefetches.set(key, entry);
+    entry.expiry = setTimeout(() => { if (prefetches.get(key) === entry) { prefetches.delete(key); controller.abort(); } }, 5000);
+  }, 120);
 }
 document.addEventListener('pointerover', prefetch);
 document.addEventListener('focusin', prefetch);
+for (const name of ['pointerout', 'focusout']) document.addEventListener(name, event => {
+  const link = event.target.closest('a');
+  if (link && !link.contains(event.relatedTarget)) clearTimeout(prefetchTimer);
+});
 function scrollView(url, position) {
   let fragment = url.hash.slice(1);
   try { fragment = decodeURIComponent(fragment); } catch (_) { /* Keep malformed fragments harmless. */ }
@@ -161,7 +174,6 @@ async function navigate(value, options = {}) {
   const main = document.getElementById('main-content');
   status.replaceChildren(); status.hidden = true;
   main.setAttribute('aria-busy', 'true');
-  const busyTimer = setTimeout(() => { if (sequence === navigationSequence) { status.textContent = 'Opening view…'; status.hidden = false; } }, 150);
   try {
     const entry = prefetches.get(route(url)); prefetches.delete(route(url)); clearPrefetches();
     if (entry) { clearTimeout(entry.expiry); controller.signal.addEventListener('abort', () => entry.controller.abort(), {once: true}); }
@@ -211,7 +223,6 @@ async function navigate(value, options = {}) {
     if (options.pop) { restoringHistory = true; history.go(historyIndex - options.index); }
     return true;
   } finally {
-    clearTimeout(busyTimer);
     if (sequence === navigationSequence) {
       navigationController = null; main.removeAttribute('aria-busy');
       if (!status.querySelector('a')) status.hidden = true;

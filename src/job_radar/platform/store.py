@@ -171,13 +171,19 @@ class Store(Repository):
         name = entity["source_name"] if entity else company
         source_name = company if not entity or not entity["linked"] else name
         private = [dict(r) for r in self.db.execute("SELECT id,text,source_url,observed_at FROM company_evidence WHERE user_id=? AND company IN (?,?) ORDER BY id", (user_id, name, source_name))]
+        evidence = evidence_sources(self, user_id, entity['id'], entity['product_id']) if entity else []
+        return self.source_context(entity, company, private, evidence)
+
+    @staticmethod
+    def source_context(entity, company, private, evidence):
+        name = entity['source_name'] if entity else company
         identity = []
         if entity and (entity["linked"] or entity["website"] or entity["source_name"] != company):
             identity = [{"id": f"eidentity{entity['id']}", "text": json.dumps({"employer_name": name, "source_employer": company,
                          "association": "Selected by this user" if entity["linked"] else "Source employer identity", "selected_product_id": entity["product_id"],
                          "identity_status": entity["identity_status"], "parent_company_id": entity["parent_id"], "warning": "Identity context only; do not inherit parent workplace claims or infer this vacancy's eligibility."}),
                          "source_url": entity["website"] or "", "observed_at": "Identity association", "kind": "Employer identity context"}]
-        return (identity + private[:10] + evidence_sources(self, user_id, entity["id"], entity["product_id"]) if entity else private)[:24]
+        return (identity + private[:10] + evidence if entity else private)[:24]
 
     def latest_evaluation(self, user_id: str, job_id: int):
         row = self.db.execute("SELECT * FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC LIMIT 1", (user_id, job_id)).fetchone()

@@ -3,7 +3,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from job_radar.platform.evaluation import evaluation_key, rule_assessment, screening_key
+from job_radar.platform.evaluation import rule_assessment, key_builder
 from job_radar.platform.models import Assessment, score
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform import discovery, attempts
@@ -69,10 +69,14 @@ class QueuePlan:
         return sum(not item.complete and bool(item.queue["deferred"]) for item in self.items)
 
 
-def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=None):
+def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=None, *, inputs=None, baselines=None):
     """Use only current owned caches, rules and user corrections; make no paid calls."""
     at = at or datetime.now(UTC)
+    if inputs is not None and inputs.owner != user_id:
+        raise ValueError('Workspace owner mismatch')
     items = []
+    baseline = baselines.bind(user_id, settings) if baselines is not None else lambda job: rule_assessment(job, settings)
+    final_key, screen_key = key_builder(settings), key_builder(settings, screening=True)
     personal = settings.searches is not None and target_job_id is None
     rows = store.db.execute("""SELECT j.*,u.state,u.overrides_json FROM jobs j
         LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
@@ -81,17 +85,22 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
         (user_id,target_job_id,target_job_id,*((user_id,)*3 if personal else ())))
     for row in rows:
         job = dict(row)
-        sources = store.company_sources(user_id, job["company"], job["id"])
-        key = evaluation_key(job, settings, sources)
-        cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
+        sources = inputs.sources(job, inputs.company(job)) if inputs is not None else store.company_sources(user_id, job["company"], job["id"])
+        key = final_key(job, sources)
+        screen = screen_key(job, sources) if settings.screening == 'jev' else None
+        cached = (inputs.results.get((job['id'],key)),) if inputs is not None and (job['id'],key) in inputs.cached else None
+        if inputs is None:
+            cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
         screened = None
         if not cached and settings.screening == "jev":
-            screened = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screening_key(job, settings, sources))).fetchone()
-        assessment = Assessment.model_validate_json((cached or screened)[0]) if cached or screened else rule_assessment(job, settings)
+            screened = (inputs.results.get((job['id'],screen)),) if inputs is not None and (job['id'],screen) in inputs.cached else None
+            if inputs is None:
+                screened = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screen)).fetchone()
+        assessment = Assessment.model_validate_json((cached or screened)[0]) if cached or screened else baseline(job)
         complete = bool(cached) and assessment.stage == "complete"
         meta = queue_metadata(job, settings, at, explicit=target_job_id is not None)
         if not complete and not meta['deferred']:
-            meta['deferred']=attempts.pending_reason(store,user_id,job,settings,sources,run_id=run_id,at=at.timestamp())
+            meta['deferred']=attempts.pending_reason(store,user_id,job,settings,sources,run_id=run_id,at=at.timestamp(),inputs=inputs,final_key=key,screen_key=screen)
         overrides = json.loads(job["overrides_json"] or "{}")
         rank = score(assessment.model_dump(), settings, overrides)
         components = rank["components"]

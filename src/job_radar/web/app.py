@@ -5,16 +5,19 @@ import re
 import secrets
 import time
 from datetime import UTC, datetime
+from functools import wraps
 from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.datastructures import QueryParams
 
 from job_radar.platform.bot import controller
 from job_radar.platform.models import RETIRED_CRITERION_IDS, Criterion, Settings, fingerprint
@@ -58,6 +61,29 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         vault = Vault(key_path)
     app = FastAPI(title="Job Radar", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db_path, app.state.vault = db_path, vault
+    from job_radar.platform.workspace import Baselines
+    app.state.baselines = Baselines()
+
+    def read_page(path):
+        """Run SQLite/render work in a thread with request-owned connections."""
+        def decorate(function):
+            @wraps(function)
+            async def page(*args, **kwargs):
+                return await run_in_threadpool(function, *args, **kwargs)
+            app.get(path)(page)
+            return page
+        return decorate
+
+    def workspace_inbox(store, user_id, settings=None, *, full=False, target_job_id=None):
+        return inbox(store, user_id, settings, baselines=app.state.baselines, full=full, target_job_id=target_job_id)
+
+    def lookup_session(token):
+        with Store(db_path) as store:
+            return store.session(token)
+
+    def renew_session(token, force):
+        with Store(db_path) as store:
+            return sessions.renew(store, token, force=force)
     app.state.secure_cookies=secure_cookies
     app.state.connection_transport=None
     google_config=google_auth.Config.environment(public_origin)
@@ -81,16 +107,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         request.state.force_rotation = False
         token = request.cookies.get("jr_session", "")
         if token:
-            with Store(db_path) as store:
-                request.state.user = store.session(token)
+            request.state.user = await run_in_threadpool(lookup_session, token)
         length=request.headers.get('content-length','0')
         if request.method == "POST" and (not length.isdigit() or int(length) > 128000):
             return HTMLResponse("Request too large", status_code=413)
         response = await call_next(request)
         cookie_written=any(k.lower()==b'set-cookie' and v.startswith(b'jr_session=') for k,v in response.raw_headers)
         if request.state.user and not cookie_written and not request.url.path.startswith('/static/') and request.url.path!='/healthz' and not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
-            with Store(db_path) as store:
-                renewed=sessions.renew(store,token,force=request.state.force_rotation)
+            renewed=await run_in_threadpool(renew_session,token,request.state.force_rotation)
             if renewed and renewed['token']!=token:
                 response.set_cookie('jr_session',renewed['token'],httponly=True,secure=secure_cookies,samesite='lax',max_age=renewed['max_age'])
         response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
@@ -387,38 +411,43 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             return session_response(request,store,uid,data.get('remember')=='on','/setup')
 
-    @app.get("/")
-    async def home(request: Request):
+    @read_page("/")
+    def home(request: Request):
         user = auth(request)
+        params, query_string, canonical = request.query_params, request.url.query, None
         with Store(db_path) as store:
             remembered=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
-            if request.query_params.get('reset')=='1':
+            if params.get('reset')=='1':
                 with store.db:
                     store.db.execute("INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,'') ON CONFLICT(user_id) DO UPDATE SET inbox_query=''",(user['id'],))
                 return RedirectResponse('/',303)
-            if not request.url.query and remembered and remembered[0]:
-                return RedirectResponse(inbox_url(remembered[0]),303)
-            current_query=inbox_url(request.url.query).partition('?')[2]
+            if not query_string and remembered and remembered[0]:
+                canonical = inbox_url(remembered[0])
+                if not request.headers.get('x-job-radar-navigation'):
+                    return RedirectResponse(canonical,303)
+                query_string = canonical.partition('?')[2]
+                params = QueryParams(query_string)
+            current_query=inbox_url(query_string).partition('?')[2]
             if not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
                 with store.db:
                     store.db.execute('INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query',(user['id'],current_query))
             settings = store.settings(user["id"])
-            items = inbox(store, user["id"], settings)
+            items = workspace_inbox(store, user["id"], settings)
             spending = store.spending(user["id"])
         counts = {"total": len(items), "matches": sum(j["ranking"]["status"] == "match" and not j["pending"] for j in items), "review": sum(j["ranking"]["status"] == "review" for j in items), "pending": sum((j["pending"] or j["stale"]) and not j['queue']['deferred'] for j in items)}
-        q = request.query_params.get("q", "").lower()[:200]
-        view = request.query_params.get("view", "all")
+        q = params.get("q", "").lower()[:200]
+        view = params.get("view", "all")
         view = LEGACY_VIEWS.get(view, view)
-        order = request.query_params.get("sort", "match")
-        label = request.query_params.get("label", "").lower()[:100]
-        segment = request.query_params.get("segment", "")[:80]
+        order = params.get("sort", "match")
+        label = params.get("label", "").lower()[:100]
+        segment = params.get("segment", "")[:80]
         with Store(db_path) as store:
             segments=[dict(r) for r in store.db.execute('SELECT id,name FROM searches WHERE owner_id=? OR owner_id IS NULL ORDER BY updated_at DESC,id',(user['id'],))]
             if segment:
                 ids = {r[0] for r in store.db.execute('SELECT m.job_id FROM job_search_matches m JOIN searches s ON s.id=m.search_id WHERE m.search_id=? AND (s.owner_id=? OR s.owner_id IS NULL)', (segment,user['id']))}
         if segment:
             items = [j for j in items if j["id"] in ids]
-        after = request.query_params.get("after", "")[:10]
+        after = params.get("after", "")[:10]
         items = [j for j in items if (not q or q in (j["title"] + " " + j["company"] + " " + j["notes"]).lower()) and (not label or label in str(j["labels"] + j['company_marks']['labels'] + list(j["criterion_values"].values())).lower()) and (not after or j["first_seen_at"][:10] >= after)]
         if view in JOB_STATES:
             items = [j for j in items if j["state"] == view]
@@ -436,11 +465,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             value = job["ranking"]["match"] if order == "match" else job["effective_overrides"].get(order, job["criterion_values"].get(order))
             return value if isinstance(value, (int, float)) else -1
         items.sort(key=sort_key, reverse=True)
-        page = max(1, min(int(request.query_params.get("page", "1")) if request.query_params.get("page", "1").isdigit() else 1, 10000))
+        page = max(1, min(int(params.get("page", "1")) if params.get("page", "1").isdigit() else 1, 10000))
         total = len(items)
         page=min(page,max(1,(total+23)//24))
-        return render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
-                      segments=segments,return_to=inbox_url(request.url.query),view_links={v:inbox_url(request.url.query,view=v,page='') for v in ['all','new','match','want_to_apply','applied','ignore','review','pending','hybrid','excluded']})
+        response = render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
+                      segments=segments,return_to=inbox_url(query_string),view_links={v:inbox_url(query_string,view=v,page='') for v in ['all','new','match','want_to_apply','applied','ignore','review','pending','hybrid','excluded']})
+        if canonical:
+            response.headers['X-Job-Radar-URL'] = canonical
+        return response
 
     @app.post('/jobs/{job_id}/state')
     async def quick_status(request: Request,job_id:int):
@@ -469,12 +501,12 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         separator='&' if '?' in target else '?'
         return RedirectResponse(target+separator+urlencode({'notice':'status','job':job_id,'before_state':before,'application_revision':application_revision,'after_state':state})+('#'+fragment if marker else ''),303)
 
-    @app.get("/jobs/{job_id}")
-    async def detail(request: Request, job_id: int):
+    @read_page("/jobs/{job_id}")
+    def detail(request: Request, job_id: int):
         user = auth(request)
         with Store(db_path) as store:
             settings = store.settings(user["id"])
-            job = next((j for j in inbox(store, user["id"], settings) if j["id"] == job_id), None)
+            job = next(iter(workspace_inbox(store, user["id"], settings, full=True, target_job_id=job_id)), None)
             if not job:
                 raise HTTPException(404, "Vacancy not found")
             sources = store.company_sources(user["id"], job["company"], job_id)
@@ -499,8 +531,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 companies.link_job(store, user["id"], job_id, int(data.get("company_id", "0")), int(data["product_id"]) if data.get("product_id") else None)
         return RedirectResponse(f"/jobs/{job_id}?saved=1", 303)
 
-    @app.get("/companies")
-    async def company_library(request: Request):
+    @read_page("/companies")
+    def company_library(request: Request):
         user = auth(request)
         query = request.query_params.get("q", "")[:200]
         page_value = request.query_params.get("page", "1")
@@ -509,15 +541,15 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             settings = store.settings(user["id"])
             items = companies.listing(store, user["id"], settings, query)
             priorities = {}
-            for job in inbox(store, user["id"], settings):
+            for job in workspace_inbox(store, user["id"], settings):
                 company = job["company_record"]
                 if company and job["state"] not in AUTOMATICALLY_DEFERRED_STATES:
                     priorities[company["id"]] = max(priorities.get(company["id"], 0), 20 if job["state"] == "want_to_apply" else job["ranking"]["match"] or 0)
             items.sort(key=lambda c: priorities.get(c["id"], 0), reverse=True)
         return render(request, "companies.html", companies=items[(page-1)*24:page*24], query=query, total=len(items), page=page, pages=max(1, (len(items)+23)//24))
 
-    @app.get("/companies/{company_id}")
-    async def company_detail(request: Request, company_id: int):
+    @read_page("/companies/{company_id}")
+    def company_detail(request: Request, company_id: int):
         user = auth(request)
         with Store(db_path) as store:
             row = store.db.execute("SELECT * FROM companies WHERE id=?", (company_id,)).fetchone()
@@ -532,7 +564,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             identities = [dict(r) for r in store.db.execute("SELECT id,source_name FROM companies ORDER BY source_name")]
             parent = store.db.execute("SELECT id,source_name FROM companies WHERE id=?", (row["parent_id"],)).fetchone()
             attempts = [dict(r) for r in store.db.execute("SELECT * FROM company_research_attempts WHERE user_id=? AND company_id=? ORDER BY id DESC LIMIT 10", (user["id"], company_id))]
-            jobs = [j for j in inbox(store, user["id"], settings) if j["company_record"] and j["company_record"]["id"] == company_id]
+            jobs = [j for j in workspace_inbox(store, user["id"], settings) if j["company_record"] and j["company_record"]["id"] == company_id]
             editing = next((o for o in observations if str(o["id"]) == request.query_params.get("edit") and o["owner_id"] == user["id"]), None)
             editing_product=next((p for p in products if str(p['id'])==request.query_params.get('edit_product') and p['owner_id']==user['id']),None)
             form_section=request.url.path.rsplit('/',1)[-1] if request.method=='POST' else ''
@@ -1018,8 +1050,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         target_section=('notifications' if any(key in data for key in groups['notifications']) else 'telegram' if any(key in data for key in groups['telegram']) else 'ai') if section=='all' else section
         return RedirectResponse('/connections?section='+target_section+'&saved=1',303)
 
-    @app.get("/runs")
-    async def runs_page(request: Request):
+    @read_page("/runs")
+    def runs_page(request: Request):
         user = auth(request)
         from job_radar.platform import history
         try:selection=history.filters(request.query_params)
@@ -1029,7 +1061,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             histories={kind:history.browse(store,user['id'],kind,selection,page) for kind in ('runs','email','telegram','usage') if selection['view'] in {'all',kind}}
             heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
-            estimate=estimate_work(store,user['id'],store.settings(user['id']))
+            estimate=estimate_work(store,user['id'],store.settings(user['id']),baselines=app.state.baselines)
         return render(request,'runs.html',runs=histories.get('runs',{}).get('rows',[]),
             deliveries=histories.get('telegram',{}).get('rows',[]),email_deliveries=histories.get('email',{}).get('rows',[]),
             usage=histories.get('usage',{}).get('rows',[]),histories=histories,selection=selection,
@@ -1136,11 +1168,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             email_digests.retry(store,user['id'],identity,data.get('expected'),data.get('accept_duplicate')=='on')
         return RedirectResponse('/runs/'+row['run_id'],303)
 
-    @app.get("/export")
-    async def export(request: Request):
+    @read_page("/export")
+    def export(request: Request):
         user = auth(request)
         with Store(db_path) as store:
-            jobs = inbox(store, user["id"])
+            jobs = workspace_inbox(store, user["id"], full=True)
             for job in jobs:
                 if job['application']:
                     job['application']=applications.get(store,user['id'],job['id'],history=True,history_limit=None)
@@ -1187,9 +1219,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         return response
 
     from job_radar.web.workspace_routes import install as install_workspace
-    install_workspace(app,db_path,vault,render,form,auth,recent_auth)
+    install_workspace(app,db_path,vault,render,form,auth,recent_auth,read_page)
     from job_radar.web.application_routes import install as install_applications
-    install_applications(app,db_path,render,form,auth,detail)
+    install_applications(app,db_path,render,form,auth,detail,read_page)
     from job_radar.web.auth_routes import install
     admin_page=install(app,db_path,vault,google_config,render,form,auth,recent_auth,session_response)
     return app

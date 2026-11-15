@@ -153,8 +153,12 @@ class CompanyMarks(BaseModel):
 
 def marks(store, user_id, company_id):
     row = store.db.execute('SELECT * FROM company_marks WHERE user_id=? AND company_id=?', (user_id, company_id)).fetchone()
+    return mark_values(row)
+
+
+def mark_values(row):
     if not row:
-        return CompanyMarks().model_dump() | {'updated_at': None}
+        return {'labels': [], 'notes': '', 'ratings': {}, 'updated_at': None}
     return {'labels': json.loads(row['labels_json']), 'notes': row['notes'],
             'ratings': json.loads(row['ratings_json']), 'updated_at': row['updated_at']}
 
@@ -209,8 +213,13 @@ def visible_products(store, user_id, company_id, active_only=True):
 
 
 def evidence_sources(store, user_id, company_id, product_id=None):
+    return format_sources(visible_observations(store, user_id, company_id),
+                          visible_products(store, user_id, company_id), product_id)
+
+
+def format_sources(observations, products, product_id=None):
     sources = []
-    for item in visible_observations(store, user_id, company_id):
+    for item in observations:
         if item['owner_id'] is None or item['stale']:
             continue
         details = {k: item[k] for k in ('field', 'text', 'value', 'scale', 'unit', 'review_count', 'scope', 'as_of', 'source_kind')}
@@ -220,7 +229,7 @@ def evidence_sources(store, user_id, company_id, product_id=None):
                         'source_url': item['source_url'], 'observed_at': item['observed_at'],
                         'bounded': True,
                         'kind': 'Private sourced observation'})
-    for item in visible_products(store, user_id, company_id):
+    for item in products:
         if item['owner_id'] is None or item['stale'] or product_id is not None and item['id'] != product_id:
             continue
         text = {'product': item['name'], 'description': item['description'], 'labels': item['labels'],

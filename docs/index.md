@@ -12,6 +12,8 @@
 
 - [Existing-password Google verification](../reports/google-existing-accounts-verification-2026-11-14.md): account preservation, admission, identity conflicts and phone/desktop OAuth flows.
 
+- [Fast navigation verification](../reports/fast-navigation-verification-2026-11-15.md): HAR diagnosis, live invalidation, event-loop responsiveness and measured browser timings.
+
 ## Guides
 
 - [Applications](applications.md): manual milestones, ghosting, outcomes and cohort insights.
@@ -37,6 +39,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0046 | [Fast workspace reads](0046-fast-workspace-reads.md) | Accepted |
 | 0045 | [Separate experience from expectations](0045-profile-experience-and-expectations.md) | Accepted |
 | 0044 | [Google sign-in for password accounts](0044-google-sign-in-for-password-accounts.md) | Accepted |
 | 0043 | [Reliable discovery and private presets](0043-reliable-discovery-and-private-presets.md) | Accepted |

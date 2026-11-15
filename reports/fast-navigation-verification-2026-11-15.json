@@ -1,0 +1,109 @@
+{
+  "jobs": 232,
+  "simulated_request_latency_ms": 45,
+  "click_to_paint_ms": [
+    {
+      "path": "/overview",
+      "ms": 148.40000009536743
+    },
+    {
+      "path": "/companies",
+      "ms": 232.29999995231628
+    },
+    {
+      "path": "/preferences",
+      "ms": 117.79999995231628
+    },
+    {
+      "path": "/criteria",
+      "ms": 110.20000004768372
+    },
+    {
+      "path": "/searches",
+      "ms": 128.69999980926514
+    },
+    {
+      "path": "/applications",
+      "ms": 140.60000014305115
+    },
+    {
+      "path": "/connections",
+      "ms": 129.29999995231628
+    },
+    {
+      "path": "/runs",
+      "ms": 222.60000014305115
+    },
+    {
+      "path": "/",
+      "ms": 130.5
+    },
+    {
+      "path": "/overview",
+      "ms": 114.90000009536743
+    },
+    {
+      "path": "/companies",
+      "ms": 139
+    },
+    {
+      "path": "/preferences",
+      "ms": 95.69999980926514
+    },
+    {
+      "path": "/criteria",
+      "ms": 86.59999990463257
+    },
+    {
+      "path": "/searches",
+      "ms": 99.29999995231628
+    },
+    {
+      "path": "/applications",
+      "ms": 110.60000014305115
+    },
+    {
+      "path": "/connections",
+      "ms": 104.79999995231628
+    },
+    {
+      "path": "/runs",
+      "ms": 176.89999985694885
+    },
+    {
+      "path": "/",
+      "ms": 124.20000004768372
+    }
+  ],
+  "intent_prefetched_click_to_paint_ms": [
+    {
+      "path": "/overview",
+      "ms": 70
+    },
+    {
+      "path": "/companies",
+      "ms": 83.09999990463257
+    },
+    {
+      "path": "/criteria",
+      "ms": 82.09999990463257
+    },
+    {
+      "path": "/searches",
+      "ms": 78.20000004768372
+    },
+    {
+      "path": "/connections",
+      "ms": 85
+    },
+    {
+      "path": "/",
+      "ms": 84.09999990463257
+    },
+    {
+      "path": "/preferences",
+      "ms": 82.10000014305115
+    }
+  ],
+  "requests": 34
+}

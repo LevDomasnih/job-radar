@@ -14,7 +14,7 @@ from job_radar.platform.service import inbox
 from job_radar.platform.store import Store
 
 
-def install(app,db_path,vault,render,form,auth,recent_auth):
+def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
     def search_page(request,store,user_id,**context):
         settings=store.settings(user_id)
         return render(request,'searches.html',library=search_presets.listing(store,user_id),
@@ -112,14 +112,14 @@ def install(app,db_path,vault,render,form,auth,recent_auth):
                 return response
             return search_page(request,store,user['id'],entries=entries,preview=True)
 
-    @app.get('/overview')
-    async def overview(request:Request):
+    @read_page('/overview')
+    def overview(request:Request):
         user=auth(request)
         today=time.strftime('%Y-%m-%d',time.gmtime())
         application_day=applications.today()
         with Store(db_path) as store:
             settings=store.settings(user['id'])
-            jobs=inbox(store,user['id'],settings)
+            jobs=inbox(store,user['id'],settings,baselines=app.state.baselines,full=False)
             matches=[j for j in jobs if j['state']=='new' and not j['pending'] and j['ranking']['status']=='match' and not j['queue']['deferred']]
             matches.sort(key=lambda j:(j['ranking']['match'] or 0,j['first_seen_at']),reverse=True)
             active=[a for a in applications.records(store,user['id']) if not a['outcome']]
@@ -220,6 +220,7 @@ def install(app,db_path,vault,render,form,auth,recent_auth):
         try:
             with Store(db_path) as store:account_deletion.request(store,user['id'])
         except ValueError as error:raise HTTPException(400,str(error)) from None
+        app.state.baselines.clear_owner(user['id'])
         response=render(request,'auth_result.html',user=None,heading='Account deletion requested',
             message='Your access and scheduled runs are stopped. Private data and saved keys will be erased after in-flight work finishes.')
         response.delete_cookie('jr_session')

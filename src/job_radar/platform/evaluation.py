@@ -1,4 +1,5 @@
 import json
+import hashlib
 import math
 import re
 
@@ -62,6 +63,18 @@ def screening_config(settings: Settings) -> dict:
 def screening_key(job: dict, settings: Settings, sources: list[dict]) -> str:
     return fingerprint({"stage": "screening", "version": SCREENING_VERSION, "rules": VERSION,
                         "content": job["content_hash"], "settings": screening_config(settings), "sources": sources})
+
+
+def key_builder(settings, *, screening=False):
+    """Serialize the identical canonical settings once for a batch of reads."""
+    encode = lambda value: json.dumps(value, sort_keys=True, ensure_ascii=False).encode()
+    config = screening_config(settings) if screening else settings.evaluation_config()
+    middle = b', "rules": ' + encode(VERSION) + b', "settings": ' + encode(config) + b', "sources": '
+    end = (b', "stage": "screening"' if screening else b'') + b', "version": ' + encode(SCREENING_VERSION if screening else EVALUATOR_VERSION) + b'}'
+
+    def key(job, sources):
+        return hashlib.sha256(b'{"content": ' + encode(job['content_hash']) + middle + (encode(sources) if sources else b'[]') + end).hexdigest()
+    return key
 
 
 def rule_assessment(job: dict, settings: Settings) -> Assessment:

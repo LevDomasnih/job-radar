@@ -1,14 +1,17 @@
 """Pure Telegram HTML rendering. Never call providers or shorten job summaries."""
 from datetime import UTC, datetime
 from html import escape
+import re
 from urllib.parse import quote, urlsplit
+
+UNSAFE_URL_CHAR = re.compile(r'[\s\x00-\x1f]')
 
 
 def http_url(value):
     try:
         parts = urlsplit(value or "")
         if (parts.scheme not in {"https", "http"} or not parts.hostname
-                or parts.username or parts.password or any(c.isspace() or ord(c) < 32 for c in value)):
+                or parts.username or parts.password or UNSAFE_URL_CHAR.search(value)):
             return None
         parts.port  # Validate malformed ports, too.
         return value

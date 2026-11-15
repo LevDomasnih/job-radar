@@ -8,12 +8,12 @@ from job_radar.platform import applications
 from job_radar.platform.store import Store
 
 
-def install(app, db_path, render, form, auth, detail):
+def install(app, db_path, render, form, auth, detail, read_page):
     def link(view='active', **values):
         return '/applications?' + urlencode({k: v for k, v in {'view': view, **values}.items() if v})
 
-    @app.get('/applications')
-    async def application_page(request: Request):
+    @read_page('/applications')
+    def application_page(request: Request):
         user = auth(request)
         query = request.query_params
         view = query.get('view', 'active')
