@@ -14,6 +14,8 @@
 
 - [Fast navigation verification](../reports/fast-navigation-verification-2026-11-15.md): HAR diagnosis, live invalidation, event-loop responsiveness and measured browser timings.
 
+- [Private criteria verification](../reports/private-criteria-verification-2026-11-15.md): account isolation, default toggles, internal identities and phone/desktop type explanations.
+
 ## Guides
 
 - [Applications](applications.md): manual milestones, ghosting, outcomes and cohort insights.
@@ -39,6 +41,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0047 | [Private defaults and custom criteria](0047-private-default-and-custom-criteria.md) | Accepted |
 | 0046 | [Fast workspace reads](0046-fast-workspace-reads.md) | Accepted |
 | 0045 | [Separate experience from expectations](0045-profile-experience-and-expectations.md) | Accepted |
 | 0044 | [Google sign-in for password accounts](0044-google-sign-in-for-password-accounts.md) | Accepted |

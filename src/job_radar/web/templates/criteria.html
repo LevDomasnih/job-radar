@@ -1,13 +1,28 @@
 {% extends "base.html" %}
 {% block breadcrumb %}Evaluation criteria{% endblock %}
-{% macro fields(c=none) %}
+{% macro fields(c=none, key='new') %}
 <label>Name<input name="name" value="{{ c.name if c else '' }}" maxlength="80" required></label>
-<label>Type<select name="kind" data-criterion-kind>{% for kind in ['requirement','rating','label'] %}<option value="{{ kind }}" {{ 'selected' if c and c.kind==kind else '' }}>{{ kind|capitalize }}</option>{% endfor %}</select></label>
+<label>Type<select name="kind" data-criterion-kind aria-label="Type" aria-describedby="{{ key }}-type-help">{% for kind, title in [('requirement','Requirement'),('rating','Rating (0–10)'),('label','Label')] %}<option value="{{ kind }}" {{ 'selected' if c and c.kind==kind else '' }}>{{ title }}</option>{% endfor %}</select></label>
+<div id="{{ key }}-type-help" class="criterion-type-help muted small">
+<p data-kind-fields="requirement">A must-have check: met, unmet or unknown. Unmet or unknown requirements keep jobs in review; confirmed failures can be excluded if automatic exclusion is enabled.</p>
+<p data-kind-fields="rating">A score from 0–10. Your ranking weights combine known ratings into Match; missing evidence stays unknown.</p>
+<p data-kind-fields="label">One of your listed options, or unknown. Labels describe jobs without changing Match.</p>
+</div>
 <label>Instructions<textarea name="instructions" rows="3" minlength="10" maxlength="2000" required>{{ c.instructions if c else '' }}</textarea></label>
 <div data-kind-fields="label"><label>Label options, separated by commas<input name="options" value="{{ c.options|join(', ') if c else '' }}" placeholder="e.g. low, medium, high"></label></div>
 <div data-kind-fields="rating"><div class="form-grid three"><label>Low-score evidence<textarea name="low" maxlength="500">{{ c.low if c else 'Evidence of poor fit' }}</textarea></label><label>Middle-score evidence<textarea name="middle" maxlength="500">{{ c.middle if c else 'Evidence of adequate fit' }}</textarea></label><label>High-score evidence<textarea name="high" maxlength="500">{{ c.high if c else 'Evidence of excellent fit' }}</textarea></label></div></div>
 <label class="checkbox"><input type="checkbox" name="enabled" {{ 'checked' if not c or c.enabled else '' }}> Enabled</label>
 {% endmacro %}
-{% block content %}<div class="page-heading"><div><h1>Evaluation criteria.</h1><p class="muted">Requirements gate matches; ratings set scores; labels describe roles.</p></div><a class="button" href="/preferences#weights">Adjust ranking weights →</a></div>
-<div class="criteria-list">{% for c in settings.criteria %}<details class="panel criterion" {{ 'open' if editing_id==c.id else '' }}><summary><span class="criterion-kind">{{ c.kind }}</span><strong>{{ c.name }}</strong><span class="muted small">{{ 'Enabled' if c.enabled else 'Disabled' }}</span><span class="expand">+</span></summary><form action="/criteria/{{ c.id }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">{{ fields(criterion_draft if editing_id==c.id else c) }}<div class="form-footer"><button class="button danger" name="action" value="delete" data-confirm="Remove this criterion from future assessments?" formnovalidate>Remove criterion</button><button class="button primary">Save criterion</button></div></form></details>{% endfor %}</div>
-<section class="panel spacing-top"><h2>Add a criterion</h2><form action="/criteria/new" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">{{ fields(criterion_draft if editing_id=='new' else none) }}<details><summary>Advanced: stable identifier</summary><label>Stable ID (optional)<input name="id" pattern="[a-z][a-z0-9_]{1,39}" value="{{ criterion_draft.get('id','') if editing_id=='new' else '' }}" placeholder="Generated automatically from the name" maxlength="40"></label></details><button class="button primary">Add criterion +</button></form></section>{% endblock %}
+{% macro card(c, default=false) %}
+<article class="panel criterion" id="criterion-{{ c.id }}">
+<div class="criterion-overview"><div class="criterion-title"><span class="criterion-kind">{{ c.kind }}</span><strong>{{ c.name }}</strong><span class="muted small">{{ 'Enabled' if c.enabled else 'Disabled' }}</span></div>
+<form class="criterion-toggle" action="/criteria/{{ c.id }}/toggle" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="enabled" value="{{ 'off' if c.enabled else 'on' }}"><button class="button" aria-label="{{ 'Disable' if c.enabled else 'Enable' }} {{ c.name }}">{{ 'Disable' if c.enabled else 'Enable' }}</button></form></div>
+<details {{ 'open' if editing_id==c.id else '' }}><summary>Edit criterion <span class="expand">+</span></summary><form action="/criteria/{{ c.id }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">{{ fields(criterion_draft if editing_id==c.id else c, c.id) }}<div class="form-footer">{% if not default %}<button class="button danger" name="action" value="delete" data-confirm="Remove this criterion from future assessments?" formnovalidate>Remove criterion</button>{% endif %}<button class="button primary">Save criterion</button></div></form></details>
+</article>
+{% endmacro %}
+{% block content %}
+<div class="page-heading criteria-heading"><div><h1>Evaluation criteria.</h1><p class="muted">Your enabled criteria guide AI screening, match scores and which jobs qualify for notifications. Defaults and custom criteria are private to your account; searches control which jobs are collected. Changes apply to new runs; previous assessments stay in history.</p></div><a class="button" href="/preferences#weights">Ranking weights →</a></div>
+<section aria-labelledby="default-criteria"><h2 id="default-criteria">Default criteria</h2><div class="criteria-list">{% for c in default_criteria %}{{ card(c, default=true) }}{% endfor %}</div></section>
+<section class="spacing-top" aria-labelledby="custom-criteria"><h2 id="custom-criteria">Your custom criteria</h2><div class="criteria-list">{% for c in custom_criteria %}{{ card(c) }}{% else %}<p class="muted">No custom criteria yet.</p>{% endfor %}</div>
+<section class="panel spacing-top"><h3>Add a criterion</h3><form action="/criteria/new" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">{{ fields(criterion_draft if editing_id=='new' else none) }}<button class="button primary">Add criterion +</button></form></section></section>
+{% endblock %}

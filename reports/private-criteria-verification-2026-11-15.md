@@ -1,0 +1,13 @@
+# Private criteria verification — 2026-11-15
+
+Scope: owner-scoped default/custom criterion controls, server-generated identities and concise type/automation explanations. Existing per-account JSON storage and evaluator semantics remain in place; no migration or paid provider request was introduced.
+
+- Focused existing/new criteria, ranking and dashboard checks: 14 passed. Three affected default/history/capacity checks passed after the final copy update (overlapping with earlier coverage).
+- Private-account checks cover separate same-name custom entries, unknown other-owner edit/toggle/delete rejection, private default enable state, retained custom rubrics/weights, missing-default GET without writes, explicit profile-appropriate restoration, immutable queued settings, CSRF/origin and validation failures, bounded atomic mutations, legacy identifiers/manual corrections and fresh identities after removal/recreation.
+- Scoring checks establish requirements' review behavior, weighted rating values, unknown evidence and labels' independence from Match. A mocked OpenRouter request confirms disabled criteria are absent from AI questions; no live provider was called.
+- Five affected browser cases passed: 375/1440 px criterion flows, 375 px with JavaScript disabled, and existing 390/1440 px workspace navigation. The three criterion cases also passed after final geometry/copy adjustments. Checks cover direct toggles, selected-type explanation/fields, custom creation/rename, native forms, no identifier input, no horizontal overflow at 200% text size, and normal desktop action height. Screenshots were visually inspected for phone/desktop layout.
+- An isolated `.env.example` Compose preview on loopback port 8874 passed authenticated default toggling and private custom creation without starting a run or spending. Both services were restarted; the default state and custom criterion persisted, with SQLite integrity/foreign keys passing. Its synthetic data is separate from production and the existing pilot. The preview was stopped after verification, preserving its data.
+
+Required exact-head PR CI supplies the full offline suite, package build and Compose validation. A focused subscription Codex review checks the final diff before guarded production deployment and pilot synchronization. Production/pilot rows, schema, runtime environment and keys are compared at rollout; no existing criteria are automatically modified.
+
+See [0047](../docs/0047-private-default-and-custom-criteria.md). Browser checks use local synthetic accounts; they do not sign in as real users or copy production credentials/data.

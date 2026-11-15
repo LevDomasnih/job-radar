@@ -334,4 +334,7 @@ def test_criterion_auto_ids_do_not_reorder_or_reset_existing_weights(platform):
         with Store(db) as store:
             criteria=store.settings(alice).criteria
             assert [c.id for c in criteria[:len(old_ids)]]==old_ids and criteria[0].weight==3
-            assert [c.id for c in criteria[-2:]]==['learning_opportunities','learning_opportunities_2']
+            added=criteria[-2:]
+            assert len({c.id for c in added})==2
+            assert all(c.id.startswith('custom_') and len(c.id)<=40 for c in added)
+            assert [c.name for c in added]==['Learning opportunities','Learning opportunities']

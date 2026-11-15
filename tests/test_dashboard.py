@@ -158,14 +158,15 @@ def test_criteria_and_weights_edit_through_dashboard(platform):
     db, key, alice, _ = platform
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
-        response = client.post("/criteria/new", data={"csrf": csrf, "id": "on_call", "name": "On-call burden", "kind": "rating", "instructions": "Rate the documented on-call burden.", "weight": 2, "enabled": "on", "low": "Constant overnight pages", "middle": "Weekly shared rotation", "high": "No on-call required"})
+        response = client.post("/criteria/new", data={"csrf": csrf, "name": "On-call burden", "kind": "rating", "instructions": "Rate the documented on-call burden.", "weight": 2, "enabled": "on", "low": "Constant overnight pages", "middle": "Weekly shared rotation", "high": "No on-call required"})
         assert response.status_code == 200
         with Store(db) as store:
             settings = store.settings(alice)
-            assert settings.criteria[-1].id == "on_call"
+            cid=settings.criteria[-1].id
+            assert cid.startswith('custom_') and settings.criteria[-1].name=='On-call burden'
             before = settings.evaluation_config()
         data = {k: getattr(settings, k) for k in ["background", "country", "currency", "product_interests", "salary_min", "minimum_coverage"]}
-        data.update(csrf=csrf, weight_on_call=9)
+        data.update(csrf=csrf, **{'weight_'+cid:9})
         assert client.post("/preferences", data=data).status_code == 200
         with Store(db) as store:
             changed = store.settings(alice)

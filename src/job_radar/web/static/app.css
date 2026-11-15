@@ -164,13 +164,22 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.8; }
 .weight-row small { display: block; color: var(--yellow); }
 .compact-field { max-width: 330px; }
 .criteria-list { display: flex; flex-direction: column; gap: 10px; }
+.criteria-heading { flex-wrap: wrap; }
+.criteria-heading > div { flex: 1 1 32rem; }
+.criteria-heading > .button { flex-shrink: 0; }
+.criterion { scroll-margin-top: 6rem; }
+.criterion-overview { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem; }
+.criterion-title { display: flex; flex: 1 1 9rem; flex-wrap: wrap; align-items: center; gap: .4rem 1rem; min-width: 0; }
+.criterion-title strong { overflow-wrap: anywhere; }
 .criterion summary { display: flex; align-items: center; gap: 16px; min-height: 44px; list-style: none; cursor: pointer; }
 .criterion summary::-webkit-details-marker { display: none; }
 .criterion summary strong { font-size: var(--text-body); }
 .criterion-kind { color: var(--muted); font-size: var(--text-meta); text-transform: uppercase; min-width: 90px; }
 .criterion .expand { margin-left: auto; font-size: 1.25rem; color: var(--muted); }
-.criterion[open] .expand { transform: rotate(45deg); }
+.criterion details[open] .expand { transform: rotate(45deg); }
 .criterion form { padding-top: 12px; border-top: 1px solid var(--line); margin-top: 15px; }
+.criterion .criterion-toggle { flex: 0 0 auto; padding: 0; margin: 0; border: 0; }
+.criterion-type-help p { margin: -.5rem 0 1rem; }
 .connection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
 .connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); }
 .connection-card .section-bar h2 { margin: 0; }

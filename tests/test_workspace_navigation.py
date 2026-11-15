@@ -103,9 +103,9 @@ def test_navigation_preserves_shell_history_forms_and_filter_context(platform, w
         assert len(dialogs) == 2
         new = page.locator('form[action="/criteria/new"]')
         new.locator('[data-criterion-kind]').select_option('label')
-        expect(new.locator('[data-kind-fields="label"]')).to_be_visible()
+        expect(new.locator('div[data-kind-fields="label"]')).to_be_visible()
         new.locator('[data-criterion-kind]').select_option('requirement')
-        expect(new.locator('[data-kind-fields="label"]')).to_be_hidden()
+        expect(new.locator('div[data-kind-fields="label"]')).to_be_hidden()
         page.evaluate('window.scrollTo(0, 600)')
         page.wait_for_timeout(150)
         position = page.evaluate('scrollY')

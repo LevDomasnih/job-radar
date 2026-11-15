@@ -835,6 +835,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,1) ON CONFLICT(user_id) DO UPDATE SET setup_complete=1',(user['id'],))
         return RedirectResponse('/connections?section=keys&saved=1',303)
 
+    def criteria_catalog(settings):
+        # Defaults are templates, never shared mutable user settings. Missing
+        # defaults stay disabled until this owner explicitly enables them.
+        return {c.id:c for c in Settings(profile_version=settings.profile_version).criteria}
+
     @app.get("/criteria")
     async def criteria_page(request: Request):
         user = auth(request)
@@ -846,32 +851,53 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if draft:
             criterion_draft['options']=[x.strip() for x in draft.get('options','').split(',') if x.strip()]
             criterion_draft['enabled']=draft.get('enabled')=='on'
-        return render(request, "criteria.html", settings=settings,editing_id=editing_id,criterion_draft=criterion_draft)
+        catalog=criteria_catalog(settings)
+        current={c.id:c for c in settings.criteria}
+        defaults=[current.get(cid,template.model_copy(update={'enabled':False})) for cid,template in catalog.items()]
+        custom=[c for c in settings.criteria if c.id not in catalog]
+        return render(request, "criteria.html", settings=settings,default_criteria=defaults,custom_criteria=custom,
+                      editing_id=editing_id,criterion_draft=criterion_draft)
+
+    @app.post('/criteria/{criterion_id}/toggle')
+    async def toggle_criterion(request:Request,criterion_id:str):
+        user=auth(request);data=await form(request)
+        if data.get('enabled') not in {'on','off'}:
+            raise HTTPException(400,'Choose whether to enable or disable this criterion.')
+        with Store(db_path) as store:
+            store.db.execute('BEGIN IMMEDIATE')
+            settings=store.settings(user['id'])
+            existing=next((c for c in settings.criteria if c.id==criterion_id),None)
+            template=criteria_catalog(settings).get(criterion_id)
+            if existing is None and template is None:
+                raise HTTPException(404,'Criterion not found')
+            if existing is not None:
+                existing.enabled=data['enabled']=='on'
+            elif data['enabled']=='on':
+                settings.criteria.append(template.model_copy(update={'enabled':True}))
+            store.save_settings(user['id'],Settings.model_validate(settings.model_dump()))
+        return RedirectResponse('/criteria?saved=1#criterion-'+criterion_id,303)
 
     @app.post("/criteria/{criterion_id}")
     async def save_criterion(request: Request, criterion_id: str):
         user = auth(request)
         data = await form(request)
         with Store(db_path) as store:
+            store.db.execute('BEGIN IMMEDIATE')
             settings = store.settings(user["id"])
+            catalog=criteria_catalog(settings)
             if criterion_id == "new":
-                criterion_id = str(data.get("id", "")).strip()
-                if not criterion_id:
-                    root=re.sub('[^a-z0-9_]+','_',str(data.get('name','')).lower()).strip('_')[:30]
-                    if not root or not root[0].isalpha():
-                        root='criterion_'+root
-                    if len(root)<2:
-                        root+='_1'
-                    criterion_id=root
-                    counter=2
-                    while any(c.id==criterion_id for c in settings.criteria):
-                        criterion_id=root+'_'+str(counter)
-                        counter+=1
-                if any(c.id == criterion_id for c in settings.criteria):
-                    raise HTTPException(400, "Choose a new, unique criterion ID")
+                if str(data.get('id','')).strip():
+                    raise HTTPException(400,'Identifiers are assigned automatically.')
+                criterion_id='custom_'+secrets.token_hex(16)
+                while any(c.id==criterion_id for c in settings.criteria):
+                    criterion_id='custom_'+secrets.token_hex(16)
+            elif criterion_id not in catalog and not any(c.id==criterion_id for c in settings.criteria):
+                raise HTTPException(404,'Criterion not found')
             if criterion_id in RETIRED_CRITERION_IDS:
                 raise HTTPException(400, "This automatic criterion is retired. Use company notes or interview questions instead.")
             if data.get("action") == "delete":
+                if criterion_id in catalog:
+                    raise HTTPException(400,'Default criteria can be disabled instead.')
                 settings.criteria = [c for c in settings.criteria if c.id != criterion_id]
             else:
                 values = {k: str(data.get(k, "")) for k in ["name", "kind", "instructions", "low", "middle", "high"]}
