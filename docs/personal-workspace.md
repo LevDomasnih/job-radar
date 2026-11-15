@@ -1,6 +1,6 @@
 # Searches, overview and history
 
-**Discovery searches** offers backend, platform/reliability, frontend and data presets. Preview one or start from scratch, edit its fields, then **Save searches**. Add or remove searches up to ten, or switch an individual search off. Pausing every search stops collection; existing jobs can still be evaluated. Existing opportunities remain; new runs use the saved plan. A queued run keeps the plan it was started with.
+**Search setup** offers backend, platform/reliability, frontend and data presets. Preview one or start from scratch, edit its fields, then **Save setup**. The account has one active setup, containing up to ten collection queries. Add/remove queries or switch one off; applying a private preset replaces the active setup. Pausing every query stops collection; existing jobs can still be evaluated. Existing opportunities remain; new runs use the saved plan. A queued run keeps the plan it was started with.
 
 **My presets** is private to your account. **Save as preset** stores the edited plan without changing active searches. **Apply** makes a saved plan active. **Duplicate**, **Rename**, **Update preset** and **Delete** manage up to 50 plans; deleting one leaves active searches intact. Changes never start a pipeline.
 

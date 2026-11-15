@@ -98,7 +98,7 @@ def test_separate_profile_onboarding_validation_editing_and_reflow(platform, wid
             expect(page.get_by_label(field, exact=True)).to_have_value(value)
             for scale in ('100%', '200%'):
                 page.evaluate('scale => document.documentElement.style.fontSize = scale', scale)
-                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (path, width, scale)
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (path, width, scale, page.evaluate("[...document.querySelectorAll('body *')].filter(e=>e.getBoundingClientRect().right>innerWidth+.5).map(e=>[e.tagName,e.className,e.textContent.slice(0,70),e.getBoundingClientRect().right])"))
             page.evaluate('document.documentElement.style.fontSize = "100%"')
             if javascript:
                 page.screenshot(path=str(captures / f'{path.rsplit("/",1)[-1]}-{width}.png'), full_page=True)

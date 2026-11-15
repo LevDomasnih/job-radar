@@ -14,11 +14,15 @@
 {% elif section == 'compensation' %}
 <div class="form-grid"><label>Salary currency<input name="currency" pattern="[A-Z]{3}" maxlength="3" value="{{ settings.currency }}" required></label><label>Minimum base salary target<input type="number" name="salary_min" min="0" max="10000000" value="{{ settings.salary_min }}" required></label></div>
 <p class="small muted">Annual base pay; 0 disables the target. A range qualifies if its upper end reaches your target.</p>
+<input type="hidden" name="equity_expected_present" value="1"><label class="checkbox"><input type="checkbox" name="equity_expected" {{ 'checked' if settings.equity_expected else '' }}>Equity expected</label>
+<p class="small muted">Adds equity availability to Match. Undisclosed equity stays unknown.</p>
 {% elif section == 'products' %}
-<label>Product interests<textarea aria-label="Product interests" name="product_interests" rows="4" maxlength="3000" placeholder="e.g. developer tools, infrastructure; avoid adtech">{{ settings.product_interests }}</textarea></label>
+<label>Product interests<textarea aria-label="Product interests" name="product_interests" rows="3" maxlength="3000" placeholder="e.g. developer tools, infrastructure">{{ settings.product_interests }}</textarea></label>
+<label>Product anti-interests<textarea aria-label="Product anti-interests" name="product_anti_interests" rows="3" maxlength="3000" placeholder="e.g. gambling, advertising technology">{{ settings.product_anti_interests }}</textarea></label>
+<p class="small muted">Overlaps are flagged for human review, without automatic exclusion.</p>
 {% elif section == 'weights' %}
 <p class="muted">Weights update match scores without new AI calls.</p>
-<div class="weight-grid">{% for c in settings.criteria if c.kind == 'rating' %}<label class="weight-row"><span>{{ c.name }}{% if not c.enabled %}<small>Disabled in criteria</small>{% endif %}</span><input type="number" name="weight_{{ c.id }}" value="{{ c.weight }}" min="0" max="100" step="0.05" aria-label="Weight for {{ c.name }}"></label>{% endfor %}</div>
+<div class="weight-grid">{% for c in settings.criteria if c.kind == 'rating' %}<label class="weight-row"><span>{{ c.name }}{% if not c.enabled %}<small>Disabled in criteria</small>{% endif %}</span><input type="number" name="weight_{{ c.id }}" value="{{ c.weight }}" min="0" max="100" step="0.05" aria-label="Weight for {{ c.name }}"></label>{% endfor %}{% if settings.equity_expected %}<label class="weight-row"><span>Equity availability</span><input type="number" name="equity_weight" value="{{ settings.equity_weight }}" min="0" max="100" step="0.05" aria-label="Weight for Equity availability"></label>{% endif %}</div>
 <label>Minimum evidence coverage (0–1)<input name="minimum_coverage" type="number" min="0" max="1" step="0.05" value="{{ settings.minimum_coverage }}"></label>
 <p class="small muted">Jobs below this coverage stay unscored. Unknown ratings are not zero.</p>
 {% endif %}

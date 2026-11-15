@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_components.html" import status_class, score_class, benefit_tags, benefit_evidence, icon %}
+{% extends "base.html" %}{% from "_components.html" import status_class, score_class, benefit_tags, benefit_evidence, product_caution, icon %}
 {% block title %}Run results · Job Radar{% endblock %}
 {% block breadcrumb %}Run results{% endblock %}
 {% block content %}
@@ -34,7 +34,9 @@
   {% if job.error %}<p class="run-error">Assessment incomplete: {{ job.error }}</p>{% endif %}
   {% if job.queue %}<p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} days {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since first discovery · posting date unknown' }} · {% endif %}{% if job.queue.deferred %}{{ queue_reasons[job.queue.deferred] }}{% elif job.pending %}{{ 'Selected for this run' if job.queue.selected else 'Waiting for a later run' }}{% else %}{{ queue_lanes.get(job.queue.lane, job.queue.lane|capitalize) }} queue{% endif %}</p>{% endif %}
   <p class="run-summary">{{ job.summary or 'No summary available yet.' }}</p>
-  <p class="small muted">{{ (job.ranking.coverage*100)|round|int }}% evidence coverage{% if job.ranking.unmet or job.ranking.unknown %} · Check: {{ (job.ranking.unmet + job.ranking.unknown)|join(', ') }}{% endif %}</p>
+  {{ product_caution(job.assessment) }}
+  {% for component in job.ranking.components if component.id == '__equity_preference' %}<p class="small muted">Equity availability: {{ component.value|int }}/10 · weight {{ component.weight }}</p>{% endfor %}
+  <p class="small muted">{{ (job.ranking.coverage*100)|round|int }}% evidence coverage{% if job.ranking.unmet or job.ranking.unknown or job.ranking.get('cautions') %} · Check: {{ (job.ranking.unmet + job.ranking.unknown + job.ranking.get('cautions', []))|join(', ') }}{% endif %}</p>
   {% if job.assessment.concerns %}<h3>Concerns</h3><ul>{% for item in job.assessment.concerns %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
   {% if job.assessment.questions %}<h3>Questions to clarify</h3><ul>{% for item in job.assessment.questions %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
   <details class="spacing-top"><summary>Ratings and evidence</summary><div class="table-scroll"><table><thead><tr><th>Criterion</th><th>Value</th><th>Explanation</th></tr></thead><tbody>{% for f in job.assessment.findings %}<tr><td>{{ criteria[f.criterion_id].name if f.criterion_id in criteria else f.criterion_id }}</td><td>{% set value = job.get('effective_overrides', job.overrides).get(f.criterion_id, f.value) %}{{ value if value is not none else 'Unknown' }}{% if f.criterion_id in job.overrides %} (manual){% elif f.criterion_id in job.get('effective_overrides', {}) %} (company rating){% endif %}</td><td>{{ f.reason }}{% if f.evidence %}<details><summary>Source passages</summary>{% for source in f.evidence %}<p class="run-summary">{{ source }}</p>{% endfor %}</details>{% endif %}</td></tr>{% endfor %}</tbody></table></div></details>

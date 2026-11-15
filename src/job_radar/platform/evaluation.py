@@ -17,6 +17,7 @@ EVALUATOR_VERSION = "3.7.0"
 SCREENING_VERSION = "2.7.0"
 MAX_OUTPUT = 6000
 JEV_INPUT_PRICE = .042
+PRODUCT_CAUTION_INSTRUCTIONS = "Does the product or problem explicitly described for this position overlap the candidate's product_anti_interests? Return product_caution yes only for a supported overlap, no for an identified product clearly outside those concerns, otherwise unknown. Company names, reputation or unrelated products alone cannot establish this position's product. Cite direct product evidence. Anti-interests are a human-review signal, never an unmet requirement or a reason to skip the brief, reject or automatically exclude a position. Keep positive product-interest ratings separate."
 
 
 class ProviderError(Exception):
@@ -53,6 +54,8 @@ def context(job: dict, settings: Settings, sources: list[dict]) -> dict:
         state['instructions'] += " Explicit work_preferences are the candidate's location, commuting, travel and relocation constraints; compare stated arrangements without inventing willingness to relocate or commute."
     if any(getattr(settings, field) for field in ('education', 'education_institutions', 'education_focus', 'education_interests')):
         state['instructions'] += " Education and qualifications are candidate-supplied context. education_institutions names schools; education_focus and education_interests describe focus and interests, not formal credentials or demonstrated skills. Compare only explicit posting requirements, honoring equivalent experience and alternatives. Do not infer missing qualifications or rank university prestige. Missing or ambiguous education evidence stays unknown."
+    if settings.product_anti_interests.strip():
+        state['instructions'] += ' ' + PRODUCT_CAUTION_INSTRUCTIONS
     return state
 
 
@@ -174,6 +177,14 @@ def validated(assessment: Assessment, settings: Settings, passages: dict) -> Ass
         if flag.value == 'unknown':
             flag.confidence = 0
         flag.evidence = [f'[{ref}] {passages[ref]}' for ref in refs]
+    flag = assessment.product_caution
+    refs = list(dict.fromkeys(ref for ref in flag.evidence if ref != 'p0' and ref in passages))
+    if not settings.product_anti_interests.strip() or not refs or flag.confidence == 0:
+        flag.value, flag.confidence = 'unknown', 0
+        flag.reason = 'No supported product anti-interest overlap established.'
+    if flag.value == 'unknown':
+        flag.confidence = 0
+    flag.evidence = [f'[{ref}] {passages[ref]}' for ref in refs] if settings.product_anti_interests.strip() else []
     assessment.findings = result
     return assessment
 
@@ -353,6 +364,11 @@ class Evaluator:
                 'criteria': {'yes': 'The posting offers this benefit, possibly with stated eligibility conditions.', 'no': 'The posting explicitly says this benefit is not offered.', 'unknown': 'Not stated, ambiguous or conflicting; never infer no from silence.'}}
             questions['__benefit_' + name + '__evidence'] = {'type': 'choice', 'instructions': 'Select direct vacancy evidence for this benefit. ' + instructions,
                 'criteria': {ref: f'Passage {ref} explicitly establishes the benefit statement.' for ref in state['passages'] if re.fullmatch(r'p[1-9][0-9]*', ref)} | {'none': 'No direct evidence'}}
+        if self.settings.product_anti_interests.strip():
+            questions['__product_caution'] = {'type':'choice', 'instructions':state['instructions'],
+                'criteria':{'yes':'Direct position-product evidence overlaps the anti-interests.', 'no':'The identified product is outside the anti-interests.', 'unknown':'Product or overlap is not established.'}}
+            questions['__product_caution__evidence'] = {'type':'choice', 'instructions':'Select direct position-product evidence. '+PRODUCT_CAUTION_INSTRUCTIONS,
+                'criteria':{ref:f'Passage {ref} describes the relevant product.' for ref in state['passages'] if ref != 'p0'} | {'none':'No direct product evidence'}}
         model = self.settings.openrouter_jev_model
         raw = self.request("jev", {"model": model, "state": state, "questions": questions})
         try:
@@ -379,6 +395,11 @@ class Evaluator:
                 benefits[name] = BenefitFlag(value=value if value in {'yes', 'no'} else 'unknown',
                     confidence=min(answer.get('confidence', 0), support.get('confidence', 0)),
                     evidence=[support['choice']] if support.get('choice') else [], reason='Jev interpretation of the cited posting passage; confirm any eligibility conditions.')
+            if self.settings.product_anti_interests.strip():
+                answer, support = answers.get('__product_caution', {}), answers.get('__product_caution__evidence', {})
+                benefits['product_caution'] = BenefitFlag(value=answer.get('choice') if answer.get('choice') in {'yes','no'} else 'unknown',
+                    confidence=min(answer.get('confidence',0),support.get('confidence',0)),
+                    evidence=[support['choice']] if support.get('choice') else [], reason='Check the cited product against your anti-interests.')
             result = validated(Assessment(findings=findings, **benefits, provider="jev", model=raw.get("model", model), stage="screened"), self.settings, state["passages"])
             self.diagnostic('accepted')
             return result
@@ -388,6 +409,8 @@ class Evaluator:
 
     def text(self, state, prior: Assessment | None = None):
         schema = Assessment.model_json_schema()
+        if not self.settings.product_anti_interests.strip():
+            schema['properties'].pop('product_caution')
         instructions = state["instructions"] + " Return a concise English brief, concerns and questions. "
         instructions += "Return one finding for every enabled criterion. Ratings are 0–10, requirements met/unmet/unknown, labels one configured option. Use null for unsupported values. Evidence must contain passage IDs only, never copied source text. Keep each reason below 200 characters, the summary below 120 words, and at most three concerns and three questions. Confidence describes extraction/interpretation uncertainty, not whether the employer tells the truth. The summary must describe advertised stack and scope; attribute employer claims and avoid endorsing growth, learning, team or culture promises. Use interview questions to verify material claims."
         instructions += ' Return separate bonus and equity flags, each yes/no/unknown with confidence, reason and posting passage IDs. Unknown is the default when not established; no requires an explicit negative. ' + ' '.join(BENEFIT_INSTRUCTIONS.values())
@@ -395,7 +418,7 @@ class Evaluator:
             instructions += " The prior assessment is preliminary screening, not ground truth. Verify each finding against the source passages and correct unsupported or mistaken judgments."
         prompt = {"task": instructions, "state": state, "criteria": self.settings.evaluation_config()["criteria"]}
         if prior:
-            prompt["prior_assessment"] = prior.model_dump()
+            prompt["prior_assessment"] = prior.model_dump(exclude=set() if self.settings.product_anti_interests.strip() else {'product_caution'})
         _, input_price, output_price = OPENROUTER_MODELS[self.settings.openrouter_model]
         payload = {"model": self.settings.openrouter_model, "messages": [{"role": "user", "content": json.dumps(prompt, ensure_ascii=False)}],
                    "max_tokens": MAX_OUTPUT, "reasoning": {"enabled": False},

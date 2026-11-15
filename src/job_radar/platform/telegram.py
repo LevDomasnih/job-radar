@@ -114,7 +114,7 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
             segments.append((benefits, '', '\n'))
         segments.append((evidence, "i", "\n"))
         if job.get("review"):
-            issues = rank["unmet"] + rank["unknown"]
+            issues = rank["unmet"] + rank["unknown"] + rank.get("cautions", [])
             if issues:
                 text = "Check: " + ", ".join(issues[:3])
                 if len(issues) > 3:

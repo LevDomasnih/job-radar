@@ -45,6 +45,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0053 | [Soft product review and equity preference](0053-soft-product-review-and-equity-preference.md) | Accepted |
 | 0052 | [Focused preferences and education context](0052-focused-preferences-and-education.md) | Accepted |
 | 0049 | [Separate Inbox, Matches and Tracking](0049-separate-inbox-matches-and-tracking.md) | Tabs/Notes superseded by 0050 |
 | 0050 | [Simple notes and Applied in Tracking](0050-simple-notes-and-applied-tracking.md) | Shortlist/Inbox superseded by 0051 |

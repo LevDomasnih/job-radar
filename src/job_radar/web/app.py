@@ -689,7 +689,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         draft=getattr(request.state,'safe_form',{})
         for key in PREFERENCE_FIELDS[section]:
             if key in draft:
-                settings[key]=draft[key]
+                settings[key]=draft[key] == 'on' if key == 'equity_expected' else draft[key]
+        if section == 'compensation' and 'equity_expected_present' in draft:
+            settings['equity_expected'] = draft.get('equity_expected') == 'on'
         if section == 'weights':
             for criterion in settings['criteria']:
                 if criterion['kind'] == 'rating' and 'weight_'+criterion['id'] in draft:
@@ -719,7 +721,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             else:
                 for key in PREFERENCE_FIELDS[section]:
                     if key in data:
-                        values[key] = str(data[key]).strip()
+                        if key == 'equity_expected':
+                            if data[key] not in {'on', 'off'}:
+                                raise HTTPException(400, 'Choose whether equity is expected.')
+                            values[key] = data[key] == 'on'
+                        else:
+                            values[key] = str(data[key]).strip()
+                if section == 'compensation' and 'equity_expected_present' in data and 'equity_expected' not in data:
+                    values['equity_expected'] = False
                 if section == 'weights':
                     for c in values['criteria']:
                         if c['kind'] == 'rating' and 'weight_'+c['id'] in data:

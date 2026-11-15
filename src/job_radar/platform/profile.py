@@ -6,9 +6,9 @@ PROFILE_EDIT_FIELDS = ('current_title', 'background', 'target_roles', 'profile_n
 PREFERENCE_FIELDS = {
     'profile': PROFILE_EDIT_FIELDS,
     'location': ('country', 'work_preferences'),
-    'compensation': ('currency', 'salary_min'),
-    'products': ('product_interests',),
-    'weights': ('minimum_coverage',),
+    'compensation': ('currency', 'salary_min', 'equity_expected'),
+    'products': ('product_interests', 'product_anti_interests'),
+    'weights': ('minimum_coverage', 'equity_weight'),
 }
 PREFERENCE_PATHS = {'/preferences': 'profile', '/weights': 'weights',
                     **{'/preferences/'+s: s for s in ('location', 'compensation', 'products')}}

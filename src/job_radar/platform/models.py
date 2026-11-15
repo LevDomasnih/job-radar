@@ -80,6 +80,9 @@ class Settings(BaseModel):
     salary_min: int = Field(default=120000, ge=0, le=10000000)
     currency: str = Field(default="EUR", pattern=r"^[A-Z]{3}$")
     product_interests: str = Field(default="", max_length=3000)
+    product_anti_interests: str = Field(default="", max_length=3000)
+    equity_expected: bool = False
+    equity_weight: float = Field(default=1, ge=0, le=100)
     criteria: list[Criterion] = Field(default_factory=default_criteria, max_length=30)
     screening: Literal["rules", "jev", "llm"] = "rules"
     summaries: bool = True
@@ -148,6 +151,8 @@ class Settings(BaseModel):
             result.update(self.model_dump(include={"profile_version", "current_title", "target_roles", "work_preferences", "profile_notes"}))
         elif self.work_preferences:
             result['work_preferences'] = self.work_preferences
+        if self.product_anti_interests:
+            result['product_anti_interests'] = self.product_anti_interests
         # Blank optional education must not invalidate old paid caches. Populated
         # fields enter both stages, including profiles still using legacy text.
         result.update({k: v for k, v in self.model_dump(include={"education", "education_institutions", "education_focus", "education_interests"}).items() if v})
@@ -184,6 +189,7 @@ class Assessment(BaseModel):
     questions: list[str] = Field(default_factory=list, max_length=10)
     bonus: BenefitFlag = Field(default_factory=BenefitFlag)
     equity: BenefitFlag = Field(default_factory=BenefitFlag)
+    product_caution: BenefitFlag = Field(default_factory=lambda: BenefitFlag(reason='No product anti-interest overlap established.'))
     provider: str = "rules"
     model: str = "deterministic"
     stage: Literal["screened", "complete"] = "complete"
@@ -195,6 +201,7 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
     weighted = known = total = 0.0
     unmet, unknown = [], []
     components = []
+    cautions = []
     for c in settings.active_criteria():
         finding = findings.get(c.id, {})
         value = overrides.get(c.id, finding.get("value"))
@@ -216,12 +223,26 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
                 weighted += value * c.weight
                 known += c.weight
                 components.append({"id": c.id, "name": c.name, "value": value, "weight": c.weight})
+    if settings.equity_expected:
+        total += settings.equity_weight
+        flag = assessment.get('equity') or {}
+        if flag.get('value') in {'yes', 'no'} and flag.get('confidence', 0) > 0 and flag.get('evidence'):
+            value = 10.0 if flag['value'] == 'yes' else 0.0
+            weighted += value * settings.equity_weight
+            known += settings.equity_weight
+            components.append({'id':'__equity_preference', 'name':'Equity availability', 'value':value, 'weight':settings.equity_weight})
+    flag = assessment.get('product_caution') or {}
+    if settings.product_anti_interests.strip() and flag.get('value') == 'yes' and flag.get('confidence', 0) > 0 and flag.get('evidence'):
+        cautions.append('Product overlaps your anti-interests')
     coverage = known / total if total else 0
     match = round(weighted / known, 1) if known and coverage >= settings.minimum_coverage else None
     rejected = settings.auto_reject and any(
         (c.id in overrides and overrides[c.id] == "unmet") or
         (findings.get(c.id, {}).get("value") == "unmet" and findings[c.id].get("confidence", 0) >= settings.reject_threshold)
         for c in settings.active_criteria() if c.kind == "requirement")
-    status = "excluded" if rejected else "review" if unmet or unknown or match is None else "match"
-    return {"match": None if rejected else match, "coverage": round(coverage, 3), "status": status,
+    status = "excluded" if rejected else "review" if unmet or unknown or cautions or match is None else "match"
+    result = {"match": None if rejected else match, "coverage": round(coverage, 3), "status": status,
             "unmet": unmet, "unknown": unknown, "components": components, "provisional": bool(unmet or unknown or coverage < 1)}
+    if cautions:
+        result['cautions'] = cautions
+    return result
