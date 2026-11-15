@@ -1,18 +1,28 @@
 """Explicit profile editing; no title taxonomy, inferred grades or automatic searches."""
 from job_radar.platform.models import Settings
 
-PROFILE_FIELDS = ('current_title', 'background', 'target_roles', 'work_preferences', 'profile_notes',
-                  'country', 'currency', 'salary_min', 'product_interests')
+EDUCATION_FIELDS = ('education', 'education_institutions', 'education_focus', 'education_interests')
+PROFILE_EDIT_FIELDS = ('current_title', 'background', 'target_roles', 'profile_notes', *EDUCATION_FIELDS)
+PREFERENCE_FIELDS = {
+    'profile': PROFILE_EDIT_FIELDS,
+    'location': ('country', 'work_preferences'),
+    'compensation': ('currency', 'salary_min'),
+    'products': ('product_interests',),
+    'weights': ('minimum_coverage',),
+}
+PREFERENCE_PATHS = {'/preferences': 'profile', '/weights': 'weights',
+                    **{'/preferences/'+s: s for s in ('location', 'compensation', 'products')}}
+PROFILE_FIELDS = (*PROFILE_EDIT_FIELDS, 'work_preferences', 'country', 'currency', 'salary_min', 'product_interests')
 
 
-def update_profile(values, data, *, setup=False):
+def update_profile(values, data, *, setup=False, fields=PROFILE_FIELDS):
     """Preserve unrelated settings and legacy clients; validate new profile forms.
 
     A new form explicitly opts into version 2. Once opted in, omitting its marker
     cannot downgrade the profile or bypass required experience/expectations.
     """
     structured = setup or values['profile_version'] == 2 or data.get('profile_version') == '2'
-    for key in PROFILE_FIELDS:
+    for key in fields:
         if key in data:
             values[key] = str(data[key]).strip() if key != 'salary_min' else data[key]
     if structured:

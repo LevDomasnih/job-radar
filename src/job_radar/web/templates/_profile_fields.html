@@ -1,7 +1,12 @@
 <input type="hidden" name="profile_version" value="2">
-{% if settings.profile_version == 1 and settings.background %}<p class="notice">Your existing profile text is preserved. Move any role expectations and work preferences into their fields.</p>{% endif %}
+{% if settings.profile_version == 1 and settings.background %}<p class="notice">Your existing profile text is preserved. Move role expectations into their field; location notes are on Location preferences.</p>{% endif %}
 <label>Current title (optional)<input name="current_title" value="{{ settings.current_title }}" maxlength="200" placeholder="e.g. Software engineer"></label>
 <label>Experience & skills<textarea name="background" aria-label="Experience & skills" rows="3" required minlength="10" maxlength="6000" placeholder="What you have worked on, skills and responsibilities">{{ settings.background }}</textarea></label>
 <label>Roles & work you want<textarea name="target_roles" aria-label="Roles & work you want" rows="3" required minlength="3" maxlength="2000" placeholder="Roles, responsibilities and scope you want next; include alternatives or exclusions">{{ settings.target_roles }}</textarea></label>
-<label>Work preferences (optional)<textarea name="work_preferences" aria-label="Work preferences (optional)" rows="2" maxlength="2000" placeholder="Remote, hybrid or office; locations, travel and relocation preferences">{{ settings.work_preferences }}</textarea></label>
 <details {{ 'open' if settings.profile_notes else '' }}><summary>Additional context (optional)</summary><label><span class="sr-only">Additional context</span><textarea name="profile_notes" rows="2" maxlength="2000" aria-label="Additional context">{{ settings.profile_notes }}</textarea></label></details>
+<details {{ 'open' if settings.education or settings.education_institutions or settings.education_focus or settings.education_interests else '' }}><summary>Education (optional)</summary>
+<label>Education & qualifications<textarea aria-label="Education & qualifications" name="education" rows="2" maxlength="2000" placeholder="Degrees, training, certifications or other qualifications">{{ settings.education }}</textarea></label>
+<label>Schools & universities<input name="education_institutions" value="{{ settings.education_institutions }}" maxlength="1000"></label>
+<label>Focus (optional)<textarea aria-label="Focus (optional)" name="education_focus" rows="2" maxlength="1000" placeholder="Subjects, thesis or projects you focused on">{{ settings.education_focus }}</textarea></label>
+<label>Interests (optional)<textarea aria-label="Interests (optional)" name="education_interests" rows="2" maxlength="1000" placeholder="Subjects you would like to explore further">{{ settings.education_interests }}</textarea></label>
+</details>

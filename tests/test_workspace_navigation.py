@@ -88,7 +88,7 @@ def test_navigation_preserves_shell_history_forms_and_filter_context(platform, w
         page.locator('.back-link').click()
         expect(page).to_have_url(re.compile(r'view=all.*q=backend'))
         sidebar(page, '/preferences', width)
-        expect(page.get_by_role('heading', name='Preferences & weights.', exact=True)).to_be_visible()
+        expect(page.get_by_role('heading', name='Your profile.', exact=True)).to_be_visible()
         field = page.get_by_label('Experience & skills', exact=True)
         field.fill('Private unsaved navigation draft')
         dialogs = []
@@ -237,7 +237,7 @@ def test_auth_release_and_no_javascript_fall_back_to_normal_navigation(platform,
                 page.route('**/preferences', new_release)
             sidebar(page, '/preferences')
             expect(page).to_have_url(origin + '/preferences')
-            expect(page.get_by_role('heading', name='Preferences & weights.', exact=True)).to_be_visible()
+            expect(page.get_by_role('heading', name='Your profile.', exact=True)).to_be_visible()
         if case != 'no-javascript':
             assert page.evaluate('window.navigationMarker') is None
         browser.close()

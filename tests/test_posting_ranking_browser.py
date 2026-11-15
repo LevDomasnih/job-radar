@@ -22,7 +22,7 @@ def test_posting_fit_preferences_and_claim_notices_are_readable(platform,width):
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
         page.get_by_role('button',name='Sign in',exact=True).click()
-        for path,name in [('/preferences','priorities'),('/criteria','criteria'),('/jobs/1','job'),('/companies/1','company')]:
+        for path,name in [('/weights','priorities'),('/criteria','criteria'),('/jobs/1','job'),('/companies/1','company')]:
             page.goto(origin+path)
             if name=='priorities':
                 assert page.locator('.weight-row').count()==3

@@ -60,7 +60,7 @@ def test_daily_views_disclosures_history_and_session_access(platform, width, jav
         assert not page.locator('[data-navigation-group="customization"]').evaluate('element => element.open')
         page.go_back()
         expect(page).to_have_url(origin + '/preferences')
-        expect(page.get_by_role('heading', name='Preferences & weights.', exact=True)).to_be_visible()
+        expect(page.get_by_role('heading', name='Your profile.', exact=True)).to_be_visible()
         assert page.locator('[data-navigation-group="customization"]').evaluate('element => element.open')
         reveal_navigation(page, '/companies').click()
         expect(page).to_have_url(origin + '/companies')

@@ -21,7 +21,7 @@
 </article>
 {% endmacro %}
 {% block content %}
-<div class="page-heading criteria-heading"><div><h1>Evaluation criteria.</h1><p class="muted">Your enabled criteria guide AI screening, match scores and which jobs qualify for notifications. Defaults and custom criteria are private to your account; searches control which jobs are collected. Changes apply to new runs; previous assessments stay in history.</p></div><a class="button" href="/preferences#weights">Ranking weights →</a></div>
+<div class="page-heading criteria-heading"><div><h1>Evaluation criteria.</h1><p class="muted">Your enabled criteria guide AI screening, match scores and which jobs qualify for notifications. Defaults and custom criteria are private to your account; searches control which jobs are collected. Changes apply to new runs; previous assessments stay in history.</p></div><a class="button" href="/weights">Ranking weights →</a></div>
 <section aria-labelledby="default-criteria"><h2 id="default-criteria">Default criteria</h2><div class="criteria-list">{% for c in default_criteria %}{{ card(c, default=true) }}{% endfor %}</div></section>
 <section class="spacing-top" aria-labelledby="custom-criteria"><h2 id="custom-criteria">Your custom criteria</h2><div class="criteria-list">{% for c in custom_criteria %}{{ card(c) }}{% else %}<p class="muted">No custom criteria yet.</p>{% endfor %}</div>
 <section class="panel spacing-top"><h3>Add a criterion</h3><form action="/criteria/new" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">{{ fields(criterion_draft if editing_id=='new' else none) }}<button class="button primary">Add criterion +</button></form></section></section>

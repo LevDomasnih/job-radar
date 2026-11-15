@@ -1,10 +1,28 @@
-{% extends "base.html" %}{% block breadcrumb %}Preferences & weights{% endblock %}{% block content %}<div class="page-heading"><div><h1>Preferences & weights.</h1></div></div>
-<form method="post" action="/preferences"><input type="hidden" name="csrf" value="{{ csrf }}">
-<div class="two-column">
-<section class="panel"><h2>Your profile</h2>{% include '_profile_fields.html' %}</section>
-<section class="panel"><h2>Location & compensation</h2>
-<div class="form-grid"><label>Country code<input name="country" pattern="[A-Z]{2}" maxlength="2" value="{{ settings.country }}" required></label><label>Salary currency<input name="currency" pattern="[A-Z]{3}" maxlength="3" value="{{ settings.currency }}" required></label><label>Minimum base salary target<input type="number" name="salary_min" min="0" max="10000000" value="{{ settings.salary_min }}" required></label><p class="small muted">Annual base pay; 0 disables the target. A range qualifies if its upper end reaches your target.</p></div>
-<h2>Product interests</h2><label><span class="sr-only">Product interests</span><textarea aria-label="Product interests" name="product_interests" rows="3" maxlength="3000" placeholder="e.g. developer tools, infrastructure; avoid adtech">{{ settings.product_interests }}</textarea></label>
-<div class="actions"><a class="button" href="/searches">Discovery searches →</a><a class="button" href="/criteria">Evaluation criteria →</a></div>
-</section></div>
-<section class="panel spacing-top" id="weights"><div class="section-bar"><div><h2>Your ranking priorities</h2><p class="muted">Weights update match scores without new AI calls.</p></div></div><div class="weight-grid">{% for c in settings.criteria if c.kind == 'rating' %}<label class="weight-row"><span>{{ c.name }}{% if not c.enabled %}<small>Disabled in criteria</small>{% endif %}</span><input type="number" name="weight_{{ c.id }}" value="{{ c.weight }}" min="0" max="100" step="0.05" aria-label="Weight for {{ c.name }}"></label>{% endfor %}</div><label class="compact-field">Minimum evidence coverage (0–1)<input name="minimum_coverage" type="number" min="0" max="1" step="0.05" value="{{ settings.minimum_coverage }}"></label><p class="small muted">Jobs below this coverage stay unscored. Unknown ratings are not zero.</p></section><div class="form-footer sticky-save"><span class="muted small">Profile changes require reevaluation.</span><button class="button primary">Save preferences ↗</button></div></form>{% endblock %}
+{% extends "base.html" %}
+{% set titles = {'profile':'Your profile', 'location':'Location preferences', 'compensation':'Compensation', 'products':'Product preferences', 'weights':'Ranking weights'} %}
+{% block breadcrumb %}{{ titles[section] }}{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>{{ titles[section] }}.</h1></div>
+<form method="post" action="{{ request.url.path }}" class="narrow-panel">
+<input type="hidden" name="csrf" value="{{ csrf }}">
+<section class="panel">
+{% if section == 'profile' %}
+{% include '_profile_fields.html' %}
+{% elif section == 'location' %}
+<label>Country code<input name="country" pattern="[A-Z]{2}" maxlength="2" value="{{ settings.country }}" required></label>
+<label>Location notes (optional)<textarea aria-label="Location notes (optional)" name="work_preferences" rows="3" maxlength="2000" placeholder="Cities, commuting, travel or relocation constraints">{{ settings.work_preferences }}</textarea></label>
+{% elif section == 'compensation' %}
+<div class="form-grid"><label>Salary currency<input name="currency" pattern="[A-Z]{3}" maxlength="3" value="{{ settings.currency }}" required></label><label>Minimum base salary target<input type="number" name="salary_min" min="0" max="10000000" value="{{ settings.salary_min }}" required></label></div>
+<p class="small muted">Annual base pay; 0 disables the target. A range qualifies if its upper end reaches your target.</p>
+{% elif section == 'products' %}
+<label>Product interests<textarea aria-label="Product interests" name="product_interests" rows="4" maxlength="3000" placeholder="e.g. developer tools, infrastructure; avoid adtech">{{ settings.product_interests }}</textarea></label>
+{% elif section == 'weights' %}
+<p class="muted">Weights update match scores without new AI calls.</p>
+<div class="weight-grid">{% for c in settings.criteria if c.kind == 'rating' %}<label class="weight-row"><span>{{ c.name }}{% if not c.enabled %}<small>Disabled in criteria</small>{% endif %}</span><input type="number" name="weight_{{ c.id }}" value="{{ c.weight }}" min="0" max="100" step="0.05" aria-label="Weight for {{ c.name }}"></label>{% endfor %}</div>
+<label>Minimum evidence coverage (0–1)<input name="minimum_coverage" type="number" min="0" max="1" step="0.05" value="{{ settings.minimum_coverage }}"></label>
+<p class="small muted">Jobs below this coverage stay unscored. Unknown ratings are not zero.</p>
+{% endif %}
+</section>
+<div class="form-footer"><button class="button primary">{{ 'Save profile' if section == 'profile' else 'Save preferences' if section in ['location', 'products'] else 'Save compensation' if section == 'compensation' else 'Save weights' }}</button></div>
+</form>
+{% endblock %}

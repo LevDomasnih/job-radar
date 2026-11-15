@@ -1,6 +1,6 @@
 # Separate experience from expectations
 
-Status: Accepted
+Status: Accepted. Combined preference layout and profile work-preferences placement superseded by [0052](0052-focused-preferences-and-education.md).
 
 Date: 2026-11-14
 

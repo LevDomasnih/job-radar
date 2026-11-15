@@ -119,11 +119,11 @@ def test_single_target_ui_accepts_a_high_target_without_retired_maximum(platform
     db, key, alice, _ = platform
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
-        for path in ['/preferences', '/setup']:
+        for path in ['/preferences/compensation', '/setup']:
             page = client.get(path)
             assert 'Minimum base salary target' in page.text
             assert 'name="salary_max"' not in page.text
-        response = client.post('/preferences', data={'csrf': csrf, 'background': 'Backend engineer', 'country': 'DE', 'currency': 'EUR', 'salary_min': '200000'})
+        response = client.post('/preferences/compensation', data={'csrf': csrf, 'background': 'Backend engineer', 'country': 'DE', 'currency': 'EUR', 'salary_min': '200000'})
         assert response.status_code == 200
         with Store(db) as store:
             settings = store.settings(alice)

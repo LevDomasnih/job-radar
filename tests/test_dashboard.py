@@ -167,7 +167,7 @@ def test_criteria_and_weights_edit_through_dashboard(platform):
             before = settings.evaluation_config()
         data = {k: getattr(settings, k) for k in ["background", "country", "currency", "product_interests", "salary_min", "minimum_coverage"]}
         data.update(csrf=csrf, **{'weight_'+cid:9})
-        assert client.post("/preferences", data=data).status_code == 200
+        assert client.post("/weights", data=data).status_code == 200
         with Store(db) as store:
             changed = store.settings(alice)
             assert changed.criteria[-1].weight == 9

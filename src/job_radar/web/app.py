@@ -21,7 +21,7 @@ from starlette.datastructures import QueryParams
 
 from job_radar.platform.bot import controller
 from job_radar.platform.models import RETIRED_CRITERION_IDS, Criterion, Settings, fingerprint
-from job_radar.platform.profile import PROFILE_FIELDS, update_profile
+from job_radar.platform.profile import PROFILE_FIELDS, PREFERENCE_FIELDS, PREFERENCE_PATHS, update_profile
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
 from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES as PROVIDER_SCOPES
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
@@ -224,7 +224,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if request.method=='POST' and request.state.user:
             if path.startswith('/connections'):
                 response=await connections(request)
-            elif path=='/preferences':
+            elif path in PREFERENCE_PATHS:
                 response=await preferences(request)
             elif path=='/setup':
                 response=await setup_page(request)
@@ -675,31 +675,58 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         target=detail_destination(data.get('return_to'),job_id)
         return RedirectResponse(target+('&' if '?' in target else '?')+'saved=1',303)
 
-    @app.get("/preferences")
-    async def preferences(request: Request):
+    def preference_section(request):
+        section = PREFERENCE_PATHS.get(request.url.path)
+        if section is None:
+            raise HTTPException(404, 'Preferences section not found')
+        return section
+
+    def preference_page(request):
         user = auth(request)
+        section = preference_section(request)
         with Store(db_path) as store:
             settings = store.settings(user["id"]).model_dump()
         draft=getattr(request.state,'safe_form',{})
-        for key in (*PROFILE_FIELDS, 'minimum_coverage'):
+        for key in PREFERENCE_FIELDS[section]:
             if key in draft:
                 settings[key]=draft[key]
-        for criterion in settings['criteria']:
-            if 'weight_'+criterion['id'] in draft:
-                criterion['weight']=draft['weight_'+criterion['id']]
-        return render(request, "preferences.html", settings=settings)
+        if section == 'weights':
+            for criterion in settings['criteria']:
+                if criterion['kind'] == 'rating' and 'weight_'+criterion['id'] in draft:
+                    criterion['weight']=draft['weight_'+criterion['id']]
+        return render(request, "preferences.html", settings=settings, section=section, active='preferences' if section=='profile' else 'preferences_'+section)
 
+    @app.get('/weights')
+    @app.get('/preferences/{section}')
+    @app.get('/preferences')
+    async def preferences(request: Request):
+        return await run_in_threadpool(preference_page, request)
+
+    @app.post('/weights')
+    @app.post('/preferences/{section}')
     @app.post("/preferences")
     async def save_preferences(request: Request):
         user = auth(request)
+        section = preference_section(request)
         data = await form(request)
-        with Store(db_path) as store:
+        with Store(db_path) as store, store.db:
+            # Merge only this section under a short lock, so separate pages do
+            # not overwrite each other's settings or concurrent criterion edits.
+            store.db.execute('BEGIN IMMEDIATE')
             values = store.settings(user["id"]).model_dump()
-            values["minimum_coverage"] = data.get("minimum_coverage", .5)
-            for c in values["criteria"]:
-                c["weight"] = data.get("weight_"+c["id"], c["weight"])
-            store.save_settings(user["id"], update_profile(values, data))
-        return RedirectResponse("/preferences?saved=1", 303)
+            if section == 'profile':
+                settings = update_profile(values, data, fields=PREFERENCE_FIELDS[section])
+            else:
+                for key in PREFERENCE_FIELDS[section]:
+                    if key in data:
+                        values[key] = str(data[key]).strip()
+                if section == 'weights':
+                    for c in values['criteria']:
+                        if c['kind'] == 'rating' and 'weight_'+c['id'] in data:
+                            c['weight'] = data['weight_'+c['id']]
+                settings = Settings.model_validate(values)
+            store.save_settings(user["id"], settings)
+        return RedirectResponse(request.url.path+"?saved=1", 303)
 
     @app.get('/setup')
     async def setup_page(request:Request):

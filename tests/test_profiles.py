@@ -92,7 +92,7 @@ def test_profile_save_is_private_preserves_unrelated_settings_and_frozen_runs(pl
 
 @pytest.mark.parametrize('field,value', [('background', '  '), ('target_roles', '  '),
     ('current_title', 'x' * 201), ('background', 'x' * 6001), ('target_roles', 'x' * 2001),
-    ('work_preferences', 'x' * 2001), ('profile_notes', 'x' * 2001)])
+    ('profile_notes', 'x' * 2001)])
 def test_invalid_profile_preserves_drafts_and_does_not_partially_save(platform, field, value):
     db, key, alice, _ = platform
     with TestClient(create_app(db, key)) as client:

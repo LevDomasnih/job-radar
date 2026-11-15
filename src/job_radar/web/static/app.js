@@ -88,7 +88,7 @@ let scrollTimer;
 function workspaceURL(value) {
   const url = new URL(value, location.href);
   if (!owner || url.origin !== location.origin || url.username || url.password || url.href.length > 2400 || url.searchParams.has('reset')) return null;
-  return /^(?:\/(?:companies(?:\/\d+)?|overview|searches|matches|tracking|applications|position-notes|preferences|criteria|connections|account|setup|admin|jobs\/\d+(?:\/evaluations\/\d+\/view)?|runs(?:\/[0-9a-f-]{36})?)?)$/.test(url.pathname) ? url : null;
+  return /^(?:\/(?:companies(?:\/\d+)?|overview|searches|matches|tracking|applications|position-notes|preferences(?:\/(?:location|compensation|products))?|weights|criteria|connections|account|setup|admin|jobs\/\d+(?:\/evaluations\/\d+\/view)?|runs(?:\/[0-9a-f-]{36})?)?)$/.test(url.pathname) ? url : null;
 }
 function route(url) { return url.pathname + url.search; }
 function saveScroll() {
@@ -121,7 +121,7 @@ function prefetch(event) {
   if (!link?.hasAttribute('href') || !link.matches('#main-navigation a, .tabs a') || link.contains(event.relatedTarget) || dirtyForms.size || document.hidden || navigator.connection?.saveData) return;
   const url = workspaceURL(link.href);
   // Security/account screens and live run state are fetched fresh on selection.
-  if (!url || !['/', '/matches', '/overview', '/searches', '/position-notes', '/companies', '/preferences', '/criteria', '/connections'].includes(url.pathname) || route(url) === route(renderedURL)) return;
+  if (!url || !['/', '/matches', '/overview', '/searches', '/position-notes', '/companies', '/preferences', '/preferences/location', '/preferences/compensation', '/preferences/products', '/weights', '/criteria', '/connections'].includes(url.pathname) || route(url) === route(renderedURL)) return;
   const key = route(url), existing = prefetches.get(key);
   if (existing && performance.now() - existing.created < 5000) return;
   clearPrefetches();

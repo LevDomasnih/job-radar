@@ -57,6 +57,7 @@ def default_criteria() -> list[Criterion]:
         dict(id="specialization", name="Specialization", kind="label", options=["backend", "platform", "distributed systems", "data", "fullstack", "other"], instructions="Identify the primary specialization from actual responsibilities."),
         dict(id="product_category", name="Product category", kind="label", options=["developer tools", "B2B SaaS", "fintech", "consumer", "infrastructure", "other"], instructions="Identify the product category if the supplied text establishes what the company builds."),
         dict(id="work_mode", name="Work mode", kind="label", options=["remote", "hybrid", "onsite"], instructions="Identify actual mandatory attendance requirements. Explicit hybrid/office requirements override a remote source tag."),
+        dict(id="education_fit", name="Education requirements", kind="requirement", enabled=False, instructions="Compare explicit mandatory education requirements in the posting with the candidate's supplied education and qualifications. Respect stated equivalent professional experience or alternative qualifications. Focus and interests provide context, not proof of a degree or credential. Never rank institutions by prestige or infer qualifications, ability or seniority from an institution name. A clearly satisfied stated alternative is met; an explicit mandatory credential contradicted by the supplied profile is unmet. Missing or ambiguous requirements or candidate qualifications stay unknown; absence of education in a profile does not prove lack of education."),
     ]
     return [Criterion(**x) for x in items]
 
@@ -71,6 +72,10 @@ class Settings(BaseModel):
     target_roles: str = Field(default="", max_length=2000)
     work_preferences: str = Field(default="", max_length=2000)
     profile_notes: str = Field(default="", max_length=2000)
+    education: str = Field(default="", max_length=2000)
+    education_institutions: str = Field(default="", max_length=1000)
+    education_focus: str = Field(default="", max_length=1000)
+    education_interests: str = Field(default="", max_length=1000)
     country: str = Field(default="DE", pattern=r"^[A-Z]{2}$")
     salary_min: int = Field(default=120000, ge=0, le=10000000)
     currency: str = Field(default="EUR", pattern=r"^[A-Z]{3}$")
@@ -141,6 +146,11 @@ class Settings(BaseModel):
         result = self.model_dump(include={"background", "country", "salary_min", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
         if self.profile_version == 2:
             result.update(self.model_dump(include={"profile_version", "current_title", "target_roles", "work_preferences", "profile_notes"}))
+        elif self.work_preferences:
+            result['work_preferences'] = self.work_preferences
+        # Blank optional education must not invalidate old paid caches. Populated
+        # fields enter both stages, including profiles still using legacy text.
+        result.update({k: v for k, v in self.model_dump(include={"education", "education_institutions", "education_focus", "education_interests"}).items() if v})
         if self.screening == "jev" and self.summaries:
             result["reject_threshold"] = self.reject_threshold
         result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.active_criteria()]

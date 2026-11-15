@@ -45,6 +45,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0052 | [Focused preferences and education context](0052-focused-preferences-and-education.md) | Accepted |
 | 0049 | [Separate Inbox, Matches and Tracking](0049-separate-inbox-matches-and-tracking.md) | Tabs/Notes superseded by 0050 |
 | 0050 | [Simple notes and Applied in Tracking](0050-simple-notes-and-applied-tracking.md) | Shortlist/Inbox superseded by 0051 |
 | 0051 | [Position activity and one Want to Apply view](0051-position-activity-and-single-shortlist.md) | Accepted |

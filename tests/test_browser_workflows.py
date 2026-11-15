@@ -76,10 +76,10 @@ def test_settings_unsaved_guard_inline_errors_and_direct_active_run(platform):
         page.wait_for_load_state('networkidle')
         assert 'fake-browser-key' not in page.content()
         assert page.get_by_text('Saved · not verified',exact=True).count()==1
-        page.goto(origin+'/preferences')
-        page.locator('form[action="/preferences"]').evaluate('form => form.noValidate = true')
+        page.goto(origin+'/preferences/compensation')
+        page.locator('form[action="/preferences/compensation"]').evaluate('form => form.noValidate = true')
         page.locator('[name=salary_min]').fill('-1')
-        page.get_by_role('button',name='Save preferences',exact=False).click()
+        page.get_by_role('button',name='Save compensation',exact=False).click()
         page.wait_for_load_state('networkidle')
         assert page.get_by_role('alert').is_visible()
         assert page.locator('[name=salary_min]').input_value()=='-1'

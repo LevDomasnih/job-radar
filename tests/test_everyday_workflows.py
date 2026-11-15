@@ -46,9 +46,9 @@ def test_safe_inline_validation_and_section_saves_preserve_other_settings(platfo
     db,key,alice,_=platform
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
-        response=client.post('/preferences',data={'csrf':csrf,'background':'My private profile draft','country':'DE','currency':'EUR','salary_min':'-1','product_interests':'Infrastructure'})
+        response=client.post('/preferences/compensation',data={'csrf':csrf,'currency':'USD','salary_min':'-1'})
         assert response.status_code==400 and 'greater than or equal to 0' in response.text
-        assert 'My private profile draft' in response.text and 'value="-1"' in response.text
+        assert 'value="USD"' in response.text and 'value="-1"' in response.text
         assert 'name="salary_min"' in response.text
         with Store(db) as store:
             before=store.settings(alice)
