@@ -26,7 +26,7 @@
 
 - [Notifications](notifications.md): optional email, Telegram, both or neither; filters, delivery history and retries.
 
-- [Company library](company-library.md): private manual company/product notes, identity matching and historical archives.
+- [Company library](company-library.md): private company note lists and position notes.
 
 - [Telegram commands](telegram-commands.md): private /run, dashboard links, run history, help and listener setup.
 - [Telegram digests](telegram-digests.md): formatting, run results, deployment links and resumable delivery.
@@ -45,7 +45,8 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
-| 0049 | [Separate Inbox, Matches and Tracking](0049-separate-inbox-matches-and-tracking.md) | Accepted |
+| 0049 | [Separate Inbox, Matches and Tracking](0049-separate-inbox-matches-and-tracking.md) | Tabs/Notes superseded by 0050 |
+| 0050 | [Simple notes and Applied in Tracking](0050-simple-notes-and-applied-tracking.md) | Accepted |
 | 0048 | [Task-focused workspace navigation](0048-task-focused-workspace-navigation.md) | Accepted |
 | 0047 | [Private defaults and custom criteria](0047-private-default-and-custom-criteria.md) | Accepted |
 | 0046 | [Fast workspace reads](0046-fast-workspace-reads.md) | Accepted |

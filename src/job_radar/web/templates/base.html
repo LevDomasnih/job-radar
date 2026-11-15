@@ -43,7 +43,7 @@
       {% for group, name, sections, links in [
         ('customization', 'Search customization', ['preferences', 'criteria', 'searches'], [('/preferences', 'Preferences & weights', 'sliders', 'preferences'), ('/criteria', 'Evaluation criteria', 'criteria', 'criteria'), ('/searches', 'Discovery searches', 'search', 'searches')]),
         ('execution', 'Execution', ['runs', 'connections'], [('/runs', 'Runs', 'runs', 'runs'), ('/connections', 'Connections & budget', 'key', 'connections')]),
-        ('metadata', 'Metadata', ['companies', 'company'], [('/companies', 'Company notes', 'companies', 'companies')]),
+        ('notes', 'Notes', ['companies', 'company', 'position_notes'], [('/companies', 'Company notes', 'companies', 'companies'), ('/position-notes', 'Position notes', 'notes', 'position_notes')]),
         ('settings', 'Settings', ['account', 'admin'], [('/account', 'Account', 'user', 'account')])
       ] %}
       <details class="navigation-group" data-navigation-group="{{ group }}" {{ 'open' if active in sections else '' }}>

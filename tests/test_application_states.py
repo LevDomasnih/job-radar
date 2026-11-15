@@ -54,7 +54,7 @@ def test_schema_14_upgrade_maps_states_and_preserves_every_other_value(tmp_path,
                 actual = [dict(r) for r in store.db.execute('SELECT * FROM ' + table)]
                 if table == 'schema_migrations':
                     assert actual[:len(values)] == values
-                    assert [r['version'] for r in actual[len(values):]] == ['015_application_states.sql','016_everyday_workflows.sql','017_google_accounts.sql','018_approval_email.sql','019_single_salary_target.sql','020_email_verification.sql','021_posting_based_ranking.sql','022_email_job_digests.sql','023_pipeline_schedules.sql','024_admin_operations.sql','025_application_tracker.sql','026_personal_searches_and_recovery.sql','027_reliable_discovery_and_presets.sql']
+                    assert [r['version'] for r in actual[len(values):]] == ['015_application_states.sql','016_everyday_workflows.sql','017_google_accounts.sql','018_approval_email.sql','019_single_salary_target.sql','020_email_verification.sql','021_posting_based_ranking.sql','022_email_job_digests.sql','023_pipeline_schedules.sql','024_admin_operations.sql','025_application_tracker.sql','026_personal_searches_and_recovery.sql','027_reliable_discovery_and_presets.sql','028_simple_company_notes.sql']
                 elif table == 'user_jobs':
                     assert actual == [r | {'state': expected.get(r['state'], r['state'])} for r in values]
                 elif table == 'users':
@@ -86,7 +86,7 @@ def test_status_form_transitions_filters_export_and_tenant_boundaries(platform):
             exported = client.get('/export').json()[0]
             assert exported['state'] == state and exported['notes'] == 'Private application note'
             assert exported['labels'] == ['my-label'] and exported['overrides']['technical_fit'] == 0
-            assert client.get('/?view=' + state).text.count('class="job-card"') == 1
+            assert client.get('/?view=' + state).text.count('class="application-title"' if state=='applied' else 'class="job-card"') == 1
             assert client.get('/?view=all').text.count('class="job-card"') == 1
             assert client.get('/?view=pending').text.count('class="job-card"') == (state in {'new', 'want_to_apply'})
         for state in ['saved', 'dismissed', 'snoozed', 'invalid']:

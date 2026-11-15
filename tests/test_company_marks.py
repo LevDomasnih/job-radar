@@ -130,39 +130,20 @@ def test_private_association_and_alias_choose_marks_without_parent_inheritance(p
         assert companies.job_marks(store, bob, job)['ratings'] == {}
 
 
-def test_company_form_private_validation_search_export_and_no_work(platform):
-    path, key, alice, bob = platform
-    with TestClient(create_app(path, key)) as client:
-        assert client.post('/companies/1/marks', data={}).status_code == 200  # Redirects to login.
-        csrf = sign_in(client)
-        data = {'csrf': csrf, 'labels': 'favourite, B2B', 'notes': '<script>private employer opinion</script>',
-                'rating_company_engineering': '8.5', 'rating_company_prestige': 'unknown', 'rating_location': '10', 'user_id': bob}
-        assert client.post('/companies/1/marks', data=data | {'csrf': ''}).status_code == 403
-        assert client.post('/companies/1/marks', data=data, headers={'origin': 'https://attacker.example'}).status_code == 403
-        for value in ['nan', 'inf', '-1', '10.1', 'bad']:
-            assert client.post('/companies/1/marks', data=data | {'rating_company_engineering': value}).status_code == 400
-        assert client.post('/companies/99999/marks', data=data).status_code == 404
-        assert client.post('/companies/1/marks', data=data).status_code == 200
-        page = client.get('/companies/1').text
-        assert '&lt;script&gt;private employer opinion&lt;/script&gt;' in page
-        assert '<script>private employer opinion' not in page
-        assert 'Acme' in client.get('/companies?q=favourite').text
-        assert client.get('/?label=favourite').text.count('class="job-card"') == 1
-        export = client.get('/export').json()[0]
-        assert export['company_marks']['ratings'] == {'company_engineering': 8.5, 'company_prestige': 'unknown'}
-        assert 'company_engineering' not in export['effective_overrides']
-        assert export['overrides'] == {}
-        client.post('/logout', data={'csrf': csrf})
-        sign_in(client, 'bob@example.test')
-        assert 'private employer opinion' not in client.get('/companies/1').text
-        assert 'favourite' not in client.get('/companies').text
-        assert client.get('/?label=favourite').text.count('class="job-card"') == 0
-        assert client.get('/companies?q=favourite').text.count('class="job-card"') == 0
-        assert client.get('/export').json()[0]['company_marks']['ratings'] == {}
+def test_legacy_marks_remain_private_in_filters_and_export(platform):
+    path,key,alice,bob=platform
     with Store(path) as store:
-        assert companies.marks(store, alice, 1)['labels'] == ['favourite', 'b2b']
-        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
-        assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+        companies.save_marks(store,alice,1,CompanyMarks(labels=['favourite'],notes='private employer opinion',ratings={'company_engineering':8.5}))
+    with TestClient(create_app(path,key)) as client:
+        sign_in(client)
+        assert client.get('/?label=favourite').text.count('class="job-card"')==1
+        export=client.get('/export').json()[0]
+        assert export['company_marks']['ratings']=={'company_engineering':8.5}
+        assert 'company_engineering' not in export['effective_overrides']
+        sign_in(client,'bob@example.test')
+        assert 'private employer opinion' not in client.get('/companies/1').text
+        assert client.get('/?label=favourite').text.count('class="job-card"')==0
+        assert client.get('/export').json()[0]['company_marks']['ratings']=={}
 
 
 def test_runs_and_telegram_keep_annotations_immutable_without_affecting_ranking(platform):

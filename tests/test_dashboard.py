@@ -121,11 +121,11 @@ def test_private_feedback_and_sources_do_not_cross_accounts(platform):
     with TestClient(create_app(db, key)) as a, TestClient(create_app(db, key)) as b:
         ac, bc = sign_in(a), sign_in(b, "bob@example.test")
         a.post("/jobs/1", data={"csrf": ac, "state": "want_to_apply", "notes": "private-alice-note", "override_technical_fit": "9"})
-        a.post("/jobs/1/sources", data={"csrf": ac, "url": "https://example.com/about", "text": "private-alice-company-evidence"})
+        a.post("/companies/1/notes", data={"csrf": ac, "text": "private-alice-company-evidence"})
         assert "private-alice-note" not in b.get("/jobs/1").text
         assert "private-alice-company-evidence" not in b.get("/jobs/1").text
         assert b.get("/export").json()[0]["overrides"] == {}
-        b.post("/jobs/1/sources/1/delete", data={"csrf": bc})
+        assert b.post("/companies/1/notes/1", data={"csrf": bc, "revision": "1", "action": "delete"}).status_code == 404
         assert "private-alice-company-evidence" in a.get("/jobs/1").text
         assert b.get("/admin").status_code == 403
 

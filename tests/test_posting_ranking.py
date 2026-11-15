@@ -144,6 +144,6 @@ def test_live_ui_explains_claims_and_rejects_restoring_retired_ids(platform):
             page=client.get(path)
             assert page.status_code==200 and 'unverified posting claims' in page.text
         company=client.get('/companies/1').text
-        assert 'Optional private notes' in company and 'excluded from match scores, processing order and AI' in company
+        assert 'New company note' in company and 'company_engineering' not in company
         assert 'What the posting says' in client.get('/jobs/1').text
         assert 'Company tier' not in client.get('/jobs/1').text

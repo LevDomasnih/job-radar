@@ -10,15 +10,15 @@ from job_radar.web.navigation import detail_destination, destination
 
 
 def install(app, db_path, render, form, auth, detail, read_page):
-    def link(view='active', **values):
+    def link(view='applied', **values):
         return '/tracking?' + urlencode({k: v for k, v in {'view': view, **values}.items() if v})
 
     def application_page(request: Request):
         user = auth(request)
         query = request.query_params
-        view = query.get('view', 'active')
-        if view not in {'active', 'rejected', 'ghosted', 'offer', 'closed', 'insights'}:
-            view = 'active'
+        view = query.get('view', 'applied')
+        if view not in {'applied', 'active', 'rejected', 'ghosted', 'offer', 'closed', 'insights'}:
+            view = 'applied'
         stage = query.get('stage', '')
         if stage and stage not in applications.STAGES:
             raise HTTPException(400, 'Choose a valid application stage.')
@@ -38,7 +38,7 @@ def install(app, db_path, render, form, auth, detail, read_page):
         active.sort(key=lambda r: (r['follow_up_on'] or '9999-12-31', r['updated_at'], r['job_id']))
         in_progress=[r for r in active if r['stage']!='offer']
         offers=[r for r in cohort if r['stage']=='offer' and r['outcome'] in {None,'offer_accepted','offer_declined'}]
-        selected=([r for r in cohort if r['outcome']] if view=='closed' else
+        selected=(cohort if view=='applied' else [r for r in cohort if r['outcome']] if view=='closed' else
                   [r for r in cohort if r['outcome']==view] if view in {'rejected','ghosted'} else
                   offers if view=='offer' else in_progress)
         if stage:
@@ -51,9 +51,9 @@ def install(app, db_path, render, form, auth, detail, read_page):
                   'items': [r for r in in_progress if r['stage'] == key][:12], 'url': link('active', stage=key, **filters)}
                  for key, label in applications.STAGES.items() if key!='offer']
         return render(request, 'applications.html', view=view, stage=stage, q=q, after=after or '', before=before or '',
-                      active='tracking',progress_count=len(in_progress),offer_count=len(offers),return_to=destination(str(request.url.path)+('?' + request.url.query if request.url.query else '')),tracking_views={'active':'In progress','rejected':'Rejected','ghosted':'Ghosted','offer':'Offer','insights':'Insights'},stats=stats, board=board, items=selected[(page-1)*24:page*24], filtered=len(selected), page=page, pages=pages,
+                      active='tracking',progress_count=len(in_progress),offer_count=len(offers),return_to=destination(str(request.url.path)+('?' + request.url.query if request.url.query else '')),tracking_views={'applied':'Applied','active':'In progress','rejected':'Rejected','ghosted':'Ghosted','offer':'Offer','insights':'Insights'},stats=stats, board=board, items=selected[(page-1)*24:page*24], filtered=len(selected), page=page, pages=pages,
                       unknown_dates=sum(not r['applied_on'] for r in all_records), today=applications.today(),
-                      view_links={key: link(key, **filters) for key in ['active', 'rejected', 'ghosted', 'offer', 'closed', 'insights']},
+                      view_links={key: link(key, **filters) for key in ['applied', 'active', 'rejected', 'ghosted', 'offer', 'closed', 'insights']},
                       clear_stage=link(view, **filters), previous=link(view, stage=stage, page=page-1, **filters),
                       following=link(view, stage=stage, page=page+1, **filters))
 

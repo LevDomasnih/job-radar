@@ -28,9 +28,9 @@ uv run job-radar worker
 
 ## Configure your workspace
 
-**Job search** keeps Overview, Inbox, Matches and Tracking visible. Inbox shows AI results (Matches, Needs review, Processed and All opportunities); Processed contains current complete assessments labeled Approved, Needs review or Mismatch. Want to apply explicitly adds a job to your private Matches, which offers Want to apply, Applied and Ignored. Mark Applied after submitting it yourself, then use Tracking for In progress, Rejected, Ghosted, Offer and Insights. Other closed outcomes remain under All closed.
+**Job search** keeps Overview, Inbox, Matches and Tracking visible. Inbox shows AI results (Selected for you, Needs review, Processed and All opportunities); Processed contains current complete assessments labeled Approved, Needs review or Mismatch. Want to apply explicitly adds a job to your private Matches, which offers Want to apply and Ignored. Mark Applied after submitting it yourself, then use Tracking: Applied is the first/default tab for all submissions, followed by In progress, Rejected, Ghosted, Offer and Insights. Other closed outcomes remain under All closed.
 
-**Search customization** holds preferences, criteria and discovery searches; **Execution** holds Runs and Connections & budget; **Metadata** holds Company notes; **Settings** holds Account, Sign out and admin-only Administration. Use **More** on phones for these secondary groups.
+**Search customization** holds preferences, criteria and discovery searches; **Execution** holds Runs and Connections & budget; **Notes** holds Company notes and Position notes; **Settings** holds Account, Sign out and admin-only Administration. Use **More** on phones for these secondary groups.
 
 Use [Discovery searches, Overview and complete history](personal-workspace.md) for a personal collection plan and daily navigation. Existing accounts keep legacy searches until saving a plan; new signups start with editable backend searches.
 
@@ -57,7 +57,7 @@ The initial model choices are Jev 1.14 and GPT-6 Luna. Jev screening has its own
 
 The default per-run allowance is USD 0.50, monthly allowance USD 5, and 30 new/changed jobs evaluated per run. These are editable starting values, not a paid subscription. Application accounting uses estimated provider rates, conservative reservations before calls, and token usage afterward. It is not a provider-enforced billing cap. Interrupted or ambiguous calls retain their reservation. No paid request is retried automatically. A malformed individual assessment stays pending with an error on its run-results card while other jobs continue. Three consecutive assessment failures stop the batch. Credential, credit, route, rate-limit, network and service failures stop immediately; completed assessments and charges are retained. Remaining work stays pending when limits are reached. Current prices and vendor billing remain authoritative.
 
-Company factors require supplied employer sources unless you assign a personal company or vacancy rating; job advertisements alone do not establish reputation. Compensation fit requires disclosed annual base pay in the target currency. Discovery metadata alone cannot confirm hiring eligibility. Unknowns do not become zero ratings.
+Company reputation and workplace promises are not automatic scores. Compensation fit requires disclosed annual base pay in the target currency. Discovery metadata alone cannot confirm hiring eligibility. Unknowns do not become zero ratings.
 
 Automatic exclusion is **off by default** while quality is being reviewed. A requirement failure remains a review flag. If enabled, exclusion needs an evidenced unmet requirement at or above the configured confidence threshold; a high preference score cannot undo it. Explicit legacy engineering and Germany exclusions remain visible when an AI overlooks them. Legacy geography conclusions are not reused for other countries.
 
@@ -67,7 +67,7 @@ Automatic exclusion is **off by default** while quality is being reviewed. A req
 - The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Working arrangements remain labels. AI approval does not add jobs to Matches; your selection is required. All opportunities retains jobs regardless of personal state.
 - Job details show the brief, component ratings, model confidence, source passages, original stored description and application link. Passage references establish provenance, not semantic correctness or employer verification.
 - Set each vacancy to New, Want to apply, Applied or Ignore using actions on its card or near its title. Undo will not overwrite a later edit. Inbox filters are remembered per account. Matches and Tracking retain their own list/filter return links through vacancy inspection and notes/progress saves. Applied positions stay visible in All opportunities; Ignored has its own view under Matches. Add private labels, notes and corrections. A blank correction uses the model; `unknown` can clear an unsupported numerical rating. Your feedback survives reevaluation. Status edits are private, make no AI calls and do not submit applications. Existing Saved/Dismissed entries migrate to Want to apply/Ignore; Snoozed entries become New.
-- Add sourced company evidence on a job detail page. Notes are dated, private and reused for that company's vacancies. Manual source URLs are stored for inspection. Company notes are supplied manually; the server does not research or fetch source URLs.
+- Add plain Company notes or Position notes from any position, at any stage. Notes lists only companies/positions with your saved entries. Company notes support separate add/edit/delete entries, without required sources or ratings; new notes never enter AI prompts.
 - Assessment history opens a readable saved assessment with its original JSON available under Technical export. Export workspace downloads the full account pool, current assessments and feedback as JSON.
 
 Vacancies themselves are shared source data. Profiles, criteria, assessments, company evidence, spending, run history, delivery state, application statuses, notes and credentials are account-owned. Administrators approve or disable accounts, but the dashboard does not grant administrators a view of another user's private workspace. Operators with database and encryption-key access can decrypt credentials; this is encryption at rest, not end-to-end encryption.
@@ -93,9 +93,9 @@ Older jobs stay in your inbox with a deferral explanation. Mark a role Want to a
 
 Runs & delivery separates eligible pending jobs from deferred jobs and estimates the same selection that the worker will use before collection changes the pool. Run results preserve each vacancy's original age and deferral reason. See [the queue decision](0016-recency-aware-evaluation-queue.md) for the exact policy and limitations.
 
-## Company and product evidence
+## Company and position notes
 
-Use [company notes](company-library.md) to label employers, record optional personal company opinions and notes, maintain sourced observations, or associate products with vacancies. Personal company marks require no URL and never affect ranking, processing order or AI prompts. Vacancy corrections to active job criteria remain separate. Manual information remains private. Automatic company research has been removed; archived generated records are excluded from new evaluations. Stale assessments remain available in history, while the inbox uses a pending rules baseline until reevaluation.
+Use [Notes](company-library.md) for plain company entries and position-specific notes. Company pages show your positions as individual horizontal cards. Relationship, product and metric forms are removed; existing private content is preserved as ordinary notes. All notes stay private and new notes do not affect scoring, AI inputs, queue priority or notifications.
 
 ## Telegram and accounts
 

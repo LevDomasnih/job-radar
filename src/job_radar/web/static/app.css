@@ -482,3 +482,19 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 
 .preset-row{padding:1rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .preset-row>.actions{margin:.75rem 0;flex-wrap:wrap}
+
+/* Private note feeds and one full-width row per position. */
+.position-list { display: grid; gap: 1rem; }
+.position-row { display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; padding: 1.5rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); min-width: 0; }
+.position-row-body { min-width: 0; flex: 1; }
+.position-row-title { display: block; font-size: 1.0625rem; line-height: 1.6; overflow-wrap: anywhere; }
+.position-row-body > p { margin: .5rem 0 0; }
+.position-row-status { display: flex; flex: 0 0 auto; flex-direction: column; align-items: flex-end; gap: .75rem; }
+.note-preview { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; color: var(--muted); }
+.note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-list { display: grid; gap: 1.25rem; margin-top: 1.5rem; }
+.note-entry { padding-top: 1rem; border-top: 1px solid var(--line); min-width: 0; }
+.note-entry > .section-bar { align-items: flex-start; }
+.note-edit { flex: 1; min-width: 0; text-align: right; }
+.note-edit > form { text-align: left; margin-top: 1rem; }
+@media (max-width: 48rem) { .position-row { flex-direction: column; align-items: stretch; padding: 1rem; } .position-row-status { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; } .position-row-status > .button { margin-left: auto; } }

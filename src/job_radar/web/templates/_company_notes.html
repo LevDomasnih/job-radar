@@ -1,0 +1,20 @@
+<section class="panel" id="company-notes">
+  <div class="section-bar"><h2>Company notes</h2>{% if job is defined %}<a class="text-button" href="/companies/{{ company_id }}">{{ job.company_record.source_name }} →</a>{% endif %}</div>
+  <form action="/companies/{{ company_id }}/notes" method="post" class="note-compose">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="{{ return_to }}">
+    <label>New company note<textarea aria-label="New company note" name="text" required maxlength="20000" rows="3">{{ draft.get('text','') if not draft.get('revision') else '' }}</textarea></label>
+    <button class="button primary">Add note</button>
+  </form>
+  <div class="note-list">
+    {% for note in company_notes %}<article class="note-entry" data-note-id="{{ note.id }}">
+      <p class="note-text">{{ note.text }}</p>
+      <div class="section-bar"><span class="small muted">{{ note.updated_at[:10] }}</span><details class="note-edit"><summary>Edit note</summary>
+        <form action="/companies/{{ company_id }}/notes/{{ note.id }}" method="post">
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="{{ return_to }}"><input type="hidden" name="revision" value="{{ note.revision }}">
+          <label>Company note<textarea aria-label="Company note" name="text" required maxlength="20000" rows="4">{{ note.text }}</textarea></label>
+          <div class="actions"><button class="button">Save note</button><button class="text-button danger-text" name="action" value="delete" formnovalidate>Delete note</button></div>
+        </form>
+      </details></div>
+    </article>{% else %}<p class="small muted">No company notes yet.</p>{% endfor %}
+  </div>
+</section>

@@ -63,7 +63,7 @@ def test_inbox_only_uses_current_completed_results_and_never_shortlists_automati
         assert len(cards(client.get('/?view=all')))==7  # Includes ignored and unprocessed postings.
         assert cards(client.get('/matches'))==['manual-role']
         nav=re.search(r'<nav class="tabs opportunity-tabs".*?</nav>',processed.text,re.S)[0]
-        assert all('>'+label+'</a>' in nav for label in ['Matches','Needs review','Processed','All opportunities'])
+        assert all('>'+label+'</a>' in nav for label in ['Selected for you','Needs review','Processed','All opportunities'])
         assert all('>'+label+'</a>' not in nav for label in ['Hybrid','Excluded','Applied','Ignore','Want to apply','New'])
     with Store(db) as store:
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
@@ -82,14 +82,14 @@ def test_manual_selection_applied_and_ignore_are_owner_scoped_and_preserve_track
         assert 'approved-role' in cards(client.get('/matches'))
         data.update(state='applied',expected='want_to_apply',return_to='/matches?view=applied')
         assert client.post(f'/jobs/{job}/state',data=data).status_code==200
-        assert cards(client.get('/matches?view=applied'))==['approved-role']
+        assert re.findall(r'class="application-title"[^>]*>([^<]+)</a>',client.get('/tracking?view=applied').text)==['approved-role']
         assert str(job) in client.get('/tracking').text
         with Store(db) as store:
             record=dict(store.db.execute('SELECT * FROM applications WHERE user_id=? AND job_id=?',(alice,job)).fetchone())
         data.update(state='ignore',expected='applied',application_revision=record['revision'],return_to='/matches?view=ignore')
         assert client.post(f'/jobs/{job}/state',data=data).status_code==200
         assert 'approved-role' in cards(client.get('/matches?view=ignore'))
-        assert 'approved-role' not in cards(client.get('/matches?view=applied'))
+        assert 'approved-role' not in re.findall(r'class="application-title"[^>]*>([^<]+)</a>',client.get('/tracking?view=applied').text)
         assert f'data-application-job="{job}"' not in client.get('/tracking').text
         with Store(db) as store:
             record=store.db.execute('SELECT * FROM applications WHERE user_id=? AND job_id=?',(alice,job)).fetchone()
@@ -131,7 +131,7 @@ def test_legacy_personal_views_redirect_without_overwriting_inbox_context(platfo
         client.get('/?view=processed&q=backend')
         for old,current in [('saved','want_to_apply'),('applied','applied'),('dismissed','ignore')]:
             response=client.get('/?view='+old+'&q=backend',headers={'X-Job-Radar-Prefetch':'1'},follow_redirects=False)
-            assert response.status_code==303 and response.headers['location']=='/matches?view='+current+'&q=backend'
+            assert response.status_code==303 and response.headers['location']==('/tracking?view=applied&q=backend' if current=='applied' else '/matches?view='+current+'&q=backend')
         client.get('/matches?view=applied')
         assert client.post('/navigation/context',data={'csrf':csrf,'destination':'/matches?view=ignore'}).status_code==200
         with Store(db) as store:

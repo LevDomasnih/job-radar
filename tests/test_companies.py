@@ -115,68 +115,51 @@ def test_metric_scales_dates_and_zero_unknown_distinction():
     assert Observation(**(base | {'field': 'recommendation_rate', 'value': 0, 'scale': 100})).value == 0
 
 
-def test_dashboard_ownership_csrf_shared_identity_and_private_history(platform):
-    db, key, alice, bob = platform
-    with TestClient(create_app(db, key)) as client:
-        assert client.get('/companies', follow_redirects=False).status_code == 303
-        csrf = sign_in(client)
-        assert client.get('/companies').status_code == 200
-        form = {'csrf': csrf, 'field': 'overall_rating', 'text': 'Private review metrics from my checked source.', 'source_url': 'https://www.kununu.com/de/acme', 'source_kind': 'employee_reviews', 'value': '4.2', 'scale': '5', 'review_count': '123', 'scope': 'Germany engineering'}
-        assert client.post('/companies/1/observations', data=form).status_code == 200
-        assert '4.2' in client.get('/companies/1').text
-        assert client.post('/companies/1/products', data={'csrf': csrf, 'name': 'Hidden product', 'description': 'My private product description.', 'source_url': SOURCE, 'labels': 'B2B,developer-tools'}).status_code == 200
-        assert client.post('/companies/1/identity', data={'website': OFFICIAL}).status_code == 403
-        client.post('/logout', data={'csrf': csrf})
-        csrf = sign_in(client, 'bob@example.test')
-        page = client.get('/companies/1').text
-        assert 'Private review metrics' not in page and 'Hidden product' not in page and 'Germany engineering' not in page
-        assert client.get('/companies/1?edit=1').status_code == 200
-        assert client.post('/companies/1/identity', data={'csrf': csrf, 'website': OFFICIAL}).status_code == 403
-        assert client.post('/companies/1/observations/1/archive', data={'csrf': csrf}).status_code == 200
-        assert client.post('/jobs/1/company', data={'csrf': csrf, 'company_id': 1, 'product_id': 1}).status_code == 400
-        with Store(db) as store:
-            assert store.db.execute('SELECT active FROM company_observations WHERE id=1').fetchone()[0] == 1
+def test_complex_company_editing_endpoints_are_retired(platform):
+    db,key,_,_=platform
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        for path in ['/companies/1/observations','/companies/1/products','/companies/1/identity','/companies/1/marks','/companies/1/observations/1/archive','/jobs/1/company','/jobs/1/sources']:
+            assert client.post(path,data={'csrf':csrf}).status_code==404
 
 
-def test_company_aliases_preserve_private_legacy_evidence_and_parent_facts_are_not_inherited(platform, payload):
-    db, key, alice, bob = platform
+
+def test_legacy_aliases_preserve_private_evidence_but_relationship_writes_are_removed(platform,payload):
+    db,key,alice,bob=platform
     with Store(db) as store:
-        for slug, name in [('variant', 'Acme GmbH'), ('parent', 'Holding Company')]:
-            data = payload | {'public_slug': slug, 'company': name}
-            store.upsert(normalize(WireJob.model_validate(data), data), 'S01')
+        for slug,name in [('variant','Acme GmbH'),('parent','Holding Company')]:
+            data=payload|{'public_slug':slug,'company':name}
+            store.upsert(normalize(WireJob.model_validate(data),data),'S01')
         store.db.commit()
         with store.db:
-            store.db.execute('INSERT INTO company_evidence (user_id,company,text,source_url,observed_at) VALUES (?,?,?,?,?)', (alice, 'Acme GmbH', 'Original private alias evidence', SOURCE, '2026-11-01'))
-        save_observation(store, 3, None, observation())
-    with TestClient(create_app(db, key)) as client:
-        csrf = sign_in(client)
-        assert client.post('/companies/1/relationships', data={'csrf': csrf, 'parent_id': 3, 'alias_id': 2}).status_code == 200
-        assert 'Acme GmbH' in client.get('/companies/1').text
-        assert client.post('/companies/3/relationships', data={'csrf': csrf, 'parent_id': 1}).status_code == 400
-        with Store(db) as store:
-            job = dict(store.db.execute("SELECT * FROM jobs WHERE public_slug='variant'").fetchone())
-            assert for_job(store, alice, job)['id'] == 1
-            sources = store.company_sources(alice, 'Acme GmbH', job['id'])
-            assert any(s['text'] == 'Original private alias evidence' for s in sources)
-            assert not any('technical career ladder' in s['text'] for s in sources)
-            assert not any(s['text'] == 'Original private alias evidence' for s in store.company_sources(bob, 'Acme GmbH', job['id']))
-        assert client.post('/companies/1/aliases/2/reset', data={'csrf': csrf}).status_code == 200
-        with Store(db) as store:
-            assert for_job(store, alice, job)['id'] == 2
+            store.db.execute('INSERT INTO company_aliases VALUES (?,1)',('Acme GmbH',))
+            store.db.execute('UPDATE companies SET parent_id=3 WHERE id=1')
+            store.db.execute('INSERT INTO company_evidence (user_id,company,text,source_url,observed_at) VALUES (?,?,?,?,?)',(alice,'Acme GmbH','Original private alias evidence',SOURCE,'2026-11-01'))
+        save_observation(store,3,None,observation())
+        job=dict(store.db.execute("SELECT * FROM jobs WHERE public_slug='variant'").fetchone())
+        assert for_job(store,alice,job)['id']==1
+        sources=store.company_sources(alice,'Acme GmbH',job['id'])
+        assert any(s['text']=='Original private alias evidence' for s in sources)
+        assert not any('technical career ladder' in s['text'] for s in sources)
+        assert not any(s['text']=='Original private alias evidence' for s in store.company_sources(bob,'Acme GmbH',job['id']))
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        for path in ['/companies/1/relationships','/companies/1/aliases/2/reset']:
+            assert client.post(path,data={'csrf':csrf,'parent_id':3,'alias_id':2}).status_code==404
 
 
-def test_editing_public_identity_does_not_change_another_users_private_data(platform):
-    db, vault, alice, bob, company = prepare(platform)
+
+def test_retired_identity_endpoint_preserves_another_users_data(platform):
+    db,vault,alice,bob,company=prepare(platform)
     with Store(db) as store:
-        save_observation(store, 1, None, observation())
-        save_observation(store, 1, bob, observation().model_copy(update={'text': 'Private observation kept through identity correction.'}))
-        before = dict(store.db.execute('SELECT * FROM company_observations WHERE owner_id=?', (bob,)).fetchone())
-    with TestClient(create_app(db, platform[1])) as client:
-        csrf = sign_in(client)
-        assert client.post('/companies/1/identity', data={'csrf': csrf, 'website': OFFICIAL}).status_code == 200
+        save_observation(store,1,bob,observation())
+        before=dict(store.db.execute('SELECT * FROM company_observations WHERE owner_id=?',(bob,)).fetchone())
+    with TestClient(create_app(db,platform[1])) as client:
+        csrf=sign_in(client)
+        assert client.post('/companies/1/identity',data={'csrf':csrf,'website':OFFICIAL}).status_code==404
     with Store(db) as store:
-        assert dict(store.db.execute('SELECT * FROM company_observations WHERE owner_id=?', (bob,)).fetchone()) == before
-        assert store.db.execute('SELECT active FROM company_observations WHERE owner_id IS NULL').fetchone()[0] == 0
+        assert dict(store.db.execute('SELECT * FROM company_observations WHERE owner_id=?',(bob,)).fetchone())==before
+
 
 
 def test_upgrade_from_schema_five_preserves_all_legacy_rows_and_ciphertext(tmp_path, row):
@@ -238,17 +221,13 @@ def test_custom_company_criteria_can_use_library_evidence():
     assert result.findings[0].value == 8
 
 
-def test_legacy_freeform_notes_follow_the_users_employer_association(platform, payload):
-    db, key, alice, bob = platform
+def test_legacy_freeform_notes_follow_the_existing_private_employer_association(platform,payload):
+    db,key,alice,bob=platform
     with Store(db) as store:
-        data = payload | {'public_slug': 'client-role', 'company': 'ClientCo'}
-        store.upsert(normalize(WireJob.model_validate(data), data), 'S01')
-        store.db.commit()
-    with TestClient(create_app(db, key)) as client:
-        csrf = sign_in(client)
-        assert client.post('/jobs/1/company', data={'csrf': csrf, 'company_id': 2}).status_code == 200
-        assert client.post('/jobs/1/sources', data={'csrf': csrf, 'url': 'https://client.example.com/careers', 'text': 'The client publishes an engineering career framework.'}).status_code == 200
-    with Store(db) as store:
-        assert store.db.execute('SELECT company FROM company_evidence WHERE user_id=?', (alice,)).fetchone()[0] == 'ClientCo'
-        assert any('client publishes' in s['text'] for s in store.company_sources(alice, 'Acme', 1))
-        assert not any('client publishes' in s['text'] for s in store.company_sources(bob, 'Acme', 1))
+        data=payload|{'public_slug':'client-role','company':'ClientCo'}
+        store.upsert(normalize(WireJob.model_validate(data),data),'S01');store.db.commit()
+        companies.link_job(store,alice,1,2)
+        with store.db:
+            store.db.execute('INSERT INTO company_evidence (user_id,company,text,source_url,observed_at) VALUES (?,?,?,?,?)',(alice,'ClientCo','The client publishes an engineering career framework.',SOURCE,'2026-11-01'))
+        assert any('client publishes' in s['text'] for s in store.company_sources(alice,'Acme',1))
+        assert not any('client publishes' in s['text'] for s in store.company_sources(bob,'Acme',1))

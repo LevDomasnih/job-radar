@@ -2,7 +2,7 @@
 {% block title %}Run results · Job Radar{% endblock %}
 {% block breadcrumb %}Run results{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>Run results<span class="heading-dot">.</span></h1><p class="muted">{{ run.mode|capitalize }} · {{ run.created_at[:16]|replace('T',' ') }} UTC · {{ total }} vacancies</p></div><a class="button" href="/runs">All runs {{ icon('arrow') }}</a></div>
+<div class="page-heading"><div><h1>Run results<span class="heading-dot">.</span></h1><p class="muted">{{ run.mode|capitalize }} · {{ run.created_at[:16]|replace('T',' ') }} UTC · {{ total }} positions</p></div><a class="button" href="/runs">All runs {{ icon('arrow') }}</a></div>
 {% include "_posting_notice.html" %}
 <div class="panel" data-live="run-summary" {{ 'data-refresh=true' if run.status in ['queued','running','cancel_requested'] or emailing else '' }}>
   <div class="section-bar"><span class="tag {{ status_class(run.status) }}">{{ run.status|capitalize }}</span><span class="small muted">{% for k,v in run.progress.items() if v %}{{ k }}: {{ v }}{{ ' · ' if not loop.last else '' }}{% endfor %}</span></div>
@@ -38,7 +38,7 @@
   {% if job.assessment.concerns %}<h3>Concerns</h3><ul>{% for item in job.assessment.concerns %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
   {% if job.assessment.questions %}<h3>Questions to clarify</h3><ul>{% for item in job.assessment.questions %}<li>{{ item }}</li>{% endfor %}</ul>{% endif %}
   <details class="spacing-top"><summary>Ratings and evidence</summary><div class="table-scroll"><table><thead><tr><th>Criterion</th><th>Value</th><th>Explanation</th></tr></thead><tbody>{% for f in job.assessment.findings %}<tr><td>{{ criteria[f.criterion_id].name if f.criterion_id in criteria else f.criterion_id }}</td><td>{% set value = job.get('effective_overrides', job.overrides).get(f.criterion_id, f.value) %}{{ value if value is not none else 'Unknown' }}{% if f.criterion_id in job.overrides %} (manual){% elif f.criterion_id in job.get('effective_overrides', {}) %} (company rating){% endif %}</td><td>{{ f.reason }}{% if f.evidence %}<details><summary>Source passages</summary>{% for source in f.evidence %}<p class="run-summary">{{ source }}</p>{% endfor %}</details>{% endif %}</td></tr>{% endfor %}</tbody></table></div></details>
-  <div class="run-buttons spacing-top"><a class="button" href="/jobs/{{ job.id }}">Current vacancy {{ icon('arrow') }}</a>{% if job.url %}<a class="button" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">Original posting {{ icon('external') }}</a>{% endif %}</div>
+  <div class="run-buttons spacing-top"><a class="button" href="/jobs/{{ job.id }}">Current position {{ icon('arrow') }}</a>{% if job.url %}<a class="button" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">Original posting {{ icon('external') }}</a>{% endif %}</div>
 </article>
 {% else %}<div class="panel empty-state"><h2>No saved assessments for this run.</h2><p class="muted">Collection-only runs do not create assessments.</p><a class="button" href="/">Opportunity inbox {{ icon('arrow') }}</a></div>{% endfor %}
 </div>

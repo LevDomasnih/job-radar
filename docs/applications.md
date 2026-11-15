@@ -1,8 +1,8 @@
 # Matches and Tracking
 
-Choose **Want to apply** in Inbox to add a vacancy to your private **Matches**. AI approval alone does not add it. Matches offers Want to apply, Applied and Ignored; manually selected jobs can be included before evaluation.
+Choose **Want to apply** in Inbox to add a vacancy to your private **Matches**. AI approval alone does not add it. Matches offers Want to apply and Ignored; manually selected jobs can be included before evaluation.
 
-After submitting an application yourself, choose **Mark applied** in Matches or on the vacancy. Open **Tracking** for In progress, Rejected, Ghosted, Offer and Insights. In progress covers Applied, Screening and Interviewing. Offer includes pending, accepted and declined offers. **All closed** retains withdrawn and other closed outcomes. Existing `/applications` bookmarks still work.
+After submitting an application yourself, choose **Mark applied** in Matches or on the vacancy. Open **Tracking**, whose first/default **Applied** tab lists all submitted applications, including progressed and closed records. Other tabs are In progress, Rejected, Ghosted, Offer and Insights. In progress covers Applied, Screening and Interviewing. Offer includes pending, accepted and declined offers. **All closed** retains withdrawn and other closed outcomes. Existing `/applications` bookmarks still work.
 
 - **Update application** opens its progress controls on the job page.
 - Choose Screening, Interviewing or Offer when you reach that milestone. Skipping
@@ -32,7 +32,7 @@ rejection, ghosting and your own decisions at the last stage reached.
 
 Applied-from/through filters select an application-date cohort, including its
 later outcomes. Applications still active remain unresolved. Legacy Applied
-records start with an unknown application date and appear in All; date filters
+records start with an unknown application date and appear in Applied; date filters
 exclude them with an explicit count until you supply a date. Timing statistics
 use only recorded dates and display the sample size. Quick-action dates default
 to the current Europe/Berlin date and can be corrected.

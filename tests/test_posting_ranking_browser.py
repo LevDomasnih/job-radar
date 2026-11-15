@@ -31,7 +31,7 @@ def test_posting_fit_preferences_and_claim_notices_are_readable(platform,width):
             if name=='job':assert page.locator('.posting-notice').is_visible()
             if name=='company':
                 assert not page.get_by_label('Engineering quality · 0–10',exact=True).is_visible()
-                assert page.get_by_label('Company labels',exact=True).is_visible()
+                assert page.get_by_label('New company note',exact=True).is_visible()
             for size in ['100%','200%']:
                 page.evaluate('(size)=>document.documentElement.style.fontSize=size',size)
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(path,width,size)

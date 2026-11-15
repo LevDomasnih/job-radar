@@ -1,6 +1,6 @@
 # 0049: Separate Inbox, Matches and Tracking
 
-Status: Accepted. Supersedes the daily destinations and Execution placement in [0048](0048-task-focused-workspace-navigation.md). Extends [0041](0041-manual-application-tracker-and-funnel.md), [0031](0031-progressive-workspace-navigation.md) and [0046](0046-fast-workspace-reads.md).
+Status: Accepted; Applied/tab and Notes changes superseded by [0050](0050-simple-notes-and-applied-tracking.md). Supersedes the daily destinations and Execution placement in [0048](0048-task-focused-workspace-navigation.md). Extends [0041](0041-manual-application-tracker-and-funnel.md), [0031](0031-progressive-workspace-navigation.md) and [0046](0046-fast-workspace-reads.md).
 
 Date: 2026-11-15
 

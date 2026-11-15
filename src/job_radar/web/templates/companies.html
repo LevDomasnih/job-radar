@@ -1,20 +1,11 @@
-{% extends "base.html" %}
-{% block title %}Company notes · Job Radar{% endblock %}
-{% block breadcrumb %}Company notes{% endblock %}
+{% extends 'base.html' %}
+{% block title %}Company notes · Job Radar{% endblock %}{% block breadcrumb %}Company notes{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>Company notes<span class="heading-dot">.</span></h1></div></div>
-<form class="filters" method="get"><label class="search-field"><span class="sr-only">Search companies</span><input name="q" value="{{ query }}" placeholder="Search companies, labels or notes"></label><button class="button">Search</button></form>
-<p class="small muted">{{ total }} companies from the collected vacancy pool</p>
-<div class="job-grid">{% for company in companies %}
-<article class="job-card">
-  <div class="section-bar"><span class="tag tag-muted">{{ company.notes_count }} private notes</span><span class="small muted">{{ company.jobs }} source jobs</span></div>
-  <a class="job-title" href="/companies/{{ company.id }}">{{ company.source_name }}</a>
-  <div class="job-tags">{% for label in company.marks.labels %}<a class="button" href="?q={{ label|urlencode }}">{{ label }}</a>{% endfor %}</div>
-  <p class="job-excerpt">{{ company.marks.notes or company.summary or 'No notes yet.' }}</p>
-  {% if company.marks.ratings %}<p class="small muted">{{ company.marks.ratings|length }} personal company ratings</p>{% endif %}
-  {% for product in company.products[:2] %}<div class="small spacing-top">{{ product.name }}{% if product.stale %} · stale{% endif %}</div><div class="job-tags">{% for label in product.labels[:4] %}<span class="tag">{{ label }}</span>{% endfor %}</div>{% endfor %}
-  <div class="card-bottom"><a class="button" href="/companies/{{ company.id }}">Open notes ↗</a></div>
-</article>
-{% else %}<section class="panel empty-state"><h2>No companies in this view.</h2><p class="muted">Companies are added as vacancies are collected.</p></section>{% endfor %}</div>
-<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page > 1 %}<a class="button" href="?q={{ query|urlencode }}&page={{ page-1 }}">← Previous</a>{% endif %}{% if page < pages %}<a class="button" href="?q={{ query|urlencode }}&page={{ page+1 }}">Next →</a>{% endif %}</div>
+<div class="page-heading"><h1>Company notes<span class="heading-dot">.</span></h1></div>
+<form class="filters" method="get" action="/companies"><label class="search-field"><span class="sr-only">Search companies</span><input name="q" value="{{ query }}" placeholder="Search companies or notes" maxlength="200"></label><button class="button">Search</button></form>
+<p class="small muted">{{ total }} companies with notes</p>
+<div class="position-list">{% for company in companies %}
+<article class="position-row"><div class="position-row-body"><a class="position-row-title" href="/companies/{{ company.id }}">{{ company.source_name }}</a><p class="note-preview">{{ company.notes[0].text }}</p></div><div class="position-row-status"><span class="small muted">{{ company.notes|length }} notes · {{ company.jobs }} positions</span><a class="button" href="/companies/{{ company.id }}">Open notes →</a></div></article>
+{% else %}<section class="panel empty-state"><h2>No company notes yet.</h2><p class="muted">Add a company note on any position.</p><a class="button" href="/">Open inbox →</a></section>{% endfor %}</div>
+<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="?q={{ query|urlencode }}&page={{ page-1 }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="?q={{ query|urlencode }}&page={{ page+1 }}">Next →</a>{% endif %}</div>
 {% endblock %}

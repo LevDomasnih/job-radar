@@ -64,14 +64,14 @@ def test_daily_views_disclosures_history_and_session_access(platform, width, jav
         assert page.locator('[data-navigation-group="customization"]').evaluate('element => element.open')
         reveal_navigation(page, '/companies').click()
         expect(page).to_have_url(origin + '/companies')
-        assert page.locator('[data-navigation-group="metadata"]').evaluate('element => element.open')
+        assert page.locator('[data-navigation-group="notes"]').evaluate('element => element.open')
         reveal_navigation(page, '/account').click()
         expect(page).to_have_url(origin + '/account')
         assert page.locator('[data-navigation-group="settings"]').evaluate('element => element.open')
         open_navigation_group(page, 'settings')
         expect(page.locator('nav a[href="/admin"]')).to_be_visible()
         # Enlarged text and all expanded groups must remain usable without clipping.
-        for group in ['customization', 'execution', 'metadata']:
+        for group in ['customization', 'execution', 'notes']:
             open_navigation_group(page, group)
         for scale in ['100%', '200%']:
             page.evaluate('value => document.documentElement.style.fontSize = value', scale)
