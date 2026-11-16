@@ -5,5 +5,5 @@
 {{ picker('City (optional)','dest_'~i~'_city',row.city,'city','destination-'~i~'-city','Whole country') }}
 </div>
 <div class="destination-modes"><label class="checkbox"><input type="checkbox" name="dest_{{ i }}_remote" {{ 'checked' if row.remote else '' }}>Remote from here</label><label class="checkbox"><input type="checkbox" name="dest_{{ i }}_hybrid" {{ 'checked' if row.hybrid else '' }}>Hybrid</label><label class="checkbox"><input type="checkbox" name="dest_{{ i }}_onsite" {{ 'checked' if row.onsite else '' }}>Office</label></div>
-<div class="destination-footer"><fieldset class="inline-choices"><legend>Relocate here</legend>{% for value,label in [('possible','Yes'),('no','No'),('unspecified','Unsure')] %}<label class="checkbox"><input type="radio" name="dest_{{ i }}_relocation" value="{{ value }}" {{ 'checked' if row.relocation==value else '' }}>{{ label }}</label>{% endfor %}</fieldset><button class="button" name="action" value="remove_destination:{{ i }}" data-destination-remove formnovalidate aria-label="Remove destination">Remove</button></div>
+<div class="destination-footer"><button class="button" name="action" value="remove_destination:{{ i }}" data-destination-remove formnovalidate aria-label="Remove destination">Remove</button></div>
 </div>

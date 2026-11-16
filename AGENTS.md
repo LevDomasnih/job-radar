@@ -18,8 +18,8 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/platform/cv_parser.py`, `cv_extract.py`, `cv_sandbox.py` | Separate networkless, data-less document service; bounded fresh-child PDF/DOCX extraction and Linux child seccomp restrictions. |
 | `src/job_radar/platform/search_preferences.py` | Explicit bounded geography/attendance, employment/language preferences and section-scoped native form parsing. |
 | `src/job_radar/platform/locations.py`, `countries.json`, `web/location_routes.py` | Destination/attendance models and country exclusions, offline country names, legacy presentation and authenticated bounded public-source city suggestions. |
-| `src/job_radar/platform/destination_locations.py` | Bounded destination editor, country-owned sponsorship, lossless legacy presentation and native draft-only actions. |
-| `src/job_radar/web/static/location-editor.js` | Themed accessible country/city comboboxes, exclusion chips, per-country radio synchronization and local destination editing; no browser persistence. |
+| `src/job_radar/platform/destination_locations.py` | Bounded location-only destination editor, lossless legacy presentation/adoption and native draft-only actions. |
+| `src/job_radar/web/static/location-editor.js` | Themed accessible country/city comboboxes, exclusion chips and local destination editing; no browser persistence. |
 | `src/job_radar/platform/job_states.py` | Personal application status labels, automatic deferrals and historical view/lane compatibility. |
 | `src/job_radar/platform/applications.py` | Private manual application milestones, outcomes, revision guards, frozen match snapshots and cohort insights. |
 | `src/job_radar/platform/security.py` | Argon2 passwords, token digests and tenant/purpose-bound Fernet credentials. |
@@ -127,6 +127,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 | `company_job_links`, `company_research_attempts` | Private employer/product associations and retained owner-scoped research history. |
 
 ## Account and side-effect invariants
+
+- Follow [0062](docs/0062-location-fit-without-relocation-or-visa.md): editor v4 removes relocation/sponsorship controls. Explicit Save adopts `simple_destinations`; destinations imply willingness to work there. Default review checks work locations/attendance, not immigration, work authorization, visa sponsorship, relocation or benefits. Rename only untouched built-in Hiring eligibility to Location fit; preserve custom/disabled criteria and language review. Version both semantic contexts with location policy 2 and omit retired values. Preserve old raw settings until Save and old queued/history semantics; disclose old explicit constraints once and block older editors after adoption. No SQL migration, source/query/generator change, implicit run or charge. 0060 relocation/sponsorship UI is historical compatibility only.
 
 - Follow [0061](docs/0061-shared-working-and-posting-languages.md): one owner-private multi-language selector governs source postings, generated drafts and CV-aware review after explicit Save. None preserves legacy behavior; [] clears the filter. Override all active/preset queries and previews from the frozen settings. Canonicalize bounded catalog codes, preserve old keys/snapshots until adoption and version this opt-in policy in both semantic contexts rather than globally invalidating unchanged legacy prompts. Do not infer human-language ability from posting/CV language, nationality or residence; uncertain mandatory requirements need human review, never language-only auto-exclusion. Keep the native checkbox fallback, keyboard/local search, section/owner/CSRF guards and no implicit paid action. Fellowship is historical wire compatibility only, absent/rejected in new form choices.
 

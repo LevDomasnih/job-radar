@@ -98,6 +98,8 @@ class WorkLocations(BaseModel):
     shared_in_person: bool = True
     destinations: list[Destination] | None = Field(default=None,min_length=1,max_length=101)
     sponsorship: dict[str,Literal['unspecified','required','not_required']] = Field(default_factory=dict,max_length=101)
+    # Explicit editor-v4 adoption; old snapshots retain their previous meaning.
+    simple_destinations: bool = False
 
     @field_validator('sponsorship')
     @classmethod
@@ -123,6 +125,7 @@ class WorkLocations(BaseModel):
 
     @model_validator(mode='after')
     def valid(self):
+        if self.simple_destinations and self.destinations is None:raise ValueError('Choose destinations for the simplified location setup.')
         if self.destinations is not None:
             keys=[(d.country,d.city.casefold()) for d in self.destinations]
             if len(set(keys))!=len(keys):raise ValueError('Use one destination per country/city; select all accepted work modes there.')
@@ -173,7 +176,7 @@ def parse_places(value):
 
 
 def from_form(data):
-    if data.get('location_editor_version')=='3':
+    if data.get('location_editor_version') in {'3','4'}:
         from .destination_locations import from_form as destinations_from_form
         return destinations_from_form(data)
     if data.get('location_editor_version')=='2':return from_editor(data)

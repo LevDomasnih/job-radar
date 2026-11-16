@@ -750,7 +750,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         from job_radar.platform import search_preferences
         request.state.preference_form=data
         action=str(data.get('action','save'))
-        if section=='location' and data.get('location_editor_version')=='3' and action!='save':
+        if section=='location' and data.get('location_editor_version') in {'3','4'} and action!='save':
             from job_radar.platform.destination_locations import edit
             try:request.state.preference_form=edit(data,action)
             except ValueError as exc:raise HTTPException(400,str(exc)) from None
@@ -791,7 +791,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             values = current.model_dump()
             if section=='location' and data.get('location_setup_present')=='1':
                 from job_radar.platform import locations, discovery
-                if current.location_setup and current.location_setup.destinations is not None and data.get('location_editor_version')!='3':
+                if current.location_setup and current.location_setup.destinations is not None and (data.get('location_editor_version') not in {'3','4'} or
+                        current.location_setup.simple_destinations and data.get('location_editor_version')!='4'):
                     raise HTTPException(409,'Location preferences changed. Reload this page to edit destination rules.')
                 try:
                     values['country']=locations.country(data.get('country',''))
@@ -799,7 +800,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 except ValueError as exc:
                     message=exc.errors()[0]['msg'].removeprefix('Value error, ') if hasattr(exc,'errors') else str(exc)
                     raise HTTPException(400,message) from None
-                if data.get('location_editor_version') not in {'2','3'} and current.location_setup:
+                if data.get('location_editor_version') not in {'2','3','4'} and current.location_setup:
                     values['location_setup'].base_city=current.location_setup.base_city
                     values['location_setup'].remote_excluded_countries=current.location_setup.remote_excluded_countries
                 if current.searches is None:
@@ -873,7 +874,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     def criteria_catalog(settings):
         # Defaults are templates, never shared mutable user settings. Missing
         # defaults stay disabled until this owner explicitly enables them.
-        return {c.id:c for c in Settings(profile_version=settings.profile_version).criteria}
+        return {c.id:c for c in Settings(profile_version=settings.profile_version,location_setup=settings.location_setup).criteria}
 
     @app.get("/criteria")
     async def criteria_page(request: Request):

@@ -88,7 +88,7 @@ def test_native_actions_preserve_chips_and_do_not_save_or_change_queued_work(pla
         assert client.get('/preferences/location').status_code==200
         page=client.post('/preferences/location',data=form(csrf,action='add_destination'))
         assert page.status_code==200 and 'name="destination_count" value="4"' in page.text
-        assert 'name="sponsor_NL" value="required" checked' in page.text
+        assert 'name="sponsor_NL"' not in page.text and 'Relocate here' not in page.text
         assert 'name="remote_excluded_country" value="US" checked' in page.text
         page=client.post('/preferences/location',data=form(csrf,action='remove_destination:1'))
         assert page.status_code==200 and 'name="destination_count" value="2"' in page.text

@@ -16,8 +16,6 @@
       const codeOf = value => countries.find(([code,name]) => code.toLowerCase()===value.trim().toLowerCase() || name.toLowerCase()===value.trim().toLowerCase())?.[0];
       const nameOf = code => countries.find(([key]) => key===code)?.[1];
       const rows = editor.querySelector('[data-destination-rows]');
-      const sponsors = editor.querySelector('[data-sponsorship-rows]');
-      const sponsorBank = new Map([...sponsors.children].map(row => [row.dataset.countrySponsorship, row]));
       const chipField = editor.querySelector('[data-excluded-countries]');
       const chips = chipField.querySelector('[data-country-chips]');
       function addChip(code) {
@@ -29,35 +27,14 @@
         const remove=document.createElement('span');remove.textContent='×';remove.setAttribute('aria-hidden','true');
         label.append(input,name,remove);chips.append(label);
       }
-      function syncSponsors() {
-        const active=new Set([...rows.children].map(row => codeOf(row.querySelector('[data-country-picker]').value)).filter(Boolean));
-        [...sponsors.children].forEach(row => {if (!active.has(row.dataset.countrySponsorship)) row.remove();});
-        countries.filter(([code]) => active.has(code)).forEach(([code,name],i) => {
-          if (!sponsorBank.has(code)) {
-            const row=editor.querySelector('[data-sponsorship-template]').content.firstElementChild.cloneNode(true);
-            row.dataset.countrySponsorship=code;row.querySelector('legend').textContent=name;
-            row.querySelectorAll('input').forEach(input => {input.name='sponsor_'+code;input.checked=input.value==='unspecified';});
-            sponsorBank.set(code,row);
-          }
-          const row=sponsorBank.get(code);
-          if (sponsors.children[i]!==row) sponsors.insertBefore(row,sponsors.children[i]||null);
-        });
-        editor.querySelector('[data-sponsorship-empty]').hidden=active.size>0;
-      }
       function update() {
-        syncSponsors();
         const parts=[];
         [...rows.children].forEach(row => {
           const country=row.querySelector('[data-country-picker]').value.trim();
           const city=row.querySelector('[data-city-picker]').value.trim();
           const modes=[...row.querySelectorAll('.destination-modes input:checked')].map(input => input.name.endsWith('_remote')?'remote from here':input.name.endsWith('_hybrid')?'hybrid':'office');
           if (!country || !modes.length) return;
-          const relocation=row.querySelector('[name$="_relocation"]:checked')?.value;
-          const code=codeOf(country);
-          const sponsorship=sponsors.querySelector(`[name="sponsor_${code}"]:checked`)?.value;
-          parts.push([ [city,country].filter(Boolean).join(', ')+': '+modes.join(', '),
-            relocation==='possible'?'willing to relocate':relocation==='no'?'no relocation':'relocation unconfirmed',
-            sponsorship==='required'?'sponsorship required':sponsorship==='not_required'?'sponsorship not needed':'sponsorship unsure'].join(' · '));
+          parts.push([city,country].filter(Boolean).join(', ')+': '+modes.join(', '));
         });
         editor.querySelector('[data-location-summary]').textContent=parts.length?parts.join('. ')+'.':'Choose at least one destination and work mode.';
         editor.querySelector('[data-destination-add]').disabled=rows.children.length>=101;

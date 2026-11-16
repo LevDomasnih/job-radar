@@ -26,3 +26,5 @@ Use local themed country comboboxes sorted by name, at most eight visible result
 - Relocation/visa preferences guide review of advertised claims; they are not legal verification or a guarantee of model accuracy/source completeness.
 - Collection stays bounded and broad remote discovery can still include unsuitable or uncertain postings for review. Evaluation/spending limits and paid-retry policy are unchanged.
 - Existing credentials, CVs, presets, history and queues are preserved. User confirmation is needed where old physical place data lacks a country. Older binaries cannot read newly adopted fields; preserve the key/data and fix forward.
+
+Relocation/sponsorship controls and default review policy are superseded by [0062](0062-location-fit-without-relocation-or-visa.md). The destination/source/privacy safeguards and historical parsing remain applicable.

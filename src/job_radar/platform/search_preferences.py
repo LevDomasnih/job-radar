@@ -132,6 +132,11 @@ def filtering_context(settings):
         if prefs.languages is not None else {'working_languages':prefs.working_languages})
     if settings.location_setup and settings.location_setup.destinations is not None:
         setup=settings.location_setup
+        if setup.simple_destinations:
+            location={'location_policy_version':2,'base_country':settings.country,'base_city':setup.base_city,
+                'destinations':sorted([d.model_dump(exclude={'relocation'}) for d in setup.destinations],key=lambda d:(d['country'],d['city'].casefold()))}
+            if setup.remote.enabled and setup.remote_excluded_countries:location['remote_excluded_countries']=sorted(setup.remote_excluded_countries)
+            return location | {'employment_types':prefs.employment_types} | language_context
         location={'base_country':settings.country,'base_city':setup.base_city,
             'destinations':sorted([d.model_dump() for d in setup.destinations],key=lambda d:(d['country'],d['city'].casefold())),
             'sponsorship_by_country':{code:setup.sponsorship.get(code,'unspecified') for code in sorted({d.country for d in setup.destinations})}}
@@ -161,6 +166,8 @@ def location_draft(data):
 
 
 def merge(settings, data, section):
+    if section == 'location' and data.get('location_editor_version') == '4':
+        return settings.search_preferences
     if section == 'location' and not any(k in data for k in ('locations_count', 'relocation', 'visa_sponsorship')):
         return settings.search_preferences
     values = effective(settings).model_dump()

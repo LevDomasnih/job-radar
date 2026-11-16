@@ -1,5 +1,5 @@
 {% from '_location_picker.html' import picker %}
-<input type="hidden" name="location_setup_present" value="1"><input type="hidden" name="location_editor_version" value="3">
+<input type="hidden" name="location_setup_present" value="1"><input type="hidden" name="location_editor_version" value="4">
 <script type="application/json" data-location-countries>{{ country_names|tojson }}</script>
 <section class="location-section" data-base-location>
 <h2>Where are you based?</h2>
@@ -7,27 +7,20 @@
 </section>
 <section class="location-section">
 <h2>Where would you work?</h2>
-<p class="small muted">Remote means working from that destination. Choose cities or whole countries.</p>
-{% if location_editor.legacy_remote_scope %}<p class="notice small">Saving these destinations switches your restricted remote search to worldwide. Hiring eligibility is checked against your selected destinations.</p>{% endif %}
+<p class="small muted">Choose cities or whole countries you’re willing to work in. Remote means working from that destination.</p>
+{% if location_editor.legacy_eligibility %}<p class="notice small">Save to remove your previous relocation and visa constraints from AI review.</p>{% endif %}
+{% if location_editor.legacy_remote_scope %}<p class="notice small">Saving these destinations switches your restricted remote search to worldwide. Allowed work locations are checked against your selected destinations.</p>{% endif %}
 <input type="hidden" name="destination_count" value="{{ location_editor.destinations|length }}">
 <div data-destination-rows>{% for row in location_editor.destinations %}{% set i=loop.index0 %}{% include '_destination_place.html' %}{% endfor %}</div>
 <button class="button" name="action" value="add_destination" data-destination-add formnovalidate>Add destination</button>
-<template data-destination-template>{% set i='__index__' %}{% set row={'country':'','city':'','remote':false,'hybrid':false,'onsite':false,'relocation':'unspecified'} %}{% include '_destination_place.html' %}</template>
-</section>
-<section class="location-section">
-<h2>Visa sponsorship</h2>
-<p class="small muted">Your requirement in each destination country.</p>
-<div data-sponsorship-rows>{% for code,name in location_editor.countries.items() %}{% include '_country_sponsorship.html' %}{% endfor %}</div>
-<p class="small muted" data-sponsorship-empty {{ 'hidden' if location_editor.countries else '' }}>Choose a destination country above.</p>
-<template data-sponsorship-template>{% set code='__country__' %}{% set name='' %}{% include '_country_sponsorship.html' %}</template>
-<button class="button native-only" name="action" value="update_destinations" formnovalidate>Update visa choices</button>
+<template data-destination-template>{% set i='__index__' %}{% set row={'country':'','city':'','remote':false,'hybrid':false,'onsite':false} %}{% include '_destination_place.html' %}</template>
 </section>
 <section class="location-section" data-excluded-countries>
 <h2>Excluded remote work countries</h2>
 <div class="country-chips" data-country-chips>{% for code in location_editor.excluded %}<label class="country-chip"><input type="checkbox" name="remote_excluded_country" value="{{ code }}" checked aria-label="Remove {{ country_names[code] }} from excluded countries"><span>{{ country_names[code] }}</span><span aria-hidden="true">×</span></label>{% endfor %}</div>
 {{ picker('Exclude a country (optional)','excluded_country_add',location_editor.excluded_country_add|default(''),'countries','excluded-country','Search countries') }}
 <button class="button native-only" name="action" value="add_exclusion" formnovalidate>Add excluded country</button>
-<p class="small muted">Applies to explicit remote work restrictions. Unclear eligibility needs human review.</p>
+<p class="small muted">Applies to explicit remote work restrictions. Unclear work locations need human review.</p>
 </section>
 <details class="location-section"><summary>Additional location constraints</summary><label class="spacing-top">Notes (optional)<textarea name="work_preferences" rows="3" maxlength="2000" placeholder="Commuting, travel or other constraints">{{ settings.work_preferences }}</textarea></label></details>
 <p class="location-summary" data-location-summary aria-live="polite">{% for row in location_editor.destinations if row.country %}{{ row.city~', ' if row.city else '' }}{{ row.country }}: {% for mode,label in [('remote','Remote'),('hybrid','Hybrid'),('onsite','Office')] if row[mode] %}{{ label }}{{ ', ' if not loop.last else '' }}{% endfor %}. {% endfor %}</p>

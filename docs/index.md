@@ -1,5 +1,8 @@
 # Documentation
 
+- [Simple destination verification](../reports/simple-destinations-verification-2026-11-16.md): location-only review, legacy snapshots and native/mobile/desktop flows.
+- [0062: Location fit without relocation or visa](0062-location-fit-without-relocation-or-visa.md): destination and attendance choices without immigration controls.
+
 - [Shared language verification](../reports/shared-languages-verification-2026-11-16.md): private snapshots/source filters and native/mobile/desktop flows.
 - [0061: Shared working and posting languages](0061-shared-working-and-posting-languages.md): one private multi-select for collection and CV-aware review.
 
@@ -64,7 +67,9 @@
 | --- | --- | --- |
 | 0056 | [Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md) | Accepted |
 | 0057 | [Simple CV profile and navigation](0057-simple-cv-profile-and-navigation.md) | Accepted |
-| 0060 | [Destinations and country sponsorship](0060-destinations-and-country-sponsorship.md) | Accepted |
+| 0062 | [Location fit without relocation or visa](0062-location-fit-without-relocation-or-visa.md) | Accepted |
+| 0061 | [Shared working and posting languages](0061-shared-working-and-posting-languages.md) | Accepted |
+| 0060 | [Destinations and country sponsorship](0060-destinations-and-country-sponsorship.md) | Relocation/visa policy superseded by 0062 |
 | 0059 | [Base location and office attendance](0059-base-and-office-location-editor.md) | Editor superseded by 0060 |
 | 0058 | [Shared location arrangements](0058-shared-location-arrangements.md) | Editor superseded by 0059 |
 | 0055 | [Explicit discovery preferences and split notes](0055-explicit-discovery-preferences-and-split-notes.md) | Accepted |
