@@ -3,7 +3,7 @@
   <div class="section-bar"><h2>Suggest searches from your profile</h2>{% if suggestion %}<span class="tag {{ status_class(suggestion.status) }}">{{ suggestion.status|replace('_',' ')|capitalize }}</span>{% endif %}</div>
   <p class="small muted">Sends your profile, search notes and collection preferences to OpenRouter using your key and AI budget. Review the draft before applying.</p>
   <p class="small"><a href="/preferences/location">Location preferences</a> · <a href="/preferences/search">Search preferences & notes</a></p>
-  {% if not suggestion_ready %}<p><a href="/preferences">Complete your experience and target roles →</a></p>{% elif not suggestion_key %}<p><a href="/connections?section=keys">Connect OpenRouter →</a></p>{% else %}
+  {% if not suggestion_ready %}<p><a href="/preferences">Complete your CV and target role →</a></p>{% elif not suggestion_key %}<p><a href="/connections?section=keys">Connect OpenRouter →</a></p>{% else %}
   <form action="/searches/suggestions" method="post" class="actions">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="intent" value="{{ suggestion_token }}"><input type="hidden" name="profile_hash" value="{{ suggestion_profile }}"><input type="hidden" name="plan_version" value="{{ plan_version }}">
     <button class="button" {{ 'disabled' if active_run else '' }}>{{ 'Generate again' if suggestion else 'Suggest searches' }}</button><span class="small muted">GPT-6 Luna</span>

@@ -15,6 +15,7 @@ from job_radar.platform.queue import plan_queue, queue_metadata
 from job_radar.platform.companies import for_job, job_marks, seed
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
+from job_radar.platform.cv_contract import CVError
 from job_radar.platform.telegram import digest_messages, http_url, run_url
 from job_radar.platform import applications, email_digests, discovery, attempts
 from job_radar.storage.repository import now
@@ -145,7 +146,7 @@ def estimate_work(store, user_id, settings, *, baselines=None):
     for item in plan.selected:
         job, sources = item.job, item.sources
         state = context(job, settings, sources)
-        size = len(json.dumps(state).encode()) + criteria_size + 16000
+        size = len(json.dumps(state).encode()) + criteria_size + 16000 + (settings.cv_context.text_bytes if settings.cv_context else 0)
         screened = ((job['id'],screen_key(job,sources)) in inputs.cached if inputs is not None else store.db.execute("SELECT 1 FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screen_key(job,sources))).fetchone()) if settings.screening == "jev" else None
         if settings.screening == "jev" and not item.cached and not screened:
             estimate += (size + (len(settings.active_criteria())+len(BENEFIT_INSTRUCTIONS))*len(state["passages"])*100) * .042 / 1_000_000
@@ -244,7 +245,8 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                             progress["pending"] -= 1
                             continue
                     evaluator.job_attempt=(job["id"], {"jev":screening_key(job,settings,sources),"text":key})
-                    state = context(job, settings, sources)
+                    from job_radar.platform.cv import text as cv_text
+                    state = context(job, settings, sources, cv_text=cv_text(settings, vault, user_id))
                     if not cached and settings.screening == "jev":
                         stage_key = screening_key(job, settings, sources)
                         screened = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], stage_key)).fetchone()
@@ -289,7 +291,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                         error = "Stopped after three consecutive assessment failures; check the model route. " + error
                         break
                     continue
-                except ProviderError as exc:
+                except (ProviderError, CVError) as exc:
                     record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     progress["failed"] += 1
                     status, error = "partial", str(exc)

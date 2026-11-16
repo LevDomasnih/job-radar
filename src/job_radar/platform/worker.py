@@ -8,7 +8,7 @@ from pathlib import Path
 
 from job_radar.platform.security import Vault
 from job_radar.platform import mail, email_verification, email_digests, scheduling, unsubscribe
-from job_radar.platform import password_recovery, account_deletion
+from job_radar.platform import password_recovery, account_deletion, cv
 from job_radar.platform.service import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -63,7 +63,8 @@ def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
         with Store(db_path) as initial:
             if not Path(key_path).exists() and (initial.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone()
                     or initial.db.execute('SELECT 1 FROM email_verifications WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
-                    or initial.db.execute('SELECT 1 FROM password_resets WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()):
+                    or initial.db.execute('SELECT 1 FROM password_resets WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
+                    or cv.key_required(initial)):
                 raise ValueError("Master key is missing for existing credentials; restore it from backup")
             vault = Vault(key_path)
         stopping = False

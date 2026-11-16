@@ -8,6 +8,7 @@ from dotenv import dotenv_values
 from pydantic import ValidationError
 
 from job_radar.platform.models import Settings
+from job_radar.platform import cv
 from job_radar.platform.security import Vault, password_hash, password_matches
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -51,7 +52,7 @@ def bootstrap_test_user(db_path, key_path, env_file):
     if any(len(value) > 4000 for value in credentials.values()):
         raise ValueError("A development token exceeds the allowed length")
     with Store(db_path) as store:
-        if not key_path.exists() and store.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone():
+        if not key_path.exists() and (store.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone() or cv.key_required(store)):
             raise ValueError("Development master key is missing; restore it before provisioning")
         vault = Vault(key_path)
         with store.db:

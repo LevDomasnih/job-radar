@@ -134,7 +134,12 @@ def test_invitation_finishes_signup_and_bootstrap_is_single_use(tmp_path):
         csrf=re.search(r'name="csrf" value="([^"]+)"',page.text)[1]
         response=client.post('/join/'+token,data={'csrf':csrf,'password':PASSWORD,'remember':'on'})
         assert response.status_code==200 and response.url.path=='/setup'
-        assert 'name="background"' in response.text and client.cookies.get('jr_session')
+        assert 'name="cv_file"' in response.text and client.cookies.get('jr_session')
+        from job_radar.platform import cv
+        from test_cv_profiles import docx_bytes, CV_TEXT
+        with Store(db) as store:
+            owner=store.session(client.cookies['jr_session'])
+            cv.replace(store,Vault(key),owner['id'],'none','cv.docx',docx_bytes(),CV_TEXT)
         assert client.get('/join/'+token).status_code==404
         csrf=re.search(r'name="csrf" value="([^"]+)"',response.text)[1]
         response=client.post('/setup',data={'csrf':csrf,'profile_version':'2','background':'Experience building reliable platforms.','target_roles':'Hands-on platform ownership.','country':'DE','currency':'EUR','salary_min':'100000','salary_max':'150000'})

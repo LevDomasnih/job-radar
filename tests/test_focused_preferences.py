@@ -28,7 +28,7 @@ def test_pages_are_private_read_only_and_scoped_to_one_topic(platform):
             assert client.get(path, follow_redirects=False).status_code == 303
         sign_in(client)
         for path, title, fields in zip(PAGES, ['Your profile', 'Location preferences', 'Compensation', 'Product preferences', 'Ranking weights'],
-                [{'background', 'target_roles', 'education'}, {'country', 'work_preferences'}, {'currency', 'salary_min'}, {'product_interests'}, {'weight_technical_fit', 'minimum_coverage'}]):
+                [{'cv_file'}, {'country', 'work_preferences'}, {'currency', 'salary_min'}, {'product_interests'}, {'weight_technical_fit', 'minimum_coverage'}]):
             page = client.get(path)
             assert page.status_code == 200 and '<h1>'+title+'.</h1>' in page.text
             assert 'Cache-Control' in page.headers and page.headers['cache-control'] == 'no-store'
@@ -117,14 +117,14 @@ def test_optional_education_is_bounded_private_and_can_be_cleared(platform, fiel
     db, key, alice, bob = platform
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
-        data = {'csrf':csrf, 'profile_version':'2', 'background':'Backend engineering experience', 'target_roles':'Build platforms', field:'x'*(limit+1)}
-        assert client.post('/preferences', data=data).status_code == 400
-        assert client.post('/preferences', data=data|{field:'<script>private education</script>'}).status_code == 200
-        assert '&lt;script&gt;private education&lt;/script&gt;' in client.get('/preferences').text
+        data = {'csrf':csrf, 'profile_version':'3', field:'x'*(limit+1)}
+        assert client.post('/preferences/education', data=data).status_code == 400
+        assert client.post('/preferences/education', data=data|{field:'<script>private education</script>'}).status_code == 200
+        assert '&lt;script&gt;private education&lt;/script&gt;' in client.get('/preferences/education').text
         with Store(db) as store:
             assert getattr(store.settings(alice), field) == '<script>private education</script>'
             assert getattr(store.settings(bob), field) == ''
-        assert client.post('/preferences', data=data|{field:''}).status_code == 200
+        assert client.post('/preferences/education', data=data|{field:''}).status_code == 200
         with Store(db) as store: assert getattr(store.settings(alice), field) == ''
 
 

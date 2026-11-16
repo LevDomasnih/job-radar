@@ -1,5 +1,8 @@
 # Documentation
 
+- [CV and profile](cv-and-profile.md): private upload, experience/skills enrichment and target roles.
+- [CV verification](../reports/private-cv-verification-2026-11-16.md): document isolation, private replacement, frozen prompts and browser/container checks.
+- [0056: Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md): document isolation, encryption, frozen inputs and compatibility.
 - [0055: Explicit discovery preferences and split notes](0055-explicit-discovery-preferences-and-split-notes.md): saved location rules, adaptive query counts and measured overlap.
 - [Discovery preference verification](../reports/discovery-preferences-verification-2026-11-16.md): note isolation, adaptive compilation, migration, mobile/desktop and persistence checks.
 - [0054: Profile-based search suggestions](0054-profile-based-search-suggestions.md): manual Luna drafts, read-only source samples and explicit application.
@@ -50,6 +53,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0056 | [Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md) | Accepted |
 | 0055 | [Explicit discovery preferences and split notes](0055-explicit-discovery-preferences-and-split-notes.md) | Accepted |
 | 0054 | [Profile-based search suggestions](0054-profile-based-search-suggestions.md) | Location/count policy superseded by 0055 |
 | 0053 | [Soft product review and equity preference](0053-soft-product-review-and-equity-preference.md) | Accepted |

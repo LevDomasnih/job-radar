@@ -1,0 +1,98 @@
+"""Networkless, data-less Unix-socket parser service; fresh bounded child/request."""
+import json
+import logging
+import os
+from pathlib import Path
+import resource
+import signal
+import socket
+import struct
+import sys
+import time
+
+from .cv_contract import CVError, MAX_RESPONSE, MAX_UPLOAD, SOCKET
+
+
+def receive(connection, count):
+    result = bytearray()
+    while len(result) < count:
+        part = connection.recv(min(65536, count-len(result)))
+        if not part: raise CVError('format')
+        result.extend(part)
+    return bytes(result)
+
+
+def child(connection):
+    os.setsid()
+    resource.setrlimit(resource.RLIMIT_CPU, (8, 8))
+    resource.setrlimit(resource.RLIMIT_AS, (192*1024*1024, 192*1024*1024))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (32, 32))
+    signal.alarm(18)
+    connection.settimeout(10)
+    logging.disable(logging.CRITICAL)
+    # Parser diagnostics can contain document text: discard, never log them.
+    with open(os.devnull, 'w') as sink:
+        os.dup2(sink.fileno(), 1); os.dup2(sink.fileno(), 2)
+    try:
+        from .cv_sandbox import restrict
+        restrict()
+        kind, size = struct.unpack('!cI', receive(connection, 5))
+        if kind == b'H' and size == 0:
+            result = {'ready': True}
+        else:
+            if kind not in {b'P', b'D'} or not 0 < size <= MAX_UPLOAD: raise CVError('size')
+            from .cv_extract import extract
+            text = extract('pdf' if kind == b'P' else 'docx', receive(connection, size))
+            result = {'text': text}
+    except CVError as exc:
+        result = {'error': str(exc) if str(exc) in {'format','size','unsafe','limits','encrypted','empty'} else 'format'}
+    except BaseException:
+        result = {'error': 'limits'}
+    try:
+        encoded = json.dumps(result, ensure_ascii=False).encode()
+        if len(encoded) <= MAX_RESPONSE: connection.sendall(struct.pack('!I', len(encoded))+encoded)
+    finally:
+        connection.close()
+
+
+def serve(path=SOCKET):
+    os.umask(0o077)
+    Path(path).unlink(missing_ok=True)
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(path); os.chmod(path, 0o600); listener.listen(2)
+        while True:
+            connection, _ = listener.accept()
+            pid = os.fork()
+            if pid == 0:
+                listener.close()
+                try: child(connection)
+                finally: os._exit(0)
+            connection.close()
+            deadline = time.monotonic()+20
+            while os.waitpid(pid, os.WNOHANG)[0] == 0:
+                if time.monotonic() >= deadline:
+                    try: os.killpg(pid, signal.SIGKILL)
+                    except ProcessLookupError: os.kill(pid, signal.SIGKILL)
+                    os.waitpid(pid, 0); break
+                time.sleep(.02)
+
+
+def check():
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(5); connection.connect(SOCKET); connection.sendall(b'H'+struct.pack('!I', 0))
+        size = struct.unpack('!I', receive(connection, 4))[0]
+        assert size <= 128 and json.loads(receive(connection, size)) == {'ready': True}
+
+
+if __name__ == '__main__':
+    if '--check' in sys.argv: check()
+    else:
+        # Refuse accidental use as an unsandboxed host/web-process parser.
+        if (os.getenv('JOB_RADAR_CV_SANDBOX') != '1' or os.getuid() == 0
+                or set(os.listdir('/sys/class/net')) != {'lo'}
+                or not os.statvfs('/').f_flag & os.ST_RDONLY
+                or 'CapEff:\t0000000000000000' not in Path('/proc/self/status').read_text()):
+            raise SystemExit('CV parser requires its restricted Compose service.')
+        serve()

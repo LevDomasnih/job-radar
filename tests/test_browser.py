@@ -12,6 +12,7 @@ import uvicorn
 
 from job_radar.web.app import create_app
 from test_dashboard import platform
+from test_cv_profiles import docx_bytes, parser
 
 
 
@@ -41,7 +42,7 @@ def dashboard_server(platform, app=None):
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv("RUN_BROWSER") != "1", reason="Explicit browser smoke test")
-def test_dashboard_browser_flow(platform):
+def test_dashboard_browser_flow(platform,parser):
     from playwright.sync_api import expect, sync_playwright
 
     directory = Path("/tmp/job-radar-browser-check")
@@ -63,6 +64,9 @@ def test_dashboard_browser_flow(platform):
             page.get_by_role("heading", name="Inbox").wait_for()
             page.screenshot(path=str(directory / "inbox-desktop.png"), full_page=True)
             reveal_navigation(page, "/preferences").click()
+            page.locator('[name="cv_file"]').set_input_files({'name':'cv.docx','mimeType':'application/octet-stream','buffer':docx_bytes()})
+            page.get_by_role('button',name='Upload CV',exact=True).click()
+            page.locator('.profile-tabs a[href="/preferences/target-role"]').click()
             page.get_by_label("Roles & work you want", exact=True).fill("Build backend and platform services")
             page.get_by_role("button", name="Save profile", exact=True).click()
             reveal_navigation(page, "/preferences/products").click()

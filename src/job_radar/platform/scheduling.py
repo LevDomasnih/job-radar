@@ -57,7 +57,9 @@ def tick(store,clock=None):
         else:
             try:settings=store.settings(uid)
             except ValidationError:reason='settings'
-            if settings and (settings.screening!='rules' or settings.summaries) and not store.db.execute("SELECT 1 FROM user_secrets WHERE user_id=? AND kind='openrouter'",(uid,)).fetchone():
+            from .profile import needs_cv
+            if settings and needs_cv(settings): reason='setup'
+            if settings and not reason and (settings.screening!='rules' or settings.summaries) and not store.db.execute("SELECT 1 FROM user_secrets WHERE user_id=? AND kind='openrouter'",(uid,)).fetchone():
                 reason='credential'
         if not reason and store.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested')",(uid,)).fetchone():reason='active_run'
         if reason:

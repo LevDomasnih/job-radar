@@ -103,7 +103,8 @@ def command_reply(store, user_id, command, origin, clock, sender):
     run_id = None
     if command == "run":
         setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user_id,)).fetchone()
-        if setup and not setup[0]:
+        from .profile import needs_cv
+        if setup and not setup[0] or needs_cv(store.settings(user_id)):
             return '<b>Finish your profile first.</b> Confirm your experience and target roles before starting a run.',[[button('Set up your profile →',root+'/setup')]],None
         active = store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1", (user_id,)).fetchone()
         recent = store.db.execute("SELECT 1 FROM telegram_command_updates WHERE user_id=? AND command='run' AND run_id IS NOT NULL AND received_at>? LIMIT 1", (user_id, clock-RUN_COOLDOWN)).fetchone()

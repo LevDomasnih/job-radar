@@ -50,7 +50,7 @@ def test_new_public_accounts_have_blank_profiles_and_no_hidden_career_tag_filter
     with Store(tmp_path / 'new.db') as store, store.db:
         uid = accounts.create(store, 'new@example.test')
         settings = store.settings(uid)
-        assert settings.profile_version == 2
+        assert settings.profile_version == 3 and settings.cv_context is None
         assert not settings.background and not settings.target_roles and not settings.current_title
         assert settings.criteria[1].name == 'Role fit'
         assert all(not search.seniority for search in settings.searches)
@@ -73,7 +73,7 @@ def test_profile_save_is_private_preserves_unrelated_settings_and_frozen_runs(pl
         assert client.post('/preferences', data=data, headers={'Origin': 'https://attacker.example'}).status_code == 403
         response = client.post('/preferences', data=data)
         assert response.status_code == 200 and 'Changes saved.' in response.text
-        assert '&lt;script&gt;private profile context&lt;/script&gt;' in response.text
+        assert '&lt;script&gt;private profile context&lt;/script&gt;' in client.get('/preferences/filtering').text
         assert '<script>private profile context</script>' not in response.text
         with Store(db) as store:
             after = store.settings(alice)
@@ -90,7 +90,7 @@ def test_profile_save_is_private_preserves_unrelated_settings_and_frozen_runs(pl
         assert 'private profile context' not in client.get('/preferences').text
 
 
-@pytest.mark.parametrize('field,value', [('background', '  '), ('target_roles', '  '),
+@pytest.mark.parametrize('field,value', [('target_roles', '  '),
     ('current_title', 'x' * 201), ('background', 'x' * 6001), ('target_roles', 'x' * 2001),
     ('filtering_notes', 'x' * 2001)])
 def test_invalid_profile_preserves_drafts_and_does_not_partially_save(platform, field, value):
@@ -98,12 +98,13 @@ def test_invalid_profile_preserves_drafts_and_does_not_partially_save(platform, 
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
         with Store(db) as store: before = store.settings(alice).model_dump_json()
-        response = client.post('/preferences', data=profile_data(csrf=csrf, **{field: value}))
+        path='/preferences/'+{'background':'experience','current_title':'experience','target_roles':'target-role','filtering_notes':'filtering'}[field]
+        submitted={'csrf':csrf,'profile_version':'3',field:value}
+        if field=='background':submitted['current_title']='Software developer'
+        response = client.post(path, data=submitted)
         assert response.status_code == 400
-        if field != 'current_title':
+        if field == 'background':
             assert 'Software developer' in response.text
-        if field != 'background':
-            assert 'Built event-driven' in response.text
         with Store(db) as store:
             assert store.settings(alice).model_dump_json() == before
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()

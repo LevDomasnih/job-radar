@@ -21,14 +21,14 @@ from starlette.datastructures import QueryParams
 
 from job_radar.platform.bot import controller
 from job_radar.platform.models import RETIRED_CRITERION_IDS, Criterion, Settings, fingerprint
-from job_radar.platform.profile import PROFILE_FIELDS, PREFERENCE_FIELDS, PREFERENCE_PATHS, update_profile
+from job_radar.platform.profile import PROFILE_FIELDS, PROFILE_SECTIONS, PREFERENCE_FIELDS, PREFERENCE_PATHS, update_profile
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
 from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES as PROVIDER_SCOPES
 from job_radar.platform.security import DUMMY_HASH, SECRET_KINDS, Vault, digest, password_hash, password_matches
 from job_radar.platform.service import estimate_work, inbox, safe_url
 from job_radar.platform.queue import QUEUE_REASONS
 from job_radar.platform.job_states import JOB_STATES, LEGACY_VIEWS, QUEUE_LANES
-from job_radar.platform import companies, notes
+from job_radar.platform import companies, notes, cv
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
 from job_radar.platform import accounts, applications, google_auth, email_digests, mail, scheduling, unsubscribe
@@ -57,7 +57,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     with Store(db_path) as initial:
         if not Path(key_path).exists() and (initial.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone()
                 or initial.db.execute('SELECT 1 FROM email_verifications WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
-                or initial.db.execute('SELECT 1 FROM password_resets WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()):
+                or initial.db.execute('SELECT 1 FROM password_resets WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
+                or cv.key_required(initial)):
             raise ValueError("Master key is missing for existing credentials; restore it from backup")
         vault = Vault(key_path)
     app = FastAPI(title="Job Radar", docs_url=None, redoc_url=None, openapi_url=None)
@@ -110,7 +111,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if token:
             request.state.user = await run_in_threadpool(lookup_session, token)
         length=request.headers.get('content-length','0')
-        if request.method == "POST" and (not length.isdigit() or int(length) > 128000):
+        body_limit = 5*1024*1024+16000 if request.url.path == '/preferences/cv/upload' else 128000
+        if request.method == "POST" and (not length.isascii() or not length.isdigit() or len(length)>10 or int(length) > body_limit):
             return HTMLResponse("Request too large", status_code=413)
         response = await call_next(request)
         cookie_written=any(k.lower()==b'set-cookie' and v.startswith(b'jr_session=') for k,v in response.raw_headers)
@@ -179,8 +181,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raise HTTPException(403, "Administrator access required")
         return user
 
-    async def form(request, authenticated=True):
-        data = await request.form(max_fields=300, max_files=0)
+    async def form(request, authenticated=True, *, uploads=False):
+        data = await request.form(max_fields=8 if uploads else 300, max_files=1 if uploads else 0, max_part_size=2048 if uploads else 1024*1024)
         if authenticated:
             expected = auth(request)["csrf"]
         else:
@@ -190,7 +192,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raise HTTPException(403, "Origin check failed")
         if not expected or not secrets.compare_digest(str(data.get("csrf", "")), expected):
             raise HTTPException(403, "Form expired. Reload the page and try again.")
-        request.state.safe_form={k:str(v) for k,v in data.items() if k not in {'csrf','token','password','password_confirmation','current','current_password','invite_token'}}
+        request.state.safe_form={k:str(v) for k,v in data.items() if k not in {'csrf','token','password','password_confirmation','current','current_password','invite_token','cv_file'}}
         return data
 
     def recent_auth(request,data):
@@ -681,9 +683,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raise HTTPException(404, 'Preferences section not found')
         return section
 
-    def preference_page(request):
+    def preference_page(request, *, force_section=None):
         user = auth(request)
-        section = preference_section(request)
+        section = force_section or preference_section(request)
         with Store(db_path) as store:
             stored = store.settings(user["id"])
             settings = stored.model_dump()
@@ -700,10 +702,18 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             for criterion in settings['criteria']:
                 if criterion['kind'] == 'rating' and 'weight_'+criterion['id'] in draft:
                     criterion['weight']=draft['weight_'+criterion['id']]
-        return render(request, "preferences.html", settings=settings, section=section,
+        from job_radar.platform import cv
+        document, document_text, document_error = None, '', ''
+        if section in {'cv', 'profile'}:
+            with Store(db_path) as store: document = cv.metadata(store, user['id'])
+            try: document_text = cv.text(stored, vault, user['id'])
+            except cv.CVError as exc: document_error = str(exc)
+        shown_section = 'cv' if section == 'profile' else section
+        return render(request, "preferences.html", settings=settings, section=shown_section,
+            profile_sections=PROFILE_SECTIONS,document=document,document_text=document_text,document_error=document_error,
             collection=collection,collection_regions=search_preferences.REGIONS,employment_types=search_preferences.EMPLOYMENT,
             posting_languages=search_preferences.LANGUAGES | {v:v for v in collection['posting_languages'] if v not in search_preferences.LANGUAGES},
-            active='preferences' if section=='profile' else 'preferences_'+section)
+            active='preferences' if section=='profile' or section in PROFILE_SECTIONS else 'preferences_'+section)
 
     @app.get('/weights')
     @app.get('/preferences/{section}')
@@ -739,7 +749,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             store.db.execute('BEGIN IMMEDIATE')
             current=store.settings(user['id'])
             values = current.model_dump()
-            if section == 'profile':
+            if section == 'cv': raise HTTPException(400,'Use the CV upload or remove action.')
+            if section == 'profile' or section in PROFILE_SECTIONS:
                 settings = update_profile(values, data, fields=PREFERENCE_FIELDS[section])
             else:
                 for key in PREFERENCE_FIELDS[section]:
@@ -759,8 +770,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 if section in {'location','search'}:
                     values['search_preferences']=search_preferences.merge(current,data,section)
                 settings = Settings.model_validate(values)
+            if settings.profile_version == 3:
+                from job_radar.platform.profile import ready
+                store.db.execute('INSERT INTO workspace_state(user_id,setup_complete) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET setup_complete=excluded.setup_complete',(user['id'],int(ready(settings))))
             store.save_settings(user["id"], settings)
         return RedirectResponse(request.url.path+"?saved=1", 303)
+
+    from job_radar.web.cv_routes import install as install_cv
+    install_cv(app,db_path,vault,form,auth,preference_page,public_origin)
 
     @app.get('/setup')
     async def setup_page(request:Request):
@@ -769,7 +786,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             settings=store.settings(user['id']).model_dump()
             credentials=store.secret_status(user['id'])
         settings.update({k:v for k,v in getattr(request.state,'safe_form',{}).items() if k in PROFILE_FIELDS})
-        return render(request,'setup.html',settings=settings,credentials=credentials)
+        from job_radar.platform import cv
+        with Store(db_path) as store: document=cv.metadata(store,user['id'])
+        return render(request,'setup.html',settings=settings,credentials=credentials,document=document)
 
     @app.post('/setup')
     async def finish_setup(request:Request):

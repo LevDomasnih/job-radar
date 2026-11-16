@@ -41,6 +41,32 @@ function initializeView() {
 }
 initializeView();
 
+function validateCV(input) {
+  const status = input.form?.querySelector('[data-cv-status]');
+  const file = input.files?.[0];
+  const error = input.files?.length > 1 ? 'Choose one CV at a time.' : file && !/\.(pdf|docx)$/i.test(file.name) ? 'Choose a PDF or DOCX file.' : file && file.size > 5 * 1024 * 1024 ? 'Keep your CV below 5 MiB.' : '';
+  input.setCustomValidity(error);
+  if (status) status.textContent = error;
+}
+document.addEventListener('dragover', event => {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  const zone = event.target.closest('[data-cv-drop]');
+  event.dataTransfer.dropEffect = zone ? 'copy' : 'none';
+  zone?.classList.add('dragging');
+});
+document.addEventListener('dragleave', event => event.target.closest('[data-cv-drop]')?.classList.remove('dragging'));
+document.addEventListener('drop', event => {
+  if (!event.dataTransfer?.types.includes('Files')) return;
+  event.preventDefault();
+  const zone = event.target.closest('[data-cv-drop]');
+  if (!zone) return;
+  zone.classList.remove('dragging');
+  const input = zone.querySelector('input[type="file"]');
+  input.files = event.dataTransfer.files;
+  input.dispatchEvent(new Event('change', {bubbles: true}));
+});
+
 document.addEventListener('click', async event => {
   const button = event.target.closest('[data-copy-target]');
   if (!button) return;
@@ -67,6 +93,7 @@ document.addEventListener('input', event => {
 document.addEventListener('change', event => {
   editVersion++;
   trackForm(event.target.form);
+  if (event.target.matches('[name="cv_file"]')) validateCV(event.target);
   if (event.target.matches('[data-destination-select]')) navigate(event.target.value);
 });
 let submitting = false;
@@ -82,6 +109,10 @@ document.addEventListener('submit', event => {
   }
   if ([...dirtyForms].some(form => form !== event.target) && !window.confirm('Other unsaved changes on this page will be lost. Continue?')) { event.preventDefault(); return; }
   clearPrefetches(); submitting = true;
+  if (form.matches('[data-cv-upload]')) {
+    form.querySelector('[data-cv-status]').textContent = 'Processing CV…';
+    form.querySelector('button').disabled = true;
+  }
 });
 window.addEventListener('beforeunload', event => {
   if (dirtyForms.size && !submitting) { event.preventDefault(); event.returnValue = ''; }
@@ -104,7 +135,7 @@ let scrollTimer;
 function workspaceURL(value) {
   const url = new URL(value, location.href);
   if (!owner || url.origin !== location.origin || url.username || url.password || url.href.length > 2400 || url.searchParams.has('reset')) return null;
-  return /^(?:\/(?:companies(?:\/\d+)?|overview|searches|matches|tracking|applications|position-notes|preferences(?:\/(?:location|search|compensation|products))?|weights|criteria|connections|account|setup|admin|jobs\/\d+(?:\/evaluations\/\d+\/view)?|runs(?:\/[0-9a-f-]{36})?)?)$/.test(url.pathname) ? url : null;
+  return /^(?:\/(?:companies(?:\/\d+)?|overview|searches|matches|tracking|applications|position-notes|preferences(?:\/(?:location|search|compensation|products|cv|experience|skills|target-role|education|filtering))?|weights|criteria|connections|account|setup|admin|jobs\/\d+(?:\/evaluations\/\d+\/view)?|runs(?:\/[0-9a-f-]{36})?)?)$/.test(url.pathname) ? url : null;
 }
 function route(url) { return url.pathname + url.search; }
 function saveScroll() {

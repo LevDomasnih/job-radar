@@ -1,6 +1,6 @@
 # Separate experience from expectations
 
-Status: Accepted. Combined preference layout and profile work-preferences placement superseded by [0052](0052-focused-preferences-and-education.md); additional-context naming superseded by [0055](0055-explicit-discovery-preferences-and-split-notes.md).
+Status: Accepted. Combined preference layout and profile work-preferences placement superseded by [0052](0052-focused-preferences-and-education.md); additional-context naming superseded by [0055](0055-explicit-discovery-preferences-and-split-notes.md); experience/skills editing and new-account setup superseded by [0056](0056-private-cv-and-profile-enrichment.md).
 
 Date: 2026-11-14
 

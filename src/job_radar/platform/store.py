@@ -77,6 +77,9 @@ class Store(Repository):
             owner=self.db.execute('SELECT active,approval_status FROM users WHERE id=?',(user_id,)).fetchone()
             if not owner or not owner['active'] or owner['approval_status']!='approved':
                 raise ValueError('Account access is inactive.')
+            from .profile import needs_cv
+            if mode != 'notify' and needs_cv(self.settings(user_id)):
+                raise ValueError('Upload a CV and describe the roles you want before starting a run.')
             if retry_delivery_id is not None:
                 delivery = self.db.execute("SELECT d.status,r.status AS run_status FROM deliveries d JOIN app_runs r ON r.id=d.run_id WHERE d.id=? AND d.user_id=?", (retry_delivery_id, user_id)).fetchone()
                 allowed = {"failed", "queued", "uncertain"} if accept_duplicate else {"failed", "queued"}

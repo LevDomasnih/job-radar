@@ -54,7 +54,7 @@ def create(store,email,encoded=DUMMY_HASH,password_enabled=False,approved=False,
     # New profiles do not silently exclude positions by source career tags.
     for search in searches:
         search.seniority = []
-    store.db.execute('INSERT INTO user_settings VALUES (?,?,?)',(uid,Settings(profile_version=2,background='',salary_min=0,searches=searches).model_dump_json(),now()))
+    store.db.execute('INSERT INTO user_settings VALUES (?,?,?)',(uid,Settings(profile_version=3,background='',salary_min=0,searches=searches).model_dump_json(),now()))
     store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(uid,))
     return uid
 

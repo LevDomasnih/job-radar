@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS
 from job_radar.platform.discovery import DiscoverySearch
 from job_radar.platform.search_preferences import SearchPreferences, filtering_context
+from job_radar.platform.cv_contract import CVSnapshot
 
 RETIRED_RESEARCH_SETTINGS = frozenset({
     'company_research_enabled', 'company_research_model', 'company_research_sources',
@@ -67,9 +68,11 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     # Version 1 keeps legacy mixed background text/snapshots readable without
     # inventing a structured profile or overwriting a user's custom rubric.
-    profile_version: Literal[1, 2] = 1
+    profile_version: Literal[1, 2, 3] = 1
     current_title: str = Field(default="", max_length=200)
     background: str = Field(default="Germany-based engineer with 8 years of backend, distributed systems and platform experience. Java/Spring, Python, SQL, PostgreSQL, Kafka/NATS, Kubernetes and Docker. Seeking Senior, Staff or hands-on Tech Lead roles. Remote preferred; Germany hybrid is a separate review pool. No relocation.", max_length=6000)
+    additional_skills: str = Field(default='', max_length=4000)
+    cv_context: CVSnapshot | None = None
     target_roles: str = Field(default="", max_length=2000)
     work_preferences: str = Field(default="", max_length=2000)
     filtering_notes: str = Field(default="", max_length=2000)
@@ -135,7 +138,7 @@ class Settings(BaseModel):
             raise ValueError("Criterion IDs must be unique")
         if self.queue_fresh_days > self.queue_max_age_days:
             raise ValueError("Fresh window must not exceed the automatic age limit")
-        if self.profile_version == 2:
+        if self.profile_version >= 2:
             criteria = []
             for c in self.criteria:
                 if (c.id, c.kind, c.name, c.instructions) == ('engineering_role', 'requirement', 'Engineering scope and level', LEGACY_ROLE_INSTRUCTIONS):
@@ -152,10 +155,14 @@ class Settings(BaseModel):
 
     def evaluation_config(self):
         result = self.model_dump(include={"background", "country", "salary_min", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
-        if self.profile_version == 2:
+        if self.profile_version >= 2:
             result.update(self.model_dump(include={"profile_version", "current_title", "target_roles", "work_preferences", "filtering_notes"}))
         elif self.work_preferences:
             result['work_preferences'] = self.work_preferences
+        if self.additional_skills:
+            result['additional_skills'] = self.additional_skills
+        if self.cv_context:
+            result['cv_text_hash'] = self.cv_context.text_hash
         if self.profile_version == 1 and self.filtering_notes:
             result['filtering_notes'] = self.filtering_notes
         if preferences := filtering_context(self):

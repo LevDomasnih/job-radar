@@ -1,0 +1,375 @@
+"""CV format/security boundaries, private replacement, frozen AI inputs and profile tabs."""
+import io
+import asyncio
+import json
+import zipfile
+import socket
+import struct
+import subprocess
+import sys
+import threading
+from xml.sax.saxutils import escape
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from job_radar.platform import account_deletion, cv, cv_extract, profile, search_suggestions
+from job_radar.platform.cv_contract import CVError, ERRORS, MAX_UPLOAD
+from job_radar.platform.evaluation import Evaluator, context, evaluation_key, screening_key
+from job_radar.platform.models import Assessment, Settings
+from job_radar.platform.security import Vault
+from job_radar.platform.service import execute_run
+from job_radar.platform.store import Store
+from job_radar.web.app import create_app
+from test_dashboard import platform, sign_in
+from test_search_suggestions import enqueue, response, source_factory
+
+CV_TEXT = 'PRIVATE_CV_EXPERIENCE: Built distributed Python services and PostgreSQL platforms.'
+
+
+def docx_bytes(text=CV_TEXT, *, extra=None, relationships=''):
+    data=io.BytesIO()
+    with zipfile.ZipFile(data,'w',zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+        archive.writestr('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>')
+        archive.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'+escape(text)+'</w:t></w:r></w:p></w:body></w:document>')
+        if relationships:archive.writestr('word/_rels/document.xml.rels',relationships)
+        for key,value in (extra or {}).items():archive.writestr(key,value)
+    return data.getvalue()
+
+
+def pdf_bytes(text='Built Python services and PostgreSQL platforms.', *, active=False, encrypted=False, pages=1):
+    from pypdf import PdfWriter
+    from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject, TextStringObject
+    writer=PdfWriter()
+    for _ in range(pages):
+        page=writer.add_blank_page(width=595,height=842)
+        font=DictionaryObject({NameObject('/Type'):NameObject('/Font'),NameObject('/Subtype'):NameObject('/Type1'),NameObject('/BaseFont'):NameObject('/Helvetica')})
+        page[NameObject('/Resources')]=DictionaryObject({NameObject('/Font'):DictionaryObject({NameObject('/F1'):font})})
+        stream=DecodedStreamObject();stream.set_data(b'BT /F1 12 Tf 72 720 Td ('+text.encode('ascii')+b') Tj ET')
+        page[NameObject('/Contents')]=writer._add_object(stream)
+    if active:writer._root_object[NameObject('/OpenAction')]=DictionaryObject({NameObject('/S'):NameObject('/JavaScript'),NameObject('/JS'):TextStringObject('app.alert("blocked");')})
+    if encrypted:writer.encrypt('synthetic-password')
+    output=io.BytesIO();writer.write(output);return output.getvalue()
+
+
+@pytest.fixture
+def parser(monkeypatch):
+    calls=[]
+    def extract(kind,data):
+        calls.append(kind)
+        try:return cv_extract.extract(kind,data)
+        except CVError as exc:raise CVError(ERRORS.get(str(exc),ERRORS['format'])) from None
+    monkeypatch.setattr(cv,'parse',extract)
+    return calls
+
+
+def upload(client,csrf,data=None,*,revision='none',name='resume.docx',**fields):
+    return client.post('/preferences/cv/upload',data={'csrf':csrf,'revision':revision,**fields},
+        files={'cv_file':(name,docx_bytes() if data is None else data,'application/octet-stream')})
+
+
+def test_pdf_docx_text_tables_headers_and_unicode_are_bounded():
+    assert 'Python services' in cv_extract.extract('pdf',pdf_bytes())
+    xml='<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Distributed systems</w:t></w:r></w:p></w:hdr>'
+    assert cv_extract.extract('docx',docx_bytes('Python and PostgreSQL; ﬁeld work',extra={'word/header1.xml':xml}))=='Python and PostgreSQL; field work\nDistributed systems'
+
+
+@pytest.mark.parametrize('kind,data,reason',[
+    ('pdf',b'%PDF-not-a-real-document','format'),
+    ('pdf',pdf_bytes(active=True),'unsafe'),
+    ('pdf',pdf_bytes(encrypted=True),'encrypted'),
+    ('pdf',pdf_bytes(pages=21),'limits'),
+    ('pdf',pdf_bytes(text=''),'empty'),
+    ('docx',b'not-a-zip','format'),
+    ('docx',docx_bytes(extra={'../evil.xml':'<x/>'}),'unsafe'),
+    ('docx',docx_bytes(extra={'word/vbaProject.bin':b'macro'}),'unsafe'),
+    ('docx',docx_bytes(extra={'word/embeddings/object.bin':b'embedded'}),'unsafe'),
+    ('docx',docx_bytes(extra={'word/external.xml':'<!DOCTYPE foo [<!ENTITY x SYSTEM "file:///etc/passwd">]><foo>&x;</foo>'}),'format'),
+    ('docx',docx_bytes('x'*40000),'limits'),
+    ('docx',docx_bytes(relationships='<Relationships><Relationship Type="x/attachedTemplate" TargetMode="External" Target="https://example.test/malware"/></Relationships>'),'unsafe'),
+])
+def test_dangerous_invalid_encrypted_and_excessive_documents_are_rejected(kind,data,reason):
+    with pytest.raises(CVError,match=reason):cv_extract.extract(kind,data)
+
+
+def test_private_upload_replace_validation_and_removal_are_atomic(platform,parser):
+    db,key,alice,bob=platform
+    with Store(db) as store:
+        store.save_settings(alice,Settings(target_roles='Backend ownership',filtering_notes='Only job review.',search_notes='Only search generation.'))
+        other=store.settings(bob).model_dump_json()
+    with TestClient(create_app(db,key)) as client:
+        assert client.get('/preferences/cv',follow_redirects=False).status_code==303
+        csrf=sign_in(client)
+        assert upload(client,'wrong').status_code==403 and not parser
+        denied=client.post('/preferences/cv/upload',data={'csrf':csrf,'revision':'none'},files={'cv_file':('resume.docx',docx_bytes())},headers={'Origin':'https://other.test'})
+        assert denied.status_code==403 and not parser
+        original_file=docx_bytes()
+        assert upload(client,csrf,original_file,user_id=bob).status_code==200
+        page=client.get('/preferences/cv');assert CV_TEXT in page.text and 'Text used by AI' in page.text
+        with Store(db) as store:
+            settings=store.settings(alice);original=cv.metadata(store,alice)
+            assert settings.profile_version==3 and profile.ready(settings)
+            assert store.db.execute('SELECT count(*) FROM user_cvs').fetchone()[0]==1
+            assert CV_TEXT not in store.db.execute('SELECT settings_json FROM user_settings WHERE user_id=?',(alice,)).fetchone()[0]
+            raw=store.db.execute('SELECT file_ciphertext FROM user_cvs WHERE user_id=?',(alice,)).fetchone()[0]
+            assert cv.unseal(Vault(key),alice,'file',raw)==original_file
+            assert cv.text(settings,Vault(key),alice)==CV_TEXT
+            with pytest.raises(CVError):cv.text(settings,Vault(key),bob)
+            with pytest.raises(CVError):cv.unseal(Vault(key),alice,'text',raw)
+        assert upload(client,csrf,b'invalid',revision=original['revision'],name='malicious.pdf').status_code==400
+        assert upload(client,csrf,revision='stale').status_code==409
+        with Store(db) as store:assert cv.metadata(store,alice)==original
+        assert upload(client,csrf,pdf_bytes(),revision=original['revision'],name='updated.pdf').status_code==200
+        with Store(db) as store:
+            current=cv.metadata(store,alice)
+            assert current['filename']=='updated.pdf' and current['revision']!=original['revision']
+            assert store.settings(bob).model_dump_json()==other
+            assert not cv.metadata(store,bob)
+            assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+            assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+        assert client.post('/preferences/cv/remove',data={'csrf':csrf,'revision':original['revision']}).status_code==409
+        assert client.post('/preferences/cv/remove',data={'csrf':csrf,'revision':current['revision']}).status_code==200
+        with Store(db) as store:
+            assert not cv.metadata(store,alice) and store.settings(alice).cv_context is None
+            assert store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(alice,)).fetchone()[0]==0
+            with pytest.raises(ValueError,match='Upload a CV'):store.enqueue(alice,'pipeline')
+            assert not store.db.execute('PRAGMA foreign_key_check').fetchone()
+        sign_in(client,'bob@example.test')
+        assert CV_TEXT not in client.get('/preferences/cv').text
+
+
+def test_streamed_size_filename_rate_and_parser_failures_preserve_current_cv(platform,parser,monkeypatch):
+    db,key,alice,_=platform
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client);assert upload(client,csrf).status_code==200
+        with Store(db) as store:before=cv.metadata(store,alice);frozen=store.settings(alice).model_dump_json()
+        for name in ['resume.exe','../resume.pdf','C:resume.pdf','bad\x00.pdf']:
+            assert upload(client,csrf,revision=before['revision'],name=name).status_code==400
+        assert upload(client,csrf,b'x'*(MAX_UPLOAD+1),revision=before['revision']).status_code==413
+        assert client.post('/preferences/cv/upload',content=iter([b'x'*1024*1024]*6)).status_code==413
+        monkeypatch.setattr(cv,'parse',lambda *_:(_ for _ in ()).throw(CVError(ERRORS['unavailable'])))
+        assert 'previous CV is unchanged' in upload(client,csrf,revision=before['revision']).text
+        with Store(db) as store:
+            assert cv.metadata(store,alice)==before and store.settings(alice).model_dump_json()==frozen
+            assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+        for _ in range(10):upload(client,csrf,revision=before['revision'])
+        assert 'upload limit reached' in upload(client,csrf,revision=before['revision']).text
+
+
+def test_cv_snapshots_hash_content_keep_old_runs_and_reach_both_evaluators(platform,parser,row,monkeypatch):
+    db,key,alice,_=platform
+    with Store(db) as store:
+        store.save_settings(alice,Settings(profile_version=3,background='Unlisted distributed systems ownership.',additional_skills='Rust and Kubernetes',target_roles='Platform ownership',screening='jev',summaries=True,max_jobs=1))
+        cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
+        settings=store.settings(alice);run=store.enqueue(alice,'evaluate')
+        frozen=store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]
+        before_key=evaluation_key(row,settings,[]);before_screen=screening_key(row,settings,[])
+        revision=cv.metadata(store,alice)['revision']
+        cv.replace(store,Vault(key),alice,revision,'renamed.docx',docx_bytes(),CV_TEXT)
+        assert evaluation_key(row,store.settings(alice),[])==before_key
+        assert screening_key(row,store.settings(alice),[])==before_screen
+        cv.replace(store,Vault(key),alice,cv.metadata(store,alice)['revision'],'new.docx',docx_bytes('New CV experience in Go and storage.'),'New CV experience in Go and storage.')
+        assert evaluation_key(row,store.settings(alice),[])!=before_key
+        assert store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]==frozen
+        assert cv.text(Settings.model_validate_json(frozen),Vault(key),alice)==CV_TEXT
+        captured={}
+        def stage(name):
+            def run_stage(self,state,*args):captured[name]=state;return Assessment(summary='Advertised backend role.')
+            return run_stage
+        monkeypatch.setattr(Evaluator,'jev',stage('jev'));monkeypatch.setattr(Evaluator,'text',stage('text'))
+        execute_run(store,Vault(key),store.claim())
+        for state in captured.values():
+            assert state['candidate']['cv_experience']==CV_TEXT
+            assert state['candidate']['additional_skills']=='Rust and Kubernetes'
+            assert state['candidate']['background']=='Unlisted distributed systems ownership.'
+            assert 'text_ciphertext' not in json.dumps(state)
+        assert set(captured)=={'jev','text'}
+        assert CV_TEXT not in store.db.execute('SELECT config_json FROM evaluations LIMIT 1').fetchone()[0]
+
+
+def test_generator_uses_cv_and_enrichment_but_not_filtering_notes(platform,parser,payload):
+    db,key,alice,_=platform
+    captured=[]
+    def ai(request):captured.append(json.loads(request.content));return response()
+    with Store(db) as store:
+        store.save_settings(alice,Settings(profile_version=3,background='Experience beyond the CV.',additional_skills='Extra Rust skills.',target_roles='Backend ownership',filtering_notes='DO_NOT_SEND_FILTER',search_notes='Useful infrastructure title variants.'))
+        store.save_secret(alice,'openrouter','synthetic-development-only',Vault(key))
+        cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
+        settings=store.settings(alice);ident=enqueue(store,alice)
+        with httpx.Client(transport=httpx.MockTransport(ai)) as client:
+            assert search_suggestions.execute(store,Vault(key),store.claim(),client=client,source_factory=source_factory(payload,[]))=='complete'
+        sent=json.dumps(captured)
+        assert CV_TEXT in sent and 'Experience beyond the CV.' in sent and 'Extra Rust skills.' in sent
+        assert 'DO_NOT_SEND_FILTER' not in sent and 'text_ciphertext' not in sent
+        changed=settings.model_copy(update={'additional_skills':'Other skills.'})
+        assert search_suggestions.profile_hash(changed)!=search_suggestions.profile_hash(settings)
+        assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
+
+
+def test_submenus_merge_only_owned_section_and_new_setup_requires_cv(platform,parser):
+    db,key,alice,bob=platform
+    with Store(db) as store:
+        store.save_settings(alice,Settings(profile_version=3,background='',target_roles=''))
+        with store.db:store.db.execute('INSERT INTO workspace_state(user_id,setup_complete) VALUES (?,0)',(alice,))
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        assert client.post('/setup',data={'csrf':csrf,'target_roles':'Backend ownership','profile_version':'3'}).status_code==400
+        for route,field,value in [('experience','background','Projects absent from my CV.'),('skills','additional_skills','Rust, Kafka, NATS'),('target-role','target_roles','Backend ownership')]:
+            page=client.post('/preferences/'+route,data={'csrf':csrf,'profile_version':'3',field:value,'user_id':bob,'run_budget':'99','cv_context':'injected'})
+            assert page.status_code==200 and value in page.text
+        with Store(db) as store:
+            assert not profile.ready(store.settings(alice))
+            assert not store.settings(bob).additional_skills
+            assert store.settings(alice).run_budget==.5
+        assert upload(client,csrf).status_code==200
+        with Store(db) as store:
+            assert profile.ready(store.settings(alice))
+            assert store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(alice,)).fetchone()[0]==1
+        assert 'Experience &amp; skills' not in client.get('/preferences').text
+        assert client.get('/preferences/experience').text.count('name="background"')==1
+        assert 'name="target_roles"' not in client.get('/preferences/experience').text
+
+
+def test_removed_cv_history_keeps_missing_key_guard_and_account_purge(platform):
+    db,key,alice,bob=platform
+    with Store(db) as store:
+        store.save_settings(bob,Settings(target_roles='Backend ownership'))
+        cv.replace(store,Vault(key),bob,'none','cv.docx',docx_bytes(),CV_TEXT)
+        ident=store.enqueue(bob,'evaluate')
+        with store.db:store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(ident,))
+        cv.remove(store,bob,cv.metadata(store,bob)['revision'])
+        assert cv.key_required(store)
+        saved_key=key.read_bytes();key.unlink()
+        with pytest.raises(ValueError,match='Master key is missing'):create_app(db,key)
+        assert not key.exists()
+        key.write_bytes(saved_key);key.chmod(0o600)
+        cv.replace(store,Vault(key),alice,'none','other.docx',docx_bytes(),CV_TEXT)
+        account_deletion.request(store,bob)
+        assert account_deletion.purge_one(store)
+        assert not store.db.execute('SELECT 1 FROM user_cvs WHERE user_id=?',(bob,)).fetchone()
+        assert cv.text(store.settings(alice),Vault(key),alice)==CV_TEXT
+        assert not store.db.execute('PRAGMA foreign_key_check').fetchone()
+
+
+def test_child_seccomp_denies_new_connections_processes_parent_signals_and_file_writes(tmp_path):
+    script='''import ctypes,errno,os,platform,socket,sys
+from job_radar.platform.cv_sandbox import restrict
+restrict()
+for action in (lambda:socket.socket(),lambda:os.fork(),lambda:os.kill(os.getppid(),0),lambda:open(sys.argv[1],'w')):
+    try:action()
+    except PermissionError:pass
+    else:raise AssertionError('Sandbox allowed a forbidden action')
+libc=ctypes.CDLL(None,use_errno=True)
+queued=(129,297) if platform.machine()=='x86_64' else (138,240)
+for call in queued:
+    # Signal zero and null siginfo cannot send a real signal if the filter
+    # regresses. The filter must reject before the kernel validates arguments.
+    ctypes.set_errno(0)
+    assert libc.syscall(call,os.getppid(),0,0,0)==-1
+    assert ctypes.get_errno()==errno.EPERM
+print('sandbox restrictions passed')
+'''
+    result=subprocess.run([sys.executable,'-c',script,str(tmp_path/'forbidden')],capture_output=True,text=True,timeout=10)
+    assert result.returncode==0,result.stderr
+    assert result.stdout.strip()=='sandbox restrictions passed'
+
+
+@pytest.mark.parametrize('reply',[{'text':'short'},{'error':'untrusted upstream diagnostic'},{'text':'x'*30001},{'text':'safe text\x00unsafe'},{'text':'safe CV experience','extra':'untrusted'}])
+def test_parser_ipc_rejects_invalid_or_untrusted_responses(tmp_path,monkeypatch,reply):
+    path=str(tmp_path/'parser.sock')
+    with socket.socket(socket.AF_UNIX) as listener:
+        listener.bind(path);listener.listen(1)
+        def send():
+            connection,_=listener.accept()
+            with connection:
+                header=connection.recv(5);size=struct.unpack('!cI',header)[1]
+                remaining=size
+                while remaining:remaining-=len(connection.recv(remaining))
+                raw=json.dumps(reply).encode();connection.sendall(struct.pack('!I',len(raw))+raw)
+        thread=threading.Thread(target=send);thread.start()
+        monkeypatch.setenv('JOB_RADAR_CV_SOCKET',path)
+        with pytest.raises(CVError,match='unavailable'):cv.parse('pdf',b'fake document')
+        thread.join(timeout=5);assert not thread.is_alive()
+
+
+def test_plain_text_preview_is_escaped_and_no_original_is_served(platform,parser):
+    db,key,_,_=platform
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        page=upload(client,csrf,docx_bytes('<script>private CV text</script>'),name='<script>.docx')
+        assert page.status_code==200 and '&lt;script&gt;private CV text&lt;/script&gt;' in page.text
+        assert '<script>private CV text</script>' not in page.text
+        assert client.get('/preferences/cv/download').status_code==404
+
+
+def test_compose_keeps_cv_parser_away_from_networks_data_and_credentials():
+    from pathlib import Path
+    import yaml
+    services=yaml.safe_load(Path('compose.yaml').read_text())['services']
+    isolated=services['cv-parser']
+    assert isolated['network_mode']=='none' and isolated['read_only']
+    assert isolated['cap_drop']==['ALL'] and 'no-new-privileges:true' in isolated['security_opt']
+    assert isolated['volumes']==['cv_socket:/run/job-radar-cv']
+    assert isolated['environment']=={'JOB_RADAR_CV_SANDBOX':'1'}
+    assert 'cv_socket:/run/job-radar-cv' in services['web']['volumes']
+    assert 'cv_socket:/run/job-radar-cv' not in services['worker']['volumes']
+
+
+def test_blank_cv_fields_preserve_legacy_paid_cache_semantics(row):
+    from job_radar.platform.evaluation import EVALUATOR_VERSION,SCREENING_VERSION
+    settings=Settings(profile_version=2,target_roles='Backend ownership')
+    historical=settings.model_dump(exclude={'additional_skills','cv_context'})
+    restored=Settings.model_validate(historical)
+    assert restored.evaluation_config()==settings.evaluation_config()
+    assert 'additional_skills' not in restored.evaluation_config() and 'cv_text_hash' not in restored.evaluation_config()
+    assert EVALUATOR_VERSION=='3.8.0' and SCREENING_VERSION=='2.8.0'
+    # Reference keys from the pre-CV settings/semantics at 8de0a31. Blank new
+    # defaults must not force another paid evaluation for an unchanged profile.
+    sample={'content_hash':'legacy-cv-upgrade-fixture'}
+    assert evaluation_key(sample,settings,[])=='47b386d2cdcb1a978b4aff1b364b34d370057f2d78cd7b47b49475144422eb0a'
+    assert screening_key(sample,settings,[])=='c98453ea22671666cf218cd30abfb86c47573938d5585980a13578d7e8094eda'
+    changed=settings.model_copy(update={'additional_skills':'Rust and distributed storage.'})
+    assert evaluation_key(row,changed,[])!=evaluation_key(row,settings,[])
+
+
+@pytest.mark.parametrize('mode',['evaluate','suggest_searches'])
+def test_unreadable_cv_stops_before_provider_spending(platform,mode):
+    db,key,alice,_=platform
+    with Store(db) as store:
+        store.save_settings(alice,Settings(profile_version=3,background='',target_roles='Backend ownership',screening='llm'))
+        cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
+        settings=store.settings(alice);settings.cv_context.text_ciphertext='x'*100
+        store.save_settings(alice,settings)
+        store.save_secret(alice,'openrouter','synthetic-credential',Vault(key))
+        ident=enqueue(store,alice) if mode=='suggest_searches' else store.enqueue(alice,'evaluate')
+        def forbidden(_):raise AssertionError('A bad CV must not reach the provider')
+        with httpx.Client(transport=httpx.MockTransport(forbidden)) as client:
+            execute_run(store,Vault(key),store.claim(),client=client)
+        error=store.db.execute('SELECT error FROM app_runs WHERE id=?',(ident,)).fetchone()[0]
+        assert 'could not be unlocked' in error
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+
+
+def test_one_owner_cannot_occupy_both_upload_slots(platform,parser):
+    from job_radar.platform import sessions
+    db,key,alice,_=platform
+    with Store(db) as store:
+        token=sessions.issue(store,alice)
+        csrf=store.session(token)['csrf']
+    app=create_app(db,key)
+    request=httpx.Request('POST','http://testserver/preferences/cv/upload',data={'csrf':csrf,'revision':'none'},files={'cv_file':('cv.docx',docx_bytes())})
+    body=request.read()
+    async def check():
+        started,release=asyncio.Event(),asyncio.Event()
+        async def streamed():
+            started.set();yield body[:20]
+            await release.wait();yield body[20:]
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app),base_url='http://testserver',cookies={'jr_session':token}) as client:
+            first=asyncio.create_task(client.post('/preferences/cv/upload',content=streamed(),headers={'content-type':request.headers['content-type']}))
+            await started.wait()
+            second=await client.post('/preferences/cv/upload',data={'csrf':csrf,'revision':'none'},files={'cv_file':('cv.docx',docx_bytes())})
+            assert second.status_code==429
+            release.set();assert (await first).status_code==303
+    asyncio.run(check())

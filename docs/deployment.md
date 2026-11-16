@@ -45,7 +45,7 @@ On the current private-repository plan, GitHub refuses branch protection/ruleset
 - Immutable release snapshots: `/opt/job-radar/releases/<main-sha>`; current symlink: `/opt/job-radar/current`.
 - Persistent production data/key: original checkout's `data/`, mounted into both containers. Do not move/delete this checkout or directory without a migration.
 - Proxy config, release guard source and installer: independent `/opt/personal-infra` repository. Installed executable `/usr/local/libexec/job-radar-release` is root-owned and must be updated explicitly after reviewing infrastructure changes.
-- Only Caddy publishes public ports. Job Radar web has no host port in production; only it joins `proxy` as `job-radar:8805`. Secure cookies, fixed HTTPS origin and allowed hosts are mandatory.
+- The `cv-parser` helper has no network or account-data mount; only web accesses its private Unix socket. It requires the restricted Linux Compose setup described in [0056](0056-private-cv-and-profile-enrichment.md). Only Caddy publishes public ports. Job Radar web has no host port in production; only it joins `proxy` as `job-radar:8805`. Secure cookies, fixed HTTPS origin and allowed hosts are mandatory.
 - Actions uses a dedicated forced-command SSH key, pinned host key and `job-radar-deploy` account with no interactive command/forwarding access. Existing administrator SSH and Tailscale are unchanged. No self-hosted Actions runner executes PR code on this VM.
 
 ```bash

@@ -89,7 +89,8 @@ def test_navigation_preserves_shell_history_forms_and_filter_context(platform, w
         expect(page).to_have_url(re.compile(r'view=all.*q=backend'))
         sidebar(page, '/preferences', width)
         expect(page.get_by_role('heading', name='Your profile.', exact=True)).to_be_visible()
-        field = page.get_by_label('Experience & skills', exact=True)
+        page.locator('.profile-tabs a[href="/preferences/experience"]').click()
+        field = page.get_by_label('Additional experience', exact=True)
         field.fill('Private unsaved navigation draft')
         dialogs = []
         page.once('dialog', lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
@@ -190,20 +191,22 @@ def test_rapid_navigation_and_network_failure_keep_the_current_view_and_draft(pl
         expect(page.get_by_role('heading', name='Company notes.', exact=True)).to_be_visible()
         sidebar(page, '/preferences')
         expect(page).to_have_url(origin + '/preferences')
-        draft = page.get_by_label('Experience & skills', exact=True)
+        page.locator('.profile-tabs a[href="/preferences/experience"]').click()
+        expect(page).to_have_url(origin + '/preferences/experience')
+        draft = page.get_by_label('Additional experience', exact=True)
         page.locator('#main-navigation a[href="/criteria"]').evaluate('a => a.click()')
         draft.fill('Keep this private draft after a network failure')
         page.once('dialog', lambda dialog: dialog.dismiss())
         sidebar(page, '/companies')
         page.wait_for_timeout(750)
-        assert page.url == origin + '/preferences'
+        assert page.url == origin + '/preferences/experience'
         assert draft.input_value() == 'Keep this private draft after a network failure'
         page.route('**/criteria', lambda route: route.abort())
         page.once('dialog', lambda dialog: dialog.accept())
         sidebar(page, '/criteria')
         expect(page.locator('[data-navigation-status]')).to_contain_text('current page is still here')
         assert draft.input_value() == 'Keep this private draft after a network failure'
-        assert page.url == origin + '/preferences'
+        assert page.url == origin + '/preferences/experience'
         page.unroute('**/criteria')
         page.once('dialog', lambda dialog: dialog.accept())
         page.get_by_role('link', name='Try again', exact=True).click()
