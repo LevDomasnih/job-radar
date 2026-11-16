@@ -2,7 +2,7 @@
 
 Open **Your profile → CV** and upload a PDF or DOCX, then fill **Target role**, the next tab. Use **Additional experience**, **Additional skills** and **Additional education** only for context your CV leaves out. Education is read from the CV during AI review; the optional education field is a single free-form addition. Filtering notes has its own tab. Existing experience and education details are preserved.
 
-Only one current CV is stored. Drop a file into the upload area or use the native file picker, then Upload/Replace. Review **Text used by AI** to check extraction. A rejected replacement keeps the previous CV. Removing it pauses future CV-based runs until another is supplied.
+Only one current CV is stored. Drop a file into the upload area or choose it in the file picker; upload starts automatically. Without JavaScript, use Upload/Replace after choosing. Review **Text used by AI** to check extraction. A rejected replacement keeps the previous CV. Removing it pauses future CV-based runs until another is supplied.
 
 Files must be below 5 MiB; PDFs must be text-based and at most 20 pages. The extracted text limit is 30,000 characters. Password-protected, scanned, active/embedded-content and overly complex documents are rejected. Export a simpler text-based file if necessary. No OCR or AI extraction charge is involved.
 

@@ -17,6 +17,36 @@ def custom_form(csrf, **updates):
             'low':'Frequent overnight pages','middle':'Shared rotation','high':'No required on-call','enabled':'on',**updates}
 
 
+def test_enhanced_toggle_confirms_only_the_current_owners_committed_state(platform):
+    db,key,alice,bob=platform
+    headers={'accept':'application/json'}
+    with Store(db) as store:
+        other=store.settings(bob).model_dump_json()
+        run=store.enqueue(alice,'evaluate')
+        frozen=store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        for state in ('off','off','on'):
+            response=client.post('/criteria/technical_fit/toggle',data={'csrf':csrf,'enabled':state,'user_id':bob},headers=headers)
+            assert response.status_code==200 and response.headers['cache-control']=='no-store'
+            result=response.json()
+            assert result=={'owner':alice,'ui':result['ui'],'criterion':'technical_fit','enabled':state=='on'}
+            assert len(result['ui'])==16
+            with Store(db) as store:assert next(c for c in store.settings(alice).criteria if c.id=='technical_fit').enabled==(state=='on')
+        for data,extra,status in [({'enabled':'off'},{},403),({'csrf':csrf,'enabled':'off'},{'origin':'https://other.test'},403),({'csrf':csrf,'enabled':'wrong'},{},400)]:
+            assert client.post('/criteria/technical_fit/toggle',data=data,headers=headers|extra).status_code==status
+        assert client.post('/criteria/not_owned/toggle',data={'csrf':csrf,'enabled':'on'},headers=headers).status_code==404
+        # A new session/account cannot use a form from the previous workspace.
+        sign_in(client,'bob@example.test')
+        assert client.post('/criteria/technical_fit/toggle',data={'csrf':csrf,'enabled':'off'},headers=headers).status_code==403
+        client.cookies.clear()
+        assert client.post('/criteria/technical_fit/toggle',data={'csrf':csrf,'enabled':'off'},headers=headers,follow_redirects=False).status_code==303
+    with Store(db) as store:
+        assert store.settings(bob).model_dump_json()==other
+        assert store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]==frozen
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+
+
 def test_rule_editor_preserves_the_live_switch_state_and_private_snapshots(platform):
     db,key,alice,bob=platform
     with Store(db) as store:

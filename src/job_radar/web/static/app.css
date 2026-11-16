@@ -193,6 +193,8 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.8; }
 .criterion-switch[aria-checked="true"] .switch-track { background: var(--green-bg); border-color: var(--green); }
 .criterion-switch[aria-checked="true"] .switch-thumb { transform: translateX(1.25rem); background: var(--green); }
 .criterion-switch:hover .switch-track { outline: 1px solid var(--ink); }
+.criterion-switch[aria-disabled="true"] { opacity: .65; }
+.criterion-toggle[aria-busy="true"] .criterion-switch { cursor: wait; }
 @media (forced-colors: active) {
   .switch-track, .criterion-switch[aria-checked="true"] .switch-track { background: Canvas; border-color: ButtonText; }
   .switch-thumb, .criterion-switch[aria-checked="true"] .switch-thumb { background: ButtonText; }

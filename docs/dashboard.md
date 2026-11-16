@@ -141,4 +141,4 @@ Select several **Languages I can work in** in Search preferences. Saving applies
 
 Selecting a destination means you are willing to work there, including moving for hybrid/office roles. Location preferences no longer asks about relocation or visa sponsorship; default AI review leaves employer immigration/work-authorization checks outside matching. Existing users save Location preferences once to retire earlier constraints. Queued runs retain their previous snapshot.
 
-Evaluation criteria cards show each rule’s purpose and effect. Use the top-right switch to turn a criterion on or off; **Edit rules** changes its instructions without changing that switch. Must-have checks affect selection, Match ratings contribute scores, and position labels describe jobs without changing Match.
+Evaluation criteria cards show each rule’s purpose and effect. Use the top-right switch to turn a criterion on or off in place; **Edit** changes its instructions without changing that switch. Must-have checks affect selection, Match ratings contribute scores, and position labels describe jobs without changing Match.

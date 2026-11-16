@@ -1,5 +1,8 @@
 # Documentation
 
+- [0064: Direct CV upload and in-place criterion switches](0064-direct-cv-upload-and-in-place-switches.md): one-step file selection and switches that preserve the current screen.
+- [Direct-action verification](../reports/direct-actions-verification-2026-11-16.md): CV selection, in-place saves, draft/history preservation and failure recovery.
+
 - [Criterion card verification](../reports/criterion-cards-verification-2026-11-16.md): switch state, safe previews and native/mobile/desktop flows.
 - [0063: Clear criterion cards and switches](0063-clear-criterion-cards-and-switches.md): purpose previews and a single accessible enable switch.
 
@@ -68,6 +71,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0064 | [Direct CV upload and in-place criterion switches](0064-direct-cv-upload-and-in-place-switches.md) | Accepted |
 | 0056 | [Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md) | Accepted |
 | 0057 | [Simple CV profile and navigation](0057-simple-cv-profile-and-navigation.md) | Accepted |
 | 0063 | [Clear criterion cards and switches](0063-clear-criterion-cards-and-switches.md) | Accepted |

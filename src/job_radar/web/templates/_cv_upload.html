@@ -6,7 +6,7 @@
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ document.revision if document else 'none' }}">
 <div class="cv-drop" data-cv-drop><label for="cv-file">Choose a CV or drop it here</label><input id="cv-file" name="cv_file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="cv-limits cv-upload-status" required></div>
 <p class="small muted" id="cv-limits">PDF or DOCX · Up to 5 MiB · Text-based documents</p><p id="cv-upload-status" class="small" role="status" data-cv-status></p>
-<button class="button primary">{{ 'Replace CV' if document else 'Upload CV' }}</button>
+<button class="button primary native-only" data-cv-submit>{{ 'Replace CV' if document else 'Upload CV' }}</button>
 </form>
 {% if document %}<details class="spacing-top"><summary>Text used by AI</summary><pre class="cv-text">{{ document_text|default('') }}</pre></details><form action="/preferences/cv/remove" method="post" class="spacing-top"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ document.revision }}"><button class="button danger-text" data-confirm="Remove your current CV? New runs will pause until you upload another CV.">Remove CV</button></form>{% endif %}
 </section>

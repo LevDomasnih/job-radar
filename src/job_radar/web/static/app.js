@@ -9,6 +9,7 @@ menu?.addEventListener('click', () => {
 const dirtyForms = new Set();
 const originals = new WeakMap();
 const initialized = new WeakSet();
+const criterionSaves = new Set();
 let editVersion = 0;
 const editable = form => [...form.elements].filter(input => ['INPUT','SELECT','TEXTAREA'].includes(input.tagName) && input.type !== 'hidden' && !input.readOnly && !input.hasAttribute('data-ui-only'));
 const valueOf = input => ['checkbox','radio'].includes(input.type) ? input.checked : input.value;
@@ -93,6 +94,7 @@ document.addEventListener('drop', event => {
   if (!zone) return;
   zone.classList.remove('dragging');
   const input = zone.querySelector('input[type="file"]');
+  if (input.form.dataset.uploading) return;
   input.files = event.dataTransfer.files;
   input.dispatchEvent(new Event('change', {bubbles: true}));
 });
@@ -123,7 +125,11 @@ document.addEventListener('input', event => {
 document.addEventListener('change', event => {
   editVersion++;
   trackForm(event.target.form);
-  if (event.target.matches('[name="cv_file"]')) validateCV(event.target);
+  if (event.target.matches('[name="cv_file"]')) {
+    const input = event.target;
+    validateCV(input);
+    if (input.files?.length && !input.form.dataset.uploading && input.reportValidity()) input.form.requestSubmit(input.form.querySelector('[data-cv-submit]'));
+  }
   if (event.target.matches('[data-destination-select]')) navigate(event.target.value);
 });
 let submitting = false;
@@ -131,6 +137,15 @@ document.addEventListener('submit', event => {
   const question = event.submitter?.dataset.confirm;
   if (question && !window.confirm(question)) { event.preventDefault(); return; }
   const form = event.target;
+  if (form.matches('.criterion-toggle')) {
+    event.preventDefault();
+    if (form.querySelector('button').getAttribute('aria-disabled') === 'true') return;
+    const pending = saveCriterionSwitch(form);
+    criterionSaves.add(pending);
+    pending.finally(() => criterionSaves.delete(pending));
+    return;
+  }
+  if (form.matches('[data-cv-upload]') && form.dataset.uploading) { event.preventDefault(); return; }
   const method = (event.submitter?.formMethod || form.method).toLowerCase();
   if (method === 'get') {
     const url = new URL(event.submitter?.getAttribute('formaction') || form.action, location.href);
@@ -140,6 +155,7 @@ document.addEventListener('submit', event => {
   if ([...dirtyForms].some(form => form !== event.target) && !window.confirm('Other unsaved changes on this page will be lost. Continue?')) { event.preventDefault(); return; }
   clearPrefetches(); submitting = true;
   if (form.matches('[data-cv-upload]')) {
+    form.dataset.uploading = 'true';
     form.querySelector('[data-cv-status]').textContent = 'Processing CV…';
     form.querySelector('button').disabled = true;
   }
@@ -181,6 +197,53 @@ function clearPrefetches() {
   for (const entry of prefetches.values()) { clearTimeout(entry.expiry); entry.controller.abort(); }
   prefetches.clear();
 }
+async function saveCriterionSwitch(form) {
+  const card = form.closest('.criterion');
+  const button = form.querySelector('button');
+  const message = card.querySelector('[data-criterion-status]');
+  const name = card.querySelector('h3').textContent;
+  const enabled = form.elements.enabled.value === 'on';
+  const epoch = viewEpoch;
+  // A switch click supersedes a view request started from this same screen.
+  const pendingIndex = history.state?.jrIndex;
+  if (navigationController && Number.isInteger(pendingIndex) && pendingIndex !== historyIndex) {
+    restoringHistory = true; history.go(historyIndex - pendingIndex);
+  }
+  navigationSequence++; navigationController?.abort(); navigationController = null;
+  refreshController?.abort(); clearPrefetches();
+  document.getElementById('main-content').removeAttribute('aria-busy');
+  status.replaceChildren(); status.hidden = true;
+  button.setAttribute('aria-disabled', 'true');
+  form.setAttribute('aria-busy', 'true');
+  message.classList.add('sr-only'); message.textContent = 'Saving ' + name + '…';
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
+  try {
+    const response = await fetch(form.action, {method: 'POST', body: new URLSearchParams(new FormData(form)),
+      headers: {Accept: 'application/json'}, signal: controller.signal, cache: 'no-store', redirect: 'error'});
+    if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) throw new Error('Unconfirmed change');
+    const saved = await response.json();
+    if (saved.owner !== owner || saved.ui !== uiVersion || card.id !== 'criterion-' + saved.criterion || saved.enabled !== enabled) throw new Error('Workspace changed');
+    if (!form.isConnected || viewEpoch !== epoch) return;
+    button.setAttribute('aria-checked', String(saved.enabled));
+    button.title = (saved.enabled ? 'Disable ' : 'Enable ') + name;
+    form.elements.enabled.value = saved.enabled ? 'off' : 'on';
+    card.dataset.enabled = String(saved.enabled);
+    message.textContent = name + (saved.enabled ? ' enabled.' : ' disabled.');
+    button.removeAttribute('aria-disabled');
+  } catch (_) {
+    if (!form.isConnected || viewEpoch !== epoch) return;
+    // The server may have committed even if its response was lost. Keep the
+    // last confirmed state, stop repeat clicks, and recover through a fresh GET.
+    message.classList.remove('sr-only');
+    message.textContent = 'Couldn’t confirm the change. ';
+    const reload = document.createElement('a'); reload.href = '/criteria';
+    reload.dataset.fullNavigation = 'true';
+    reload.textContent = 'Reload to check'; message.append(reload);
+  } finally {
+    clearTimeout(timer); clearPrefetches(); form.removeAttribute('aria-busy');
+  }
+}
 async function loadView(url, controller, prefetch = false) {
   const timer = setTimeout(() => controller.abort(), 10000);
   try {
@@ -195,7 +258,7 @@ async function loadView(url, controller, prefetch = false) {
 }
 function prefetch(event) {
   const link = event.target.closest('a');
-  if (!link?.hasAttribute('href') || !link.matches('#main-navigation a, .tabs a') || link.contains(event.relatedTarget) || dirtyForms.size || document.hidden || navigator.connection?.saveData) return;
+  if (!link?.hasAttribute('href') || !link.matches('#main-navigation a, .tabs a') || link.contains(event.relatedTarget) || dirtyForms.size || criterionSaves.size || document.hidden || navigator.connection?.saveData) return;
   const url = workspaceURL(link.href);
   // Security/account screens and live run state are fetched fresh on selection.
   if (!url || !['/', '/matches', '/overview', '/searches', '/position-notes', '/companies', '/preferences', '/preferences/location', '/preferences/search', '/preferences/compensation', '/preferences/products', '/weights', '/criteria', '/connections'].includes(url.pathname) || route(url) === route(renderedURL)) return;
@@ -204,7 +267,7 @@ function prefetch(event) {
   clearPrefetches();
   // Crossing several menu items must not start several expensive server reads.
   prefetchTimer = setTimeout(() => {
-    if (dirtyForms.size || document.hidden) return;
+    if (dirtyForms.size || criterionSaves.size || document.hidden) return;
     const controller = new AbortController();
     const entry = {controller, created: performance.now()};
     entry.promise = loadView(url, controller, true).catch(() => null);
@@ -243,6 +306,10 @@ async function navigate(value, options = {}) {
   status.replaceChildren(); status.hidden = true;
   main.setAttribute('aria-busy', 'true');
   try {
+    // Read the next screen only after submitted switches finish, so a return
+    // to Criteria cannot render the state from before its last save.
+    await Promise.allSettled([...criterionSaves]);
+    if (sequence !== navigationSequence || controller.signal.aborted) return true;
     const entry = prefetches.get(route(url)); prefetches.delete(route(url)); clearPrefetches();
     if (entry) { clearTimeout(entry.expiry); controller.signal.addEventListener('abort', () => entry.controller.abort(), {once: true}); }
     const prefetched = entry && performance.now() - entry.created < 5000 ? await entry.promise : null;

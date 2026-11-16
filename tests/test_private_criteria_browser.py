@@ -49,7 +49,7 @@ def test_private_criteria_controls_and_type_explanations(platform,width,javascri
             criterion=next(c for c in store.settings(alice).criteria if c.name=='Private ownership model')
             assert criterion.kind=='label' and criterion.options==['individual','shared']
         card=page.locator('#criterion-'+criterion.id)
-        card.get_by_text('Edit rules',exact=False).click()
+        card.locator('summary').filter(has_text='Edit').click()
         card.get_by_label('Name',exact=True).fill('Private decision ownership')
         card.get_by_role('button',name='Save rules',exact=True).click()
         expect(page.get_by_text('Private decision ownership',exact=True)).to_be_visible()
@@ -62,4 +62,99 @@ def test_private_criteria_controls_and_type_explanations(platform,width,javascri
             page.evaluate("document.documentElement.style.fontSize=''")
             page.screenshot(path=f'/tmp/job-radar-private-criteria-{width}.png',full_page=True)
         page.locator('main').screenshot(path=f'/tmp/job-radar-criterion-cards-{width}-{javascript}.png')
+        browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline criterion save check')
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_switch_saves_without_navigation_and_keeps_drafts_focus_and_pending_reads(platform,engine):
+    from playwright.sync_api import expect,sync_playwright
+    with dashboard_server(platform) as origin,sync_playwright() as pw:
+        browser,context,page=browser_page(pw,origin,platform,engine=engine)
+        page.goto(origin+'/criteria')
+        errors=[];documents=[];dialogs=[];held=[];reads=[]
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        page.on('request',lambda request:documents.append(request.url) if request.is_navigation_request() else reads.append(request.url))
+        page.on('dialog',lambda dialog:(dialogs.append(dialog.message),dialog.dismiss()))
+        page.evaluate('window.switchMarker=document.querySelector("main");window.scrollTo(0,300)')
+        card=page.locator('#criterion-technical_fit')
+        card.locator('summary').click()
+        field=card.locator('textarea[name="instructions"]')
+        field.fill('Keep this private draft while switching the criterion.')
+        toggle=card.get_by_role('switch')
+        page.route('**/criteria/technical_fit/toggle',lambda route:held.append(route))
+        toggle.click()
+        expect(toggle).to_have_attribute('aria-disabled','true')
+        scroll=page.evaluate('scrollY')
+        expect(toggle).to_be_focused()
+        # Repeated activation while pending must not submit again.
+        toggle.press('Enter')
+        assert len(held)==1
+        held.pop().continue_()
+        expect(toggle).not_to_be_checked()
+        expect(toggle).to_be_focused()
+        expect(field).to_have_value('Keep this private draft while switching the criterion.')
+        assert page.evaluate('window.switchMarker===document.querySelector("main") && scrollY=== '+str(scroll))
+        assert not documents and not dialogs
+        assert all(url.endswith('/criteria/technical_fit/toggle') for url in reads)
+        # Saving the editor cannot undo the separate switch, and its guard stays live.
+        page.locator('.sidebar a[href="/preferences"]').click()
+        assert len(dialogs)==1
+        expect(field).to_have_value('Keep this private draft while switching the criterion.')
+        card.get_by_role('button',name='Save rules',exact=True).click()
+        expect(page.get_by_role('switch',name='Use Technical fit',exact=True)).not_to_be_checked()
+        # A navigation clicked during a save waits for its committed state.
+        held.clear();reads.clear()
+        page.get_by_role('switch',name='Use Technical fit',exact=True).click()
+        expect(page.get_by_role('switch',name='Use Technical fit',exact=True)).to_have_attribute('aria-disabled','true')
+        page.locator('.sidebar a[href="/preferences"]').click()
+        assert not any('/preferences' in url for url in reads)
+        held.pop().continue_()
+        expect(page).to_have_url(origin+'/preferences')
+        page.locator('.sidebar a[href="/criteria"]').click()
+        expect(page.get_by_role('switch',name='Use Technical fit',exact=True)).to_be_checked()
+        # If Back is still loading, acting on the visible view cancels it and
+        # restores its URL as well as preserving the current DOM.
+        page.unroute('**/criteria/technical_fit/toggle')
+        page.route('**/preferences',lambda route:None)
+        page.evaluate('history.back()')
+        expect(page).to_have_url(origin+'/preferences')
+        expect(page.locator('main')).to_have_attribute('aria-busy','true')
+        page.get_by_role('switch',name='Use Technical fit',exact=True).click()
+        expect(page).to_have_url(origin+'/criteria')
+        expect(page.get_by_role('switch',name='Use Technical fit',exact=True)).not_to_be_checked()
+        assert not errors
+        browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline uncertain save check')
+@pytest.mark.parametrize('failure',['lost_response','wrong_workspace','forbidden'])
+def test_switch_unconfirmed_response_never_claims_success_or_replays(platform,failure):
+    from playwright.sync_api import expect,sync_playwright
+    with dashboard_server(platform) as origin,sync_playwright() as pw:
+        browser,context,page=browser_page(pw,origin,platform)
+        page.goto(origin+'/criteria')
+        card=page.locator('#criterion-technical_fit');toggle=card.get_by_role('switch')
+        calls=[];documents=[]
+        page.on('request',lambda request:documents.append(request.url) if request.is_navigation_request() else None)
+        def fail(route):
+            calls.append(route.request.url)
+            if failure=='forbidden':route.fulfill(status=403,content_type='text/html',body='Form expired')
+            else:
+                response=route.fetch()
+                if failure=='lost_response':route.abort('connectionreset')
+                else:route.fulfill(response=response,json=response.json()|{'owner':'different-owner'})
+        page.route('**/criteria/technical_fit/toggle',fail)
+        toggle.click()
+        expect(card.get_by_role('link',name='Reload to check')).to_be_visible()
+        expect(toggle).to_be_checked()  # Last confirmed state, never a false success.
+        toggle.press('Enter')
+        assert len(calls)==1 and not documents
+        with Store(platform[0]) as store:
+            assert next(c for c in store.settings(platform[2]).criteria if c.id=='technical_fit').enabled==(failure=='forbidden')
+        card.get_by_role('link',name='Reload to check').click()
+        expect(page.get_by_role('switch',name='Use Technical fit',exact=True)).to_have_attribute('aria-checked',str(failure=='forbidden').lower())
+        assert page.get_by_role('switch',name='Use Technical fit',exact=True).get_attribute('aria-disabled') is None
         browser.close()

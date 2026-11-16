@@ -65,7 +65,7 @@ def test_dashboard_browser_flow(platform,parser):
             page.screenshot(path=str(directory / "inbox-desktop.png"), full_page=True)
             reveal_navigation(page, "/preferences").click()
             page.locator('[name="cv_file"]').set_input_files({'name':'cv.docx','mimeType':'application/octet-stream','buffer':docx_bytes()})
-            page.get_by_role('button',name='Upload CV',exact=True).click()
+            page.wait_for_url(origin+'/preferences/cv?saved=1')
             page.locator('.profile-tabs a[href="/preferences/target-role"]').click()
             page.get_by_label("Roles & work you want", exact=True).fill("Build backend and platform services")
             page.get_by_role("button", name="Save profile", exact=True).click()

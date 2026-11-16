@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+Enhanced switch saving and disclosure wording superseded by [0064](0064-direct-cv-upload-and-in-place-switches.md). Native forms remain the fallback.
+
 Date: 2026-11-16
 
 ## Context

@@ -913,6 +913,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             elif data['enabled']=='on':
                 settings.criteria.append(template.model_copy(update={'enabled':True}))
             store.save_settings(user['id'],Settings.model_validate(settings.model_dump()))
+        if request.headers.get('accept') == 'application/json':
+            return JSONResponse({'owner':user['id'],'ui':templates.env.globals['ui_version'],
+                                 'criterion':criterion_id,'enabled':data['enabled']=='on'})
         return RedirectResponse('/criteria?saved=1#criterion-'+criterion_id,303)
 
     @app.post("/criteria/{criterion_id}")
