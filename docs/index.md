@@ -1,5 +1,8 @@
 # Documentation
 
+- [Criterion card verification](../reports/criterion-cards-verification-2026-11-16.md): switch state, safe previews and native/mobile/desktop flows.
+- [0063: Clear criterion cards and switches](0063-clear-criterion-cards-and-switches.md): purpose previews and a single accessible enable switch.
+
 - [Simple destination verification](../reports/simple-destinations-verification-2026-11-16.md): location-only review, legacy snapshots and native/mobile/desktop flows.
 - [0062: Location fit without relocation or visa](0062-location-fit-without-relocation-or-visa.md): destination and attendance choices without immigration controls.
 
@@ -67,6 +70,7 @@
 | --- | --- | --- |
 | 0056 | [Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md) | Accepted |
 | 0057 | [Simple CV profile and navigation](0057-simple-cv-profile-and-navigation.md) | Accepted |
+| 0063 | [Clear criterion cards and switches](0063-clear-criterion-cards-and-switches.md) | Accepted |
 | 0062 | [Location fit without relocation or visa](0062-location-fit-without-relocation-or-visa.md) | Accepted |
 | 0061 | [Shared working and posting languages](0061-shared-working-and-posting-languages.md) | Accepted |
 | 0060 | [Destinations and country sponsorship](0060-destinations-and-country-sponsorship.md) | Relocation/visa policy superseded by 0062 |

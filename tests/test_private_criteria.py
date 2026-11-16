@@ -17,6 +17,53 @@ def custom_form(csrf, **updates):
             'low':'Frequent overnight pages','middle':'Shared rotation','high':'No required on-call','enabled':'on',**updates}
 
 
+def test_rule_editor_preserves_the_live_switch_state_and_private_snapshots(platform):
+    db,key,alice,bob=platform
+    with Store(db) as store:
+        other=store.settings(bob).model_dump_json()
+        ident=store.enqueue(alice,'evaluate')
+        frozen=store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(ident,)).fetchone()[0]
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        for state in ('off','on'):
+            assert client.post('/criteria/technical_fit/toggle',data={'csrf':csrf,'enabled':state}).status_code==200
+            # A previously opened editor cannot undo the separate switch.
+            response=client.post('/criteria/technical_fit',data=custom_form(csrf,name='My technical priorities',
+                criterion_state_from_switch='1',enabled='on' if state=='off' else 'off'))
+            assert response.status_code==200
+            with Store(db) as store:
+                criterion=next(c for c in store.settings(alice).criteria if c.id=='technical_fit')
+                assert criterion.enabled==(state=='on') and criterion.name=='My technical priorities'
+        # Editing a missing default does not silently enable it.
+        with Store(db) as store:
+            current=store.settings(alice);current.criteria=[c for c in current.criteria if c.id!='education_fit']
+            store.save_settings(alice,current)
+        assert client.post('/criteria/education_fit',data=custom_form(csrf,kind='requirement',
+            name='Education requirements',criterion_state_from_switch='1')).status_code==200
+    with Store(db) as store:
+        assert not next(c for c in store.settings(alice).criteria if c.id=='education_fit').enabled
+        assert store.settings(bob).model_dump_json()==other
+        assert store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(ident,)).fetchone()[0]==frozen
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+
+
+def test_custom_rule_card_uses_its_actual_text_with_safe_preview_and_full_editor(platform):
+    from job_radar.web.criterion_cards import description
+    db,key,alice,_=platform
+    instructions='<script>alert("private")</script> '+('Long custom rubric without a period '*20)
+    with Store(db) as store:
+        settings=store.settings(alice)
+        criterion=next(c for c in settings.criteria if c.id=='technical_fit')
+        criterion.instructions=instructions
+        assert len(description(criterion))<=220 and description(criterion).endswith('…')
+        store.save_settings(alice,settings)
+    with TestClient(create_app(db,key)) as client:
+        sign_in(client);page=client.get('/criteria')
+        assert '<script>alert' not in page.text and '&lt;script&gt;alert' in page.text
+        assert 'Compares advertised technologies and responsibilities with your experience.' not in page.text
+        assert instructions.replace('<','&lt;').replace('>','&gt;').replace('"','&#34;') in page.text
+
+
 def test_default_toggle_is_private_and_preserves_customized_rubric_and_history(platform):
     db,key,alice,bob=platform
     with Store(db) as store:

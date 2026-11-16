@@ -1,23 +1,24 @@
 {% extends "base.html" %}
 {% block breadcrumb %}Evaluation criteria{% endblock %}
-{% macro fields(c=none, key='new') %}
+{% macro fields(c=none, key='new', state_control=true) %}
 <label>Name<input name="name" value="{{ c.name if c else '' }}" maxlength="80" required></label>
-<label>Type<select name="kind" data-criterion-kind aria-label="Type" aria-describedby="{{ key }}-type-help">{% for kind, title in [('requirement','Requirement'),('rating','Rating (0–10)'),('label','Label')] %}<option value="{{ kind }}" {{ 'selected' if c and c.kind==kind else '' }}>{{ title }}</option>{% endfor %}</select></label>
+<label>Type<select name="kind" data-criterion-kind aria-label="Type" aria-describedby="{{ key }}-type-help">{% for kind, title in [('requirement','Must-have check'),('rating','Match rating (0–10)'),('label','Position label')] %}<option value="{{ kind }}" {{ 'selected' if c and c.kind==kind else '' }}>{{ title }}</option>{% endfor %}</select></label>
 <div id="{{ key }}-type-help" class="criterion-type-help muted small">
 <p data-kind-fields="requirement">A must-have check: met, unmet or unknown. Unmet or unknown requirements keep jobs in review; confirmed failures can be excluded if automatic exclusion is enabled.</p>
 <p data-kind-fields="rating">A score from 0–10. Your ranking weights combine known ratings into Match; missing evidence stays unknown.</p>
 <p data-kind-fields="label">One of your listed options, or unknown. Labels describe jobs without changing Match.</p>
 </div>
-<label>Instructions<textarea name="instructions" rows="3" minlength="10" maxlength="2000" required>{{ c.instructions if c else '' }}</textarea></label>
-<div data-kind-fields="label"><label>Label options, separated by commas<input name="options" value="{{ c.options|join(', ') if c else '' }}" placeholder="e.g. low, medium, high"></label></div>
+<label>What to evaluate<textarea name="instructions" rows="3" minlength="10" maxlength="2000" required>{{ c.instructions if c else '' }}</textarea></label>
+<div data-kind-fields="label"><label>Possible labels (comma-separated)<input name="options" value="{{ c.options|join(', ') if c else '' }}" placeholder="e.g. low, medium, high"></label></div>
 <div data-kind-fields="rating"><div class="form-grid three"><label>Low-score evidence<textarea name="low" maxlength="500">{{ c.low if c else 'Evidence of poor fit' }}</textarea></label><label>Middle-score evidence<textarea name="middle" maxlength="500">{{ c.middle if c else 'Evidence of adequate fit' }}</textarea></label><label>High-score evidence<textarea name="high" maxlength="500">{{ c.high if c else 'Evidence of excellent fit' }}</textarea></label></div></div>
-<label class="checkbox"><input type="checkbox" name="enabled" {{ 'checked' if not c or c.enabled else '' }}> Enabled</label>
+{% if state_control %}<label class="checkbox"><input type="checkbox" name="enabled" {{ 'checked' if not c or c.enabled else '' }}>Use this criterion</label>{% else %}<input type="hidden" name="criterion_state_from_switch" value="1">{% endif %}
 {% endmacro %}
 {% macro card(c, default=false) %}
-<article class="panel criterion" id="criterion-{{ c.id }}">
-<div class="criterion-overview"><div class="criterion-title"><span class="criterion-kind">{{ c.kind }}</span><strong>{{ c.name }}</strong><span class="muted small">{{ 'Enabled' if c.enabled else 'Disabled' }}</span></div>
-<form class="criterion-toggle" action="/criteria/{{ c.id }}/toggle" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="enabled" value="{{ 'off' if c.enabled else 'on' }}"><button class="button" aria-label="{{ 'Disable' if c.enabled else 'Enable' }} {{ c.name }}">{{ 'Disable' if c.enabled else 'Enable' }}</button></form></div>
-<details {{ 'open' if editing_id==c.id else '' }}><summary>Edit criterion <span class="expand">+</span></summary><form action="/criteria/{{ c.id }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">{{ fields(criterion_draft if editing_id==c.id else c, c.id) }}<div class="form-footer">{% if not default %}<button class="button danger" name="action" value="delete" data-confirm="Remove this criterion from future assessments?" formnovalidate>Remove criterion</button>{% endif %}<button class="button primary">Save criterion</button></div></form></details>
+<article class="panel criterion" id="criterion-{{ c.id }}" data-enabled="{{ 'true' if c.enabled else 'false' }}" aria-labelledby="criterion-{{ c.id }}-title" tabindex="-1">
+<div class="criterion-overview"><div class="criterion-title"><h3 id="criterion-{{ c.id }}-title">{{ c.name }}</h3><p class="criterion-kind">{{ {'requirement':'Must-have check','rating':'Match rating · 0–10','label':'Position label · Does not affect Match'}[c.kind] }}</p></div>
+<form class="criterion-toggle" action="/criteria/{{ c.id }}/toggle" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="enabled" value="{{ 'off' if c.enabled else 'on' }}"><button type="submit" class="criterion-switch" role="switch" aria-checked="{{ 'true' if c.enabled else 'false' }}" aria-label="Use {{ c.name }}" title="{{ 'Disable' if c.enabled else 'Enable' }} {{ c.name }}"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></button></form></div>
+<p class="criterion-description">{{ criterion_description(c) }}</p>
+<details {{ 'open' if editing_id==c.id else '' }}><summary>Edit rules <span class="expand" aria-hidden="true">+</span></summary><form action="/criteria/{{ c.id }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">{{ fields(criterion_draft if editing_id==c.id else c, c.id, state_control=false) }}<div class="form-footer">{% if not default %}<button class="button danger" name="action" value="delete" data-confirm="Remove this criterion from future assessments?" formnovalidate>Remove criterion</button>{% endif %}<button class="button primary">Save rules</button></div></form></details>
 </article>
 {% endmacro %}
 {% block content %}

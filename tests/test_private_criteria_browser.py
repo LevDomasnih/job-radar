@@ -15,36 +15,43 @@ def test_private_criteria_controls_and_type_explanations(platform,width,javascri
     from playwright.sync_api import expect,sync_playwright
     db,_,alice,_=platform
     with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser,context,page=browser_page(pw,origin,platform,width=width,javascript=javascript)
+        browser,context,page=browser_page(pw,origin,platform,width=width,javascript=javascript,
+            engine='webkit' if width==375 and javascript else 'chromium')
         page.goto(origin+'/criteria')
         expect(page.get_by_role('heading',name='Default criteria',exact=True)).to_be_visible()
         expect(page.get_by_role('heading',name='Your custom criteria',exact=True)).to_be_visible()
         assert page.locator('input[name="id"]').count()==0
-        page.get_by_role('button',name='Disable Technical fit',exact=True).click()
-        expect(page.get_by_role('button',name='Enable Technical fit',exact=True)).to_be_visible()
-        page.get_by_role('button',name='Enable Technical fit',exact=True).click()
-        expect(page.get_by_role('button',name='Disable Technical fit',exact=True)).to_be_visible()
+        toggle=page.get_by_role('switch',name='Use Technical fit',exact=True)
+        expect(toggle).to_be_checked()
+        toggle.focus();toggle.press('Space')
+        expect(toggle).not_to_be_checked()
+        toggle.focus();toggle.press('Enter')
+        expect(toggle).to_be_checked()
+        assert page.locator('.criterion-title').get_by_text('Enabled',exact=True).count()==0
+        assert page.locator('.criterion-toggle button').filter(has_text='Disable').count()==0
+        assert toggle.bounding_box()['height']>=48
+        assert page.locator('#criterion-technical_fit [name=enabled]').count()==1
         new=page.locator('form[action="/criteria/new"]')
         new.get_by_label('Type',exact=True).select_option('rating')
         expect(new.get_by_text('A score from 0–10.',exact=False)).to_be_visible()
         expect(new.get_by_label('Low-score evidence')).to_be_visible()
         if javascript:
             expect(new.locator('p[data-kind-fields="requirement"]')).to_be_hidden()
-            expect(new.get_by_label('Label options, separated by commas')).to_be_hidden()
+            expect(new.get_by_label('Possible labels (comma-separated)')).to_be_hidden()
         new.get_by_label('Type',exact=True).select_option('label')
         expect(new.get_by_text('Labels describe jobs without changing Match.',exact=False)).to_be_visible()
         new.get_by_label('Name',exact=True).fill('Private ownership model')
-        new.get_by_label('Instructions',exact=True).fill('Identify the ownership model explicitly described in the posting.')
-        new.get_by_label('Label options, separated by commas').fill('individual, shared')
+        new.get_by_label('What to evaluate',exact=True).fill('Identify the ownership model explicitly described in the posting.')
+        new.get_by_label('Possible labels (comma-separated)').fill('individual, shared')
         new.get_by_role('button',name='Add criterion +',exact=True).click()
         expect(page.get_by_text('Private ownership model',exact=True)).to_be_visible()
         with Store(db) as store:
             criterion=next(c for c in store.settings(alice).criteria if c.name=='Private ownership model')
             assert criterion.kind=='label' and criterion.options==['individual','shared']
         card=page.locator('#criterion-'+criterion.id)
-        card.get_by_text('Edit criterion',exact=False).click()
+        card.get_by_text('Edit rules',exact=False).click()
         card.get_by_label('Name',exact=True).fill('Private decision ownership')
-        card.get_by_role('button',name='Save criterion',exact=True).click()
+        card.get_by_role('button',name='Save rules',exact=True).click()
         expect(page.get_by_text('Private decision ownership',exact=True)).to_be_visible()
         # All controls retain the shared dimensions, including quick toggles.
         if javascript:
@@ -54,4 +61,5 @@ def test_private_criteria_controls_and_type_explanations(platform,width,javascri
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.evaluate("document.documentElement.style.fontSize=''")
             page.screenshot(path=f'/tmp/job-radar-private-criteria-{width}.png',full_page=True)
+        page.locator('main').screenshot(path=f'/tmp/job-radar-criterion-cards-{width}-{javascript}.png')
         browser.close()

@@ -59,6 +59,7 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/web/cv_routes.py` | Authenticated, CSRF-protected bounded multipart upload/replacement/removal; never parses documents in web. |
 | `src/job_radar/web/workspace_routes.py` | Personal searches, compact daily overview, anonymous password recovery and confirmed account deletion. |
 | `src/job_radar/web/application_routes.py` | Private Tracking outcome/Insights workspace, legacy application alias, cohort filters and transactional manual progress. |
+| `src/job_radar/web/criterion_cards.py` | Presentation-only exact-built-in/private-rule purpose previews; no scoring or settings changes. |
 | `src/job_radar/web/opportunities.py` | Owner-only position-activity batches, presentation state/result labels, one private shortlist and legacy destinations. |
 | `src/job_radar/web/navigation.py` | Validated local login/POST destinations and account-owned inbox context. |
 | `src/job_radar/web/static/app.js` | Persistent workspace navigation, validated intent prefetch, history, unsaved forms and live-region refresh. |
@@ -127,6 +128,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 | `company_job_links`, `company_research_attempts` | Private employer/product associations and retained owner-scoped research history. |
 
 ## Account and side-effect invariants
+
+- Follow [0063](docs/0063-clear-criterion-cards-and-switches.md): criterion cards have a name heading, accurate purpose preview, plain type/effect and one top-right accessible native switch. No visible Enabled tag or duplicate editor checkbox. Existing marked editor saves preserve live enabled state, including missing defaults staying off. Preserve legacy forms, owner/CSRF, private/custom rubrics, IDs/weights, queues and paid semantics. Only exact known instructions use built-in summaries; edited rules preview escaped bounded actual text with the full editor intact. Switch state is position/ARIA as well as color, with shared touch/focus/forced-color support.
 
 - Follow [0062](docs/0062-location-fit-without-relocation-or-visa.md): editor v4 removes relocation/sponsorship controls. Explicit Save adopts `simple_destinations`; destinations imply willingness to work there. Default review checks work locations/attendance, not immigration, work authorization, visa sponsorship, relocation or benefits. Rename only untouched built-in Hiring eligibility to Location fit; preserve custom/disabled criteria and language review. Version both semantic contexts with location policy 2 and omit retired values. Preserve old raw settings until Save and old queued/history semantics; disclose old explicit constraints once and block older editors after adoption. No SQL migration, source/query/generator change, implicit run or charge. 0060 relocation/sponsorship UI is historical compatibility only.
 

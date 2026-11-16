@@ -102,6 +102,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     templates.env.globals["queue_reasons"] = QUEUE_REASONS
     templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES, job_url=job_url, result_labels=RESULT_LABELS)
     templates.env.globals.update(application_stages=applications.STAGES, application_outcomes=applications.OUTCOMES, application_events=applications.EVENTS)
+    from job_radar.web.criterion_cards import description as criterion_description
+    templates.env.globals['criterion_description']=criterion_description
 
     @app.middleware("http")
     async def security(request, call_next):
@@ -938,7 +940,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             else:
                 values = {k: str(data.get(k, "")) for k in ["name", "kind", "instructions", "low", "middle", "high"]}
                 existing=next((c for c in settings.criteria if c.id==criterion_id),None)
-                values.update(id=criterion_id, enabled=data.get("enabled") == "on", weight=data.get("weight",existing.weight if existing else 1), options=[x.strip() for x in str(data.get("options", "")).split(",") if x.strip()])
+                enabled=(existing.enabled if existing else False) if data.get('criterion_state_from_switch')=='1' else data.get('enabled')=='on'
+                values.update(id=criterion_id, enabled=enabled, weight=data.get("weight",existing.weight if existing else 1), options=[x.strip() for x in str(data.get("options", "")).split(",") if x.strip()])
                 criterion = Criterion.model_validate(values)
                 settings.criteria=[criterion if c.id==criterion_id else c for c in settings.criteria] if existing else settings.criteria+[criterion]
             settings = Settings.model_validate(settings.model_dump())

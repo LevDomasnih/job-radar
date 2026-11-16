@@ -45,10 +45,10 @@ def test_prefetch_is_read_only_and_context_requires_the_current_session_and_csrf
         assert client.post('/navigation/context', data={'csrf': csrf, 'destination': '/'}, follow_redirects=False).status_code == 303
 
 
-def browser_page(playwright, origin, platform, width=1440, javascript=True):
+def browser_page(playwright, origin, platform, width=1440, javascript=True, engine='chromium'):
     with Store(platform[0]) as store:
         token = sessions.issue(store, platform[2])
-    browser = playwright.chromium.launch()
+    browser = getattr(playwright,engine).launch()
     context = browser.new_context(viewport={'width': width, 'height': 900}, java_script_enabled=javascript)
     context.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
     page = context.new_page()
