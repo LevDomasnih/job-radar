@@ -1,5 +1,8 @@
 # Documentation
 
+- [0065: Profile-first search setup](0065-profile-first-search-setup.md): current search, profile generation and previews, with manual configuration under Advanced.
+- [Search setup verification](../reports/simpler-search-setup-verification-2026-11-16.md): saved/draft separation, native/mobile workflows and private preset controls.
+
 - [0064: Direct CV upload and in-place criterion switches](0064-direct-cv-upload-and-in-place-switches.md): one-step file selection and switches that preserve the current screen.
 - [Direct-action verification](../reports/direct-actions-verification-2026-11-16.md): CV selection, in-place saves, draft/history preservation and failure recovery.
 
@@ -71,6 +74,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0065 | [Profile-first search setup](0065-profile-first-search-setup.md) | Accepted |
 | 0064 | [Direct CV upload and in-place criterion switches](0064-direct-cv-upload-and-in-place-switches.md) | Accepted |
 | 0056 | [Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md) | Accepted |
 | 0057 | [Simple CV profile and navigation](0057-simple-cv-profile-and-navigation.md) | Accepted |

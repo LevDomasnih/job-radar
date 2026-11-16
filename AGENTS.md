@@ -60,6 +60,7 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/web/workspace_routes.py` | Personal searches, compact daily overview, anonymous password recovery and confirmed account deletion. |
 | `src/job_radar/web/application_routes.py` | Private Tracking outcome/Insights workspace, legacy application alias, cohort filters and transactional manual progress. |
 | `src/job_radar/web/criterion_cards.py` | Presentation-only exact-built-in/private-rule purpose previews; no scoring or settings changes. |
+| `src/job_radar/web/search_setup.py` | Read-only saved-plan descriptions; current roles, shared places, effective languages and paused/default states, separate from drafts. |
 | `src/job_radar/web/opportunities.py` | Owner-only position-activity batches, presentation state/result labels, one private shortlist and legacy destinations. |
 | `src/job_radar/web/navigation.py` | Validated local login/POST destinations and account-owned inbox context. |
 | `src/job_radar/web/static/app.js` | Persistent workspace navigation, validated intent prefetch, history, unsaved forms and live-region refresh. |
@@ -128,6 +129,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 | `company_job_links`, `company_research_attempts` | Private employer/product associations and retained owner-scoped research history. |
 
 ## Account and side-effect invariants
+
+- Follow [0065](docs/0065-profile-first-search-setup.md): Search setup leads with the saved Current search and explicit Generate/Regenerate from profile → Preview → Use this search flow. Keep manual queries, private presets and generated API/JSON under Advanced, closed on ordinary visits and opened for manual drafts/errors/actions. Summaries use live owner settings, never submitted drafts or the fallback editor preset; distinguish legacy/default, active and paused plans. Actual plan equality remains active even after profile changes; show regeneration guidance without applying anything. Poll generated preview/API regions only, preserving Advanced editors/drafts. Keep all owner/CSRF/origin/budget/admission/stale-plan guards, native actions, paid semantic keys and histories; no GET/generation auto-apply, source expansion or migration.
 
 - Follow [0064](docs/0064-direct-cv-upload-and-in-place-switches.md): choosing/dropping one valid CV submits once, with progress; retain the native upload button without JavaScript and all server/parser bounds, revision and privacy checks. Criterion switches save only explicit desired state over the existing owner/CSRF-protected POST, validating JSON owner/UI/ID/state before updating the existing card. Preserve drafts/focus/scroll, block duplicate pending submissions and stop replay after an unconfirmed response until a fresh read. Invalidate intent prefetches and coordinate pending navigation; no implicit work, browser persistence, credentials or history changes.
 

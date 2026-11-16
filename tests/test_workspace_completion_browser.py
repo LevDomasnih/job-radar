@@ -33,6 +33,8 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         reveal_navigation(page, '/searches').click()
         expect(page.get_by_role('heading',name='Search setup.',exact=True)).to_be_visible()
         assert page.evaluate('window.__workspaceCompletionMarker')==1
+        expect(page.locator('form[data-search-plan]')).to_be_hidden()
+        page.locator('#search-advanced > summary').click()
         page.get_by_label('Start with a preset').select_option('frontend')
         page.get_by_role('button',name='Preview preset').click()
         expect(page.get_by_text('Preview — save setup to use these queries.',exact=True)).to_be_visible()
@@ -99,6 +101,7 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         plain.get_by_role('link',name='Previous',exact=True).click()
         expect(plain.get_by_text('65 records · Page 3 of 4',exact=True)).to_be_visible()
         plain.goto(origin+'/searches')
+        plain.locator('#search-advanced > summary').click()
         expect(plain.locator('[name="0_query"]')).to_have_value('junior frontend')
         library_row=plain.locator('.preset-row').filter(has=plain.get_by_text('Renamed private library',exact=True))
         library_row.get_by_role('button',name='Apply',exact=True).click()

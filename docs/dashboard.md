@@ -34,6 +34,8 @@ uv run job-radar worker
 
 Use [Search setup, Overview and complete history](personal-workspace.md) for a personal collection plan and daily navigation. Existing accounts keep legacy searches until saving a plan; new signups start with editable backend searches.
 
+**Search setup** shows the active plan, then **Generate/Regenerate from profile → Preview → Use this search**. Manual queries, private presets and generated JSON/API requests are under **Advanced**. Generating a draft does not change the active search or start collection.
+
 After administrator approval, sign in to complete a short profile setup. Confirm your background and target roles before starting work. AI and Telegram are optional next steps. Choose **Keep me signed in** on a trusted device for a 30-day inactivity limit and 90-day maximum. Leave it unchecked on shared computers. **Account → Signed-in devices** lists and revokes sessions. Sensitive changes ask for password or connected-Google confirmation after 15 minutes; ordinary use stays signed in.
 
 **AI connection:** save your OpenRouter key under Connections & budget. It covers Jev screening and the selected text model; Luna, DeepSeek and Qwen choices are available. The [ten-case verifier comparison](../reports/cheap-model-comparison-2026-11-09.md) found DeepSeek cheaper with evidence-quality tradeoffs; Qwen hit rate limits in that experiment. Luna remains the default. GLM is shown as unavailable after failing the live request-compatibility pilot; saved model configurations are retained. Model changes mark assessments stale; credentials remain per account. See [model and development setup](development-credentials.md).

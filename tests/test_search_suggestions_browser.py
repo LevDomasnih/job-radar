@@ -146,13 +146,14 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
         if not search_link.is_visible():page.get_by_role('button',name='More',exact=True).click()
         search_link.click()
         expect(page).to_have_url(origin+'/searches')
-        page.get_by_role('button', name='Suggest searches', exact=True).click()
+        page.locator('main').screenshot(path=str(captures/f'setup-{width}.png'))
+        page.get_by_role('button', name=re.compile('Generate from profile|Regenerate from profile'), exact=True).click()
         expect(page.get_by_text('Waiting for worker', exact=True)).to_be_visible()
         with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as client:
             assert execute_run(store, Vault(key), store.claim(), client=client) == 'complete'
             assert store.settings(alice).searches==active_queries
         if not javascript: page.reload()
-        expect(page.get_by_role('button', name='Apply suggestions', exact=True)).to_be_visible(timeout=12000)
+        expect(page.get_by_role('button', name='Use this search', exact=True)).to_be_visible(timeout=12000)
         expect(page.get_by_text('12+ source positions', exact=False).first).to_be_visible()
         expect(page.get_by_text('1 distinct positions across the samples.', exact=False)).to_be_visible()
         assert page.get_by_text('seen in earlier samples', exact=False).count()==2
@@ -161,6 +162,9 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), (width, size)
         page.evaluate('document.documentElement.style.fontSize="100%"')
         page.locator('#search-suggestions').screenshot(path=str(captures/f'preview-{width}.png'))
+        expect(page.locator('#search-advanced')).not_to_have_attribute('open','')
+        expect(page.locator('form[data-search-plan]')).to_be_hidden()
+        page.locator('#search-advanced > summary').click()
         page.get_by_text('Search plan JSON', exact=True).click()
         expect(page.locator('#suggestion-json')).to_contain_text('backend engineer')
         if javascript:
@@ -168,12 +172,15 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
             expect(page.locator('[data-copy-target="suggestion-json"]')).to_have_text(re.compile('Copied|Text selected'))
         if width == 375:
             page.once('dialog', lambda dialog: dialog.accept())
-            page.get_by_role('button', name='Apply suggestions', exact=True).click()
+            page.get_by_role('button', name='Use this search', exact=True).click()
             expect(page.get_by_text('Changes saved', exact=False)).to_be_visible()
-            expect(page.get_by_role('button', name='Queries active', exact=True)).to_be_disabled()
-            expect(page.get_by_text('These queries are your active setup.', exact=True)).to_be_visible()
+            expect(page.get_by_role('button', name='Use this search', exact=True)).to_have_count(0)
+            expect(page.get_by_text('Your search is active.', exact=True)).to_be_visible()
+            expect(page.locator('#current-search .current-search-roles > li')).to_have_count(2)
+            expect(page.locator('#search-advanced')).not_to_have_attribute('open','')
+            page.locator('main').screenshot(path=str(captures/f'active-{width}.png'))
         else:
-            page.get_by_role('button', name='Edit queries', exact=True).click()
+            page.get_by_role('button', name='Edit generated queries', exact=True).click()
             expect(page.get_by_text('Preview — save setup to use these queries.', exact=True)).to_be_visible()
             page.get_by_label('Query', exact=True).first.fill('backend OR platform')
             page.get_by_role('button', name='Save setup', exact=True).click()

@@ -2,6 +2,7 @@
 
 - Status: Accepted; location inference and query-count policy superseded by [0055](0055-explicit-discovery-preferences-and-split-notes.md).
 - Date: 2026-11-15
+- Search setup layout and action wording superseded by [0065](0065-profile-first-search-setup.md).
 - Extends: [0042](0042-personal-discovery-and-workspace-completion.md), [0043](0043-reliable-discovery-and-private-presets.md), [0045](0045-profile-experience-and-expectations.md), [0053](0053-soft-product-review-and-equity-preference.md).
 
 ## Context

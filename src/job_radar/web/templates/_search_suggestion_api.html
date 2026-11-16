@@ -1,0 +1,11 @@
+<section data-live="search-api">
+{% if suggestion and suggestion.draft and not suggestion.pending %}
+<h2 class="spacing-top">Generated search details</h2>
+<p class="small muted">{{ 'Active search' if suggestion.current else 'Draft only' }} · {{ suggestion.created_at[:16]|replace('T',' ') }} UTC</p>
+{% if not suggestion.current %}<form action="/searches/suggestions/{{ suggestion.run_id }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button" name="action" value="edit">Edit generated queries</button></form>{% endif %}
+{% for query in suggestion.queries %}{% set index=loop.index0 %}
+<details class="spacing-top"><summary>{{ query.name }} · API request</summary><p class="suggestion-terms">{{ query.query }}</p><button type="button" class="button copy-control" data-copy-target="suggestion-request-{{ index }}">Copy API request</button><pre class="suggestion-code" id="suggestion-request-{{ index }}">{{ query.request }}</pre></details>
+{% endfor %}
+<details class="spacing-top"><summary>Search plan JSON</summary><button type="button" class="button copy-control spacing-top" data-copy-target="suggestion-json">Copy JSON</button><pre class="suggestion-code" id="suggestion-json">{{ suggestion.plan_json }}</pre></details>
+{% endif %}
+</section>

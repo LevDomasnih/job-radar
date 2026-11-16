@@ -13,6 +13,7 @@ from job_radar.platform import search_preferences
 from job_radar.platform.security import password_hash
 from job_radar.platform.service import inbox
 from job_radar.platform.store import Store
+from job_radar.web.search_setup import current_search
 
 
 def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
@@ -24,6 +25,7 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
         suggestion=search_suggestions.get(store,user_id,ident)
         if ident and not suggestion:raise HTTPException(404,'Suggestions not found')
         return render(request,'searches.html',library=search_presets.listing(store,user_id),
+            current_search=current_search(settings),advanced_open=request.query_params.get('advanced')=='1' or request.method=='POST' and (request.url.path=='/searches' or request.url.path.startswith('/searches/presets/')),
             plan_version=search_presets.plan_version(settings),legacy=settings.searches is None,
             suggestion=search_suggestions.present(suggestion,settings),suggestion_token=secrets.token_urlsafe(24),
             suggestion_profile=search_suggestions.profile_hash(settings),suggestion_ready=search_suggestions.ready(settings),
@@ -61,7 +63,7 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
                 response=search_page(request,store,user['id'],entries=store.settings(user['id']).searches or discovery.preset('backend'),errors={'form':str(exc)})
                 response.status_code=409
                 return response
-        return RedirectResponse('/searches?saved=1',303)
+        return RedirectResponse('/searches?saved=1&advanced=1#search-advanced',303)
 
     @app.post('/searches')
     async def save_searches(request:Request):
@@ -115,7 +117,7 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
                                 updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
                                 discovery.retain_legacy_pool(store,user['id'])
                                 store.save_settings(user['id'],updated)
-                        if action=='save':return RedirectResponse('/searches?saved=1',303)
+                        if action=='save':return RedirectResponse('/searches?saved=1&advanced=1#search-advanced',303)
                         return search_page(request,store,user['id'],entries=entries,preview=True,preset_saved=True)
                     else:raise ValueError('Choose a valid action.')
             except (ValueError,ValidationError) as exc:

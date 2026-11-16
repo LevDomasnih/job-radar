@@ -228,7 +228,7 @@ def test_web_flow_csrf_owner_isolation_edit_and_apply(platform, payload, monkeyp
             ident = store.claim()['id']
             assert execute_run(store, Vault(key), dict(store.db.execute('SELECT * FROM app_runs WHERE id=?', (ident,)).fetchone()), client=client) == 'complete'
         page = web.get('/searches?suggestion='+ident)
-        assert 'Apply suggestions' in page.text and '&lt;b&gt;Backend role&lt;/b&gt;' in page.text
+        assert 'Use this search' in page.text and '&lt;b&gt;Backend role&lt;/b&gt;' in page.text
         assert 'href="javascript:' not in page.text and '12+' in page.text
         assert web.get('/runs/'+ident, follow_redirects=False).headers['location'] == '/searches?suggestion='+ident
         edited = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
@@ -264,7 +264,7 @@ def test_restart_keeps_saved_draft_editable_without_replaying_generation(platfor
     with TestClient(create_app(db, key)) as web:
         csrf = sign_in(web)
         page = web.get('/searches?suggestion='+ident)
-        assert 'Search plan JSON' in page.text and 'Apply suggestions' in page.text
+        assert 'Search plan JSON' in page.text and 'Use this search' in page.text
         result = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
         assert result.status_code == 200 and 'Preview — save setup' in result.text
     with Store(db) as store:

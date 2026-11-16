@@ -254,6 +254,7 @@ def present(row, settings):
         searches = entries(row)
         previews = preview_searches(frozen,searches)
         result.update(draft=draft, previews=json.loads(row['preview_json']), applied=settings.searches == searches and row['profile_hash'] == profile_hash(settings),
+            current=settings.searches == searches,profile_changed=row['profile_hash'] != profile_hash(settings),
             shared_locations=frozen.location_setup is not None,
             plan_json=json.dumps({'searches': [s.model_dump() for s in searches]}, ensure_ascii=False, indent=2),
             queries=[{'name': s.name, 'query': s.query, 'purpose': q.purpose,
