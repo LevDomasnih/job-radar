@@ -182,7 +182,7 @@ def test_private_sections_merge_and_preserve_drafts_without_starting_work(platfo
             assert saved.search_preferences.locations==configured().search_preferences.locations
             before=saved.model_dump_json()
         page=web.post('/preferences/location',data=location_form(csrf,action='add_location'))
-        assert page.status_code==200 and 'Hybrid locations' in page.text
+        assert page.status_code==200 and 'Where would you attend an office?' in page.text
         with Store(db) as store:assert store.settings(alice).model_dump_json()==before
         bad=web.post('/preferences/location',data=location_form(csrf,loc_0_cities='',work_preferences='<script>keep this draft</script>'))
         assert bad.status_code==400 and '&lt;script&gt;keep this draft&lt;/script&gt;' in bad.text

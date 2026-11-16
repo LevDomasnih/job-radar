@@ -1,15 +1,34 @@
-<p class="small muted">Changes apply to collection and AI review from your next run. Remote jobs must allow working from your base country; unclear eligibility needs human review.</p>
 <input type="hidden" name="location_setup_present" value="1">
-<div class="attendance-options" data-attendance-options>
-{% for mode,label in [('remote','Remote'),('hybrid','Hybrid'),('onsite','Office')] %}
-<section class="attendance-row">
-<label class="checkbox"><input type="checkbox" name="{{ mode }}_enabled" data-attendance-mode="{{ mode }}" {{ 'checked' if location_setup[mode+'_enabled'] else '' }}>{{ label }}</label>
-{% if mode=='onsite' %}<label class="checkbox small"><input type="checkbox" name="shared_in_person" data-shared-locations {{ 'checked' if location_setup.shared_in_person else '' }}>Use hybrid locations for office jobs</label>{% endif %}
-<label data-attendance-places="{{ mode }}">{{ label }} locations<input name="{{ mode }}_places" data-place-input list="{{ mode }}-places" value="{{ location_setup[mode+'_places'] }}" maxlength="10000" placeholder="{{ 'Worldwide' if mode=='remote' else 'Berlin · Germany; Netherlands' }}" autocomplete="off"></label>
-<datalist id="{{ mode }}-places">{% for value in location_choices %}<option value="{{ value }}"></option>{% endfor %}</datalist>
-</section>{% endfor %}
+<input type="hidden" name="location_editor_version" value="2">
+<section class="location-section">
+<h2>Where are you based?</h2>
+<div class="form-grid">
+<label>Country<input name="country" list="country-names" value="{{ country_names.get(settings.country,settings.country) }}" maxlength="100" required autocomplete="country-name"></label>
+<label>City (optional)<input name="base_city" value="{{ location_editor.base_city }}" maxlength="100" list="base-city-choices" data-place-input autocomplete="address-level2" placeholder="Leipzig"></label>
 </div>
-<details class="spacing-top"><summary>Relocation & visa sponsorship</summary>
+<datalist id="country-names">{% for code,name in country_names.items() %}<option value="{{ name }}">{{ code }}</option>{% endfor %}</datalist>
+<datalist id="base-city-choices"></datalist>
+<label class="checkbox"><input type="checkbox" name="remote_enabled" {{ 'checked' if location_editor.remote_enabled else '' }}>Find remote jobs I can do from here</label>
+<p class="small muted">Search worldwide. Jobs must allow working from your base location.</p>
+{% if location_editor.legacy_remote_scope %}<p class="notice small">Your saved remote search has a location limit. Saving this page switches it to worldwide.</p>{% endif %}
+<label>Excluded remote job countries (optional)<input name="remote_excluded_countries" value="{{ location_editor.remote_excluded_countries }}" maxlength="6000" list="excluded-country-choices" data-place-input data-countries-only placeholder="Select countries; separate multiple countries with semicolons" autocomplete="off"></label>
+<datalist id="excluded-country-choices">{% for name in country_names.values() %}<option value="{{ name }}"></option>{% endfor %}</datalist>
+<p class="small muted">Excludes jobs restricted to those work countries. Unknown eligibility needs human review.</p>
+</section>
+<section class="location-section">
+<h2>Where would you attend an office?</h2>
+<p class="small muted">Choose cities or whole countries. Leave empty for remote only.</p>
+<input type="hidden" name="office_count" value="{{ location_editor.offices|length }}">
+<div data-office-rows>
+{% for row in location_editor.offices %}{% set i=loop.index0 %}{% include '_office_place.html' %}{% endfor %}
+</div>
+<button class="button" name="action" value="add_office" formnovalidate data-office-add>Add place</button>
+<template data-office-template>{% set i='__index__' %}{% set row={'place':'','hybrid':True,'onsite':True} %}{% include '_office_place.html' %}</template>
+</section>
+<details class="location-section"><summary>Relocation, visa & additional constraints</summary>
 <div class="form-grid spacing-top"><label>Relocation<select name="relocation" aria-label="Relocation">{% for value,label in [('unspecified','Not specified'),('no','No relocation'),('possible','Open to relocation')] %}<option value="{{ value }}" {{ 'selected' if collection.relocation==value else '' }}>{{ label }}</option>{% endfor %}</select></label>
 <label>Visa sponsorship<select name="visa_sponsorship" aria-label="Visa sponsorship">{% for value,label in [('unspecified','Not specified'),('required','Sponsorship needed'),('not_required','Sponsorship not needed')] %}<option value="{{ value }}" {{ 'selected' if collection.visa_sponsorship==value else '' }}>{{ label }}</option>{% endfor %}</select></label></div>
+<label>Additional location constraints (optional)<textarea aria-label="Additional location constraints (optional)" name="work_preferences" rows="3" maxlength="2000" placeholder="Commuting, travel or relocation constraints">{{ settings.work_preferences }}</textarea></label>
 </details>
+<p class="location-summary" data-location-summary aria-live="polite">{% if location_editor.remote_enabled %}Remote from {{ location_editor.base_city+', ' if location_editor.base_city else '' }}{{ country_names.get(settings.country,settings.country) }}. {% endif %}{% for mode,label in [('hybrid','Hybrid'),('onsite','Office')] %}{% set places=location_editor.offices|selectattr(mode)|map(attribute='place')|reject('equalto','')|list %}{% if places %}{{ label }} in {{ places|join('; ') }}. {% endif %}{% endfor %}{% if location_editor.remote_enabled and location_editor.remote_excluded_countries %}Remote country exclusions: {{ location_editor.remote_excluded_countries }}.{% endif %}</p>
+<p class="small muted">Changes apply from your next run.</p>

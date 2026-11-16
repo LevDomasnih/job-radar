@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # Public-domain IANA tzdb iso3166.tab (2025-07-01); bundled for offline names.
 COUNTRIES = json.loads(Path(__file__).with_name('countries.json').read_text())
@@ -63,14 +63,28 @@ class Arrangement(BaseModel):
 
 class WorkLocations(BaseModel):
     model_config = ConfigDict(extra='forbid')
+    base_city: str = Field(default='',max_length=100)
+    remote_excluded_countries: list[str] = Field(default_factory=list,max_length=50)
     remote: Arrangement = Field(default_factory=Arrangement)
     hybrid: Arrangement = Field(default_factory=Arrangement)
     onsite: Arrangement = Field(default_factory=Arrangement)
     shared_in_person: bool = True
 
+    @field_validator('base_city')
+    @classmethod
+    def city(cls,value):
+        return Place(kind='city',value=value).value if value else ''
+
+    @field_validator('remote_excluded_countries')
+    @classmethod
+    def exclusions(cls,values):
+        result=[country(value) for value in values]
+        if len(set(result))!=len(result):raise ValueError('Remove repeated excluded countries.')
+        return sorted(result)
+
     @model_validator(mode='after')
     def valid(self):
-        if not any(getattr(self,k).enabled for k in MODES):raise ValueError('Enable at least one working arrangement.')
+        if not any(getattr(self,k).enabled for k in MODES):raise ValueError('Choose remote work or at least one office place.')
         if self.shared_in_person and self.hybrid.enabled and self.onsite.enabled:
             if (self.hybrid.anywhere,self.hybrid.places)!=(self.onsite.anywhere,self.onsite.places):
                 raise ValueError('Shared hybrid and office locations must match.')
@@ -112,6 +126,7 @@ def parse_places(value):
 
 
 def from_form(data):
+    if data.get('location_editor_version')=='2':return from_editor(data)
     values={'shared_in_person':data.get('shared_in_person')=='on'}
     for mode in MODES:
         enabled=data.get(mode+'_enabled')=='on'
@@ -169,4 +184,68 @@ def draft(settings, data=None, rules=None):
         for mode in MODES:
             result[mode+'_enabled']=data.get(mode+'_enabled')=='on'
             result[mode+'_places']=str(data.get(mode+'_places',''))
+    return result
+
+
+def office_rows(data):
+    raw=str(data.get('office_count',''))
+    if not raw.isascii() or not raw.isdecimal() or len(raw)>3 or not 0<=int(raw)<=100:
+        raise ValueError('Keep up to 100 office places, with up to 50 for each arrangement.')
+    return [{'place':str(data.get(f'office_{i}_place','')),
+        'hybrid':data.get(f'office_{i}_hybrid')=='on',
+        'onsite':data.get(f'office_{i}_onsite')=='on'} for i in range(int(raw))]
+
+
+def from_editor(data):
+    base=country(data.get('country',''))
+    city=str(data.get('base_city','')).strip()
+    if city:
+        parsed=parse_places(city)
+        if parsed['anywhere'] or len(parsed['places'])!=1 or parsed['places'][0].kind!='city':
+            raise ValueError('Enter your base city, or leave it blank.')
+        place=parsed['places'][0]
+        if place.country and place.country!=base:raise ValueError('Your base city must be in the selected country.')
+        city=place.value
+    exclusions=str(data.get('remote_excluded_countries','')).strip()
+    if len(exclusions)>6000:raise ValueError('Keep up to 50 excluded countries.')
+    excluded=[country(v) for v in exclusions.split(';') if v.strip()]
+    places={'hybrid':[],'onsite':[]};worldwide={'hybrid':False,'onsite':False};seen=set()
+    for row in office_rows(data):
+        if not row['place'].strip():continue
+        parsed=parse_places(row['place'])
+        if not parsed['anywhere'] and len(parsed['places'])!=1:raise ValueError('Use one city or country per office row.')
+        key='Worldwide' if parsed['anywhere'] else (parsed['places'][0].kind,parsed['places'][0].value.casefold(),parsed['places'][0].country)
+        if key in seen:raise ValueError('Use one row per place; select Hybrid, Office or both.')
+        seen.add(key)
+        if not row['hybrid'] and not row['onsite']:raise ValueError('Choose Hybrid, Office or both for each place.')
+        for mode in places:
+            if row[mode]:
+                worldwide[mode] |= parsed['anywhere']
+                places[mode].extend(parsed['places'])
+    return WorkLocations(base_city=city,remote_excluded_countries=excluded,
+        remote=Arrangement(enabled=data.get('remote_enabled')=='on',anywhere=True),
+        hybrid=Arrangement(enabled=bool(places['hybrid'] or worldwide['hybrid']),anywhere=worldwide['hybrid'],places=places['hybrid']),
+        onsite=Arrangement(enabled=bool(places['onsite'] or worldwide['onsite']),anywhere=worldwide['onsite'],places=places['onsite']),
+        shared_in_person=(worldwide['hybrid'],places['hybrid'])==(worldwide['onsite'],places['onsite']))
+
+
+def editor_draft(settings,data=None,rules=None):
+    """Render old policy losslessly; adopt worldwide remote only on explicit save."""
+    data=data or {}
+    old=draft(settings,rules=rules)
+    rows={}
+    for mode in ('hybrid','onsite'):
+        if not old[mode+'_enabled']:continue
+        for label in old[mode+'_places'].split(';'):
+            if label.strip():rows.setdefault(label.strip(),{'place':label.strip(),'hybrid':False,'onsite':False})[mode]=True
+    result={'base_city':settings.location_setup.base_city if settings.location_setup else '',
+        'remote_enabled':old['remote_enabled'],
+        'remote_excluded_countries':'; '.join(COUNTRIES[c] for c in settings.location_setup.remote_excluded_countries) if settings.location_setup else '',
+        'offices':list(rows.values()),'legacy_remote_scope':old['remote_enabled'] and old['remote_places']!='Worldwide'}
+    if data.get('location_editor_version')=='2':
+        for key in ('base_city','remote_excluded_countries'):result[key]=str(data.get(key,''))
+        result['remote_enabled']=data.get('remote_enabled')=='on'
+        try:result['offices']=office_rows(data)
+        except ValueError:pass
+    if not result['offices']:result['offices']=[{'place':'','hybrid':True,'onsite':True}]
     return result

@@ -1,6 +1,6 @@
 # 0058: Shared location arrangements
 
-- Status: Accepted
+- Status: Superseded in editor/remote discovery by [0059](0059-base-and-office-location-editor.md); collection/snapshot safeguards retained
 - Date: 2026-11-16
 - Supersedes: location-rule editing and the regeneration/apply requirement for location changes in [0055](0055-explicit-discovery-preferences-and-split-notes.md); extends [0057](0057-simple-cv-profile-and-navigation.md).
 

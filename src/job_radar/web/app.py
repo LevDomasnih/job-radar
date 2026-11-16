@@ -182,7 +182,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         return user
 
     async def form(request, authenticated=True, *, uploads=False):
-        data = await request.form(max_fields=8 if uploads else 300, max_files=1 if uploads else 0, max_part_size=2048 if uploads else 1024*1024)
+        data = await request.form(max_fields=8 if uploads else 450 if request.url.path=='/preferences/location' else 300, max_files=1 if uploads else 0, max_part_size=2048 if uploads else 1024*1024)
         if authenticated:
             expected = auth(request)["csrf"]
         else:
@@ -715,11 +715,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         from job_radar.platform import locations
         try: location_rules=[search_preferences.LocationRule.model_validate(r) for r in collection['locations']]
         except ValueError: location_rules=None
-        location_setup=locations.draft(stored,preference_data,location_rules) if section=='location' else None
         return render(request, "preferences.html", settings=settings, section=shown_section,
             profile_sections=PROFILE_SECTIONS,document=document,document_text=document_text,document_error=document_error,
-            location_setup=location_setup,country_names=locations.COUNTRIES,
-            location_choices=['Worldwide',*locations.COUNTRIES.values(),*locations.REGIONS.values()],
+            country_names=locations.COUNTRIES,
+            location_editor=locations.editor_draft(stored,preference_data,location_rules) if section=='location' else None,
             collection=collection,collection_regions=search_preferences.REGIONS,employment_types=search_preferences.EMPLOYMENT,
             posting_languages=search_preferences.LANGUAGES | {v:v for v in collection['posting_languages'] if v not in search_preferences.LANGUAGES},
             active='preferences' if section=='profile' or section in PROFILE_SECTIONS else 'preferences_'+section)
@@ -740,6 +739,22 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         from job_radar.platform import search_preferences
         request.state.preference_form=data
         action=str(data.get('action','save'))
+        if section=='location' and data.get('location_editor_version')=='2' and action!='save':
+            from job_radar.platform import locations
+            try:
+                rows=locations.office_rows(data)
+                if action=='add_office' and len(rows)<100:rows.append({'place':'','hybrid':True,'onsite':True})
+                elif action.startswith('remove_office:') and action.partition(':')[2].isascii() and action.partition(':')[2].isdecimal() and len(action.partition(':')[2])<=2 and int(action.partition(':')[2])<len(rows):rows.pop(int(action.partition(':')[2]))
+                else:raise ValueError('Keep up to 100 office places.')
+            except ValueError as exc:raise HTTPException(400,str(exc)) from None
+            draft={k:v for k,v in data.items() if not k.startswith('office_')}
+            draft['office_count']=str(len(rows))
+            for i,row in enumerate(rows):
+                draft[f'office_{i}_place']=row['place']
+                for mode in ('hybrid','onsite'):
+                    if row[mode]:draft[f'office_{i}_{mode}']='on'
+            request.state.preference_form=draft
+            return await run_in_threadpool(preference_page,request)
         if section=='location' and action!='save':
             with Store(db_path) as store:current=store.settings(user['id'])
             draft=search_preferences.form_draft(current,data,section)
@@ -760,8 +775,15 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             values = current.model_dump()
             if section=='location' and data.get('location_setup_present')=='1':
                 from job_radar.platform import locations, discovery
-                values['country']=locations.country(data.get('country',''))
-                values['location_setup']=locations.from_form(data)
+                try:
+                    values['country']=locations.country(data.get('country',''))
+                    values['location_setup']=locations.from_form(data)
+                except ValueError as exc:
+                    message=exc.errors()[0]['msg'].removeprefix('Value error, ') if hasattr(exc,'errors') else str(exc)
+                    raise HTTPException(400,message) from None
+                if data.get('location_editor_version')!='2' and current.location_setup:
+                    values['location_setup'].base_city=current.location_setup.base_city
+                    values['location_setup'].remote_excluded_countries=current.location_setup.remote_excluded_countries
                 if current.searches is None:
                     discovery.retain_legacy_pool(store,user['id'])
                     values['searches']=discovery.role_searches(discovery.legacy_plan(current.country))

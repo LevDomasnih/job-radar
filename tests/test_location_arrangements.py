@@ -57,7 +57,7 @@ def test_invalid_setup_is_atomic_private_and_keeps_safe_draft(platform,updates):
         with Store(db) as store:before=store.settings(alice).model_dump_json();other=store.settings(bob).model_dump_json()
         result=client.post('/preferences/location',data=form(csrf,**updates))
         assert result.status_code==400
-        assert 'name="remote_places"' in result.text
+        assert 'name="office_count"' in result.text
         with Store(db) as store:
             assert store.settings(alice).model_dump_json()==before
             assert store.settings(bob).model_dump_json()==other
@@ -229,3 +229,132 @@ def test_grouping_all_modes_keeps_untagged_positions_and_disabled_duplicates_do_
     effective=discovery.effective_searches(settings)
     assert len(effective)==1 and effective[0].enabled and not effective[0].work_mode
     assert 'work_mode' not in discovery.params(effective[0],type('Config',(),{'open_within_days':60})())
+
+
+def editor_form(csrf='',**updates):
+    return {'csrf':csrf,'location_setup_present':'1','location_editor_version':'2',
+        'country':'Germany','base_city':'Leipzig · Germany','remote_enabled':'on',
+        'remote_excluded_countries':'France; United States','office_count':'3',
+        'office_0_place':'Leipzig · Germany','office_0_hybrid':'on','office_0_onsite':'on',
+        'office_1_place':'Berlin · Germany','office_1_hybrid':'on',
+        'office_2_place':'Netherlands','office_2_onsite':'on'}|updates
+
+
+def test_base_and_office_editor_compiles_each_mode_without_remote_geography():
+    policy=locations.from_form(FormData(editor_form()))
+    assert policy.base_city=='Leipzig' and policy.remote_excluded_countries==['FR','US']
+    assert policy.remote.anywhere and not policy.remote.places
+    assert [p.value for p in policy.hybrid.places]==['Leipzig','Berlin']
+    assert [p.value for p in policy.onsite.places]==['Leipzig','NL']
+    settings=Settings(location_setup=policy,searches=[discovery.DiscoverySearch(name='Backend',query='backend')])
+    compiled=discovery.effective_searches(settings)
+    assert len(compiled)==3 and compiled[0].geography=='anywhere'
+    assert compiled[0].work_mode==['remote']
+    assert not any('excluded' in key for key in discovery.params(compiled[0],type('Config',(),{'open_within_days':60})()))
+    assert compiled[1].cities==['Leipzig','Berlin'] and not compiled[1].countries
+    assert compiled[2].cities==['Leipzig'] and compiled[2].countries==['NL']
+
+
+@pytest.mark.parametrize('changes',[
+    {'base_city':'Leipzig · France'}, {'base_city':'Germany'},
+    {'base_city':'<script>bad</script>'}, {'remote_excluded_countries':'Atlantis'},
+    {'remote_excluded_countries':'DE; Germany'}, {'office_count':'101'},
+    {'office_count':'-1'}, {'office_1_place':'Leipzig · Germany'},
+    {'office_1_place':'Berlin; Hamburg'}, {'office_1_hybrid':''},
+    {'remote_enabled':'','office_count':'0'},
+])
+def test_editor_invalid_inputs_preserve_draft_and_owner_settings(platform,changes):
+    db,key,alice,bob=platform
+    with Store(db) as store:before=[store.settings(u).model_dump_json() for u in (alice,bob)]
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        result=client.post('/preferences/location',data=editor_form(csrf,**changes))
+        assert result.status_code==400 and 'Where are you based?' in result.text
+        assert '<script>bad</script>' not in result.text
+        with Store(db) as store:
+            assert before==[store.settings(u).model_dump_json() for u in (alice,bob)]
+            assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+
+
+def test_explicit_editor_save_and_native_row_actions_do_not_mutate_queued_work(platform):
+    db,key,alice,bob=platform
+    with Store(db) as store:
+        old=Settings(location_setup=setup(remote_places='Germany'),searches=[discovery.DiscoverySearch(name='Role',query='backend')])
+        store.save_settings(alice,old);ident=store.enqueue(alice,'collect')
+        frozen=store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(ident,)).fetchone()[0]
+        raw=store.db.execute('SELECT settings_json FROM user_settings WHERE user_id=?',(alice,)).fetchone()[0]
+        other=store.settings(bob).model_dump_json()
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        page=client.get('/preferences/location')
+        assert 'Saving this page switches it to worldwide' in page.text and 'Remote locations' not in page.text
+        added=client.post('/preferences/location',data=editor_form(csrf,action='add_office'))
+        assert added.status_code==200 and 'name="office_count" value="4"' in added.text
+        assert 'value="Leipzig · Germany"' in added.text and 'value="France; United States"' in added.text
+        removed=client.post('/preferences/location',data=editor_form(csrf,action='remove_office:1'))
+        assert removed.status_code==200 and 'name="office_count" value="2"' in removed.text
+        assert 'value="Berlin · Germany"' not in removed.text
+        with Store(db) as store:assert store.db.execute('SELECT settings_json FROM user_settings WHERE user_id=?',(alice,)).fetchone()[0]==raw
+        assert client.post('/preferences/location',data=editor_form('wrong')).status_code==403
+        assert client.post('/preferences/location',data=editor_form(csrf),headers={'Origin':'https://evil.test'}).status_code==403
+        assert client.post('/preferences/location',data=editor_form(csrf,user_id=bob,run_budget='99',search_notes='BAD')).status_code==200
+    with Store(db) as store:
+        current=store.settings(alice)
+        assert current.country=='DE' and current.location_setup.base_city=='Leipzig'
+        assert current.location_setup.remote.anywhere and current.searches==old.searches
+        assert current.run_budget==old.run_budget and current.search_notes==old.search_notes
+        assert store.settings(bob).model_dump_json()==other
+        assert store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(ident,)).fetchone()[0]==frozen
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+
+
+def test_city_and_exclusions_reach_review_only_and_keep_disabled_exclusions_dormant(row):
+    current=Settings(location_setup=locations.from_form(FormData(editor_form())))
+    state=context(row,current,[])['candidate']['work_preferences_structured']
+    assert state['base_city']=='Leipzig' and state['remote_excluded_countries']==['FR','US']
+    assert 'Do not infer employer headquarters' in context(row,current,[])['instructions']
+    changed=current.model_copy(deep=True);changed.location_setup.base_city='Hamburg'
+    assert evaluation_key(row,current,[])!=evaluation_key(row,changed,[])
+    assert screening_key(row,current,[])!=screening_key(row,changed,[])
+    assert search_suggestions.profile_hash(current)==search_suggestions.profile_hash(changed)
+    changed=current.model_copy(deep=True);changed.location_setup.remote_excluded_countries=['CA']
+    assert evaluation_key(row,current,[])!=evaluation_key(row,changed,[])
+    assert search_suggestions.profile_hash(current)==search_suggestions.profile_hash(changed)
+    current.location_setup.remote.enabled=False;changed=current.model_copy(deep=True)
+    changed.location_setup.remote_excluded_countries=['CA']
+    assert evaluation_key(row,current,[])==evaluation_key(row,changed,[])
+    assert 'remote_excluded_countries' not in context(row,current,[])['candidate']['work_preferences_structured']
+
+
+def test_editor_supports_remote_only_office_only_and_large_legacy_lists():
+    remote=locations.from_form(FormData(editor_form(office_count='0')))
+    assert remote.remote.enabled and not remote.hybrid.enabled and not remote.onsite.enabled
+    office=locations.from_form(FormData(editor_form(remote_enabled='')))
+    assert not office.remote.enabled and office.hybrid.enabled and office.onsite.enabled
+    settings=Settings(location_setup=locations.WorkLocations(
+        hybrid=locations.Arrangement(enabled=True,places=[locations.Place(kind='city',value='Hybrid '+str(i)) for i in range(50)]),
+        onsite=locations.Arrangement(enabled=True,places=[locations.Place(kind='city',value='Office '+str(i)) for i in range(50)]),shared_in_person=False))
+    draft=locations.editor_draft(settings)
+    assert len(draft['offices'])==100 and not draft['remote_enabled']
+
+
+def test_old_form_cannot_clear_new_fields_and_empty_fields_preserve_paid_keys(platform,row):
+    db,key,alice,_=platform
+    with Store(db) as store:store.save_settings(alice,Settings(location_setup=locations.from_form(FormData(editor_form()))))
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        assert client.post('/preferences/location',data=form(csrf)).status_code==200
+    with Store(db) as store:
+        current=store.settings(alice)
+        assert current.location_setup.base_city=='Leipzig' and current.location_setup.remote_excluded_countries==['FR','US']
+    old=Settings(location_setup=setup())
+    legacy=old.model_dump();legacy['location_setup'].pop('base_city');legacy['location_setup'].pop('remote_excluded_countries')
+    revived=Settings.model_validate(legacy)
+    assert evaluation_key(row,old,[])==evaluation_key(row,revived,[])
+    assert screening_key(row,old,[])==screening_key(row,revived,[])
+
+
+def test_editor_bounds_each_mode_to_fifty_places():
+    data=editor_form(office_count='51')
+    for i in range(51):data.update({f'office_{i}_place':'City '+str(i),f'office_{i}_hybrid':'on'})
+    with pytest.raises(ValueError):locations.from_form(FormData(data))

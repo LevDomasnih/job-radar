@@ -504,9 +504,21 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .location-rule > fieldset { margin: .75rem 0; padding: 0; border: 0; }
 .profile-tabs { flex-wrap: wrap; overflow: visible; margin-bottom: 1.5rem; }
 .profile-tabs a { white-space: normal; }
-.attendance-options { display: grid; gap: 1.25rem; }
-.attendance-row { min-width: 0; padding-block: 1rem; border-top: 1px solid var(--line); }
-.attendance-row > .checkbox { margin-block: 0 .75rem; }
+/* Location choices follow base -> remote -> office attendance. */
+.location-editor { border-top: 1px solid var(--line); }
+.location-section { padding-block: 1.5rem; border-bottom: 1px solid var(--line); }
+.location-section h2 { margin-block: 0 1rem; }
+.location-section > .checkbox { margin-block: .5rem; }
+.office-place-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .75rem 1rem; align-items: end; padding-block: 1rem; border-top: 1px solid var(--line); }
+.office-place-name { min-width: 0; margin: 0; }
+.office-place-modes { display: flex; flex-wrap: wrap; gap: .5rem 1rem; min-height: var(--control-height, 3rem); align-items: center; }
+.office-place-modes .checkbox { margin: 0; }
+.office-place-row > button { margin: 0; }
+.location-summary { overflow-wrap: anywhere; margin-block: 1.5rem .5rem; }
+@media (max-width: 650px) {
+  .office-place-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .office-place-name { grid-column: 1 / -1; }
+}
 .cv-drop { padding: 1.25rem; border: 1px dashed var(--line); border-radius: var(--control-radius); }
 .cv-drop.dragging { border-color: var(--ink); background: var(--panel); }
 .cv-drop input[type="file"] { max-width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; }

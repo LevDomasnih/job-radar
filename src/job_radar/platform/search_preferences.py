@@ -103,6 +103,10 @@ def filtering_context(settings):
     prefs = effective(settings)
     location = ({'arrangements': settings.location_setup.semantics(), 'base_country':settings.country}
         if settings.location_setup else {'locations': [r.model_dump() for r in prefs.locations]})
+    if settings.location_setup:
+        if settings.location_setup.base_city:location['base_city']=settings.location_setup.base_city
+        if settings.location_setup.remote.enabled and settings.location_setup.remote_excluded_countries:
+            location['remote_excluded_countries']=sorted(settings.location_setup.remote_excluded_countries)
     return location | {'employment_types': prefs.employment_types,
         'working_languages': prefs.working_languages, 'relocation': prefs.relocation, 'visa_sponsorship': prefs.visa_sponsorship}
 

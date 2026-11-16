@@ -20,7 +20,7 @@ function registerForms() {
 function trackForm(form) {
   if (!form) return;
   const original = originals.get(form);
-  if (original && editable(form).some(input => original.has(input) && valueOf(input) !== original.get(input))) dirtyForms.add(form);
+  if (original && (editable(form).length !== original.size || editable(form).some(input => !original.has(input) || valueOf(input) !== original.get(input)))) dirtyForms.add(form);
   else dirtyForms.delete(form);
 }
 function initializeView() {
@@ -43,20 +43,45 @@ function initializeView() {
 initializeView();
 
 function initializeLocations() {
-  document.querySelectorAll('[data-attendance-options]').forEach(group => {
-    if (initialized.has(group)) return;
-    initialized.add(group);
+  document.querySelectorAll('[data-location-editor]').forEach(editor => {
+    if (initialized.has(editor)) return;
+    initialized.add(editor);
+    const form = editor.closest('form');
+    const container = editor.querySelector('[data-office-rows]');
     const update = () => {
-      const hybrid = group.querySelector('[name="hybrid_enabled"]').checked;
-      const office = group.querySelector('[name="onsite_enabled"]').checked;
-      const shared = group.querySelector('[name="shared_in_person"]');
-      shared.closest('label').hidden = !hybrid || !office;
-      group.querySelectorAll('[data-attendance-places]').forEach(label => {
-        const mode = label.dataset.attendancePlaces;
-        label.hidden = !group.querySelector(`[name="${mode}_enabled"]`).checked || (mode === 'onsite' && hybrid && office && shared.checked);
-      });
+      const base = [form.elements.base_city.value.trim(), form.elements.country.value.trim()].filter(Boolean).join(', ');
+      const parts = form.elements.remote_enabled.checked ? ['Remote from ' + (base || 'your base location')] : [];
+      for (const [mode, label] of [['hybrid','Hybrid'],['onsite','Office']]) {
+        const places = [...container.querySelectorAll('[data-office-row]')].filter(row => row.querySelector(`[name$="_${mode}"]`).checked).map(row => row.querySelector('[data-place-input]').value.trim()).filter(Boolean);
+        if (places.length) parts.push(label + ' in ' + places.join('; '));
+      }
+      if (form.elements.remote_enabled.checked && form.elements.remote_excluded_countries.value.trim()) parts.push('Remote country exclusions: ' + form.elements.remote_excluded_countries.value.trim());
+      editor.querySelector('[data-location-summary]').textContent = parts.length ? parts.join('. ') + '.' : 'Choose remote work or at least one office place.';
+      editor.querySelector('[data-office-add]').disabled = container.children.length >= 100;
     };
-    group.addEventListener('change', update); update();
+    const reindex = () => {
+      [...container.children].forEach((row, i) => {
+        row.querySelectorAll('input').forEach(input => {input.name = input.name.replace(/office_(?:\d+|__index__)_/, 'office_' + i + '_');});
+        row.querySelector('datalist').id = 'office-choices-' + i;
+        row.querySelector('[data-place-input]').setAttribute('list', 'office-choices-' + i);
+        row.querySelector('[data-office-remove]').value = 'remove_office:' + i;
+      });
+      form.elements.office_count.value = container.children.length;
+    };
+    editor.addEventListener('click', event => {
+      const add = event.target.closest('[data-office-add]');
+      const remove = event.target.closest('[data-office-remove]');
+      if (!add && !remove) return;
+      event.preventDefault();
+      if (add && container.children.length < 100) container.append(editor.querySelector('[data-office-template]').content.firstElementChild.cloneNode(true));
+      if (remove) remove.closest('[data-office-row]').remove();
+      reindex(); initializeLocations(); update();
+      trackForm(form); editVersion++;
+      if (add) container.lastElementChild?.querySelector('input').focus();
+      else editor.querySelector('[data-office-add]').focus();
+    });
+    editor.addEventListener('input', update); editor.addEventListener('change', update);
+    update();
   });
   document.querySelectorAll('[data-place-input]').forEach(input => {
     if (initialized.has(input)) return;
@@ -73,7 +98,7 @@ function initializeLocations() {
       const local = choices.filter(value => value.toLocaleLowerCase().startsWith(term.toLocaleLowerCase())).slice(0, 25);
       const fill = values => list.replaceChildren(...values.map(value => new Option(value, prefix + value)));
       fill(local);
-      if (term.length < 2 || term.length > 80 || /[,;·]/.test(term) || choices.some(value => value.toLocaleLowerCase() === term.toLocaleLowerCase())) return;
+      if (input.hasAttribute('data-countries-only') || term.length < 2 || term.length > 80 || /[,;·]/.test(term) || choices.some(value => value.toLocaleLowerCase() === term.toLocaleLowerCase())) return;
       timer = setTimeout(async () => {
         controller = new AbortController();
         const active = controller;

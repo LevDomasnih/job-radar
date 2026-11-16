@@ -9,7 +9,7 @@
 {% else %}
 <form method="post" action="{{ request.url.path }}" class="narrow-panel">
 <input type="hidden" name="csrf" value="{{ csrf }}">
-<section class="panel preference-panel">
+{% if section=='location' %}<div class="location-editor" data-location-editor>{% else %}<section class="panel preference-panel">{% endif %}
 {% if section in profile_sections %}<input type="hidden" name="profile_version" value="3">{% endif %}
 {% if section == 'experience' %}
 <label>Additional experience<textarea name="background" aria-label="Additional experience" rows="7" maxlength="6000" placeholder="Experience, responsibilities or projects that your CV leaves out">{{ settings.background }}</textarea></label>
@@ -21,10 +21,7 @@
 {% elif section == 'filtering' %}
 <label>Filtering notes<textarea name="filtering_notes" aria-label="Filtering notes" rows="6" maxlength="2000" placeholder="Additional guidance for AI job evaluation">{{ settings.filtering_notes }}</textarea></label>
 {% elif section == 'location' %}
-<label>Work from<input name="country" list="country-names" value="{{ country_names.get(settings.country,settings.country) }}" maxlength="100" required autocomplete="country-name"></label>
-<datalist id="country-names">{% for code,name in country_names.items() %}<option value="{{ name }}">{{ code }}</option>{% endfor %}</datalist>
 {% include '_location_preferences.html' %}
-<label>Location notes (optional)<textarea aria-label="Location notes (optional)" name="work_preferences" rows="3" maxlength="2000" placeholder="Cities, commuting, travel or relocation constraints">{{ settings.work_preferences }}</textarea></label>
 {% elif section == 'search' %}
 {% include '_collection_preferences.html' %}
 {% elif section == 'compensation' %}
@@ -42,7 +39,7 @@
 <label>Minimum evidence coverage (0–1)<input name="minimum_coverage" type="number" min="0" max="1" step="0.05" value="{{ settings.minimum_coverage }}"></label>
 <p class="small muted">Jobs below this coverage stay unscored. Unknown ratings are not zero.</p>
 {% endif %}
-</section>
+{% if section=='location' %}</div>{% else %}</section>{% endif %}
 <div class="form-footer"><button class="button primary">{{ 'Save profile' if section in profile_sections else 'Save preferences' if section in ['location', 'search', 'products'] else 'Save compensation' if section == 'compensation' else 'Save weights' }}</button></div>
 </form>
 {% endif %}
