@@ -551,3 +551,11 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .enhanced .native-only { display: none; }
 
 .picker-status { display: block; margin-top: .5rem; overflow-wrap: anywhere; }
+
+.language-picker, .collection-employment { min-width: 0; border: 0; padding: 0; margin: 1rem 0; }
+.language-picker legend, .collection-employment legend { padding: 0; margin-bottom: .5rem; }
+.language-picker summary { min-height: var(--control-size); padding: var(--control-padding-y) var(--control-padding-x); border: 1px solid var(--line); border-radius: var(--control-radius, .25rem); overflow-wrap: anywhere; }
+.language-picker-panel { padding: .75rem; border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--control-radius, .25rem) var(--control-radius, .25rem); }
+.language-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: .25rem .75rem; max-height: 18rem; overflow-y: auto; margin-top: .5rem; }
+.language-options .checkbox { margin: 0; padding: .5rem; min-height: 3rem; }
+.language-options [hidden] { display: none; }

@@ -1,9 +1,12 @@
-<p class="small muted">Guide suggested searches here, then preview and apply them in Search setup. None selected means any.</p>
+<p class="small muted">Employment types guide suggested searches. Languages apply to every query from your next run.</p>
 <input type="hidden" name="search_options_present" value="1">
-<fieldset><legend>Employment types to collect</legend><div class="search-options">{% for value,label in employment_types.items() %}<label class="checkbox"><input type="checkbox" name="employment_types" value="{{ value }}" {{ 'checked' if value in collection.employment_types else '' }}>{{ label }}</label>{% endfor %}</div></fieldset>
-<label>Posting languages<select name="posting_languages" aria-label="Posting languages" multiple size="6">{% for value,label in posting_languages.items() %}<option value="{{ value }}" {{ 'selected' if value in collection.posting_languages else '' }}>{{ label }}</option>{% endfor %}</select></label>
-<p class="small muted">Posting language describes the advert. Selected employment and posting-language filters can omit positions with missing source tags.</p>
-<label>Working languages (optional)<input name="working_languages" value="{{ collection.working_languages }}" maxlength="1000" placeholder="e.g. English fluent, German B2"></label>
+<fieldset class="collection-employment"><legend>Employment types to collect</legend><div class="search-options">{% for value,label in employment_types.items() %}<label class="checkbox"><input type="checkbox" name="employment_types" value="{{ value }}" {{ 'checked' if value in collection.employment_types else '' }}>{{ label }}</label>{% endfor %}</div></fieldset>
+{% from '_language_picker.html' import language_picker %}
+<input type="hidden" name="language_selector_present" value="1">
+{{ language_picker(posting_languages, collection.selected_languages) }}
+<p class="small muted">Collect postings in these languages and use them in AI review alongside your CV. Unclear mandatory languages need human review. None selected means no posting-language filter.</p>
+{% if collection.languages is none and collection.working_languages %}<p class="small muted">Previous language notes: {{ collection.working_languages }}. Select your languages above; saving replaces the separate language settings.</p>{% endif %}
+<p class="small muted">Source language and employment filters may omit postings with missing tags.</p>
 <label>Search breadth<select name="breadth" aria-label="Search breadth">{% for value,label in [('focused','Focused · target roles'),('balanced','Balanced · closely related roles'),('exploratory','Exploratory · adjacent work')] %}<option value="{{ value }}" {{ 'selected' if collection.breadth==value else '' }}>{{ label }}</option>{% endfor %}</select></label>
 <label>Search notes (optional)<textarea name="search_notes" rows="3" maxlength="2000" placeholder="Additional guidance for query generation">{{ settings.search_notes }}</textarea></label>
 <p class="small muted">Search notes guide the generator. Add job-review guidance as Filtering notes in Your profile.</p>

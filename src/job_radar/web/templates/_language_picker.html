@@ -1,0 +1,16 @@
+{% macro language_picker(options, selected, name='languages', label='Languages I can work in') %}
+<fieldset class="language-picker" data-language-picker>
+<legend>{{ label }}</legend>
+<details>
+{% set names=namespace(values=[]) %}{% for code,title in options|dictsort(by='value') if code in selected %}{% set names.values=names.values+[title] %}{% endfor %}
+<summary><span data-language-summary>{{ names.values|join(', ') if names.values else 'Choose languages' }}</span></summary>
+<div class="language-picker-panel">
+<input type="search" placeholder="Find a language" aria-label="Find a language" data-language-filter data-ui-only hidden autocomplete="off">
+<div class="language-options">
+{% for code,title in options|dictsort(by='value') %}<label class="checkbox" data-language-option><input type="checkbox" name="{{ name }}" value="{{ code }}" {{ 'checked' if code in selected else '' }}>{{ title }}</label>{% endfor %}
+</div>
+<p class="small muted" data-language-empty hidden role="status">No languages found.</p>
+</div>
+</details>
+</fieldset>
+{% endmacro %}

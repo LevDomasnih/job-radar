@@ -29,3 +29,5 @@ Preview at most three positions for each of at most ten queries. Hash source slu
 - More queries may use more collection requests under existing per-query limits. Evaluation count and spending limits remain unchanged.
 - Source metadata can be missing, incorrect or ambiguous. Unsupported filters fail visibly; there is no silent broadening, promised complete coverage or inferred visa eligibility.
 - Existing active plans stay intact until the user explicitly saves or applies a replacement. Notes and credentials remain private to their owner.
+
+The separate posting/working language editor is superseded by [0061](0061-shared-working-and-posting-languages.md); other safeguards remain applicable.

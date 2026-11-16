@@ -111,7 +111,7 @@ def compile_plan(value, settings):
     if settings.location_setup:
         return Suggestion(version=3,summary=plan.summary,searches=[SuggestedQuery(**role.model_dump(),
             geography='anywhere',region='global',work_mode=[],country=settings.country,
-            employment_types=prefs.employment_types,posting_languages=prefs.posting_languages) for role in plan.roles])
+            employment_types=prefs.employment_types,posting_languages=search_preferences.posting_languages(prefs)) for role in plan.roles])
     if not plan.summary.strip() or len(plan.roles)*len(prefs.locations) > 10:
         raise ValueError('Keep the generated setup within ten queries.')
     searches = []
@@ -121,7 +121,7 @@ def compile_plan(value, settings):
             searches.append(SuggestedQuery(**role.model_dump(exclude={'name'}), name=name,
                 geography=location.area, countries=location.countries, cities=location.cities,
                 country=settings.country, region=location.region, work_mode=location.work_mode,
-                employment_types=prefs.employment_types, posting_languages=prefs.posting_languages))
+                employment_types=prefs.employment_types, posting_languages=search_preferences.posting_languages(prefs)))
     result = Suggestion(summary=plan.summary, searches=searches, version=2)
     # Compilation catches every discovery validation error before persistence.
     for query in result.searches:
@@ -141,11 +141,11 @@ def profile_hash(settings):
     if settings.location_setup:
         profile=candidate_profile(settings)
         profile.pop('country',None);profile.pop('work_preferences',None)
-        prefs=search_preferences.effective(settings).model_dump(exclude={'locations','relocation','visa_sponsorship'})
+        prefs={k:v for k,v in search_preferences.generator_preferences(settings).items() if k not in {'locations','relocation','visa_sponsorship'}}
         return fingerprint(profile|{'age_days':settings.queue_max_age_days,'preferences':prefs,
             'cv':settings.cv_context.text_hash if settings.cv_context else None,'generator_version':4})
     return fingerprint(candidate_profile(settings) | {'age_days': settings.queue_max_age_days,
-        'preferences': search_preferences.effective(settings).model_dump(), 'cv': settings.cv_context.text_hash if settings.cv_context else None, 'generator_version': 3})
+        'preferences': search_preferences.generator_preferences(settings), 'cv': settings.cv_context.text_hash if settings.cv_context else None, 'generator_version': 3})
 
 
 def ready(settings):
@@ -212,7 +212,7 @@ def entries(row):
 def preview_searches(settings, searches):
     # One representative arrangement per role, at most ten bounded source reads.
     # All enabled arrangements are collected by the actual pipeline.
-    return [discovery.effective_searches(settings,[search])[0] for search in searches] if settings.location_setup else searches
+    return [discovery.effective_searches(settings,[search])[0] for search in searches]
 
 
 def apply(store, user_id, ident):
@@ -259,7 +259,7 @@ def present(row, settings):
             queries=[{'name': s.name, 'query': s.query, 'purpose': q.purpose,
                 'location': s.country if s.geography == 'country' else ', '.join(s.countries) if s.geography == 'countries' else ', '.join(s.cities) if s.geography == 'cities' else s.region if s.geography == 'region' else ', '.join([*s.countries,*s.cities,*s.regions]) if s.geography=='places' else 'Worldwide',
                 'modes': ', '.join(s.work_mode) or 'Any work mode',
-                'employment': ', '.join(search_preferences.EMPLOYMENT[t] for t in s.employment_types),
+                'employment': ', '.join(search_preferences.EMPLOYMENT.get(t,t) for t in s.employment_types),
                 'languages': ', '.join(search_preferences.LANGUAGES.get(v,v) for v in s.posting_languages),
                 'request': 'GET '+ENDPOINT+'?'+urlencode(discovery.params(s, SimpleNamespace(open_within_days=frozen.queue_max_age_days)) | {'limit': 3, 'offset': 0})}
                 for s, q in zip(previews, draft.searches)])
@@ -278,7 +278,7 @@ def payload(settings, *, cv_text=''):
     profile=candidate_profile(settings)
     if settings.location_setup:profile={k:v for k,v in profile.items() if k not in {'country','work_preferences'}}
     prompt = {'profile': profile,
-        'collection_preferences': prefs.model_dump(exclude={'locations','relocation','visa_sponsorship'}) if settings.location_setup else prefs.model_dump(), 'allowed_categories': sorted(CATEGORIES),
+        'collection_preferences': {k:v for k,v in search_preferences.generator_preferences(settings).items() if not settings.location_setup or k not in {'locations','relocation','visa_sponsorship'}}, 'allowed_categories': sorted(CATEGORIES),
         'maximum_role_groups': limit, 'location_rules_count': len(settings.location_setup.groups()) if settings.location_setup else len(prefs.locations)}
     if settings.cv_context:
         if not cv_text: raise ValueError('CV text is unavailable.')

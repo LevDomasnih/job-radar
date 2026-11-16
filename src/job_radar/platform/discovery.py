@@ -136,6 +136,9 @@ def role_searches(searches):
 def effective_searches(settings, searches=None):
     entries=searches if searches is not None else settings.searches
     if entries is None:return []
+    from .search_preferences import shared_languages
+    if shared_languages(settings):
+        entries=[s.model_copy(update={'posting_languages':settings.search_preferences.languages}) for s in entries]
     if settings.location_setup is None:return entries
     result=[]
     for role in role_searches(entries):

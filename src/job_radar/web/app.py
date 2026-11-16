@@ -831,6 +831,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                             c['weight'] = data['weight_'+c['id']]
                 if section in {'location','search'}:
                     values['search_preferences']=search_preferences.merge(current,data,section)
+                if section == 'search' and data.get('language_selector_present') == '1' and current.searches is None:
+                    from job_radar.platform import discovery
+                    discovery.retain_legacy_pool(store,user['id'])
+                    values['searches']=discovery.legacy_plan(current.country)
                 settings = Settings.model_validate(values)
             if settings.profile_version == 3:
                 from job_radar.platform.profile import ready

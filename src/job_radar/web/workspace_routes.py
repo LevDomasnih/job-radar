@@ -30,6 +30,7 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
             suggestion_key='openrouter' in store.secret_status(user_id),
             employment_types=search_preferences.EMPLOYMENT,posting_languages=search_preferences.LANGUAGES,
             shared_locations=settings.location_setup is not None,
+            shared_languages=search_preferences.shared_languages(settings),
             presets=discovery.PRESETS,levels=discovery.LEVELS,regions=discovery.REGIONS,**context)
 
     @read_page('/searches')
@@ -87,7 +88,9 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
                             seniority=data.getlist(f'{i}_seniority'),include_unspecified=val('include_unspecified')=='on',
                             work_mode=data.getlist(f'{i}_work_mode'),categories=search_preferences.split_values(val('categories')),
                             countries=search_preferences.split_values(val('countries')),cities=search_preferences.split_values(val('cities')),
-                            employment_types=data.getlist(f'{i}_employment_types'),posting_languages=search_preferences.split_values(data.get(f'{i}_posting_languages',''))))
+                            employment_types=data.getlist(f'{i}_employment_types'),posting_languages=(settings.search_preferences.languages if search_preferences.shared_languages(settings) else
+                                data.getlist(f'{i}_posting_languages') if data.get(f'{i}_languages_present')=='1' else search_preferences.split_values(data.get(f'{i}_posting_languages','')))))
+                        if not set(entries[-1].employment_types)<=search_preferences.EMPLOYMENT.keys():raise ValueError('Choose available employment types.')
                     if settings.location_setup:entries=discovery.role_searches(entries)
                     if action=='add':
                         if count>=10:raise ValueError('Keep between 1 and 10 searches.')
@@ -124,7 +127,8 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
                                seniority=data.getlist(f'{i}_seniority'),work_mode=data.getlist(f'{i}_work_mode'),include_unspecified=data.get(f'{i}_include_unspecified')=='on')
                     raw.update(countries=search_preferences.split_values(data.get(f'{i}_countries','')),
                         cities=search_preferences.split_values(data.get(f'{i}_cities','')),
-                        employment_types=data.getlist(f'{i}_employment_types'),posting_languages=search_preferences.split_values(data.get(f'{i}_posting_languages','')))
+                        employment_types=data.getlist(f'{i}_employment_types'),posting_languages=(settings.search_preferences.languages if search_preferences.shared_languages(settings) else
+                            data.getlist(f'{i}_posting_languages') if data.get(f'{i}_languages_present')=='1' else search_preferences.split_values(data.get(f'{i}_posting_languages',''))))
                     drafts.append(raw)
                 response=search_page(request,store,user['id'],entries=drafts,
                     preset_name=str(data.get('preset_name','')),

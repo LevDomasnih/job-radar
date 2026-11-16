@@ -84,7 +84,7 @@
           const kind=picker.dataset.locationPicker;
           input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-expanded','false');input.setAttribute('aria-controls',list.id);
           let values=[],index=-1,timer,controller;
-          const close=() => {list.hidden=true;status.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');controller?.abort();clearTimeout(timer);};
+          const close=(hideStatus=true) => {list.hidden=true;if(hideStatus)status.hidden=true;input.setAttribute('aria-expanded','false');input.removeAttribute('aria-activedescendant');controller?.abort();clearTimeout(timer);};
           function render(next,message='') {
             values=next.slice(0,8);index=-1;list.replaceChildren();
             status.textContent=values.length?'':message||'No matching countries';status.hidden=values.length>0;
@@ -127,10 +127,12 @@
             },250);
           }
           input.addEventListener('input',suggest);input.addEventListener('focus',suggest);
-          input.addEventListener('blur',()=>setTimeout(close,100));
+          // A fast return must not close a new list. Retain inline guidance on
+          // blur so the next control cannot move between pointerdown and click.
+          input.addEventListener('blur',()=>setTimeout(()=>{if(document.activeElement!==input)close(false);},100));
           input.addEventListener('keydown',event=>{
             if (event.key==='Escape') {event.preventDefault();close();return;}
-            if (event.key==='Enter' && !list.hidden && values.length) {event.preventDefault();choose(index>=0?index:0);return;}
+            if (event.key==='Enter') {event.preventDefault();if(!list.hidden && values.length)choose(index>=0?index:0);return;}
             if (!['ArrowDown','ArrowUp'].includes(event.key)) return;
             event.preventDefault();if (list.hidden) suggest();if (!values.length) return;
             index=index<0?(event.key==='ArrowDown'?0:values.length-1):(index+(event.key==='ArrowDown'?1:-1)+values.length)%values.length;

@@ -122,8 +122,27 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
         page.locator('main').screenshot(path=str(captures/f'locations-{width}.png'))
         page.goto(origin+'/preferences/search')
         page.get_by_label('Full-time', exact=True).check()
-        page.get_by_label('Posting languages', exact=True).select_option(['en','de'])
-        page.get_by_label('Working languages (optional)', exact=True).fill('English fluent, German B2')
+        picker=page.locator('[data-language-picker]')
+        picker.locator('summary').click()
+        if javascript:
+            picker.get_by_role('searchbox', name='Find a language').fill('engl')
+        picker.get_by_label('English', exact=True).check()
+        if javascript:
+            picker.get_by_role('searchbox', name='Find a language').fill('germ')
+        picker.get_by_label('German', exact=True).check()
+        if javascript:
+            expect(picker.locator('[data-language-summary]')).to_have_text('English, German')
+            picker.get_by_role('searchbox', name='Find a language').fill('not-a-language')
+            expect(picker.get_by_text('No languages found.', exact=True)).to_be_visible()
+            picker.get_by_role('searchbox', name='Find a language').press('Enter')
+            expect(page).to_have_url(origin+'/preferences/search')
+            picker.get_by_role('searchbox', name='Find a language').press('Escape')
+            expect(picker.locator('summary')).to_be_focused()
+            expect(picker.locator('details')).not_to_have_attribute('open','')
+            picker.locator('summary').press('Space')
+            picker.get_by_role('searchbox', name='Find a language').fill('')
+        assert not page.get_by_label('Fellowship', exact=True).count()
+        page.locator('main').screenshot(path=str(captures/f'languages-{width}.png'))
         page.get_by_label('Search breadth', exact=True).select_option('exploratory')
         page.get_by_label('Search notes (optional)', exact=True).fill('Include infrastructure titles.')
         for size in ['100%', '200%']:
@@ -178,7 +197,8 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
             assert all(s.geography=='anywhere' and not s.work_mode for s in settings.searches)
             effective=discovery.effective_searches(settings)
             assert len(effective)==4 and effective[1].cities==['Berlin'] and effective[0].work_mode==['remote']
-            assert all(s.posting_languages==['en','de'] and s.employment_types==['full_time'] for s in settings.searches)
+            assert settings.search_preferences.languages==['de','en']
+            assert all(s.posting_languages==['de','en'] and s.employment_types==['full_time'] for s in effective)
             assert settings.search_notes=='Include infrastructure titles.'
             assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
             assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()

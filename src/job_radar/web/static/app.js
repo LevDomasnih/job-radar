@@ -10,7 +10,7 @@ const dirtyForms = new Set();
 const originals = new WeakMap();
 const initialized = new WeakSet();
 let editVersion = 0;
-const editable = form => [...form.elements].filter(input => ['INPUT','SELECT','TEXTAREA'].includes(input.tagName) && input.type !== 'hidden' && !input.readOnly);
+const editable = form => [...form.elements].filter(input => ['INPUT','SELECT','TEXTAREA'].includes(input.tagName) && input.type !== 'hidden' && !input.readOnly && !input.hasAttribute('data-ui-only'));
 const valueOf = input => ['checkbox','radio'].includes(input.type) ? input.checked : input.value;
 function registerForms() {
   document.querySelectorAll('form').forEach(form => {
@@ -26,6 +26,7 @@ function trackForm(form) {
 function initializeView() {
   registerForms();
   initializeLocations();
+  initializeLanguages();
   document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-application-outcome], [data-search-geography], [data-location-area]').forEach(select => {
     if (initialized.has(select)) return;
     initialized.add(select);
@@ -41,6 +42,30 @@ function initializeView() {
   document.querySelector('[role="alert"]')?.focus();
 }
 initializeView();
+
+function initializeLanguages() {
+  document.querySelectorAll('[data-language-picker]').forEach(picker => {
+    if (initialized.has(picker)) return;
+    initialized.add(picker);
+    const filter = picker.querySelector('[data-language-filter]');
+    const options = [...picker.querySelectorAll('[data-language-option]')];
+    filter.hidden = false;
+    const update = () => {
+      const selected = options.filter(row => row.querySelector('input').checked);
+      picker.querySelector('[data-language-summary]').textContent = selected.map(row => row.textContent.trim()).join(', ') || 'Choose languages';
+      const term = filter.value.trim().toLocaleLowerCase();
+      options.forEach(row => {row.hidden = !row.textContent.toLocaleLowerCase().includes(term);});
+      picker.querySelector('[data-language-empty]').hidden = options.some(row => !row.hidden);
+    };
+    filter.addEventListener('input', update);
+    filter.addEventListener('keydown', event => {
+      if (event.key === 'Enter') event.preventDefault();
+      if (event.key === 'Escape') {event.preventDefault(); picker.querySelector('details').open = false; picker.querySelector('summary').focus();}
+    });
+    picker.addEventListener('change', update);
+    update();
+  });
+}
 
 function initializeLocations() {
   window.initializeDestinationLocations?.(form => {trackForm(form); editVersion++;});

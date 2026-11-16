@@ -1,5 +1,8 @@
 # Documentation
 
+- [Shared language verification](../reports/shared-languages-verification-2026-11-16.md): private snapshots/source filters and native/mobile/desktop flows.
+- [0061: Shared working and posting languages](0061-shared-working-and-posting-languages.md): one private multi-select for collection and CV-aware review.
+
 - [CV and profile](cv-and-profile.md): private upload, experience/skills/education enrichment and target roles.
 - [0057: Simple CV profile and navigation](0057-simple-cv-profile-and-navigation.md): CV-first additions and fewer navigation shortcuts.
 - [0060: Destinations and country sponsorship](0060-destinations-and-country-sponsorship.md): independent work/relocation alternatives, shared country visa needs and themed searchable pickers.
