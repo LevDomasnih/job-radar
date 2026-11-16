@@ -161,7 +161,7 @@ def test_streamed_size_filename_rate_and_parser_failures_preserve_current_cv(pla
 def test_cv_snapshots_hash_content_keep_old_runs_and_reach_both_evaluators(platform,parser,row,monkeypatch):
     db,key,alice,_=platform
     with Store(db) as store:
-        store.save_settings(alice,Settings(profile_version=3,background='Unlisted distributed systems ownership.',additional_skills='Rust and Kubernetes',target_roles='Platform ownership',screening='jev',summaries=True,max_jobs=1))
+        store.save_settings(alice,Settings(profile_version=3,current_title='RETIRED_TITLE_DO_NOT_SEND',background='Unlisted distributed systems ownership.',additional_skills='Rust and Kubernetes',education='Additional systems training.',target_roles='Platform ownership',screening='jev',summaries=True,max_jobs=1))
         cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
         settings=store.settings(alice);run=store.enqueue(alice,'evaluate')
         frozen=store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]
@@ -184,6 +184,9 @@ def test_cv_snapshots_hash_content_keep_old_runs_and_reach_both_evaluators(platf
             assert state['candidate']['cv_experience']==CV_TEXT
             assert state['candidate']['additional_skills']=='Rust and Kubernetes'
             assert state['candidate']['background']=='Unlisted distributed systems ownership.'
+            assert state['candidate']['education']=='Additional systems training.'
+            assert 'current_title' not in state['candidate']
+            assert 'Read education and qualifications from the CV' in state['instructions']
             assert 'text_ciphertext' not in json.dumps(state)
         assert set(captured)=={'jev','text'}
         assert CV_TEXT not in store.db.execute('SELECT config_json FROM evaluations LIMIT 1').fetchone()[0]
@@ -194,7 +197,7 @@ def test_generator_uses_cv_and_enrichment_but_not_filtering_notes(platform,parse
     captured=[]
     def ai(request):captured.append(json.loads(request.content));return response()
     with Store(db) as store:
-        store.save_settings(alice,Settings(profile_version=3,background='Experience beyond the CV.',additional_skills='Extra Rust skills.',target_roles='Backend ownership',filtering_notes='DO_NOT_SEND_FILTER',search_notes='Useful infrastructure title variants.'))
+        store.save_settings(alice,Settings(profile_version=3,current_title='RETIRED_TITLE_DO_NOT_SEND',background='Experience beyond the CV.',additional_skills='Extra Rust skills.',education='Additional systems training.',target_roles='Backend ownership',filtering_notes='DO_NOT_SEND_FILTER',search_notes='Useful infrastructure title variants.'))
         store.save_secret(alice,'openrouter','synthetic-development-only',Vault(key))
         cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
         settings=store.settings(alice);ident=enqueue(store,alice)
@@ -203,9 +206,47 @@ def test_generator_uses_cv_and_enrichment_but_not_filtering_notes(platform,parse
         sent=json.dumps(captured)
         assert CV_TEXT in sent and 'Experience beyond the CV.' in sent and 'Extra Rust skills.' in sent
         assert 'DO_NOT_SEND_FILTER' not in sent and 'text_ciphertext' not in sent
+        assert 'Additional systems training.' in sent and 'RETIRED_TITLE_DO_NOT_SEND' not in sent
         changed=settings.model_copy(update={'additional_skills':'Other skills.'})
         assert search_suggestions.profile_hash(changed)!=search_suggestions.profile_hash(settings)
+        assert search_suggestions.profile_hash(settings.model_copy(update={'current_title':'Ignored old title'}))==search_suggestions.profile_hash(settings)
+        assert search_suggestions.profile_hash(settings.model_copy(update={'education':'New training.'}))!=search_suggestions.profile_hash(settings)
         assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
+
+
+def test_single_education_editor_consolidates_old_details_without_losing_history_or_keys(platform):
+    db,key,alice,bob=platform
+    with Store(db) as store:
+        store.save_settings(alice,Settings(profile_version=3,target_roles='Backend ownership',current_title='Old title',education='MSc Computer Science',education_institutions='Example university',education_focus='Distributed systems',education_interests='Programming languages'))
+        cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
+        before=store.settings(alice);other=store.settings(bob).model_dump_json()
+        run=store.enqueue(alice,'evaluate')
+        frozen=store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]
+        job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
+        keys=(screening_key(job,before,[]),evaluation_key(job,before,[]),search_suggestions.profile_hash(before))
+    with TestClient(create_app(db,key)) as client:
+        csrf=sign_in(client)
+        page=client.get('/preferences/education')
+        import re
+        from html import unescape
+        text=unescape(re.search(r'<textarea[^>]*name="education"[^>]*>(.*?)</textarea>',page.text,re.S)[1])
+        assert text=='MSc Computer Science\n\nInstitutions: Example university\n\nFocus: Distributed systems\n\nInterests: Programming languages'
+        assert not any('name="'+field+'"' in page.text for field in profile.EDUCATION_FIELDS[1:])
+        data={'csrf':csrf,'profile_version':'3','education':text,'education_focus':'INJECTED','user_id':bob}
+        assert client.post('/preferences/education',data=data|{'csrf':'invalid'}).status_code==403
+        assert client.post('/preferences/education',data=data|{'education':'x'*6001}).status_code==400
+        with Store(db) as store:assert store.settings(alice).model_dump_json()==before.model_dump_json()
+        assert client.post('/preferences/education',data=data).status_code==200
+        assert client.post('/preferences/experience',data={'csrf':csrf,'profile_version':'3','current_title':'INJECTED'}).status_code==200
+        with Store(db) as store:
+            saved=store.settings(alice)
+            assert saved.education==text and not any(getattr(saved,k) for k in profile.EDUCATION_FIELDS[1:])
+            assert saved.current_title=='Old title' and 'current_title' not in saved.evaluation_config()
+            assert keys==(screening_key(job,saved,[]),evaluation_key(job,saved,[]),search_suggestions.profile_hash(saved))
+            assert store.settings(bob).model_dump_json()==other
+            assert store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]==frozen
+            assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
+            assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
 
 
 def test_submenus_merge_only_owned_section_and_new_setup_requires_cv(platform,parser):

@@ -1,6 +1,7 @@
 # 0056: Private CV baseline and separate profile enrichment
 
 - Status: Accepted
+- Current-title/education editing, tab order and upload presentation superseded by [0057](0057-simple-cv-profile-and-navigation.md).
 - Date: 2026-11-16
 - Extends: [0055](0055-explicit-discovery-preferences-and-split-notes.md).
 - Supersedes: the combined experience/skills editor and new-account setup in [0045](0045-profile-experience-and-expectations.md) and [0052](0052-focused-preferences-and-education.md).

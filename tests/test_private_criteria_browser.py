@@ -49,8 +49,7 @@ def test_private_criteria_controls_and_type_explanations(platform,width,javascri
         # All controls retain the shared dimensions, including quick toggles.
         if javascript:
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            if width>=1000:
-                assert page.get_by_role('link',name='Ranking weights →',exact=True).bounding_box()['height']<60
+            assert page.locator('main a.button[href="/weights"]').count()==0
             page.evaluate("document.documentElement.style.fontSize='200%'")
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.evaluate("document.documentElement.style.fontSize=''")

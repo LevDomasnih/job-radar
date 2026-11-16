@@ -506,7 +506,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .profile-tabs a { white-space: normal; }
 .cv-drop { padding: 1.25rem; border: 1px dashed var(--line); border-radius: var(--control-radius); }
 .cv-drop.dragging { border-color: var(--ink); background: var(--panel); }
-.cv-drop input { max-width: 100%; min-width: 0; padding: .5rem; }
+.cv-drop input[type="file"] { max-width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; }
 .cv-drop input::file-selector-button { min-height: var(--control-size); margin-right: .5rem; padding: var(--control-padding-y) var(--control-padding-x); font: var(--control-font); color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: var(--control-radius); }
 .cv-filename, .cv-text { overflow-wrap: anywhere; }
 .cv-text { max-height: 28rem; overflow: auto; white-space: pre-wrap; font: inherit; }

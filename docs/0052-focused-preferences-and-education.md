@@ -6,6 +6,8 @@ Date: 2026-11-15
 
 ## Context
 
+Structured education editing is superseded by [0057](0057-simple-cv-profile-and-navigation.md); the optional criterion and legacy snapshots remain supported.
+
 The Preferences & weights page combined unrelated settings in one long form. Location/attendance hints duplicated discovery controls, and a profile save could reset omitted evidence-coverage settings. Education was missing from both the profile and available evaluation defaults.
 
 ## Decision

@@ -63,8 +63,10 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
         with Store(db) as store:
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
-        page.get_by_role('link', name='Suggest searches →', exact=True).click()
-        expect(page).to_have_url(origin+'/searches#search-suggestions')
+        search_link=page.locator('.sidebar a[href="/searches"]')
+        if not search_link.is_visible():page.get_by_role('button',name='More',exact=True).click()
+        search_link.click()
+        expect(page).to_have_url(origin+'/searches')
         page.get_by_role('button', name='Suggest searches', exact=True).click()
         expect(page.get_by_text('Waiting for worker', exact=True)).to_be_visible()
         with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as client:

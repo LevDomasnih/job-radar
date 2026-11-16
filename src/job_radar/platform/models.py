@@ -78,7 +78,7 @@ class Settings(BaseModel):
     filtering_notes: str = Field(default="", max_length=2000)
     search_notes: str = Field(default="", max_length=2000)
     search_preferences: SearchPreferences | None = None
-    education: str = Field(default="", max_length=2000)
+    education: str = Field(default="", max_length=6000)
     education_institutions: str = Field(default="", max_length=1000)
     education_focus: str = Field(default="", max_length=1000)
     education_interests: str = Field(default="", max_length=1000)
@@ -156,7 +156,9 @@ class Settings(BaseModel):
     def evaluation_config(self):
         result = self.model_dump(include={"background", "country", "salary_min", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
         if self.profile_version >= 2:
-            result.update(self.model_dump(include={"profile_version", "current_title", "target_roles", "work_preferences", "filtering_notes"}))
+            result.update(self.model_dump(include={"profile_version", "target_roles", "work_preferences", "filtering_notes"}))
+            if self.profile_version == 2:
+                result['current_title'] = self.current_title
         elif self.work_preferences:
             result['work_preferences'] = self.work_preferences
         if self.additional_skills:
@@ -171,7 +173,12 @@ class Settings(BaseModel):
             result['product_anti_interests'] = self.product_anti_interests
         # Blank optional education must not invalidate old paid caches. Populated
         # fields enter both stages, including profiles still using legacy text.
-        result.update({k: v for k, v in self.model_dump(include={"education", "education_institutions", "education_focus", "education_interests"}).items() if v})
+        if self.profile_version == 3:
+            from .profile import education_text
+            if additions := education_text(self):
+                result['education'] = additions
+        else:
+            result.update({k: v for k, v in self.model_dump(include={"education", "education_institutions", "education_focus", "education_interests"}).items() if v})
         if self.screening == "jev" and self.summaries:
             result["reject_threshold"] = self.reject_threshold
         result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.active_criteria()]

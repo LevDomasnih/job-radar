@@ -4,6 +4,6 @@
 <div class="page-heading"><h1>Position notes<span class="heading-dot">.</span></h1></div>
 <form class="filters" method="get" action="/position-notes"><label class="search-field"><span class="sr-only">Search position notes</span><input name="q" value="{{ query }}" placeholder="Search positions, companies or notes" maxlength="200"></label><button class="button">Search</button></form>
 <p class="small muted">{{ total }} positions with notes</p>
-<div class="position-list">{% for job in jobs %}{% set show_notes=true %}{% include '_position_row.html' %}{% else %}<section class="panel empty-state"><h2>No position notes yet.</h2><p class="muted">Add a private note on any position.</p><a class="button" href="/">Open inbox →</a></section>{% endfor %}</div>
+<div class="position-list">{% for job in jobs %}{% set show_notes=true %}{% include '_position_row.html' %}{% else %}<section class="panel empty-state"><h2>No position notes yet.</h2><p class="muted">Add a private note on any position.</p></section>{% endfor %}</div>
 <div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="?q={{ query|urlencode }}&page={{ page-1 }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="?q={{ query|urlencode }}&page={{ page+1 }}">Next →</a>{% endif %}</div>
 {% endblock %}

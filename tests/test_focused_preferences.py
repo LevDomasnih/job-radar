@@ -112,19 +112,20 @@ def test_invalid_section_preserves_safe_draft_and_rolls_back(platform, path, dat
         with Store(db) as store: assert store.settings(alice).model_dump_json() == before
 
 
-@pytest.mark.parametrize('field,limit', [('education',2000), ('education_institutions',1000), ('education_focus',1000), ('education_interests',1000)])
+@pytest.mark.parametrize('field,limit', [('education',6000), ('education_institutions',1000), ('education_focus',1000), ('education_interests',1000)])
 def test_optional_education_is_bounded_private_and_can_be_cleared(platform, field, limit):
     db, key, alice, bob = platform
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
         data = {'csrf':csrf, 'profile_version':'3', field:'x'*(limit+1)}
-        assert client.post('/preferences/education', data=data).status_code == 400
-        assert client.post('/preferences/education', data=data|{field:'<script>private education</script>'}).status_code == 200
+        path='/preferences/education' if field=='education' else '/preferences'
+        assert client.post(path, data=data).status_code == 400
+        assert client.post(path, data=data|{field:'<script>private education</script>'}).status_code == 200
         assert '&lt;script&gt;private education&lt;/script&gt;' in client.get('/preferences/education').text
         with Store(db) as store:
             assert getattr(store.settings(alice), field) == '<script>private education</script>'
             assert getattr(store.settings(bob), field) == ''
-        assert client.post('/preferences/education', data=data|{field:''}).status_code == 200
+        assert client.post(path, data=data|{field:''}).status_code == 200
         with Store(db) as store: assert getattr(store.settings(alice), field) == ''
 
 

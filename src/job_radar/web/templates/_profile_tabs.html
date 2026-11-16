@@ -1,2 +1,2 @@
-{% set profile_links=[('cv','CV'),('experience','Additional experience'),('skills','Additional skills'),('target-role','Target role'),('education','Education'),('filtering','Filtering notes')] %}
+{% set profile_links=[('cv','CV'),('target-role','Target role'),('experience','Additional experience'),('skills','Additional skills'),('education','Additional education'),('filtering','Filtering notes')] %}
 <nav class="tabs profile-tabs" aria-label="Your profile">{% for key,label in profile_links %}<a href="/preferences/{{ key }}" class="{{ 'active' if section==key else '' }}" {{ 'aria-current=page' if section==key else '' }}>{{ label }}</a>{% endfor %}</nav>

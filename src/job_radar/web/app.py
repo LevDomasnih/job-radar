@@ -692,6 +692,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         from job_radar.platform import search_preferences
         preference_data=getattr(request.state,'preference_form',{})
         collection=getattr(request.state,'collection_draft',None) or search_preferences.form_draft(stored,preference_data,section)
+        if section == 'education':
+            from job_radar.platform.profile import education_text
+            settings['education'] = education_text(stored)
         draft=getattr(request.state,'safe_form',{})
         for key in PREFERENCE_FIELDS[section]:
             if key in draft:
@@ -751,6 +754,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             values = current.model_dump()
             if section == 'cv': raise HTTPException(400,'Use the CV upload or remove action.')
             if section == 'profile' or section in PROFILE_SECTIONS:
+                if section == 'education' and 'education' in data:
+                    # The editor includes the old details in its one text field.
+                    # Clear retired fields only on explicit section submission.
+                    for field in ('education_institutions', 'education_focus', 'education_interests'):
+                        values[field] = ''
                 settings = update_profile(values, data, fields=PREFERENCE_FIELDS[section])
             else:
                 for key in PREFERENCE_FIELDS[section]:

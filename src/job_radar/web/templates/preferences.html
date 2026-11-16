@@ -1,19 +1,17 @@
 {% extends "base.html" %}
-{% set titles = {'profile':'Your profile', 'cv':'Your profile', 'experience':'Additional experience', 'skills':'Additional skills', 'target-role':'Target role', 'education':'Education', 'filtering':'Filtering notes', 'location':'Location preferences', 'search':'Search preferences', 'compensation':'Compensation', 'products':'Product preferences', 'weights':'Ranking weights'} %}
+{% set titles = {'profile':'Your profile', 'cv':'Your profile', 'experience':'Additional experience', 'skills':'Additional skills', 'target-role':'Target role', 'education':'Additional education', 'filtering':'Filtering notes', 'location':'Location preferences', 'search':'Search preferences', 'compensation':'Compensation', 'products':'Product preferences', 'weights':'Ranking weights'} %}
 {% block breadcrumb %}{{ titles[section] }}{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>{{ titles[section] }}.</h1></div>
 {% if section in profile_sections %}{% include '_profile_tabs.html' %}{% endif %}
 {% if section=='cv' %}
-<div class="narrow-panel">{% include '_cv_upload.html' %}
-<div class="actions spacing-top">{% if not settings.target_roles %}<a class="button" href="/preferences/target-role">Add target role →</a>{% else %}<a class="button" href="/searches#search-suggestions">Suggest searches →</a>{% endif %}</div></div>
+<div class="narrow-panel">{% include '_cv_upload.html' %}</div>
 {% else %}
 <form method="post" action="{{ request.url.path }}" class="narrow-panel">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 <section class="panel preference-panel">
 {% if section in profile_sections %}<input type="hidden" name="profile_version" value="3">{% endif %}
 {% if section == 'experience' %}
-<label>Current title (optional)<input name="current_title" value="{{ settings.current_title }}" maxlength="200" placeholder="e.g. Software engineer"></label>
 <label>Additional experience<textarea name="background" aria-label="Additional experience" rows="7" maxlength="6000" placeholder="Experience, responsibilities or projects that your CV leaves out">{{ settings.background }}</textarea></label>
 {% elif section == 'skills' %}
 <label>Additional skills<textarea name="additional_skills" aria-label="Additional skills" rows="7" maxlength="4000" placeholder="Skills, tools or knowledge not fully represented in your CV">{{ settings.additional_skills }}</textarea></label>
@@ -44,7 +42,7 @@
 <p class="small muted">Jobs below this coverage stay unscored. Unknown ratings are not zero.</p>
 {% endif %}
 </section>
-<div class="form-footer"><button class="button primary">{{ 'Save profile' if section in profile_sections else 'Save preferences' if section in ['location', 'search', 'products'] else 'Save compensation' if section == 'compensation' else 'Save weights' }}</button>{% if section in profile_sections or section=='search' %}<a class="button" href="/searches#search-suggestions">Suggest searches →</a>{% endif %}</div>
+<div class="form-footer"><button class="button primary">{{ 'Save profile' if section in profile_sections else 'Save preferences' if section in ['location', 'search', 'products'] else 'Save compensation' if section == 'compensation' else 'Save weights' }}</button></div>
 </form>
 {% endif %}
 {% endblock %}

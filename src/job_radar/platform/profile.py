@@ -3,7 +3,7 @@ from job_radar.platform.models import Settings
 
 EDUCATION_FIELDS = ('education', 'education_institutions', 'education_focus', 'education_interests')
 PROFILE_EDIT_FIELDS = ('current_title', 'background', 'target_roles', 'filtering_notes', *EDUCATION_FIELDS)
-PROFILE_SECTIONS = ('cv', 'experience', 'skills', 'target-role', 'education', 'filtering')
+PROFILE_SECTIONS = ('cv', 'target-role', 'experience', 'skills', 'education', 'filtering')
 PREFERENCE_FIELDS = {
     'profile': PROFILE_EDIT_FIELDS,
     'location': ('country', 'work_preferences'),
@@ -12,15 +12,24 @@ PREFERENCE_FIELDS = {
     'products': ('product_interests', 'product_anti_interests'),
     'weights': ('minimum_coverage', 'equity_weight'),
     'cv': (),
-    'experience': ('current_title', 'background'),
+    'experience': ('background',),
     'skills': ('additional_skills',),
     'target-role': ('target_roles',),
-    'education': EDUCATION_FIELDS,
+    'education': ('education',),
     'filtering': ('filtering_notes',),
 }
 PREFERENCE_PATHS = {'/preferences': 'profile', '/weights': 'weights',
                     **{'/preferences/'+s: s for s in ('location', 'search', 'compensation', 'products', *PROFILE_SECTIONS)}}
 PROFILE_FIELDS = (*PROFILE_EDIT_FIELDS, 'work_preferences', 'country', 'currency', 'salary_min', 'product_interests')
+
+
+def education_text(settings):
+    """Present old structured additions together without writing on a GET."""
+    parts = [settings.education] if settings.education else []
+    for field, label in (('education_institutions', 'Institutions'), ('education_focus', 'Focus'), ('education_interests', 'Interests')):
+        if value := getattr(settings, field):
+            parts.append(label+': '+value)
+    return '\n\n'.join(parts)
 
 
 def update_profile(values, data, *, setup=False, fields=PROFILE_FIELDS):

@@ -22,7 +22,7 @@ def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,en
     with Store(db) as store:
         store.save_settings(alice,Settings(profile_version=3,background='',target_roles='',salary_min=0))
         with store.db:store.db.execute('INSERT OR REPLACE INTO workspace_state(user_id,setup_complete) VALUES (?,0)',(alice,))
-    captures=Path('/tmp/job-radar-cv-browser');captures.mkdir(exist_ok=True)
+    captures=Path('/tmp/job-radar-simple-profile-browser');captures.mkdir(exist_ok=True)
     with dashboard_server(platform) as origin,sync_playwright() as pw:
         browser=getattr(pw,engine).launch()
         context=browser.new_context(viewport={'width':width,'height':900},java_script_enabled=javascript)
@@ -31,20 +31,24 @@ def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,en
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test');page.get_by_label('Password',exact=True).fill(PASSWORD)
         page.get_by_role('button',name='Sign in',exact=True).click();expect(page).to_have_url(origin+'/setup')
+        page.locator('.cv-panel').screenshot(path=str(captures/f'upload-empty-{width}.png'))
         if width==1440:
             transfer=page.evaluate_handle('data=>{const dt=new DataTransfer();dt.items.add(new File([new Uint8Array(data)],"resume.docx",{type:"application/vnd.openxmlformats-officedocument.wordprocessingml.document"}));return dt}',list(docx_bytes()))
             page.locator('[data-cv-drop]').dispatch_event('drop',{'dataTransfer':transfer})
         else:page.locator('[name="cv_file"]').set_input_files({'name':'resume.docx','mimeType':'application/octet-stream','buffer':docx_bytes()})
         page.get_by_role('button',name='Upload CV',exact=True).click()
         expect(page).to_have_url(origin+'/preferences/cv?saved=1')
+        assert page.locator('.profile-tabs a').all_text_contents()==['CV','Target role','Additional experience','Additional skills','Additional education','Filtering notes']
+        assert page.locator('.cv-panel.panel, .cv-panel .panel').count()==0
+        assert page.locator('[name="cv_file"]').evaluate("e=>getComputedStyle(e).borderTopWidth")=='0px'
         expect(page.get_by_text('resume.docx',exact=True)).to_be_visible()
         page.get_by_text('Text used by AI',exact=True).click();expect(page.locator('.cv-text')).to_contain_text(CV_TEXT)
-        page.screenshot(path=str(captures/f'cv-{width}.png'),full_page=True)
+        page.locator('.cv-panel').screenshot(path=str(captures/f'cv-{width}.png'))
         for path,label,value in [
             ('target-role','Roles & work you want','Own backend and distributed systems.'),
             ('experience','Additional experience','Built additional event-driven platforms.'),
             ('skills','Additional skills','Rust, Kafka, Kubernetes'),
-            ('education','Education & qualifications','MSc Computer Science'),
+            ('education','Additional education','Training in distributed systems, beyond my CV.'),
             ('filtering','Filtering notes','Avoid customer-facing consulting.'),
         ]:
             if javascript:page.evaluate('window.profileSidebar=document.querySelector(".sidebar")')
@@ -52,10 +56,12 @@ def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,en
             expect(page).to_have_url(origin+'/preferences/'+path)
             if javascript:assert page.evaluate('window.profileSidebar===document.querySelector(".sidebar")')
             page.get_by_label(label,exact=True).fill(value)
-            if path=='experience':page.get_by_label('Current title (optional)',exact=True).fill('Platform developer')
+            assert page.locator('[name="current_title"]').count()==0
+            assert page.locator('a.button[href="/searches#search-suggestions"]').count()==0
             page.get_by_role('button',name='Save profile',exact=True).click()
             expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
             expect(page.get_by_label(label,exact=True)).to_have_value(value)
+            if path=='education':assert page.locator('main textarea').count()==1
             for scale in ('100%','200%'):
                 page.evaluate('v=>document.documentElement.style.fontSize=v',scale)
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(path,width,scale)
@@ -72,7 +78,7 @@ def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,en
             assert settings.profile_version==3 and cv.text(settings,Vault(key),alice)==CV_TEXT
             assert settings.additional_skills=='Rust, Kafka, Kubernetes'
             assert settings.background=='Built additional event-driven platforms.'
-            assert settings.current_title=='Platform developer' and settings.filtering_notes=='Avoid customer-facing consulting.'
+            assert not settings.current_title and settings.filtering_notes=='Avoid customer-facing consulting.'
             assert store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(alice,)).fetchone()[0]==1
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
