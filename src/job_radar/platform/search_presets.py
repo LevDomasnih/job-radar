@@ -58,6 +58,9 @@ def mutate(store,user_id,ident,revision,action,*,name='',version=''):
         current=store.settings(user_id)
         if version!=plan_version(current):raise ValueError('Active searches changed. Reload before applying a preset.')
         entries=[DiscoverySearch.model_validate(e) for e in json.loads(row['searches_json'])]
+        if current.location_setup:
+            from .discovery import role_searches
+            entries=role_searches(entries)
         updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
         retain_legacy_pool(store,user_id)
         store.save_settings(user_id,updated)

@@ -6,6 +6,8 @@
 
 ## Context
 
+Location editing, query-location ownership and location-change regeneration are superseded by [0058](0058-shared-location-arrangements.md). Existing formats and snapshots remain readable.
+
 A profile cannot define collection well without explicit locations, attendance, employment and language choices. Three generated queries can be insufficient for multiple locations or related disciplines. Inferring preferences from existing queries makes it difficult to correct the setup. Review guidance must not silently become query-generation guidance.
 
 ## Decision

@@ -504,6 +504,9 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .location-rule > fieldset { margin: .75rem 0; padding: 0; border: 0; }
 .profile-tabs { flex-wrap: wrap; overflow: visible; margin-bottom: 1.5rem; }
 .profile-tabs a { white-space: normal; }
+.attendance-options { display: grid; gap: 1.25rem; }
+.attendance-row { min-width: 0; padding-block: 1rem; border-top: 1px solid var(--line); }
+.attendance-row > .checkbox { margin-block: 0 .75rem; }
 .cv-drop { padding: 1.25rem; border: 1px dashed var(--line); border-radius: var(--control-radius); }
 .cv-drop.dragging { border-color: var(--ink); background: var(--panel); }
 .cv-drop input[type="file"] { max-width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; }

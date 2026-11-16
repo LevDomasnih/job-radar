@@ -25,6 +25,7 @@ function trackForm(form) {
 }
 function initializeView() {
   registerForms();
+  initializeLocations();
   document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-application-outcome], [data-search-geography], [data-location-area]').forEach(select => {
     if (initialized.has(select)) return;
     initialized.add(select);
@@ -40,6 +41,52 @@ function initializeView() {
   document.querySelector('[role="alert"]')?.focus();
 }
 initializeView();
+
+function initializeLocations() {
+  document.querySelectorAll('[data-attendance-options]').forEach(group => {
+    if (initialized.has(group)) return;
+    initialized.add(group);
+    const update = () => {
+      const hybrid = group.querySelector('[name="hybrid_enabled"]').checked;
+      const office = group.querySelector('[name="onsite_enabled"]').checked;
+      const shared = group.querySelector('[name="shared_in_person"]');
+      shared.closest('label').hidden = !hybrid || !office;
+      group.querySelectorAll('[data-attendance-places]').forEach(label => {
+        const mode = label.dataset.attendancePlaces;
+        label.hidden = !group.querySelector(`[name="${mode}_enabled"]`).checked || (mode === 'onsite' && hybrid && office && shared.checked);
+      });
+    };
+    group.addEventListener('change', update); update();
+  });
+  document.querySelectorAll('[data-place-input]').forEach(input => {
+    if (initialized.has(input)) return;
+    initialized.add(input);
+    const list = document.getElementById(input.getAttribute('list'));
+    const choices = [...list.options].map(option => option.value);
+    let timer, controller;
+    input.addEventListener('input', () => {
+      clearTimeout(timer); controller?.abort();
+      const last = input.value.lastIndexOf(';');
+      const tail = input.value.slice(last + 1);
+      const prefix = (last < 0 ? '' : input.value.slice(0, last + 1)) + (tail.match(/^\s*/)?.[0] || '');
+      const term = tail.trim();
+      const local = choices.filter(value => value.toLocaleLowerCase().startsWith(term.toLocaleLowerCase())).slice(0, 25);
+      const fill = values => list.replaceChildren(...values.map(value => new Option(value, prefix + value)));
+      fill(local);
+      if (term.length < 2 || term.length > 80 || /[,;·]/.test(term) || choices.some(value => value.toLocaleLowerCase() === term.toLocaleLowerCase())) return;
+      timer = setTimeout(async () => {
+        controller = new AbortController();
+        const active = controller;
+        try {
+          const response = await fetch('/locations/suggest?q=' + encodeURIComponent(term), {signal: active.signal, credentials: 'same-origin', cache: 'no-store'});
+          const value = await response.json();
+          if (active.signal.aborted || !input.isConnected || !Array.isArray(value.cities)) return;
+          fill([...new Set([...local, ...value.cities.filter(item => typeof item === 'string')])]);
+        } catch (_) { /* Country choices and manual city entry stay usable. */ }
+      }, 250);
+    });
+  });
+}
 
 function validateCV(input) {
   const status = input.form?.querySelector('[data-cv-status]');

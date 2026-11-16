@@ -2,6 +2,8 @@
 
 - [CV and profile](cv-and-profile.md): private upload, experience/skills/education enrichment and target roles.
 - [0057: Simple CV profile and navigation](0057-simple-cv-profile-and-navigation.md): CV-first additions and fewer navigation shortcuts.
+- [0058: Shared location arrangements](0058-shared-location-arrangements.md): Remote/Hybrid/Office, searchable places and next-run shared collection/review.
+- [Location verification](../reports/location-arrangements-verification-2026-11-16.md): snapshot/source/owner contracts, lookup failure handling and native/mobile/desktop checks.
 - [Simple profile verification](../reports/simple-profile-verification-2026-11-16.md): private education compatibility, AI inputs, browser flows and Compose smoke.
 - [CV verification](../reports/private-cv-verification-2026-11-16.md): document isolation, private replacement, frozen prompts and browser/container checks.
 - [0056: Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md): document isolation, encryption, frozen inputs and compatibility.
@@ -57,6 +59,7 @@
 | --- | --- | --- |
 | 0056 | [Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md) | Accepted |
 | 0057 | [Simple CV profile and navigation](0057-simple-cv-profile-and-navigation.md) | Accepted |
+| 0058 | [Shared location arrangements](0058-shared-location-arrangements.md) | Accepted |
 | 0055 | [Explicit discovery preferences and split notes](0055-explicit-discovery-preferences-and-split-notes.md) | Accepted |
 | 0054 | [Profile-based search suggestions](0054-profile-based-search-suggestions.md) | Location/count policy superseded by 0055 |
 | 0053 | [Soft product review and equity preference](0053-soft-product-review-and-equity-preference.md) | Accepted |

@@ -9,6 +9,7 @@ import pytest
 from job_radar.platform import search_suggestions as suggestions
 from job_radar.platform.security import Vault
 from job_radar.platform.service import execute_run
+from job_radar.platform import discovery
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
 from test_dashboard import PASSWORD, platform
@@ -23,6 +24,9 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
     db, key, alice, _ = platform
     with Store(db) as store: prepare(store, key, alice)
     monkeypatch.setattr(suggestions, 'FreehireClient', source_factory(payload, []))
+    import job_radar.web.location_routes as routes
+    original_async=httpx.AsyncClient
+    monkeypatch.setattr(routes.httpx,'AsyncClient',lambda **kw:original_async(transport=httpx.MockTransport(lambda request:httpx.Response(200,json={'data':[{'value':'Berlin','country':'de'}] if request.url.params.get('q','').lower().startswith('ber') else []})),**kw))
     captures = Path('/tmp/job-radar-search-suggestions-browser'); captures.mkdir(exist_ok=True)
     with dashboard_server(platform) as origin, sync_playwright() as pw:
         browser = getattr(pw, engine).launch()
@@ -33,14 +37,23 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password', exact=True).fill(PASSWORD)
         page.get_by_role('button', name='Sign in', exact=True).click()
+        expect(page.locator('.sidebar')).to_be_visible()
         page.goto(origin+'/preferences/location')
-        page.locator('[name="loc_0_area"]').select_option('cities')
-        page.locator('[name="loc_0_cities"]').fill('Berlin')
-        page.locator('[name="loc_0_work_mode"][value="hybrid"]').check()
-        page.get_by_role('button', name='Add location', exact=True).click()
-        page.locator('[name="loc_1_area"]').select_option('region')
-        page.locator('[name="loc_1_region"]').select_option('eu')
-        page.locator('[name="loc_1_work_mode"][value="remote"]').check()
+        page.get_by_label('Remote',exact=True).check()
+        page.get_by_label('Remote locations',exact=True).fill('Worldwide')
+        page.get_by_label('Hybrid',exact=True).check()
+        if javascript:
+            page.get_by_label('Hybrid locations',exact=True).fill('Ber')
+            expect(page.locator('#hybrid-places option[value="Berlin · Germany"]')).to_have_count(1)
+        page.get_by_label('Hybrid locations',exact=True).fill('Berlin · Germany; Netherlands')
+        page.get_by_label('Office',exact=True).check()
+        page.get_by_label('Use hybrid locations for office jobs',exact=True).check()
+        if javascript:
+            expect(page.get_by_label('Office locations',exact=True)).to_be_hidden()
+            page.get_by_label('Use hybrid locations for office jobs',exact=True).uncheck()
+            page.get_by_label('Office locations',exact=True).fill('Paris · France')
+            page.get_by_label('Use hybrid locations for office jobs',exact=True).check()
+        page.get_by_text('Relocation & visa sponsorship',exact=True).click()
         page.get_by_label('Visa sponsorship', exact=True).select_option('required')
         for size in ['100%', '200%']:
             page.evaluate('v=>document.documentElement.style.fontSize=v', size)
@@ -48,6 +61,7 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
         page.evaluate('document.documentElement.style.fontSize="100%"')
         page.get_by_role('button', name='Save preferences', exact=True).click()
         expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
+        page.locator('main').screenshot(path=str(captures/f'locations-{width}.png'))
         page.goto(origin+'/preferences/search')
         page.get_by_label('Full-time', exact=True).check()
         page.get_by_label('Posting languages', exact=True).select_option(['en','de'])
@@ -63,6 +77,7 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
         with Store(db) as store:
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+            active_queries=store.settings(alice).searches
         search_link=page.locator('.sidebar a[href="/searches"]')
         if not search_link.is_visible():page.get_by_role('button',name='More',exact=True).click()
         search_link.click()
@@ -71,12 +86,12 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
         expect(page.get_by_text('Waiting for worker', exact=True)).to_be_visible()
         with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as client:
             assert execute_run(store, Vault(key), store.claim(), client=client) == 'complete'
-            assert store.settings(alice).searches is None
+            assert store.settings(alice).searches==active_queries
         if not javascript: page.reload()
         expect(page.get_by_role('button', name='Apply suggestions', exact=True)).to_be_visible(timeout=12000)
         expect(page.get_by_text('12+ source positions', exact=False).first).to_be_visible()
         expect(page.get_by_text('1 distinct positions across the samples.', exact=False)).to_be_visible()
-        assert page.get_by_text('seen in earlier samples', exact=False).count()==4
+        assert page.get_by_text('seen in earlier samples', exact=False).count()==2
         for size in ['100%', '200%']:
             page.evaluate('v=>document.documentElement.style.fontSize=v', size)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), (width, size)
@@ -101,9 +116,10 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
             expect(page.get_by_text('Changes saved', exact=False)).to_be_visible()
         with Store(db) as store:
             settings=store.settings(alice)
-            assert len(settings.searches) == 4
-            assert settings.searches[0].cities==['Berlin']
-            assert settings.searches[1].work_mode==['remote']
+            assert len(settings.searches) == 2
+            assert all(s.geography=='anywhere' and not s.work_mode for s in settings.searches)
+            effective=discovery.effective_searches(settings)
+            assert len(effective)==4 and effective[1].cities==['Berlin'] and effective[0].work_mode==['remote']
             assert all(s.posting_languages==['en','de'] and s.employment_types==['full_time'] for s in settings.searches)
             assert settings.search_notes=='Include infrastructure titles.'
             assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1

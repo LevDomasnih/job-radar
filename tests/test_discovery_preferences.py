@@ -182,11 +182,11 @@ def test_private_sections_merge_and_preserve_drafts_without_starting_work(platfo
             assert saved.search_preferences.locations==configured().search_preferences.locations
             before=saved.model_dump_json()
         page=web.post('/preferences/location',data=location_form(csrf,action='add_location'))
-        assert page.status_code==200 and 'Location 3' in page.text
+        assert page.status_code==200 and 'Hybrid locations' in page.text
         with Store(db) as store:assert store.settings(alice).model_dump_json()==before
         bad=web.post('/preferences/location',data=location_form(csrf,loc_0_cities='',work_preferences='<script>keep this draft</script>'))
         assert bad.status_code==400 and '&lt;script&gt;keep this draft&lt;/script&gt;' in bad.text
-        assert 'name="loc_1_work_mode" value="remote" checked' in bad.text
+        assert 'name="remote_enabled"' in bad.text
         with Store(db) as store:assert store.settings(alice).model_dump_json()==before
         assert web.post('/preferences/location',data=location_form(csrf,search_notes='Injected')).status_code==200
         with Store(db) as store:
@@ -272,7 +272,7 @@ def test_note_upgrade_preserves_old_filter_context_and_historical_snapshots(plat
 
 def test_empty_new_discovery_fields_preserve_source_identity():
     search=discovery.DiscoverySearch(name='Existing',query='backend',work_mode=['remote'])
-    old=search.model_dump(exclude={'name','enabled','countries','cities','employment_types','posting_languages'})
+    old=search.model_dump(exclude={'name','enabled','countries','cities','regions','employment_types','posting_languages'})
     assert discovery.identity(search)==old
     assert 'countries' not in discovery.identity(search)
     with pytest.raises(ValidationError): prefs.SearchPreferences(locations=[prefs.LocationRule(countries=['DE'])]*2)

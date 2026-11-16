@@ -196,5 +196,6 @@ def test_search_setup_is_one_active_plan_and_applying_presets_replaces_it(platfo
     with TestClient(create_app(db,key)) as client:
         sign_in(client)
         page=client.get('/searches').text
-        assert '<h1>Search setup.</h1>' in page and 'One setup is active at a time' in page
+        assert '<h1>Search setup.</h1>' in page
+        assert page.count('data-search-plan')==1
         assert 'Query 1' in page and 'Query 2' in page

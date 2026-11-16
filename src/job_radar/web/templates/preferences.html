@@ -21,7 +21,8 @@
 {% elif section == 'filtering' %}
 <label>Filtering notes<textarea name="filtering_notes" aria-label="Filtering notes" rows="6" maxlength="2000" placeholder="Additional guidance for AI job evaluation">{{ settings.filtering_notes }}</textarea></label>
 {% elif section == 'location' %}
-<label>Home country code<input name="country" pattern="[A-Z]{2}" maxlength="2" value="{{ settings.country }}" required></label>
+<label>Work from<input name="country" list="country-names" value="{{ country_names.get(settings.country,settings.country) }}" maxlength="100" required autocomplete="country-name"></label>
+<datalist id="country-names">{% for code,name in country_names.items() %}<option value="{{ name }}">{{ code }}</option>{% endfor %}</datalist>
 {% include '_location_preferences.html' %}
 <label>Location notes (optional)<textarea aria-label="Location notes (optional)" name="work_preferences" rows="3" maxlength="2000" placeholder="Cities, commuting, travel or relocation constraints">{{ settings.work_preferences }}</textarea></label>
 {% elif section == 'search' %}

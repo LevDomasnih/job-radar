@@ -80,7 +80,7 @@ class Suggestion(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
     summary: str = Field(min_length=1, max_length=600)
     searches: list[SuggestedQuery] = Field(min_length=1, max_length=10)
-    version: Literal[1, 2] = 1
+    version: Literal[1, 2, 3] = 1
 
     @model_validator(mode='after')
     def distinct(self):
@@ -108,6 +108,10 @@ def compile_plan(value, settings):
     """Only server-owned preferences can define geography and source filters."""
     plan = RolePlan.model_validate(value)
     prefs = search_preferences.effective(settings)
+    if settings.location_setup:
+        return Suggestion(version=3,summary=plan.summary,searches=[SuggestedQuery(**role.model_dump(),
+            geography='anywhere',region='global',work_mode=[],country=settings.country,
+            employment_types=prefs.employment_types,posting_languages=prefs.posting_languages) for role in plan.roles])
     if not plan.summary.strip() or len(plan.roles)*len(prefs.locations) > 10:
         raise ValueError('Keep the generated setup within ten queries.')
     searches = []
@@ -134,6 +138,12 @@ def candidate_profile(settings):
 
 
 def profile_hash(settings):
+    if settings.location_setup:
+        profile=candidate_profile(settings)
+        profile.pop('country',None);profile.pop('work_preferences',None)
+        prefs=search_preferences.effective(settings).model_dump(exclude={'locations','relocation','visa_sponsorship'})
+        return fingerprint(profile|{'age_days':settings.queue_max_age_days,'preferences':prefs,
+            'cv':settings.cv_context.text_hash if settings.cv_context else None,'generator_version':4})
     return fingerprint(candidate_profile(settings) | {'age_days': settings.queue_max_age_days,
         'preferences': search_preferences.effective(settings).model_dump(), 'cv': settings.cv_context.text_hash if settings.cv_context else None, 'generator_version': 3})
 
@@ -194,7 +204,15 @@ def stale(row, settings):
 
 def entries(row):
     settings = Settings.model_validate_json(row['settings_json'])
-    return [s.search(settings.country) for s in Suggestion.model_validate_json(row['result_json']).searches]
+    draft=Suggestion.model_validate_json(row['result_json'])
+    searches=[s.search(settings.country) for s in draft.searches]
+    return discovery.role_searches(searches) if draft.version==3 else searches
+
+
+def preview_searches(settings, searches):
+    # One representative arrangement per role, at most ten bounded source reads.
+    # All enabled arrangements are collected by the actual pipeline.
+    return [discovery.effective_searches(settings,[search])[0] for search in searches] if settings.location_setup else searches
 
 
 def apply(store, user_id, ident):
@@ -234,15 +252,17 @@ def present(row, settings):
     if row['result_json']:
         draft = Suggestion.model_validate_json(row['result_json'])
         searches = entries(row)
+        previews = preview_searches(frozen,searches)
         result.update(draft=draft, previews=json.loads(row['preview_json']), applied=settings.searches == searches and row['profile_hash'] == profile_hash(settings),
+            shared_locations=frozen.location_setup is not None,
             plan_json=json.dumps({'searches': [s.model_dump() for s in searches]}, ensure_ascii=False, indent=2),
             queries=[{'name': s.name, 'query': s.query, 'purpose': q.purpose,
-                'location': s.country if s.geography == 'country' else ', '.join(s.countries) if s.geography == 'countries' else ', '.join(s.cities) if s.geography == 'cities' else s.region if s.geography == 'region' else 'Anywhere',
+                'location': s.country if s.geography == 'country' else ', '.join(s.countries) if s.geography == 'countries' else ', '.join(s.cities) if s.geography == 'cities' else s.region if s.geography == 'region' else ', '.join([*s.countries,*s.cities,*s.regions]) if s.geography=='places' else 'Worldwide',
                 'modes': ', '.join(s.work_mode) or 'Any work mode',
                 'employment': ', '.join(search_preferences.EMPLOYMENT[t] for t in s.employment_types),
                 'languages': ', '.join(search_preferences.LANGUAGES.get(v,v) for v in s.posting_languages),
                 'request': 'GET '+ENDPOINT+'?'+urlencode(discovery.params(s, SimpleNamespace(open_within_days=frozen.queue_max_age_days)) | {'limit': 3, 'offset': 0})}
-                for s, q in zip(searches, draft.searches)])
+                for s, q in zip(previews, draft.searches)])
         sampled = [p for p in result['previews'] if 'sample_keys' in p]
         result['sample_unique_total'] = len({key for p in sampled for key in p['sample_keys']}) if sampled else None
     return result
@@ -252,12 +272,14 @@ def payload(settings, *, cv_text=''):
     model = settings.openrouter_model
     _, inp, out = OPENROUTER_MODELS[model]
     prefs = search_preferences.effective(settings)
-    limit = min(10, 10//len(prefs.locations))
+    limit = 10 if settings.location_setup else min(10, 10//len(prefs.locations))
     schema = RolePlan.model_json_schema()
     schema['properties']['roles']['maxItems'] = limit
-    prompt = {'profile': candidate_profile(settings),
-        'collection_preferences': prefs.model_dump(), 'allowed_categories': sorted(CATEGORIES),
-        'maximum_role_groups': limit, 'location_rules_count': len(prefs.locations)}
+    profile=candidate_profile(settings)
+    if settings.location_setup:profile={k:v for k,v in profile.items() if k not in {'country','work_preferences'}}
+    prompt = {'profile': profile,
+        'collection_preferences': prefs.model_dump(exclude={'locations','relocation','visa_sponsorship'}) if settings.location_setup else prefs.model_dump(), 'allowed_categories': sorted(CATEGORIES),
+        'maximum_role_groups': limit, 'location_rules_count': len(settings.location_setup.groups()) if settings.location_setup else len(prefs.locations)}
     if settings.cv_context:
         if not cv_text: raise ValueError('CV text is unavailable.')
         prompt['profile']['cv_experience'] = cv_text
@@ -288,6 +310,10 @@ def payload(settings, *, cv_text=''):
         'Relocation and visa needs are context, not inferred permission or hard source filters; missing metadata stays unknown. '
         'Preserve broad discovery: do not filter on compensation, equity, education, company reputation or product preferences. '
         'summary and purpose briefly explain the intended coverage in English without claiming proven quality or counts.')
+    if settings.location_setup:
+        prompt.pop('location_rules_count',None)
+        instructions=instructions.replace('The application expands each group across every supplied location rule, keeping one active setup and at most ten final queries.',
+            'The application stores up to ten role queries and applies the current location preferences during collection. Never encode locations or attendance in role terms; changing locations does not need new role terms.')
     return {'model': model, 'messages': [{'role': 'system', 'content': instructions}, {'role': 'user', 'content': json.dumps(prompt, ensure_ascii=False)}],
         'max_tokens': 4000, 'reasoning': {'enabled': False},
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'search_role_plan', 'strict': True, 'schema': strict_schema(schema)}},
@@ -340,11 +366,11 @@ def execute(store, vault, run, *, client=None, source_factory=None):
         previews, seen = [], set()
         with source_factory(token=store.secret(uid, 'freehire', vault), use_environment_token=False,
                 retries=1, cancelled=cancelled, deadline=deadline) as source:
-            for index, query in enumerate(draft.searches):
+            preview_entries=preview_searches(settings,[query.search(settings.country) for query in draft.searches])
+            for index, search in enumerate(preview_entries):
                 check()
                 store.progress(ident, {'phase': 'Checking source samples', 'queries_checked': index})
                 try:
-                    search = query.search(settings.country)
                     params = discovery.params(search, SimpleNamespace(open_within_days=settings.queue_max_age_days)) | {'limit': 3, 'offset': 0}
                     page, raw = source.page(params)
                     sample_keys = {fingerprint(j.public_slug) for j in page.data}

@@ -58,7 +58,9 @@ def context(job: dict, settings: Settings, sources: list[dict], *, cv_text='') -
         state['instructions'] += " The candidate profile separates experience and skills (background), optional current_title, desired work (target_roles), work_preferences and optional filtering_notes. Use target_roles for desired responsibilities and scope, work_preferences for working arrangements, and filtering_notes as the candidate's additional job-review guidance. These explicit fields take precedence over older mixed background text; do not infer a next title or a career ceiling from current_title. Do not require years of experience or map the candidate onto standardized career levels. Compare concrete responsibilities and skills, respecting nuanced expectations. Additional custom criteria remain explicit user instructions."
     if settings.filtering_notes and settings.profile_version == 1:
         state['instructions'] += ' filtering_notes are explicit candidate guidance for reviewing this position.'
-    if settings.search_preferences is not None:
+    if settings.location_setup is not None:
+        state['instructions'] += ' Shared location preferences are authoritative. A location is acceptable if it satisfies ANY enabled arrangement (remote, hybrid or onsite); disabled arrangements are not accepted. Within an arrangement the supplied countries, cities and regions are alternatives, not intersections. A qualified city includes its country. Worldwide means broad discovery, never proof the employer hires from the candidate base_country. Remote eligibility requires explicit permission to work from that base country, separate from employer headquarters or job-location tags. For hybrid/onsite compare actual advertised attendance locations and relocation constraints. Ambiguous, conflicting or missing work eligibility/attendance/location evidence stays unknown for human review, never silently accepted or excluded.'
+    if settings.search_preferences is not None or settings.location_setup is not None:
         state['instructions'] = state['instructions'].replace(
             'Positive eligibility needs an explicit description/company-source passage permitting employment from the candidate country.',
             'Positive eligibility needs explicit posting evidence compatible with an allowed location/attendance rule and the stated work-authorization constraints. Relocation permission alone does not prove legal work authorization.')
@@ -105,7 +107,7 @@ def rule_assessment(job: dict, settings: Settings) -> Assessment:
     values = {"location": {"eligible": "met", "ineligible": "unmet", "unknown": "unknown"}[result.geography], "engineering_role": engineering,
               "work_mode": "hybrid" if result.opportunity == "germany_hybrid" else result.opportunity if result.opportunity in {"remote", "onsite"} else None}
     # The legacy geography rules include Germany-specific language; avoid exporting that conclusion to other countries.
-    if settings.country != "DE" or settings.profile_version >= 2 or settings.work_preferences or settings.search_preferences is not None:
+    if settings.country != "DE" or settings.profile_version >= 2 or settings.work_preferences or settings.search_preferences is not None or settings.location_setup is not None:
         values["location"] = "unknown"
     if settings.searches is not None or settings.profile_version >= 2:
         # Custom searches and rubrics may target any level or discipline. The
@@ -126,7 +128,7 @@ def rule_assessment(job: dict, settings: Settings) -> Assessment:
     work = {"remote": "The posting has remote-work evidence.", "germany_hybrid": "The posting requires some office attendance.", "onsite": "The posting describes on-site work.", "unknown": "Working arrangements need confirmation."}[result.opportunity]
     concerns = []
     if values["location"] != "met":
-        concerns.append('Confirm employment eligibility and attendance for your preferred locations.' if settings.search_preferences is not None else "Confirm employment eligibility from " + settings.country + ".")
+        concerns.append('Confirm employment eligibility and attendance for your preferred locations.' if settings.search_preferences is not None or settings.location_setup is not None else "Confirm employment eligibility from " + settings.country + ".")
     if result.opportunity in {"germany_hybrid", "onsite"}:
         concerns.append("Check mandatory office attendance against your location preferences.")
     if engineering == "unmet":

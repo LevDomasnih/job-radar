@@ -18,6 +18,8 @@ from job_radar.platform.store import Store
 def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
     def search_page(request,store,user_id,**context):
         settings=store.settings(user_id)
+        if settings.location_setup and 'entries' in context and all(isinstance(e,discovery.DiscoverySearch) for e in context['entries']):
+            context['entries']=discovery.role_searches(context['entries'])
         ident=request.query_params.get('suggestion')
         suggestion=search_suggestions.get(store,user_id,ident)
         if ident and not suggestion:raise HTTPException(404,'Suggestions not found')
@@ -27,6 +29,7 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
             suggestion_profile=search_suggestions.profile_hash(settings),suggestion_ready=search_suggestions.ready(settings),
             suggestion_key='openrouter' in store.secret_status(user_id),
             employment_types=search_preferences.EMPLOYMENT,posting_languages=search_preferences.LANGUAGES,
+            shared_locations=settings.location_setup is not None,
             presets=discovery.PRESETS,levels=discovery.LEVELS,regions=discovery.REGIONS,**context)
 
     @read_page('/searches')
@@ -85,6 +88,7 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
                             work_mode=data.getlist(f'{i}_work_mode'),categories=search_preferences.split_values(val('categories')),
                             countries=search_preferences.split_values(val('countries')),cities=search_preferences.split_values(val('cities')),
                             employment_types=data.getlist(f'{i}_employment_types'),posting_languages=search_preferences.split_values(data.get(f'{i}_posting_languages',''))))
+                    if settings.location_setup:entries=discovery.role_searches(entries)
                     if action=='add':
                         if count>=10:raise ValueError('Keep between 1 and 10 searches.')
                         entries.append(discovery.preset('custom',settings.country)[0])

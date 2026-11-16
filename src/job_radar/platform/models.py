@@ -7,6 +7,7 @@ from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODEL
 from job_radar.platform.discovery import DiscoverySearch
 from job_radar.platform.search_preferences import SearchPreferences, filtering_context
 from job_radar.platform.cv_contract import CVSnapshot
+from job_radar.platform.locations import WorkLocations
 
 RETIRED_RESEARCH_SETTINGS = frozenset({
     'company_research_enabled', 'company_research_model', 'company_research_sources',
@@ -78,6 +79,7 @@ class Settings(BaseModel):
     filtering_notes: str = Field(default="", max_length=2000)
     search_notes: str = Field(default="", max_length=2000)
     search_preferences: SearchPreferences | None = None
+    location_setup: WorkLocations | None = None
     education: str = Field(default="", max_length=6000)
     education_institutions: str = Field(default="", max_length=1000)
     education_focus: str = Field(default="", max_length=1000)
@@ -138,10 +140,10 @@ class Settings(BaseModel):
             raise ValueError("Criterion IDs must be unique")
         if self.queue_fresh_days > self.queue_max_age_days:
             raise ValueError("Fresh window must not exceed the automatic age limit")
-        if self.profile_version >= 2:
+        if self.profile_version >= 2 or self.location_setup is not None:
             criteria = []
             for c in self.criteria:
-                if (c.id, c.kind, c.name, c.instructions) == ('engineering_role', 'requirement', 'Engineering scope and level', LEGACY_ROLE_INSTRUCTIONS):
+                if self.profile_version >= 2 and (c.id, c.kind, c.name, c.instructions) == ('engineering_role', 'requirement', 'Engineering scope and level', LEGACY_ROLE_INSTRUCTIONS):
                     c = c.model_copy(update={'name': 'Role fit', 'instructions': PROFILE_ROLE_INSTRUCTIONS})
                 if (c.id, c.kind, c.name, c.instructions) == ('location', 'requirement', 'Hiring eligibility', LEGACY_LOCATION_INSTRUCTIONS):
                     c = c.model_copy(update={'instructions': PROFILE_LOCATION_INSTRUCTIONS})

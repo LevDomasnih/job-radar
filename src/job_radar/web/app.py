@@ -712,8 +712,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             try: document_text = cv.text(stored, vault, user['id'])
             except cv.CVError as exc: document_error = str(exc)
         shown_section = 'cv' if section == 'profile' else section
+        from job_radar.platform import locations
+        try: location_rules=[search_preferences.LocationRule.model_validate(r) for r in collection['locations']]
+        except ValueError: location_rules=None
+        location_setup=locations.draft(stored,preference_data,location_rules) if section=='location' else None
         return render(request, "preferences.html", settings=settings, section=shown_section,
             profile_sections=PROFILE_SECTIONS,document=document,document_text=document_text,document_error=document_error,
+            location_setup=location_setup,country_names=locations.COUNTRIES,
+            location_choices=['Worldwide',*locations.COUNTRIES.values(),*locations.REGIONS.values()],
             collection=collection,collection_regions=search_preferences.REGIONS,employment_types=search_preferences.EMPLOYMENT,
             posting_languages=search_preferences.LANGUAGES | {v:v for v in collection['posting_languages'] if v not in search_preferences.LANGUAGES},
             active='preferences' if section=='profile' or section in PROFILE_SECTIONS else 'preferences_'+section)
@@ -752,6 +758,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             store.db.execute('BEGIN IMMEDIATE')
             current=store.settings(user['id'])
             values = current.model_dump()
+            if section=='location' and data.get('location_setup_present')=='1':
+                from job_radar.platform import locations, discovery
+                values['country']=locations.country(data.get('country',''))
+                values['location_setup']=locations.from_form(data)
+                if current.searches is None:
+                    discovery.retain_legacy_pool(store,user['id'])
+                    values['searches']=discovery.role_searches(discovery.legacy_plan(current.country))
             if section == 'cv': raise HTTPException(400,'Use the CV upload or remove action.')
             if section == 'profile' or section in PROFILE_SECTIONS:
                 if section == 'education' and 'education' in data:
@@ -768,7 +781,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                                 raise HTTPException(400, 'Choose whether equity is expected.')
                             values[key] = data[key] == 'on'
                         else:
-                            values[key] = str(data[key]).strip()
+                            if key!='country' or not (section=='location' and data.get('location_setup_present')=='1'):
+                                values[key] = str(data[key]).strip()
                 if section == 'compensation' and 'equity_expected_present' in data and 'equity_expected' not in data:
                     values['equity_expected'] = False
                 if section == 'weights':
@@ -786,6 +800,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
 
     from job_radar.web.cv_routes import install as install_cv
     install_cv(app,db_path,vault,form,auth,preference_page,public_origin)
+    from job_radar.web.location_routes import install as install_locations
+    install_locations(app,auth)
 
     @app.get('/setup')
     async def setup_page(request:Request):

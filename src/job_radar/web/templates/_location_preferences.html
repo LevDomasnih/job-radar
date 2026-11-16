@@ -1,16 +1,15 @@
-<h2>Where you would work</h2>
-<p class="small muted">Each rule combines an area with attendance choices. Saving preferences leaves active queries unchanged.</p>
-<input type="hidden" name="locations_count" value="{{ collection.locations|length }}">
-{% for rule in collection.locations %}{% set i=loop.index0 %}
-<fieldset class="location-rule spacing-top"><legend>Location {{ loop.index }}</legend>
-<label>Area<select name="loc_{{ i }}_area" data-location-area>{% for key,label in [('countries','Countries'),('cities','Cities'),('region','Region'),('anywhere','Anywhere')] %}<option value="{{ key }}" {{ 'selected' if rule.area==key else '' }}>{{ label }}</option>{% endfor %}</select></label>
-<label data-area-field="countries">Country codes<input name="loc_{{ i }}_countries" value="{{ rule.countries|join(', ') }}" maxlength="60" placeholder="DE, NL"></label>
-<label data-area-field="cities">Cities<input name="loc_{{ i }}_cities" value="{{ rule.cities|join(', ') }}" maxlength="1010" placeholder="Berlin, Hamburg"></label>
-<label data-area-field="region">Region<select name="loc_{{ i }}_region">{% for region in collection_regions %}<option value="{{ region }}" {{ 'selected' if rule.region==region else '' }}>{{ {'eu':'Europe','uk':'UK','global':'Worldwide'}.get(region,region|replace('_',' ')|title) }}</option>{% endfor %}</select></label>
-<fieldset><legend>Attendance · none selected means any</legend><div class="search-options">{% for mode,label in [('remote','Remote'),('hybrid','Hybrid'),('onsite','Onsite')] %}<label class="checkbox"><input type="checkbox" name="loc_{{ i }}_work_mode" value="{{ mode }}" {{ 'checked' if mode in rule.work_mode else '' }}>{{ label }}</label>{% endfor %}</div></fieldset>
-{% if collection.locations|length>1 %}<button class="button" name="action" value="remove_location:{{ i }}" formnovalidate>Remove location {{ loop.index }}</button>{% endif %}
-</fieldset>{% endfor %}
-{% if collection.locations|length<5 %}<button class="button spacing-top" name="action" value="add_location" formnovalidate>Add location</button>{% endif %}
+<p class="small muted">Changes apply to collection and AI review from your next run. Remote jobs must allow working from your base country; unclear eligibility needs human review.</p>
+<input type="hidden" name="location_setup_present" value="1">
+<div class="attendance-options" data-attendance-options>
+{% for mode,label in [('remote','Remote'),('hybrid','Hybrid'),('onsite','Office')] %}
+<section class="attendance-row">
+<label class="checkbox"><input type="checkbox" name="{{ mode }}_enabled" data-attendance-mode="{{ mode }}" {{ 'checked' if location_setup[mode+'_enabled'] else '' }}>{{ label }}</label>
+{% if mode=='onsite' %}<label class="checkbox small"><input type="checkbox" name="shared_in_person" data-shared-locations {{ 'checked' if location_setup.shared_in_person else '' }}>Use hybrid locations for office jobs</label>{% endif %}
+<label data-attendance-places="{{ mode }}">{{ label }} locations<input name="{{ mode }}_places" data-place-input list="{{ mode }}-places" value="{{ location_setup[mode+'_places'] }}" maxlength="10000" placeholder="{{ 'Worldwide' if mode=='remote' else 'Berlin · Germany; Netherlands' }}" autocomplete="off"></label>
+<datalist id="{{ mode }}-places">{% for value in location_choices %}<option value="{{ value }}"></option>{% endfor %}</datalist>
+</section>{% endfor %}
+</div>
+<details class="spacing-top"><summary>Relocation & visa sponsorship</summary>
 <div class="form-grid spacing-top"><label>Relocation<select name="relocation" aria-label="Relocation">{% for value,label in [('unspecified','Not specified'),('no','No relocation'),('possible','Open to relocation')] %}<option value="{{ value }}" {{ 'selected' if collection.relocation==value else '' }}>{{ label }}</option>{% endfor %}</select></label>
 <label>Visa sponsorship<select name="visa_sponsorship" aria-label="Visa sponsorship">{% for value,label in [('unspecified','Not specified'),('required','Sponsorship needed'),('not_required','Sponsorship not needed')] %}<option value="{{ value }}" {{ 'selected' if collection.visa_sponsorship==value else '' }}>{{ label }}</option>{% endfor %}</select></label></div>
-<p class="small muted">Relocation and visa needs guide review; missing source tags do not exclude positions.</p>
+</details>
