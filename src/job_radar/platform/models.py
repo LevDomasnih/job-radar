@@ -22,6 +22,7 @@ LEGACY_ROLE_INSTRUCTIONS = "A Senior, Staff or hands-on Tech Lead software engin
 LEGACY_LOCATION_INSTRUCTIONS = "The role permits employment from the candidate's country without relocation. Generic remote or Europe metadata alone is insufficient. Mandatory office attendance must fit the candidate's stated preferences."
 PROFILE_ROLE_INSTRUCTIONS = "Compare the advertised responsibilities, scope and requirements with the candidate's target_roles and experience. Respect their stated expectations and exclusions. Current title is context, not a required next title, a career level or a ceiling. Never infer suitability from years of experience or a standardized career ladder. Unclear or conflicting scope stays unknown."
 PROFILE_LOCATION_INSTRUCTIONS = "Compare explicit employment eligibility and mandatory attendance with the candidate's country and work_preferences. Do not assume willingness to relocate or commute. Generic remote or regional metadata alone is insufficient. Missing or conflicting arrangements stay unknown."
+DESTINATION_LOCATION_INSTRUCTIONS = "Compare explicit eligibility and attendance against any one complete selected destination: its country/city, work modes, relocation choice and country-specific sponsorship requirement together. Remote means working from that destination. Current residence does not limit all alternatives. Never mix conditions from different destinations or infer legal authorization. Missing or conflicting evidence stays unknown."
 
 
 def fingerprint(value) -> str:
@@ -147,6 +148,8 @@ class Settings(BaseModel):
                     c = c.model_copy(update={'name': 'Role fit', 'instructions': PROFILE_ROLE_INSTRUCTIONS})
                 if (c.id, c.kind, c.name, c.instructions) == ('location', 'requirement', 'Hiring eligibility', LEGACY_LOCATION_INSTRUCTIONS):
                     c = c.model_copy(update={'instructions': PROFILE_LOCATION_INSTRUCTIONS})
+                if self.location_setup and self.location_setup.destinations is not None and (c.id,c.kind,c.name,c.instructions)==('location','requirement','Hiring eligibility',PROFILE_LOCATION_INSTRUCTIONS):
+                    c=c.model_copy(update={'instructions':DESTINATION_LOCATION_INSTRUCTIONS})
                 criteria.append(c)
             self.criteria = criteria
         return self

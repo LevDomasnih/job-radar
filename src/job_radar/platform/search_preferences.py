@@ -101,6 +101,13 @@ def filtering_context(settings):
     if settings.search_preferences is None and settings.location_setup is None:
         return {}
     prefs = effective(settings)
+    if settings.location_setup and settings.location_setup.destinations is not None:
+        setup=settings.location_setup
+        location={'base_country':settings.country,'base_city':setup.base_city,
+            'destinations':sorted([d.model_dump() for d in setup.destinations],key=lambda d:(d['country'],d['city'].casefold())),
+            'sponsorship_by_country':{code:setup.sponsorship.get(code,'unspecified') for code in sorted({d.country for d in setup.destinations})}}
+        if setup.remote.enabled and setup.remote_excluded_countries:location['remote_excluded_countries']=sorted(setup.remote_excluded_countries)
+        return location | {'employment_types':prefs.employment_types,'working_languages':prefs.working_languages}
     location = ({'arrangements': settings.location_setup.semantics(), 'base_country':settings.country}
         if settings.location_setup else {'locations': [r.model_dump() for r in prefs.locations]})
     if settings.location_setup:

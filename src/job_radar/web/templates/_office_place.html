@@ -1,6 +1,0 @@
-<div class="office-place-row" data-office-row>
-<label class="office-place-name">City or country<input name="office_{{ i }}_place" value="{{ row.place }}" maxlength="220" list="office-choices-{{ i }}" data-place-input autocomplete="off" placeholder="Leipzig · Germany"></label>
-<datalist id="office-choices-{{ i }}">{% for name in country_names.values() %}<option value="{{ name }}"></option>{% endfor %}</datalist>
-<div class="office-place-modes"><label class="checkbox"><input type="checkbox" name="office_{{ i }}_hybrid" {{ 'checked' if row.hybrid else '' }}>Hybrid</label><label class="checkbox"><input type="checkbox" name="office_{{ i }}_onsite" {{ 'checked' if row.onsite else '' }}>Office</label></div>
-<button class="button" name="action" value="remove_office:{{ i }}" formnovalidate data-office-remove aria-label="Remove office place">Remove</button>
-</div>

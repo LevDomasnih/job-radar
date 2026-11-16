@@ -1,0 +1,3 @@
+{% macro picker(label,name,value,kind,id,placeholder='',required=false) -%}
+<div class="location-field"><label for="{{ id }}">{{ label }}</label><div class="location-picker" data-location-picker="{{ kind }}"><input id="{{ id }}" name="{{ name }}" value="{{ value }}" maxlength="{{ 100 if kind in ['country','countries'] else 220 }}" placeholder="{{ placeholder }}" {{ 'required' if required else '' }} autocomplete="off" data-{{ kind }}-picker><div class="location-options" id="{{ id }}-options" role="listbox" aria-label="{{ label }} suggestions" hidden></div><span class="picker-status small muted" data-picker-status role="status" hidden></span></div></div>
+{%- endmacro %}

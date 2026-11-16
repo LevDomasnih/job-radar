@@ -57,7 +57,7 @@ def test_invalid_setup_is_atomic_private_and_keeps_safe_draft(platform,updates):
         with Store(db) as store:before=store.settings(alice).model_dump_json();other=store.settings(bob).model_dump_json()
         result=client.post('/preferences/location',data=form(csrf,**updates))
         assert result.status_code==400
-        assert 'name="office_count"' in result.text
+        assert 'name="destination_count"' in result.text
         with Store(db) as store:
             assert store.settings(alice).model_dump_json()==before
             assert store.settings(bob).model_dump_json()==other
@@ -287,13 +287,13 @@ def test_explicit_editor_save_and_native_row_actions_do_not_mutate_queued_work(p
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
         page=client.get('/preferences/location')
-        assert 'Saving this page switches it to worldwide' in page.text and 'Remote locations' not in page.text
+        assert 'switches your restricted remote search to worldwide' in page.text and 'Remote locations' not in page.text
         added=client.post('/preferences/location',data=editor_form(csrf,action='add_office'))
-        assert added.status_code==200 and 'name="office_count" value="4"' in added.text
-        assert 'value="Leipzig · Germany"' in added.text and 'value="France; United States"' in added.text
+        assert added.status_code==200 and 'name="destination_count" value="4"' in added.text
+        assert 'value="Leipzig"' in added.text and 'France' in added.text and 'United States' in added.text
         removed=client.post('/preferences/location',data=editor_form(csrf,action='remove_office:1'))
-        assert removed.status_code==200 and 'name="office_count" value="2"' in removed.text
-        assert 'value="Berlin · Germany"' not in removed.text
+        assert removed.status_code==200 and 'name="destination_count" value="2"' in removed.text
+        assert 'value="Berlin"' not in removed.text
         with Store(db) as store:assert store.db.execute('SELECT settings_json FROM user_settings WHERE user_id=?',(alice,)).fetchone()[0]==raw
         assert client.post('/preferences/location',data=editor_form('wrong')).status_code==403
         assert client.post('/preferences/location',data=editor_form(csrf),headers={'Origin':'https://evil.test'}).status_code==403

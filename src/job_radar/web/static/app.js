@@ -43,74 +43,7 @@ function initializeView() {
 initializeView();
 
 function initializeLocations() {
-  document.querySelectorAll('[data-location-editor]').forEach(editor => {
-    if (initialized.has(editor)) return;
-    initialized.add(editor);
-    const form = editor.closest('form');
-    const container = editor.querySelector('[data-office-rows]');
-    const update = () => {
-      const base = [form.elements.base_city.value.trim(), form.elements.country.value.trim()].filter(Boolean).join(', ');
-      const parts = form.elements.remote_enabled.checked ? ['Remote from ' + (base || 'your base location')] : [];
-      for (const [mode, label] of [['hybrid','Hybrid'],['onsite','Office']]) {
-        const places = [...container.querySelectorAll('[data-office-row]')].filter(row => row.querySelector(`[name$="_${mode}"]`).checked).map(row => row.querySelector('[data-place-input]').value.trim()).filter(Boolean);
-        if (places.length) parts.push(label + ' in ' + places.join('; '));
-      }
-      if (form.elements.remote_enabled.checked && form.elements.remote_excluded_countries.value.trim()) parts.push('Remote country exclusions: ' + form.elements.remote_excluded_countries.value.trim());
-      editor.querySelector('[data-location-summary]').textContent = parts.length ? parts.join('. ') + '.' : 'Choose remote work or at least one office place.';
-      editor.querySelector('[data-office-add]').disabled = container.children.length >= 100;
-    };
-    const reindex = () => {
-      [...container.children].forEach((row, i) => {
-        row.querySelectorAll('input').forEach(input => {input.name = input.name.replace(/office_(?:\d+|__index__)_/, 'office_' + i + '_');});
-        row.querySelector('datalist').id = 'office-choices-' + i;
-        row.querySelector('[data-place-input]').setAttribute('list', 'office-choices-' + i);
-        row.querySelector('[data-office-remove]').value = 'remove_office:' + i;
-      });
-      form.elements.office_count.value = container.children.length;
-    };
-    editor.addEventListener('click', event => {
-      const add = event.target.closest('[data-office-add]');
-      const remove = event.target.closest('[data-office-remove]');
-      if (!add && !remove) return;
-      event.preventDefault();
-      if (add && container.children.length < 100) container.append(editor.querySelector('[data-office-template]').content.firstElementChild.cloneNode(true));
-      if (remove) remove.closest('[data-office-row]').remove();
-      reindex(); initializeLocations(); update();
-      trackForm(form); editVersion++;
-      if (add) container.lastElementChild?.querySelector('input').focus();
-      else editor.querySelector('[data-office-add]').focus();
-    });
-    editor.addEventListener('input', update); editor.addEventListener('change', update);
-    update();
-  });
-  document.querySelectorAll('[data-place-input]').forEach(input => {
-    if (initialized.has(input)) return;
-    initialized.add(input);
-    const list = document.getElementById(input.getAttribute('list'));
-    const choices = [...list.options].map(option => option.value);
-    let timer, controller;
-    input.addEventListener('input', () => {
-      clearTimeout(timer); controller?.abort();
-      const last = input.value.lastIndexOf(';');
-      const tail = input.value.slice(last + 1);
-      const prefix = (last < 0 ? '' : input.value.slice(0, last + 1)) + (tail.match(/^\s*/)?.[0] || '');
-      const term = tail.trim();
-      const local = choices.filter(value => value.toLocaleLowerCase().startsWith(term.toLocaleLowerCase())).slice(0, 25);
-      const fill = values => list.replaceChildren(...values.map(value => new Option(value, prefix + value)));
-      fill(local);
-      if (input.hasAttribute('data-countries-only') || term.length < 2 || term.length > 80 || /[,;·]/.test(term) || choices.some(value => value.toLocaleLowerCase() === term.toLocaleLowerCase())) return;
-      timer = setTimeout(async () => {
-        controller = new AbortController();
-        const active = controller;
-        try {
-          const response = await fetch('/locations/suggest?q=' + encodeURIComponent(term), {signal: active.signal, credentials: 'same-origin', cache: 'no-store'});
-          const value = await response.json();
-          if (active.signal.aborted || !input.isConnected || !Array.isArray(value.cities)) return;
-          fill([...new Set([...local, ...value.cities.filter(item => typeof item === 'string')])]);
-        } catch (_) { /* Country choices and manual city entry stay usable. */ }
-      }, 250);
-    });
-  });
+  window.initializeDestinationLocations?.(form => {trackForm(form); editVersion++;});
 }
 
 function validateCV(input) {

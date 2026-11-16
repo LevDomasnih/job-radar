@@ -1,5 +1,6 @@
 """Shared attendance preferences; source geography is a union, never eligibility."""
 import json
+import unicodedata
 from pathlib import Path
 from typing import Literal
 
@@ -8,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 # Public-domain IANA tzdb iso3166.tab (2025-07-01); bundled for offline names.
 COUNTRIES = json.loads(Path(__file__).with_name('countries.json').read_text())
 COUNTRIES.update(GB='United Kingdom', US='United States', KR='South Korea', KP='North Korea')
+COUNTRIES=dict(sorted(COUNTRIES.items(),key=lambda item:''.join(c for c in unicodedata.normalize('NFKD',item[1]) if not unicodedata.combining(c)).casefold()))
 REGIONS = {'global':'Worldwide remote', 'north_america':'North America', 'latam':'Latin America',
     'eu':'Europe', 'uk':'UK region', 'mena':'Middle East and North Africa', 'africa':'Africa',
     'apac':'Asia Pacific', 'cis':'CIS'}
@@ -61,6 +63,31 @@ class Arrangement(BaseModel):
         return 'Worldwide' if self.anywhere else '; '.join(p.label() for p in self.places)
 
 
+class Destination(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    country: str
+    city: str = Field(default='',max_length=100)
+    modes: list[Literal['remote','hybrid','onsite']] = Field(min_length=1,max_length=3)
+    relocation: Literal['unspecified','no','possible'] = 'unspecified'
+
+    @field_validator('country')
+    @classmethod
+    def code(cls,value):return country(value)
+
+    @field_validator('city')
+    @classmethod
+    def city_name(cls,value):return Place(kind='city',value=value).value if value else ''
+
+    @field_validator('modes')
+    @classmethod
+    def unique_modes(cls,values):
+        if len(set(values))!=len(values):raise ValueError('Choose each work mode once.')
+        return sorted(values)
+
+    def place(self):
+        return Place(kind='city',value=self.city,country=self.country) if self.city else Place(kind='country',value=self.country)
+
+
 class WorkLocations(BaseModel):
     model_config = ConfigDict(extra='forbid')
     base_city: str = Field(default='',max_length=100)
@@ -69,6 +96,18 @@ class WorkLocations(BaseModel):
     hybrid: Arrangement = Field(default_factory=Arrangement)
     onsite: Arrangement = Field(default_factory=Arrangement)
     shared_in_person: bool = True
+    destinations: list[Destination] | None = Field(default=None,min_length=1,max_length=101)
+    sponsorship: dict[str,Literal['unspecified','required','not_required']] = Field(default_factory=dict,max_length=101)
+
+    @field_validator('sponsorship')
+    @classmethod
+    def country_sponsorship(cls,values):
+        result={}
+        for name,value in values.items():
+            code=country(name)
+            if code in result:raise ValueError('Choose sponsorship once per country.')
+            result[code]=value
+        return result
 
     @field_validator('base_city')
     @classmethod
@@ -84,6 +123,14 @@ class WorkLocations(BaseModel):
 
     @model_validator(mode='after')
     def valid(self):
+        if self.destinations is not None:
+            keys=[(d.country,d.city.casefold()) for d in self.destinations]
+            if len(set(keys))!=len(keys):raise ValueError('Use one destination per country/city; select all accepted work modes there.')
+            self.remote=Arrangement(enabled=any('remote' in d.modes for d in self.destinations),anywhere=True)
+            for mode in ('hybrid','onsite'):
+                places=[d.place() for d in self.destinations if mode in d.modes]
+                setattr(self,mode,Arrangement(enabled=bool(places),places=places))
+            self.shared_in_person=self.hybrid.places==self.onsite.places
         if not any(getattr(self,k).enabled for k in MODES):raise ValueError('Choose remote work or at least one office place.')
         if self.shared_in_person and self.hybrid.enabled and self.onsite.enabled:
             if (self.hybrid.anywhere,self.hybrid.places)!=(self.onsite.anywhere,self.onsite.places):
@@ -126,6 +173,9 @@ def parse_places(value):
 
 
 def from_form(data):
+    if data.get('location_editor_version')=='3':
+        from .destination_locations import from_form as destinations_from_form
+        return destinations_from_form(data)
     if data.get('location_editor_version')=='2':return from_editor(data)
     values={'shared_in_person':data.get('shared_in_person')=='on'}
     for mode in MODES:

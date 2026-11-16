@@ -509,16 +509,8 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .location-section { padding-block: 1.5rem; border-bottom: 1px solid var(--line); }
 .location-section h2 { margin-block: 0 1rem; }
 .location-section > .checkbox { margin-block: .5rem; }
-.office-place-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .75rem 1rem; align-items: end; padding-block: 1rem; border-top: 1px solid var(--line); }
-.office-place-name { min-width: 0; margin: 0; }
-.office-place-modes { display: flex; flex-wrap: wrap; gap: .5rem 1rem; min-height: var(--control-height, 3rem); align-items: center; }
-.office-place-modes .checkbox { margin: 0; }
-.office-place-row > button { margin: 0; }
 .location-summary { overflow-wrap: anywhere; margin-block: 1.5rem .5rem; }
-@media (max-width: 650px) {
-  .office-place-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .office-place-name { grid-column: 1 / -1; }
-}
+
 .cv-drop { padding: 1.25rem; border: 1px dashed var(--line); border-radius: var(--control-radius); }
 .cv-drop.dragging { border-color: var(--ink); background: var(--panel); }
 .cv-drop input[type="file"] { max-width: 100%; min-width: 0; padding: 0; border: 0; background: transparent; }
@@ -533,3 +525,29 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .note-edit { flex: 1; min-width: 0; text-align: right; }
 .note-edit > form { text-align: left; margin-top: 1rem; }
 @media (max-width: 48rem) { .position-row { flex-direction: column; align-items: stretch; padding: 1rem; } .position-row-status { flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: flex-start; } .position-row-status > .button { margin-left: auto; } }
+/* Themed bounded comboboxes; native fallback is plain validated text. */
+.location-field { min-width: 0; margin-bottom: 1.25rem; }
+.location-field > label { display: block; margin-bottom: .5rem; }
+.location-picker { position: relative; min-width: 0; }
+.location-picker input { margin: 0; }
+.location-options { position: absolute; inset-inline: 0; top: calc(100% + 3px); z-index: 80; max-height: min(16rem, 45dvh); overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: var(--control-radius); }
+.location-options.above { top: auto; bottom: calc(100% + 3px); }
+.location-options [role="option"] { padding: .75rem 1rem; overflow-wrap: anywhere; }
+.location-options [role="option"] { cursor: pointer; min-height: var(--control-size); }
+.location-options [role="option"]:hover, .location-options [aria-selected="true"] { background: var(--hover); outline: 1px solid var(--ink); outline-offset: -1px; }
+.destination-row { min-width: 0; padding-block: 1.25rem; border-top: 1px solid var(--line); }
+.destination-modes, .destination-footer { display: flex; gap: .75rem 1.25rem; flex-wrap: wrap; align-items: center; }
+.destination-modes > .checkbox { margin: 0; min-height: var(--control-size); }
+.destination-footer { justify-content: space-between; margin-top: .5rem; }
+.inline-choices { min-inline-size: 0; display: flex; flex-wrap: wrap; gap: .5rem 1.25rem; margin: 0; padding: .5rem 0; border: 0; }
+.inline-choices legend { padding: 0; color: var(--muted); font-size: .875rem; }
+.inline-choices .checkbox { margin: 0; min-height: var(--control-size); }
+.country-sponsorship { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .75rem; }
+.country-sponsorship legend { color: var(--ink); font-size: 1rem; }
+.country-chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
+.country-chip { display: inline-flex; align-items: center; gap: .5rem; min-height: var(--control-size); max-width: 100%; padding: .5rem .75rem; margin: 0; border: 1px solid var(--line); border-radius: var(--control-radius); cursor: pointer; overflow-wrap: anywhere; }
+.country-chip:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
+.enhanced .country-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
+.enhanced .native-only { display: none; }
+
+.picker-status { display: block; margin-top: .5rem; overflow-wrap: anywhere; }

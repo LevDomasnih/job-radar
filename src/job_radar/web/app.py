@@ -96,7 +96,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     templates = Jinja2Templates(directory=ROOT / "templates")
     templates.env.globals['ui_version'] = hashlib.sha256(b''.join(
-        (ROOT / name).read_bytes() for name in ('static/app.js', 'static/app.css', 'static/theme.css', 'templates/base.html')
+        (ROOT / name).read_bytes() for name in ('static/app.js', 'static/location-editor.js', 'static/app.css', 'static/theme.css', 'templates/base.html')
     )).hexdigest()[:16]
     templates.env.filters['datetime']=lambda stamp:datetime.fromtimestamp(stamp,UTC).strftime('%d %b %Y %H:%M UTC')
     templates.env.globals["queue_reasons"] = QUEUE_REASONS
@@ -182,7 +182,18 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         return user
 
     async def form(request, authenticated=True, *, uploads=False):
-        data = await request.form(max_fields=8 if uploads else 450 if request.url.path=='/preferences/location' else 300, max_files=1 if uploads else 0, max_part_size=2048 if uploads else 1024*1024)
+        parser_request=request
+        if request.url.path=='/preferences/location':
+            received=0
+            async def bounded_receive():
+                nonlocal received
+                message=await request.receive()
+                if message['type']=='http.request':
+                    received+=len(message.get('body',b''))
+                    if received>128000:raise HTTPException(413,'Location preferences are too large.')
+                return message
+            parser_request=Request(request.scope,receive=bounded_receive)
+        data = await parser_request.form(max_fields=8 if uploads else 900 if request.url.path=='/preferences/location' else 300, max_files=1 if uploads else 0, max_part_size=2048 if uploads else 1024*1024)
         if authenticated:
             expected = auth(request)["csrf"]
         else:
@@ -712,13 +723,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             try: document_text = cv.text(stored, vault, user['id'])
             except cv.CVError as exc: document_error = str(exc)
         shown_section = 'cv' if section == 'profile' else section
-        from job_radar.platform import locations
+        from job_radar.platform import locations, destination_locations
         try: location_rules=[search_preferences.LocationRule.model_validate(r) for r in collection['locations']]
         except ValueError: location_rules=None
         return render(request, "preferences.html", settings=settings, section=shown_section,
             profile_sections=PROFILE_SECTIONS,document=document,document_text=document_text,document_error=document_error,
             country_names=locations.COUNTRIES,
-            location_editor=locations.editor_draft(stored,preference_data,location_rules) if section=='location' else None,
+            location_editor=destination_locations.draft(stored,preference_data,location_rules) if section=='location' else None,
             collection=collection,collection_regions=search_preferences.REGIONS,employment_types=search_preferences.EMPLOYMENT,
             posting_languages=search_preferences.LANGUAGES | {v:v for v in collection['posting_languages'] if v not in search_preferences.LANGUAGES},
             active='preferences' if section=='profile' or section in PROFILE_SECTIONS else 'preferences_'+section)
@@ -739,6 +750,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         from job_radar.platform import search_preferences
         request.state.preference_form=data
         action=str(data.get('action','save'))
+        if section=='location' and data.get('location_editor_version')=='3' and action!='save':
+            from job_radar.platform.destination_locations import edit
+            try:request.state.preference_form=edit(data,action)
+            except ValueError as exc:raise HTTPException(400,str(exc)) from None
+            return await run_in_threadpool(preference_page,request)
         if section=='location' and data.get('location_editor_version')=='2' and action!='save':
             from job_radar.platform import locations
             try:
@@ -775,13 +791,15 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             values = current.model_dump()
             if section=='location' and data.get('location_setup_present')=='1':
                 from job_radar.platform import locations, discovery
+                if current.location_setup and current.location_setup.destinations is not None and data.get('location_editor_version')!='3':
+                    raise HTTPException(409,'Location preferences changed. Reload this page to edit destination rules.')
                 try:
                     values['country']=locations.country(data.get('country',''))
                     values['location_setup']=locations.from_form(data)
                 except ValueError as exc:
                     message=exc.errors()[0]['msg'].removeprefix('Value error, ') if hasattr(exc,'errors') else str(exc)
                     raise HTTPException(400,message) from None
-                if data.get('location_editor_version')!='2' and current.location_setup:
+                if data.get('location_editor_version') not in {'2','3'} and current.location_setup:
                     values['location_setup'].base_city=current.location_setup.base_city
                     values['location_setup'].remote_excluded_countries=current.location_setup.remote_excluded_countries
                 if current.searches is None:

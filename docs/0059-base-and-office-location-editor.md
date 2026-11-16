@@ -1,6 +1,6 @@
 # 0059: Base location and office attendance editor
 
-- Status: Accepted
+- Status: Editor/destination conditions superseded by [0060](0060-destinations-and-country-sponsorship.md); source and preservation safeguards retained
 - Date: 2026-11-16
 - Supersedes: the location editor and selected remote-posting geography in [0058](0058-shared-location-arrangements.md). Keeps its frozen collection/review contract and source protections.
 
