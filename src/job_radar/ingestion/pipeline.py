@@ -20,6 +20,7 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
         raise ValueError(f"unknown search: {search_id}")
     batch_id = str(uuid.uuid4())
     summaries = []
+    batch_seen = set()
     for search in selected:
         if cancelled and cancelled():break
         run_id = str(uuid.uuid4())
@@ -64,7 +65,9 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                     windows.append(('backfill',max(fresh_quota,next_offset-min(2,back_quota//4)),back_quota))
                 elif not owner:
                     windows = [('newest',0,quota)]  # Preserve legacy CLI paging.
-                detail = {'query':index+1,'cap_reached':False,'next_offset':next_offset,'new':0,'updated':0,'duplicate':0,'retrieved':0}
+                detail = {'query':index+1,'cap_reached':False,'next_offset':next_offset,'new':0,'updated':0,'duplicate':0,'retrieved':0,
+                    'distinct_retrieved':0,'additional_in_run':0,'overlap_in_run':0}
+                earlier_queries, query_seen = set(batch_seen), set()
                 coverage.append(detail)
                 total = None
                 for lane,offset,limit in windows:
@@ -84,9 +87,11 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                         detail.update(total=page.meta.total,cap_reached=page.meta.total>quota,
                                       query_bound_reached=page.meta.total>10000,next_offset=next_offset)
                         with repo.db:
+                            page_ids = set()
                             for job, payload in zip(page.data, raw['data'], strict=True):
                                 row = normalize(job, payload)
                                 job_id, outcome = repo.upsert(row, search.id)
+                                page_ids.add(job_id)
                                 if owner_id:
                                     repo.db.execute('INSERT OR IGNORE INTO user_discoveries VALUES (?,?,?)',(owner_id,job_id,now()))
                                 repo.save_classification(job_id, classify(row, profile))
@@ -102,8 +107,15 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                                 repo.db.execute("""INSERT INTO discovery_cursors VALUES (?,?,0,?,?)
                                     ON CONFLICT(user_id,query_key) DO UPDATE SET turn=excluded.turn,updated_at=excluded.updated_at""",
                                     (owner,rotation_key,rotation_start+budget,now()))
-                            for k in counts:detail[k]+=page_counts[k]
-                            repo.db.execute('UPDATE ingestion_runs SET coverage_json=? WHERE id=?',(json.dumps(coverage),run_id))
+                            distinct_ids = page_ids-query_seen
+                            page_detail = detail | {k:detail[k]+page_counts[k] for k in counts}
+                            page_detail.update(distinct_retrieved=detail['distinct_retrieved']+len(distinct_ids),
+                                additional_in_run=detail['additional_in_run']+len(distinct_ids-earlier_queries),
+                                overlap_in_run=detail['overlap_in_run']+len(distinct_ids & earlier_queries))
+                            repo.db.execute('UPDATE ingestion_runs SET coverage_json=? WHERE id=?',(json.dumps(coverage[:-1]+[page_detail]),run_id))
+                        detail.update(page_detail)
+                        query_seen.update(page_ids)
+                        batch_seen.update(page_ids)
                         for key in counts:counts[key]+=page_counts[key]
                         check()
         except CollectionCancelled:

@@ -20,13 +20,13 @@ def profile_data(**updates):
             'background': 'Built event-driven services in Python, Java and PostgreSQL.',
             'target_roles': 'Own backend systems; open to hands-on leadership, no people management.',
             'work_preferences': 'Remote from Germany, no relocation.',
-            'profile_notes': 'Prefer time to focus over frequent meetings.',
+            'filtering_notes': 'Prefer time to focus over frequent meetings.',
             'country': 'DE', 'currency': 'EUR', 'salary_min': '100000',
             'product_interests': 'Developer tools', **updates}
 
 
 def test_old_settings_and_custom_criteria_are_preserved_until_explicit_edit():
-    original = Settings().model_dump(exclude={'profile_version', 'current_title', 'target_roles', 'work_preferences', 'profile_notes'})
+    original = Settings().model_dump(exclude={'profile_version', 'current_title', 'target_roles', 'work_preferences', 'filtering_notes'})
     original['background'] = 'Old combined profile; remote only, seek systems ownership.'
     raw = json.dumps(original)
     legacy = Settings.model_validate_json(raw)
@@ -68,7 +68,7 @@ def test_profile_save_is_private_preserves_unrelated_settings_and_frozen_runs(pl
         store.save_secret(alice, 'openrouter', 'fake-profile-key', Vault(key))
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
-        data = profile_data(csrf=csrf, user_id=bob, profile_notes='<script>private profile context</script>')
+        data = profile_data(csrf=csrf, user_id=bob, filtering_notes='<script>private profile context</script>')
         assert client.post('/preferences', data=data | {'csrf': 'invalid'}).status_code == 403
         assert client.post('/preferences', data=data, headers={'Origin': 'https://attacker.example'}).status_code == 403
         response = client.post('/preferences', data=data)
@@ -78,7 +78,7 @@ def test_profile_save_is_private_preserves_unrelated_settings_and_frozen_runs(pl
         with Store(db) as store:
             after = store.settings(alice)
             assert after.profile_version == 2 and after.target_roles == data['target_roles']
-            assert after.current_title == data['current_title'] and after.profile_notes == data['profile_notes']
+            assert after.current_title == data['current_title'] and after.filtering_notes == data['filtering_notes']
             changed = set(profile_data()) | {'criteria'}
             assert after.model_dump(exclude=changed) == {k: v for k, v in before.items() if k not in changed}
             assert store.settings(bob).model_dump_json() == bob_before
@@ -92,7 +92,7 @@ def test_profile_save_is_private_preserves_unrelated_settings_and_frozen_runs(pl
 
 @pytest.mark.parametrize('field,value', [('background', '  '), ('target_roles', '  '),
     ('current_title', 'x' * 201), ('background', 'x' * 6001), ('target_roles', 'x' * 2001),
-    ('profile_notes', 'x' * 2001)])
+    ('filtering_notes', 'x' * 2001)])
 def test_invalid_profile_preserves_drafts_and_does_not_partially_save(platform, field, value):
     db, key, alice, _ = platform
     with TestClient(create_app(db, key)) as client:
@@ -119,7 +119,7 @@ def test_setup_requires_expectations_and_optional_fields_can_stay_empty(platform
         assert bad.status_code == 400 and 'Describe the roles or work you want next.' in bad.text
         with Store(db) as store:
             assert store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?', (alice,)).fetchone()[0] == 0
-        data = profile_data(csrf=csrf, current_title='', work_preferences='', profile_notes='')
+        data = profile_data(csrf=csrf, current_title='', work_preferences='', filtering_notes='')
         assert client.post('/setup', data=data).url.path == '/connections'
         with Store(db) as store:
             saved = store.settings(alice)
@@ -131,7 +131,7 @@ def test_setup_requires_expectations_and_optional_fields_can_stay_empty(platform
         with Store(db) as store: assert store.settings(alice).model_dump_json() == saved.model_dump_json()
 
 
-@pytest.mark.parametrize('field', ['current_title', 'background', 'target_roles', 'work_preferences', 'profile_notes'])
+@pytest.mark.parametrize('field', ['current_title', 'background', 'target_roles', 'work_preferences', 'filtering_notes'])
 def test_profile_changes_invalidate_both_stages_but_weight_changes_do_not(row, field):
     settings = update_profile(Settings().model_dump(), profile_data())
     changed = settings.model_copy(update={field: getattr(settings, field) + ' New information.'})
@@ -173,7 +173,7 @@ def test_both_ai_stages_receive_profile_fields_without_title_based_career_gates(
         evaluator.text(state)
         text = json.loads(captured['text']['messages'][0]['content'])
         for stage_state in [captured['jev']['state'], text['state']]:
-            for field in ('current_title', 'background', 'target_roles', 'work_preferences', 'profile_notes'):
+            for field in ('current_title', 'background', 'target_roles', 'work_preferences', 'filtering_notes'):
                 assert stage_state['candidate'][field] == getattr(settings, field)
             assert 'Do not require years of experience' in stage_state['instructions']
         role = captured['jev']['questions']['engineering_role']['instructions']

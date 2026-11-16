@@ -1,6 +1,6 @@
 # 0052: Focused preferences and education context
 
-Status: Accepted. Search-menu naming and additional preferences extended by [0053](0053-soft-product-review-and-equity-preference.md). Partially supersedes the combined preference/form layout in [0045](0045-profile-experience-and-expectations.md). Extends [0047](0047-private-default-and-custom-criteria.md) and [0048](0048-task-focused-workspace-navigation.md).
+Status: Accepted. Search-menu naming and additional preferences extended by [0053](0053-soft-product-review-and-equity-preference.md); attendance ownership superseded by [0055](0055-explicit-discovery-preferences-and-split-notes.md). Partially supersedes the combined preference/form layout in [0045](0045-profile-experience-and-expectations.md). Extends [0047](0047-private-default-and-custom-criteria.md) and [0048](0048-task-focused-workspace-navigation.md).
 
 Date: 2026-11-15
 

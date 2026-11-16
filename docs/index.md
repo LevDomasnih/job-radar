@@ -1,5 +1,7 @@
 # Documentation
 
+- [0055: Explicit discovery preferences and split notes](0055-explicit-discovery-preferences-and-split-notes.md): saved location rules, adaptive query counts and measured overlap.
+- [Discovery preference verification](../reports/discovery-preferences-verification-2026-11-16.md): note isolation, adaptive compilation, migration, mobile/desktop and persistence checks.
 - [0054: Profile-based search suggestions](0054-profile-based-search-suggestions.md): manual Luna drafts, read-only source samples and explicit application.
 - [Search suggestion verification](../reports/profile-search-suggestions-verification-2026-11-15.md): owner/budget/failure contracts, browser flows and isolated deployment.
 
@@ -48,6 +50,8 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0055 | [Explicit discovery preferences and split notes](0055-explicit-discovery-preferences-and-split-notes.md) | Accepted |
+| 0054 | [Profile-based search suggestions](0054-profile-based-search-suggestions.md) | Location/count policy superseded by 0055 |
 | 0053 | [Soft product review and equity preference](0053-soft-product-review-and-equity-preference.md) | Accepted |
 | 0052 | [Focused preferences and education context](0052-focused-preferences-and-education.md) | Accepted |
 | 0049 | [Separate Inbox, Matches and Tracking](0049-separate-inbox-matches-and-tracking.md) | Tabs/Notes superseded by 0050 |

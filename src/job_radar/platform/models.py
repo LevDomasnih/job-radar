@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS
 from job_radar.platform.discovery import DiscoverySearch
+from job_radar.platform.search_preferences import SearchPreferences, filtering_context
 
 RETIRED_RESEARCH_SETTINGS = frozenset({
     'company_research_enabled', 'company_research_model', 'company_research_sources',
@@ -71,7 +72,9 @@ class Settings(BaseModel):
     background: str = Field(default="Germany-based engineer with 8 years of backend, distributed systems and platform experience. Java/Spring, Python, SQL, PostgreSQL, Kafka/NATS, Kubernetes and Docker. Seeking Senior, Staff or hands-on Tech Lead roles. Remote preferred; Germany hybrid is a separate review pool. No relocation.", max_length=6000)
     target_roles: str = Field(default="", max_length=2000)
     work_preferences: str = Field(default="", max_length=2000)
-    profile_notes: str = Field(default="", max_length=2000)
+    filtering_notes: str = Field(default="", max_length=2000)
+    search_notes: str = Field(default="", max_length=2000)
+    search_preferences: SearchPreferences | None = None
     education: str = Field(default="", max_length=2000)
     education_institutions: str = Field(default="", max_length=1000)
     education_focus: str = Field(default="", max_length=1000)
@@ -116,6 +119,8 @@ class Settings(BaseModel):
         # Continue rejecting all other unknown settings.
         if isinstance(value, dict):
             value = {k: v for k, v in value.items() if k not in RETIRED_RESEARCH_SETTINGS and k != 'salary_max'}
+            if 'profile_notes' in value:
+                value.setdefault('filtering_notes', value.pop('profile_notes'))
             if isinstance(value.get('criteria'), list):
                 value['criteria'] = [c for c in value['criteria']
                     if (c.get('id') if isinstance(c, dict) else getattr(c, 'id', None)) not in RETIRED_CRITERION_IDS]
@@ -148,9 +153,13 @@ class Settings(BaseModel):
     def evaluation_config(self):
         result = self.model_dump(include={"background", "country", "salary_min", "currency", "product_interests", "screening", "summaries", "openrouter_model", "openrouter_jev_model"})
         if self.profile_version == 2:
-            result.update(self.model_dump(include={"profile_version", "current_title", "target_roles", "work_preferences", "profile_notes"}))
+            result.update(self.model_dump(include={"profile_version", "current_title", "target_roles", "work_preferences", "filtering_notes"}))
         elif self.work_preferences:
             result['work_preferences'] = self.work_preferences
+        if self.profile_version == 1 and self.filtering_notes:
+            result['filtering_notes'] = self.filtering_notes
+        if preferences := filtering_context(self):
+            result['work_preferences_structured'] = preferences
         if self.product_anti_interests:
             result['product_anti_interests'] = self.product_anti_interests
         # Blank optional education must not invalidate old paid caches. Populated

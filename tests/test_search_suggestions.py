@@ -20,13 +20,11 @@ from test_dashboard import platform, sign_in
 
 
 def plan():
-    return {'summary': 'Backend work and adjacent platform roles.', 'searches': [
+    return {'summary': 'Backend work and adjacent platform roles.', 'roles': [
         {'name': 'Backend roles', 'purpose': 'Cover backend title variations.',
-         'terms': ['backend engineer', 'backend developer'], 'geography': 'country',
-         'region': 'eu', 'work_mode': [], 'categories': []},
+         'terms': ['backend engineer', 'backend developer'], 'categories': []},
         {'name': 'Platform roles', 'purpose': 'Find adjacent infrastructure ownership.',
-         'terms': ['platform engineer', 'SRE'], 'geography': 'country',
-         'region': 'eu', 'work_mode': [], 'categories': []}]}
+         'terms': ['platform engineer', 'SRE'], 'categories': []}]}
 
 
 def prepare(store, key, uid):
@@ -158,9 +156,9 @@ def test_invalid_model_response_or_uncertain_charge_never_retried(platform, fail
         if failure == 'timeout': raise httpx.ReadTimeout('synthetic')
         if failure == 'credit': return httpx.Response(402, json={'error': {'message': 'private body'}})
         draft = plan()
-        if failure == 'invalid_category': draft['searches'][0]['categories'] = ['invented']
-        if failure == 'operator': draft['searches'][0]['terms'] = ['title:engineer']
-        if failure == 'blank_name': draft['searches'][0]['name'] = '   '
+        if failure == 'invalid_category': draft['roles'][0]['categories'] = ['invented']
+        if failure == 'operator': draft['roles'][0]['terms'] = ['title:engineer']
+        if failure == 'blank_name': draft['roles'][0]['name'] = '   '
         if failure == 'truncated':
             return httpx.Response(200, json={'choices': [{'finish_reason': 'length', 'message': {'content': '{}'}}], 'usage': {'cost': .001}})
         return response(draft)
@@ -283,7 +281,7 @@ def test_suggestion_destinations_preserve_only_valid_local_draft_ids():
     assert destination('/searches?suggestion='+ident+'&other=1') == '/'
 
 
-def test_schema_28_upgrade_only_adds_empty_private_draft_storage(platform):
+def test_search_draft_migration_only_adds_empty_private_storage(platform):
     db, key, alice, _ = platform
     with Store(db) as store:
         prepare(store, key, alice)

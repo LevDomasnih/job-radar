@@ -1,6 +1,6 @@
 # 0054: Explicit profile-based search suggestions
 
-- Status: Accepted
+- Status: Accepted; location inference and query-count policy superseded by [0055](0055-explicit-discovery-preferences-and-split-notes.md).
 - Date: 2026-11-15
 - Extends: [0042](0042-personal-discovery-and-workspace-completion.md), [0043](0043-reliable-discovery-and-private-presets.md), [0045](0045-profile-experience-and-expectations.md), [0053](0053-soft-product-review-and-equity-preference.md).
 

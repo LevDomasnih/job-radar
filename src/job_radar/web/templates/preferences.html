@@ -1,16 +1,19 @@
 {% extends "base.html" %}
-{% set titles = {'profile':'Your profile', 'location':'Location preferences', 'compensation':'Compensation', 'products':'Product preferences', 'weights':'Ranking weights'} %}
+{% set titles = {'profile':'Your profile', 'location':'Location preferences', 'search':'Search preferences', 'compensation':'Compensation', 'products':'Product preferences', 'weights':'Ranking weights'} %}
 {% block breadcrumb %}{{ titles[section] }}{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>{{ titles[section] }}.</h1></div>
 <form method="post" action="{{ request.url.path }}" class="narrow-panel">
 <input type="hidden" name="csrf" value="{{ csrf }}">
-<section class="panel">
+<section class="panel preference-panel">
 {% if section == 'profile' %}
 {% include '_profile_fields.html' %}
 {% elif section == 'location' %}
-<label>Country code<input name="country" pattern="[A-Z]{2}" maxlength="2" value="{{ settings.country }}" required></label>
+<label>Home country code<input name="country" pattern="[A-Z]{2}" maxlength="2" value="{{ settings.country }}" required></label>
+{% include '_location_preferences.html' %}
 <label>Location notes (optional)<textarea aria-label="Location notes (optional)" name="work_preferences" rows="3" maxlength="2000" placeholder="Cities, commuting, travel or relocation constraints">{{ settings.work_preferences }}</textarea></label>
+{% elif section == 'search' %}
+{% include '_collection_preferences.html' %}
 {% elif section == 'compensation' %}
 <div class="form-grid"><label>Salary currency<input name="currency" pattern="[A-Z]{3}" maxlength="3" value="{{ settings.currency }}" required></label><label>Minimum base salary target<input type="number" name="salary_min" min="0" max="10000000" value="{{ settings.salary_min }}" required></label></div>
 <p class="small muted">Annual base pay; 0 disables the target. A range qualifies if its upper end reaches your target.</p>
@@ -27,6 +30,6 @@
 <p class="small muted">Jobs below this coverage stay unscored. Unknown ratings are not zero.</p>
 {% endif %}
 </section>
-<div class="form-footer"><button class="button primary">{{ 'Save profile' if section == 'profile' else 'Save preferences' if section in ['location', 'products'] else 'Save compensation' if section == 'compensation' else 'Save weights' }}</button>{% if section == 'profile' %}<a class="button" href="/searches#search-suggestions">Suggest searches →</a>{% endif %}</div>
+<div class="form-footer"><button class="button primary">{{ 'Save profile' if section == 'profile' else 'Save preferences' if section in ['location', 'search', 'products'] else 'Save compensation' if section == 'compensation' else 'Save weights' }}</button>{% if section in ['profile','search'] %}<a class="button" href="/searches#search-suggestions">Suggest searches →</a>{% endif %}</div>
 </form>
 {% endblock %}

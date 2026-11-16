@@ -685,7 +685,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         section = preference_section(request)
         with Store(db_path) as store:
-            settings = store.settings(user["id"]).model_dump()
+            stored = store.settings(user["id"])
+            settings = stored.model_dump()
+        from job_radar.platform import search_preferences
+        preference_data=getattr(request.state,'preference_form',{})
+        collection=getattr(request.state,'collection_draft',None) or search_preferences.form_draft(stored,preference_data,section)
         draft=getattr(request.state,'safe_form',{})
         for key in PREFERENCE_FIELDS[section]:
             if key in draft:
@@ -696,7 +700,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             for criterion in settings['criteria']:
                 if criterion['kind'] == 'rating' and 'weight_'+criterion['id'] in draft:
                     criterion['weight']=draft['weight_'+criterion['id']]
-        return render(request, "preferences.html", settings=settings, section=section, active='preferences' if section=='profile' else 'preferences_'+section)
+        return render(request, "preferences.html", settings=settings, section=section,
+            collection=collection,collection_regions=search_preferences.REGIONS,employment_types=search_preferences.EMPLOYMENT,
+            posting_languages=search_preferences.LANGUAGES | {v:v for v in collection['posting_languages'] if v not in search_preferences.LANGUAGES},
+            active='preferences' if section=='profile' else 'preferences_'+section)
 
     @app.get('/weights')
     @app.get('/preferences/{section}')
@@ -711,11 +718,27 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         user = auth(request)
         section = preference_section(request)
         data = await form(request)
+        from job_radar.platform import search_preferences
+        request.state.preference_form=data
+        action=str(data.get('action','save'))
+        if section=='location' and action!='save':
+            with Store(db_path) as store:current=store.settings(user['id'])
+            draft=search_preferences.form_draft(current,data,section)
+            if action=='add_location' and len(draft['locations'])<5:
+                draft['locations'].append(search_preferences.LocationRule(countries=[current.country]).model_dump())
+            elif action.startswith('remove_location:') and len(action.partition(':')[2])==1 and action.partition(':')[2] in '01234':
+                index=int(action.partition(':')[2])
+                if len(draft['locations'])<=1 or not 0<=index<len(draft['locations']):raise HTTPException(400,'Keep at least one location rule.')
+                draft['locations'].pop(index)
+            else:raise HTTPException(400,'Keep between one and five location rules.')
+            request.state.collection_draft=draft
+            return await run_in_threadpool(preference_page,request)
         with Store(db_path) as store, store.db:
             # Merge only this section under a short lock, so separate pages do
             # not overwrite each other's settings or concurrent criterion edits.
             store.db.execute('BEGIN IMMEDIATE')
-            values = store.settings(user["id"]).model_dump()
+            current=store.settings(user['id'])
+            values = current.model_dump()
             if section == 'profile':
                 settings = update_profile(values, data, fields=PREFERENCE_FIELDS[section])
             else:
@@ -733,6 +756,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                     for c in values['criteria']:
                         if c['kind'] == 'rating' and 'weight_'+c['id'] in data:
                             c['weight'] = data['weight_'+c['id']]
+                if section in {'location','search'}:
+                    values['search_preferences']=search_preferences.merge(current,data,section)
                 settings = Settings.model_validate(values)
             store.save_settings(user["id"], settings)
         return RedirectResponse(request.url.path+"?saved=1", 303)

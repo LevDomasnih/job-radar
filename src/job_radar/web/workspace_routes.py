@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from job_radar.platform import accounts, applications, account_deletion, discovery, password_recovery, scheduling, search_presets, search_suggestions
 from job_radar.platform.models import Settings
+from job_radar.platform import search_preferences
 from job_radar.platform.security import password_hash
 from job_radar.platform.service import inbox
 from job_radar.platform.store import Store
@@ -25,6 +26,7 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
             suggestion=search_suggestions.present(suggestion,settings),suggestion_token=secrets.token_urlsafe(24),
             suggestion_profile=search_suggestions.profile_hash(settings),suggestion_ready=search_suggestions.ready(settings),
             suggestion_key='openrouter' in store.secret_status(user_id),
+            employment_types=search_preferences.EMPLOYMENT,posting_languages=search_preferences.LANGUAGES,
             presets=discovery.PRESETS,levels=discovery.LEVELS,regions=discovery.REGIONS,**context)
 
     @read_page('/searches')
@@ -80,7 +82,9 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
                         entries.append(discovery.DiscoverySearch(name=val('name'),enabled=val('enabled')=='on' if val('enabled_present') else True,query=val('query'),fields=val('fields','title'),
                             geography=val('geography','country'),country=val('country','DE').upper(),region=val('region','eu'),
                             seniority=data.getlist(f'{i}_seniority'),include_unspecified=val('include_unspecified')=='on',
-                            work_mode=data.getlist(f'{i}_work_mode'),categories=[c.strip() for c in val('categories').split(',') if c.strip()]))
+                            work_mode=data.getlist(f'{i}_work_mode'),categories=search_preferences.split_values(val('categories')),
+                            countries=search_preferences.split_values(val('countries')),cities=search_preferences.split_values(val('cities')),
+                            employment_types=data.getlist(f'{i}_employment_types'),posting_languages=search_preferences.split_values(data.get(f'{i}_posting_languages',''))))
                     if action=='add':
                         if count>=10:raise ValueError('Keep between 1 and 10 searches.')
                         entries.append(discovery.preset('custom',settings.country)[0])
@@ -114,6 +118,9 @@ def install(app,db_path,vault,render,form,auth,recent_auth,read_page):
                     raw={k:str(data.get(f'{i}_{k}','')) for k in ('name','query','fields','geography','country','region')}
                     raw.update(enabled=data.get(f'{i}_enabled')=='on' if data.get(f'{i}_enabled_present') else True,categories=[c.strip() for c in str(data.get(f'{i}_categories','')).split(',') if c.strip()],
                                seniority=data.getlist(f'{i}_seniority'),work_mode=data.getlist(f'{i}_work_mode'),include_unspecified=data.get(f'{i}_include_unspecified')=='on')
+                    raw.update(countries=search_preferences.split_values(data.get(f'{i}_countries','')),
+                        cities=search_preferences.split_values(data.get(f'{i}_cities','')),
+                        employment_types=data.getlist(f'{i}_employment_types'),posting_languages=search_preferences.split_values(data.get(f'{i}_posting_languages','')))
                     drafts.append(raw)
                 response=search_page(request,store,user['id'],entries=drafts,
                     preset_name=str(data.get('preset_name','')),

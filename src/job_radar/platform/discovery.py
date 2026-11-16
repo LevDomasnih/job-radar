@@ -1,11 +1,12 @@
 """Personal source searches; collection choices never become AI ranking criteria."""
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from job_radar.config import SearchConfig
 from job_radar.platform.security import digest
 from job_radar.storage.repository import now
+from job_radar.platform.search_preferences import LocationRule
 
 LEVELS = ('intern', 'junior', 'middle', 'senior', 'lead', 'staff', 'principal', 'c_level')
 REGIONS = ('global', 'north_america', 'latam', 'eu', 'uk', 'mena', 'africa', 'apac', 'cis', 'none')
@@ -19,13 +20,33 @@ class DiscoverySearch(BaseModel):
     enabled: bool = True
     query: str = Field(min_length=1, max_length=600)
     fields: Literal['title', 'title,description', 'title,company,description,location'] = 'title'
-    geography: Literal['country', 'region', 'anywhere'] = 'country'
+    geography: Literal['country', 'countries', 'cities', 'region', 'anywhere'] = 'country'
     country: str = Field(default='DE', pattern=r'^[A-Z]{2}$')
     region: Literal['global','north_america','latam','eu','uk','mena','africa','apac','cis','none'] = 'eu'
     seniority: list[Literal['intern','junior','middle','senior','lead','staff','principal','c_level']] = Field(default_factory=list, max_length=8)
     include_unspecified: bool = True
     work_mode: list[Literal['remote','hybrid','onsite']] = Field(default_factory=list, max_length=3)
     categories: list[str] = Field(default_factory=list, max_length=15)
+    countries: list[str] = Field(default_factory=list, max_length=10)
+    cities: list[str] = Field(default_factory=list, max_length=10)
+    employment_types: list[Literal['full_time','part_time','contract','internship','fellowship']] = Field(default_factory=list, max_length=5)
+    posting_languages: list[str] = Field(default_factory=list, max_length=20)
+
+    @field_validator('countries')
+    @classmethod
+    def valid_countries(cls, values):
+        return LocationRule.country_codes(values)
+
+    @field_validator('cities')
+    @classmethod
+    def valid_cities(cls, values):
+        return LocationRule.city_names(values)
+
+    @field_validator('posting_languages')
+    @classmethod
+    def valid_languages(cls, values):
+        from job_radar.platform.search_preferences import SearchPreferences
+        return SearchPreferences.language_codes(values)
 
     @model_validator(mode='after')
     def valid(self):
@@ -34,7 +55,9 @@ class DiscoverySearch(BaseModel):
             raise ValueError('Give each search a name and query with at most five OR alternatives.')
         if any(not re.fullmatch(r'[a-z][a-z0-9_]{0,49}', c) for c in self.categories):
             raise ValueError('Categories must be source facet slugs, separated by commas.')
-        for values in (self.seniority,self.work_mode,self.categories):
+        if self.geography=='countries' and not self.countries:raise ValueError('Enter at least one country.')
+        if self.geography=='cities' and not self.cities:raise ValueError('Enter at least one city.')
+        for values in (self.seniority,self.work_mode,self.categories,self.employment_types):
             if len(set(values))!=len(values):raise ValueError('Remove duplicate filters.')
         return self
 
@@ -52,13 +75,25 @@ def params(search, config):
     result={'q':search.query,'q_fields':search.fields,'description_format':'html',
             'open_within_days':config.open_within_days,'sort':'created_at','order':'desc'}
     if search.geography=='country':result['countries']=search.country
+    elif search.geography=='countries':result['countries']=','.join(search.countries)
+    elif search.geography=='cities':result['cities']=','.join(search.cities)
     elif search.geography=='region':result['regions']=search.region
     if search.seniority:
         result['seniority']=','.join(search.seniority)
         result['seniority_include_unspecified']=str(search.include_unspecified).lower()
     if search.work_mode:result['work_mode']=','.join(search.work_mode)
     if search.categories:result['category']=','.join(search.categories)
+    if search.employment_types:result['employment_type']=','.join(search.employment_types)
+    if search.posting_languages:result['posting_language']=','.join(search.posting_languages)
     return result
+
+
+def identity(search):
+    """New empty fields must not rename existing personal source segments."""
+    value=search.model_dump(exclude={'name','enabled'})
+    for key in ('countries','cities','employment_types','posting_languages'):
+        if not value[key]:value.pop(key)
+    return value
 
 
 def collect(store, source, settings, user_id, cancelled, *, run_id=None):
@@ -69,7 +104,7 @@ def collect(store, source, settings, user_id, cancelled, *, run_id=None):
     searches=[]
     for search in settings.searches:
         if not search.enabled:continue
-        ident='P'+digest(user_id)[:20]+'-'+fingerprint(search.model_dump(exclude={"name","enabled"}))[:20]
+        ident='P'+digest(user_id)[:20]+'-'+fingerprint(identity(search))[:20]
         searches.append(PersonalSegment(id=ident,name=search.name,search=search))
     config=PersonalConfig(searches=searches,open_within_days=settings.queue_max_age_days,
                         max_records_per_search=settings.collection_limit)

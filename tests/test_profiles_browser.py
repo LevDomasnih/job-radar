@@ -36,15 +36,15 @@ def test_separate_profile_onboarding_validation_editing_and_reflow(platform, wid
         expect(page.get_by_label('Current title (optional)', exact=True)).to_have_value('')
         page.get_by_label('Experience & skills', exact=True).fill('Built distributed Java and Python services.')
         page.get_by_label('Roles & work you want', exact=True).fill('Own platform architecture; open to hands-on team leadership.')
-        page.get_by_text('Additional context (optional)', exact=True).click()
-        page.get_by_label('Additional context', exact=True).fill('Avoid customer-facing consulting.')
+        page.get_by_text('Filtering notes (optional)', exact=True).click()
+        page.get_by_label('Filtering notes', exact=True).fill('Avoid customer-facing consulting.')
         # Exercise server validation and draft recovery, independent of browser constraints.
         page.locator('form[action="/setup"]').evaluate('form => form.noValidate = true')
         page.get_by_label('Minimum base salary target', exact=True).fill('-1')
         page.get_by_role('button', name='Save profile and continue', exact=True).click()
         expect(page.get_by_role('alert')).to_be_visible()
         expect(page.get_by_label('Roles & work you want', exact=True)).to_have_value('Own platform architecture; open to hands-on team leadership.')
-        expect(page.get_by_label('Additional context', exact=True)).to_have_value('Avoid customer-facing consulting.')
+        expect(page.get_by_label('Filtering notes', exact=True)).to_have_value('Avoid customer-facing consulting.')
         page.get_by_label('Minimum base salary target', exact=True).fill('100000')
         for scale in ('100%', '200%'):
             page.evaluate('(scale) => document.documentElement.style.fontSize = scale', scale)
@@ -107,7 +107,7 @@ def test_separate_profile_onboarding_validation_editing_and_reflow(platform, wid
         with Store(db) as store:
             settings = store.settings(alice)
             assert settings.current_title == 'Platform developer'
-            assert settings.profile_notes == 'Avoid customer-facing consulting.'
+            assert settings.filtering_notes == 'Avoid customer-facing consulting.'
             assert settings.education == 'MSc Computer Science'
             assert settings.education_focus == 'Distributed systems'
             assert settings.education_interests == 'Programming language design'

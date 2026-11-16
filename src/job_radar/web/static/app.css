@@ -497,6 +497,11 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .suggestion-code { max-width: 100%; max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; border: 1px solid var(--line); }
 .suggestion-terms { white-space: pre-wrap; overflow-wrap: anywhere; }
 .search-suggestions .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); }
+.location-rule { min-width: 0; padding: 1rem; border: 1px solid var(--line); }
+.location-rule legend { padding: 0 .5rem; }
+.preference-panel fieldset { min-inline-size: 0; max-width: 100%; }
+.preference-panel legend { max-width: 100%; overflow-wrap: anywhere; }
+.location-rule > fieldset { margin: .75rem 0; padding: 0; border: 0; }
 .copy-control { display: none; }
 .enhanced .copy-control { display: inline-flex; }
 .note-list { display: grid; gap: 1.25rem; margin-top: 1.5rem; }

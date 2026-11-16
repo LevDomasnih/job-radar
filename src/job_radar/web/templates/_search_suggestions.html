@@ -1,7 +1,8 @@
 {% from '_components.html' import status_class %}
 <section class="panel search-suggestions" id="search-suggestions" data-live="search-suggestions" {{ 'data-refresh=true' if suggestion and suggestion.pending else '' }}>
   <div class="section-bar"><h2>Suggest searches from your profile</h2>{% if suggestion %}<span class="tag {{ status_class(suggestion.status) }}">{{ suggestion.status|replace('_',' ')|capitalize }}</span>{% endif %}</div>
-  <p class="small muted">Sends your role, experience and location preferences to OpenRouter using your key and AI budget. Review the draft before applying.</p>
+  <p class="small muted">Sends your profile, search notes and collection preferences to OpenRouter using your key and AI budget. Review the draft before applying.</p>
+  <p class="small"><a href="/preferences/location">Location preferences</a> · <a href="/preferences/search">Search preferences & notes</a></p>
   {% if not suggestion_ready %}<p><a href="/preferences">Complete your experience and target roles →</a></p>{% elif not suggestion_key %}<p><a href="/connections?section=keys">Connect OpenRouter →</a></p>{% else %}
   <form action="/searches/suggestions" method="post" class="actions">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="intent" value="{{ suggestion_token }}"><input type="hidden" name="profile_hash" value="{{ suggestion_profile }}"><input type="hidden" name="plan_version" value="{{ plan_version }}">
@@ -15,13 +16,16 @@
       <p>{{ suggestion.draft.summary }}</p>
       {% if suggestion.applied %}<p class="notice" role="status">These queries are your active setup.</p>{% elif suggestion.stale %}<p class="notice notice-warning">Your profile or active setup changed. Generate a new draft, or edit these queries before saving.</p>{% endif %}
       <p class="small muted">Draft only. Source counts can overlap; samples are not AI-evaluated matches.</p>
+      {% if suggestion.sample_unique_total is not none %}<p class="small">{{ suggestion.sample_unique_total }} distinct positions across the samples. Full overlap is measured during collection.</p>{% endif %}
       {% for query in suggestion.queries %}{% set index=loop.index0 %}{% set sample=suggestion.previews[index] if index<suggestion.previews|length else none %}
       <article class="suggested-query spacing-top">
         <h3>{{ query.name }}</h3><p>{{ query.purpose }}</p>
         <p class="small muted">{{ query.location }} · {{ query.modes }} · Job titles</p>
+        {% if query.employment or query.languages %}<p class="small muted">{{ query.employment }}{% if query.employment and query.languages %} · {% endif %}{{ query.languages }}</p>{% endif %}
         <p class="suggestion-terms">{{ query.query }}</p>
         {% if sample and sample.status=='ready' %}
           <p><strong>{{ sample.total }}{{ '+' if sample.lower_bound else '' }}</strong> source positions</p>
+          {% if sample.additional_sample_count is defined %}<p class="small muted">{{ sample.additional_sample_count }} additional in this sample · {{ sample.overlapping_sample_count }} seen in earlier samples</p>{% endif %}
           {% if not sample.total %}<p class="notice notice-warning">No positions found in this sample check. Broaden the terms or location before applying.</p>{% endif %}
           {% if sample.total>10000 %}<p class="notice notice-warning">This query exceeds Freehire’s 10,000-position paging window. Narrow or split it to improve coverage.</p>{% endif %}
           {% for job in sample.samples %}<div class="position-row spacing-top"><div class="position-row-body">{% if job.url %}<a class="position-row-title" href="{{ job.url }}" target="_blank" rel="noopener noreferrer">{{ job.title }} ↗</a>{% else %}<strong class="position-row-title">{{ job.title }}</strong>{% endif %}<p class="small muted">{{ job.company }}{% if job.location %} · {{ job.location }}{% endif %}</p></div></div>{% endfor %}
