@@ -198,7 +198,13 @@ def test_upgrade_from_schema_five_preserves_all_legacy_rows_and_ciphertext(tmp_p
     db.close()
     with Store(path) as store:
         for table, (columns, rows) in snapshot.items():
-            assert [tuple(r) for r in store.db.execute('SELECT '+','.join(columns)+' FROM '+table)] == rows
+            actual=[tuple(r) for r in store.db.execute('SELECT '+','.join(columns)+' FROM '+table)]
+            if table=='user_settings':
+                # Migration 032 compacts current settings; these fixtures
+                # already contain today's rubric, so semantic values stay exact.
+                assert [(r[0],json.loads(r[1]),*r[2:]) for r in actual]==[(r[0],json.loads(r[1]),*r[2:]) for r in rows]
+            else:
+                assert actual == rows
         assert store.secret(user, 'openrouter', vault) == 'old-private-key'
         assert not any(k.startswith("company_research") for k in store.settings(user).model_dump())
         assert store.db.execute('SELECT COUNT(*) FROM companies').fetchone()[0] == 1

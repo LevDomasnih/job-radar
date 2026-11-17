@@ -185,7 +185,10 @@ def test_unknown_coverage_and_requirement_gates():
     assert score(assessment.model_dump(), settings)["match"] is None
     settings.minimum_coverage = .8
     settings.auto_reject = False
+    assert score(assessment.model_dump(), settings)["match"] == 10
+    settings.matching_policy = 1
     assert score(assessment.model_dump(), settings)["match"] is None
+    settings.matching_policy = 2
     result = score(assessment.model_dump(), settings, {"eligible": "met", "growth": 0})
     assert result["match"] == 5 and result["coverage"] == 1
 

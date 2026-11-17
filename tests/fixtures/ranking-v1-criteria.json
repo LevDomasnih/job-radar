@@ -1,0 +1,128 @@
+[
+  {
+    "id": "location",
+    "name": "Hiring eligibility",
+    "kind": "requirement",
+    "instructions": "The role permits employment from the candidate's country without relocation. Generic remote or Europe metadata alone is insufficient. Mandatory office attendance must fit the candidate's stated preferences.",
+    "enabled": true,
+    "weight": 1,
+    "options": [],
+    "low": "Evidence of poor fit",
+    "middle": "Evidence of adequate fit",
+    "high": "Evidence of excellent fit"
+  },
+  {
+    "id": "engineering_role",
+    "name": "Engineering scope and level",
+    "kind": "requirement",
+    "instructions": "A Senior, Staff or hands-on Tech Lead software engineering role. Exclude explicit Principal, Distinguished, people management, mainly consulting or customer advisory work, and physical IT operations without software engineering.",
+    "enabled": true,
+    "weight": 1,
+    "options": [],
+    "low": "Evidence of poor fit",
+    "middle": "Evidence of adequate fit",
+    "high": "Evidence of excellent fit"
+  },
+  {
+    "id": "technical_fit",
+    "name": "Technical fit",
+    "kind": "rating",
+    "instructions": "Compare the advertised technical stack and concrete engineering responsibilities against the candidate background. These are unverified employer claims, not established workplace facts. Unfamiliar languages are not automatic exclusions. Generic promises about growth, learning, mentorship, team quality or culture must never improve this score.",
+    "enabled": true,
+    "weight": 1,
+    "options": [],
+    "low": "Evidence of poor fit",
+    "middle": "Evidence of adequate fit",
+    "high": "Evidence of excellent fit"
+  },
+  {
+    "id": "product_interest",
+    "name": "Product interest",
+    "kind": "rating",
+    "instructions": "Rate appeal of the product/problem against the candidate's explicit product interests. If product interests have not been specified, return unknown.",
+    "enabled": true,
+    "weight": 1,
+    "options": [],
+    "low": "Evidence of poor fit",
+    "middle": "Evidence of adequate fit",
+    "high": "Evidence of excellent fit"
+  },
+  {
+    "id": "compensation_fit",
+    "name": "Compensation fit",
+    "kind": "rating",
+    "instructions": "Check whether the minimum base salary target is inside or below the disclosed annual base pay bracket in the candidate currency. The upper bound reaching the target is sufficient; the lower bound need not reach it. Reaching the target scores 10, a known upper bound below it scores 0, otherwise unknown. Keep bonuses and equity separate; never estimate or convert pay.",
+    "enabled": true,
+    "weight": 1,
+    "options": [],
+    "low": "Evidence of poor fit",
+    "middle": "Evidence of adequate fit",
+    "high": "Evidence of excellent fit"
+  },
+  {
+    "id": "specialization",
+    "name": "Specialization",
+    "kind": "label",
+    "instructions": "Identify the primary specialization from actual responsibilities.",
+    "enabled": true,
+    "weight": 1,
+    "options": [
+      "backend",
+      "platform",
+      "distributed systems",
+      "data",
+      "fullstack",
+      "other"
+    ],
+    "low": "Evidence of poor fit",
+    "middle": "Evidence of adequate fit",
+    "high": "Evidence of excellent fit"
+  },
+  {
+    "id": "product_category",
+    "name": "Product category",
+    "kind": "label",
+    "instructions": "Identify the product category if the supplied text establishes what the company builds.",
+    "enabled": true,
+    "weight": 1,
+    "options": [
+      "developer tools",
+      "B2B SaaS",
+      "fintech",
+      "consumer",
+      "infrastructure",
+      "other"
+    ],
+    "low": "Evidence of poor fit",
+    "middle": "Evidence of adequate fit",
+    "high": "Evidence of excellent fit"
+  },
+  {
+    "id": "work_mode",
+    "name": "Work mode",
+    "kind": "label",
+    "instructions": "Identify actual mandatory attendance requirements. Explicit hybrid/office requirements override a remote source tag.",
+    "enabled": true,
+    "weight": 1,
+    "options": [
+      "remote",
+      "hybrid",
+      "onsite"
+    ],
+    "low": "Evidence of poor fit",
+    "middle": "Evidence of adequate fit",
+    "high": "Evidence of excellent fit"
+  },
+  {
+    "id": "education_fit",
+    "name": "Education requirements",
+    "kind": "requirement",
+    "instructions": "Compare explicit mandatory education requirements in the posting with the candidate's supplied education and qualifications. Respect stated equivalent professional experience or alternative qualifications. Focus and interests provide context, not proof of a degree or credential. Never rank institutions by prestige or infer qualifications, ability or seniority from an institution name. A clearly satisfied stated alternative is met; an explicit mandatory credential contradicted by the supplied profile is unmet. Missing or ambiguous requirements or candidate qualifications stay unknown; absence of education in a profile does not prove lack of education.",
+    "enabled": false,
+    "weight": 1,
+    "options": [],
+    "low": "Evidence of poor fit",
+    "middle": "Evidence of adequate fit",
+    "high": "Evidence of excellent fit"
+  }
+]

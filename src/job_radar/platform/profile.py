@@ -10,7 +10,7 @@ PREFERENCE_FIELDS = {
     'search': ('search_notes',),
     'compensation': ('currency', 'salary_min', 'equity_expected'),
     'products': ('product_interests', 'product_anti_interests'),
-    'weights': ('minimum_coverage', 'equity_weight'),
+    'weights': ('equity_weight',),
     'cv': (),
     'experience': ('background',),
     'skills': ('additional_skills',),

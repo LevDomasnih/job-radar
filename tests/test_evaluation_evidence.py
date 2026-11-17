@@ -46,9 +46,9 @@ def test_unconfigured_product_interest_is_dormant_but_manual_override_counts():
     settings = Settings(minimum_coverage=.5)
     assessment = Assessment(findings=[Finding(criterion_id="technical_fit", value=8), Finding(criterion_id="career_growth", value=6)])
     result = score(assessment.model_dump(), settings)
-    assert result["match"] == 8 and result["coverage"] == .5
+    assert result["match"] == 8 and result["coverage"] == .667
     settings.product_interests = "Databases"
-    assert score(assessment.model_dump(), settings)["match"] is None
+    assert score(assessment.model_dump(), settings)["match"] == 8
     settings.product_interests = ""
-    assert score(assessment.model_dump(), settings, {"product_interest": 10})["match"] == 9
+    assert score(assessment.model_dump(), settings, {"product_interest": 10})["match"] == 8.4
     assert score(assessment.model_dump(), settings, {"product_interest": "unknown"})["match"] == 8

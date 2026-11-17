@@ -8,7 +8,7 @@ from pydantic import ValidationError
 
 from job_radar.config import Profile
 from job_radar.filtering.classifier import VERSION, classify
-from job_radar.platform.models import Assessment, BenefitFlag, Finding, Settings, fingerprint
+from job_radar.platform.models import Assessment, BenefitFlag, Finding, Settings, fingerprint, neutral_requirement
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS, base_target
 from job_radar.platform.providers import OPENROUTER_MODELS, strict_schema
 from job_radar.platform.provider_protocol import bounded_response, metadata, object_json, schema_metadata, ResponseTooLarge, ResponseEncodingError
@@ -82,7 +82,9 @@ def context(job: dict, settings: Settings, sources: list[dict], *, cv_text='') -
         state['instructions'] += " Education and qualifications are candidate-supplied context. education_institutions names schools; education_focus and education_interests describe focus and interests, not formal credentials or demonstrated skills. Compare only explicit posting requirements, honoring equivalent experience and alternatives. Do not infer missing qualifications or rank university prestige. Missing or ambiguous education evidence stays unknown."
     if settings.product_anti_interests.strip():
         state['instructions'] += ' ' + PRODUCT_CAUTION_INSTRUCTIONS
-    if settings.search_preferences is not None and settings.search_preferences.languages is not None:
+    if settings.evaluation_config().get('requirement_policy') == 2:
+        state['instructions'] += ' Requirement policy version 2: for built-in checks, explicit mandatory human-language requirements belong only to an enabled Language requirements (language_fit) check, never to Location fit or Role fit. Use selected working languages and explicit CV/additions; omissions do not establish inability and unconfirmed proficiency needs human review. Posting language is a collection preference, not evidence of ability or a mandatory working language. Distinguish human languages from programming languages; no proficiency grade is required. Respect custom and disabled criteria; a custom check follows its own explicit rubric. For the stock language and education checks only, not_applicable means the complete supplied posting states no mandatory requirement of that kind; this is neutral, not proof of a candidate qualification. Missing candidate evidence for a stated requirement is unknown. For a truncated or incomplete posting, absence cannot establish not_applicable. Language uncertainty never causes automatic exclusion or skips the brief.'
+    elif settings.search_preferences is not None and settings.search_preferences.languages is not None:
         state['instructions'] += ' Language policy version 1: working_languages lists languages the candidate says they can work in; no proficiency grade is required. Read explicit language skills from the supplied CV and additions too. Never infer language ability from nationality, residence, names or the language of the CV/posting. Posting language is a collection preference, not evidence of required working languages. Compare only explicit mandatory spoken/written language requirements; distinguish human languages from programming languages. Optional languages do not disqualify. A mandatory language or proficiency not established by the selected languages or explicit CV/additions needs human review: mark the enabled Hiring eligibility (location) requirement unknown and explain the language uncertainty, never unmet solely for this reason. In the brief, ask the candidate to confirm that requirement. CV omissions are not proof of inability. Respect custom/disabled criteria; never turn language uncertainty into automatic exclusion or skip the brief.'
         if simple_locations:state['instructions']=state['instructions'].replace('Hiring eligibility (location)','Location fit (location)')
     return state
@@ -176,10 +178,19 @@ def validated(assessment: Assessment, settings: Settings, passages: dict) -> Ass
         elif c.kind == "rating":
             if not isinstance(f.value, (int, float)) or isinstance(f.value, bool) or not math.isfinite(f.value) or not 0 <= f.value <= 10:
                 f.value = None
-        elif c.kind == "requirement" and f.value not in {"met", "unmet", "unknown"}:
+        elif c.kind == "requirement" and f.value not in ({"met", "unmet", "unknown", "not_applicable"} if neutral_requirement(c, settings) else {"met", "unmet", "unknown"}):
             f.value = None
         elif c.kind == "label" and f.value not in c.options:
             f.value = None
+        if neutral_requirement(c, settings):
+            if f.value == 'not_applicable':
+                # Absence in p0/company facts or one selected excerpt is not a
+                # source assertion. Only a complete nonempty posting can support it.
+                if not any(re.fullmatch(r'p[1-9][0-9]*', ref) for ref in ids) or not passages.get('p1') or sum(len(v) for k, v in passages.items() if re.fullmatch(r'p[1-9][0-9]*', k)) >= 48000:
+                    f.value, f.confidence = 'unknown', 0
+            if c.id == 'language_fit' and f.value == 'unmet':
+                f.value = 'unknown'
+                f.reason = 'Confirm the advertised mandatory language requirement against your language skills. ' + f.reason[:800]
         if c.id == "location" and f.value in {"met", "unmet"} and not any(ref != "p0" and not ref.startswith("ce") for ref in ids):
             f.value, f.confidence = "unknown", 0
             f.reason = "Discovery metadata and general company facts do not confirm this vacancy's employment eligibility."
@@ -385,6 +396,8 @@ class Evaluator:
                 questions[c.id] = {"type": "score", "instructions": base, "criteria": [c.low, c.middle, c.high]}
             else:
                 options = {"met": "Affirmative source evidence meets the requirement", "unmet": "Explicit source evidence violates the requirement", "unknown": "Missing or conflicting evidence"} if c.kind == "requirement" else {f"o{i}": x for i, x in enumerate(c.options)} | {"unknown": "Insufficient evidence"}
+                if neutral_requirement(c, self.settings):
+                    options['not_applicable'] = 'The complete supplied posting states no mandatory requirement of this kind; neutral, not proof of qualification.'
                 questions[c.id] = {"type": "choice", "instructions": base, "criteria": options}
             questions[c.id + "__evidence"] = {"type": "choice", "instructions": "Select the passage providing the strongest direct evidence for this criterion. Return none if not established. " + c.instructions,
                                               "criteria": {ref: f"Passage {ref} directly supports the assessment." for ref in state["passages"]} | {"none": "No supporting evidence"}}
@@ -442,6 +455,8 @@ class Evaluator:
             schema['properties'].pop('product_caution')
         instructions = state["instructions"] + " Return a concise English brief, concerns and questions. "
         instructions += "Return one finding for every enabled criterion. Ratings are 0–10, requirements met/unmet/unknown, labels one configured option. Use null for unsupported values. Evidence must contain passage IDs only, never copied source text. Keep each reason below 200 characters, the summary below 120 words, and at most three concerns and three questions. Confidence describes extraction/interpretation uncertainty, not whether the employer tells the truth. The summary must describe advertised stack and scope; attribute employer claims and avoid endorsing growth, learning, team or culture promises. Use interview questions to verify material claims."
+        if any(neutral_requirement(c, self.settings) for c in self.settings.active_criteria()):
+            instructions += ' For stock education_fit/language_fit checks only, not_applicable is also allowed when the complete supplied posting states no mandatory requirement of that kind; otherwise use unknown for missing or ambiguous evidence.'
         instructions += ' Return separate bonus and equity flags, each yes/no/unknown with confidence, reason and posting passage IDs. Unknown is the default when not established; no requires an explicit negative. ' + ' '.join(BENEFIT_INSTRUCTIONS.values())
         if prior:
             instructions += " The prior assessment is preliminary screening, not ground truth. Verify each finding against the source passages and correct unsupported or mistaken judgments."

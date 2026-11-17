@@ -27,3 +27,5 @@ Browser verification also revealed delayed location-picker blur races. Ignore st
 One language selection governs collection and review from the next run without regenerating queries. Source filters can omit postings with missing/incorrect language tags; they do not establish the actual working-language requirement. Unsupported requirements remain reviewable through the existing criteria workflow. No new AI request or source integration is added. Existing privacy, CSRF/origin, bounded forms, owner transactions, unsaved navigation and UI-asset revision guards remain intact.
 
 Extends [0055](0055-explicit-discovery-preferences-and-split-notes.md); supersedes its separate posting/working language editor only.
+
+Current scoring defaults and the separate language/optional education checks are refined by [0066](0066-known-evidence-ranking-and-default-checks.md); archived snapshots retain their original policy.

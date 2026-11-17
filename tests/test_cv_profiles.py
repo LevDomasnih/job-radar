@@ -359,10 +359,14 @@ def test_compose_keeps_cv_parser_away_from_networks_data_and_credentials():
 
 
 def test_blank_cv_fields_preserve_legacy_paid_cache_semantics(row):
+    from pathlib import Path
     from job_radar.platform.evaluation import EVALUATOR_VERSION,SCREENING_VERSION
-    settings=Settings(profile_version=2,target_roles='Backend ownership')
-    historical=settings.model_dump(exclude={'additional_skills','cv_context'})
-    restored=Settings.model_validate(historical)
+    # Reconstruct the actual old rubric, rather than today's changed defaults.
+    criteria=json.loads(Path('tests/fixtures/ranking-v1-criteria.json').read_text())
+    settings=Settings(profile_version=2,target_roles='Backend ownership',criteria=criteria,matching_policy=1)
+    historical=settings.model_dump(exclude={'additional_skills','cv_context','matching_policy'})
+    restored=Settings.model_validate_json(json.dumps(historical))
+    assert restored.matching_policy==1
     assert restored.evaluation_config()==settings.evaluation_config()
     assert 'additional_skills' not in restored.evaluation_config() and 'cv_text_hash' not in restored.evaluation_config()
     assert EVALUATOR_VERSION=='3.8.0' and SCREENING_VERSION=='2.8.0'

@@ -65,7 +65,8 @@ def test_languages_reach_generation_source_and_cv_aware_review_without_levels(ro
     state=context(row,settings,[],cv_text='Languages: English, German. Python development.')
     assert state['candidate']['work_preferences_structured']['working_languages']==['German','English']
     assert 'Languages: English, German.' in state['candidate']['cv_experience']
-    assert 'mark the enabled Hiring eligibility (location) requirement unknown' in state['instructions']
+    assert 'only to an enabled Language requirements (language_fit) check' in state['instructions']
+    assert 'mark the enabled Hiring eligibility (location) requirement unknown' not in state['instructions']
     assert 'human languages from programming languages' in state['instructions']
     assert 'no proficiency grade is required' in state['instructions']
     source=discovery.effective_searches(settings)[0]

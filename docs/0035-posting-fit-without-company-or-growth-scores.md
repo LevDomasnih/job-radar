@@ -25,3 +25,5 @@ Evaluator 3.6 and screening 2.6 invalidate previous interpretations without star
 ## Consequences
 
 A user can process jobs without supplying company information or endorsing employer promises. Default ranking has fewer unsupported dimensions and fewer AI questions. Match expresses preference fit to advertised claims, not a factual certification or a prediction of satisfaction. Users confirm real responsibilities, pay, team practices and career prospects during their application process. Missing salary or product details can still leave relevant dimensions unknown. No browsing, scraping, new provider, paid retry, automatic notification or additional environment setting is introduced.
+
+Current scoring defaults and the separate language/optional education checks are refined by [0066](0066-known-evidence-ranking-and-default-checks.md); archived snapshots retain their original policy.

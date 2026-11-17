@@ -1,5 +1,6 @@
 # Documentation
 
+- [0066: Known-evidence ranking and default checks](0066-known-evidence-ranking-and-default-checks.md): known-only Match, 4/2/1 weights, separate language/optional education and preserved historical scoring.
 - [0065: Profile-first search setup](0065-profile-first-search-setup.md): current search, profile generation and previews, with manual configuration under Advanced.
 - [Search setup verification](../reports/simpler-search-setup-verification-2026-11-16.md): saved/draft separation, native/mobile workflows and private preset controls.
 
@@ -155,6 +156,8 @@ Decision records document the existing MVP architecture. Their dates are the dat
 - [Interface copy verification](../reports/interface-copy-verification-2026-11-13.md): application-wide copy review, preserved form contracts and mobile/desktop reflow.
 
 - [Authentication layout verification](../reports/auth-layout-verification-2026-11-13.md): usable phone viewports, Chromium/WebKit geometry, concise signup and accessible scrolling fallbacks.
+
+- [Known-evidence ranking verification](../reports/known-evidence-ranking-verification-2026-11-17.md): known-only Match, migrated defaults, separate optional checks, cache/history preservation and private UI verification.
 
 - [Posting ranking verification](../reports/posting-ranking-verification-2026-11-13.md): retired-score isolation, source-claim handling, migration/history preservation and application notes.
 

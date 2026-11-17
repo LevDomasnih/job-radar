@@ -28,7 +28,7 @@ def test_pages_are_private_read_only_and_scoped_to_one_topic(platform):
             assert client.get(path, follow_redirects=False).status_code == 303
         sign_in(client)
         for path, title, fields in zip(PAGES, ['Your profile', 'Location preferences', 'Compensation', 'Product preferences', 'Ranking weights'],
-                [{'cv_file'}, {'country', 'work_preferences'}, {'currency', 'salary_min'}, {'product_interests'}, {'weight_technical_fit', 'minimum_coverage'}]):
+                [{'cv_file'}, {'country', 'work_preferences'}, {'currency', 'salary_min'}, {'product_interests'}, {'weight_technical_fit'}]):
             page = client.get(path)
             assert page.status_code == 200 and '<h1>'+title+'.</h1>' in page.text
             assert 'Cache-Control' in page.headers and page.headers['cache-control'] == 'no-store'
@@ -51,7 +51,7 @@ def test_pages_are_private_read_only_and_scoped_to_one_topic(platform):
     ('/preferences/location', {'country':'IE', 'work_preferences':'Dublin; no relocation.'}, {'country', 'work_preferences'}),
     ('/preferences/compensation', {'currency':'USD', 'salary_min':'150000'}, {'currency', 'salary_min'}),
     ('/preferences/products', {'product_interests':'Infrastructure and energy'}, {'product_interests'}),
-    ('/weights', {'weight_technical_fit':'3.5', 'minimum_coverage':'.75'}, {'criteria', 'minimum_coverage'}),
+    ('/weights', {'weight_technical_fit':'3.5'}, {'criteria'}),
 ])
 def test_section_save_merges_latest_settings_and_ignores_other_sections(platform, path, data, changed):
     db, key, alice, bob = platform
@@ -100,7 +100,6 @@ def test_section_save_merges_latest_settings_and_ignores_other_sections(platform
     ('/preferences/compensation', {'currency':'USD', 'salary_min':'-1'}, 'value="USD"'),
     ('/preferences/products', {'product_interests':'<script>private</script>'+'x'*3001}, '&lt;script&gt;private&lt;/script&gt;'),
     ('/weights', {'weight_technical_fit':'101', 'minimum_coverage':'.75'}, 'value="101"'),
-    ('/weights', {'minimum_coverage':'2'}, 'value="2"'),
 ])
 def test_invalid_section_preserves_safe_draft_and_rolls_back(platform, path, data, retained):
     db, key, alice, _ = platform

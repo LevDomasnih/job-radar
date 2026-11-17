@@ -9,9 +9,10 @@ _DESCRIPTIONS = {
     'technical_fit':'Compares advertised technologies and responsibilities with your experience.',
     'product_interest':'Compares the product or problem with your product interests.',
     'compensation_fit':'Compares disclosed annual base pay with your minimum salary target.',
-    'specialization':'Identifies the main type of work, such as backend, platform or data.',
+    'specialization':'Identifies the main type of work from the advertised responsibilities.',
     'product_category':'Identifies the advertised product or business area.',
     'work_mode':'Identifies whether the position requires remote, hybrid or office work.',
+    'language_fit':'Checks stated mandatory languages against your working languages and CV; uncertainty needs your confirmation.',
     'education_fit':'Compares required qualifications with your CV and additional education.',
 }
 _PREVIEWS = {(c.id,c.kind,c.instructions):_DESCRIPTIONS[c.id] for c in default_criteria() if c.id in _DESCRIPTIONS}

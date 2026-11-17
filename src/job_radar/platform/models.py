@@ -2,7 +2,7 @@ import hashlib
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, model_validator
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS
 from job_radar.platform.discovery import DiscoverySearch
 from job_radar.platform.search_preferences import SearchPreferences, filtering_context
@@ -24,6 +24,17 @@ PROFILE_ROLE_INSTRUCTIONS = "Compare the advertised responsibilities, scope and 
 PROFILE_LOCATION_INSTRUCTIONS = "Compare explicit employment eligibility and mandatory attendance with the candidate's country and work_preferences. Do not assume willingness to relocate or commute. Generic remote or regional metadata alone is insufficient. Missing or conflicting arrangements stay unknown."
 DESTINATION_LOCATION_INSTRUCTIONS = "Compare explicit eligibility and attendance against any one complete selected destination: its country/city, work modes, relocation choice and country-specific sponsorship requirement together. Remote means working from that destination. Current residence does not limit all alternatives. Never mix conditions from different destinations or infer legal authorization. Missing or conflicting evidence stays unknown."
 SIMPLE_LOCATION_INSTRUCTIONS = "Compare advertised permitted work locations and mandatory attendance against any selected destination and one of its enabled work modes. Remote means physically working from that destination. Selecting a destination means willingness to work there, including moving for hybrid/office work. Current residence does not limit other destinations. Do not assess relocation or visa sponsorship, or demand work-authorization evidence. Missing or conflicting work-location/attendance evidence stays unknown."
+
+
+LANGUAGE_INSTRUCTIONS = "Compare only explicit mandatory human-language requirements with the candidate's selected working languages and explicit CV/additions. Posting language, nationality and residence do not establish ability. Optional languages do not disqualify. If the complete supplied posting states no mandatory human-language requirement, return not_applicable. If a mandatory language or proficiency is not established by candidate evidence, return unknown for human confirmation, never unmet solely for an omission. Do not invent proficiency grades. Keep language uncertainty separate from location and role fit; it must not skip the brief or automatically exclude a position."
+EDUCATION_INSTRUCTIONS = "Compare explicit mandatory education requirements with the supplied CV and additional education. Honor stated equivalent professional experience and alternatives. If the complete supplied posting states no mandatory education requirement, return not_applicable. A satisfied stated alternative is met; an explicit mandatory credential contradicted by candidate evidence is unmet. If a stated requirement or the relevant candidate qualification is unclear, return unknown. CV omissions do not prove lack of qualifications. Focus and interests are not credentials; never infer ability, seniority or institutional prestige."
+
+
+def neutral_requirement(c, settings):
+    # Only the stock optional checks understand not_applicable; custom rubrics
+    # and frozen historical runs retain their original three-state contract.
+    return settings.matching_policy >= 2 and c.kind == 'requirement' and (
+        (c.id, c.instructions) in {('language_fit', LANGUAGE_INSTRUCTIONS), ('education_fit', EDUCATION_INSTRUCTIONS)})
 
 
 def fingerprint(value) -> str:
@@ -56,19 +67,23 @@ def default_criteria() -> list[Criterion]:
     items = [
         dict(id="location", name="Hiring eligibility", kind="requirement", instructions=LEGACY_LOCATION_INSTRUCTIONS),
         dict(id="engineering_role", name="Engineering scope and level", kind="requirement", instructions=LEGACY_ROLE_INSTRUCTIONS),
-        dict(id="technical_fit", name="Technical fit", kind="rating", instructions="Compare the advertised technical stack and concrete engineering responsibilities against the candidate background. These are unverified employer claims, not established workplace facts. Unfamiliar languages are not automatic exclusions. Generic promises about growth, learning, mentorship, team quality or culture must never improve this score."),
-        dict(id="product_interest", name="Product interest", kind="rating", instructions="Rate appeal of the product/problem against the candidate's explicit product interests. If product interests have not been specified, return unknown."),
-        dict(id="compensation_fit", name="Compensation fit", kind="rating", instructions="Check whether the minimum base salary target is inside or below the disclosed annual base pay bracket in the candidate currency. The upper bound reaching the target is sufficient; the lower bound need not reach it. Reaching the target scores 10, a known upper bound below it scores 0, otherwise unknown. Keep bonuses and equity separate; never estimate or convert pay."),
-        dict(id="specialization", name="Specialization", kind="label", options=["backend", "platform", "distributed systems", "data", "fullstack", "other"], instructions="Identify the primary specialization from actual responsibilities."),
-        dict(id="product_category", name="Product category", kind="label", options=["developer tools", "B2B SaaS", "fintech", "consumer", "infrastructure", "other"], instructions="Identify the product category if the supplied text establishes what the company builds."),
+        dict(id="technical_fit", name="Technical fit", kind="rating", weight=4, low="Concrete core responsibilities and technologies conflict with the candidate experience and stated expectations.", middle="Some relevant experience or transferable skills support the advertised work; material gaps remain.", high="Strong concrete overlap in advertised responsibilities and technologies, including relevant transferable skills; ignore workplace promises.", instructions="Compare the advertised technical stack and concrete engineering responsibilities against the candidate background. These are unverified employer claims, not established workplace facts. Unfamiliar languages are not automatic exclusions. Generic promises about growth, learning, mentorship, team quality or culture must never improve this score."),
+        dict(id="product_interest", name="Product interest", kind="rating", low="An identified position product has little overlap with the candidate explicit interests.", middle="An identified position product has some overlap with the candidate explicit interests.", high="Direct position-product evidence strongly matches the candidate explicit interests; company reputation is not evidence.", instructions="Rate appeal of the product/problem against the candidate's explicit product interests. If product interests have not been specified, return unknown."),
+        dict(id="compensation_fit", name="Salary target fit", kind="rating", weight=2, instructions="Check whether the minimum base salary target is inside or below the disclosed annual base pay bracket in the candidate currency. The upper bound reaching the target is sufficient; the lower bound need not reach it. Reaching the target scores 10, a known upper bound below it scores 0, otherwise unknown. Keep bonuses and equity separate; never estimate or convert pay."),
+        dict(id="specialization", name="Type of work", kind="label", options=["backend", "frontend", "fullstack", "mobile", "platform", "distributed systems", "data", "AI/ML", "security", "quality engineering", "design", "product", "management", "other"], instructions="Identify the primary type of work from advertised responsibilities, without assuming a software engineering role. Use other for a clearly described type outside the available options; missing or conflicting responsibilities stay unknown."),
+        dict(id="product_category", name="Product category", kind="label", options=["developer tools", "B2B SaaS", "fintech", "consumer", "infrastructure", "healthcare", "education", "commerce", "industrial", "energy", "public services", "professional services", "other"], instructions="Identify the product category if the supplied text establishes what the company builds."),
         dict(id="work_mode", name="Work mode", kind="label", options=["remote", "hybrid", "onsite"], instructions="Identify actual mandatory attendance requirements. Explicit hybrid/office requirements override a remote source tag."),
-        dict(id="education_fit", name="Education requirements", kind="requirement", enabled=False, instructions="Compare explicit mandatory education requirements in the posting with the candidate's supplied education and qualifications. Respect stated equivalent professional experience or alternative qualifications. Focus and interests provide context, not proof of a degree or credential. Never rank institutions by prestige or infer qualifications, ability or seniority from an institution name. A clearly satisfied stated alternative is met; an explicit mandatory credential contradicted by the supplied profile is unmet. Missing or ambiguous requirements or candidate qualifications stay unknown; absence of education in a profile does not prove lack of education."),
+        dict(id="education_fit", name="Education requirements", kind="requirement", enabled=False, instructions=EDUCATION_INSTRUCTIONS),
+        dict(id="language_fit", name="Language requirements", kind="requirement", instructions=LANGUAGE_INSTRUCTIONS),
     ]
     return [Criterion(**x) for x in items]
 
 
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    # Old serialized runs without this marker retain coverage-gated scoring.
+    # Only current account settings are upgraded by migration 032.
+    matching_policy: Literal[1, 2] = 2
     # Version 1 keeps legacy mixed background text/snapshots readable without
     # inventing a structured profile or overwriting a user's custom rubric.
     profile_version: Literal[1, 2, 3] = 1
@@ -121,11 +136,13 @@ class Settings(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def historical_settings(cls, value):
+    def historical_settings(cls, value, info: ValidationInfo):
         # Old run snapshots remain readable, but can never re-enable research.
         # Continue rejecting all other unknown settings.
         if isinstance(value, dict):
             value = {k: v for k, v in value.items() if k not in RETIRED_RESEARCH_SETTINGS and k != 'salary_max'}
+            if info.mode == 'json':
+                value.setdefault('matching_policy', 1)
             if 'profile_notes' in value:
                 value.setdefault('filtering_notes', value.pop('profile_notes'))
             if isinstance(value.get('criteria'), list):
@@ -190,6 +207,9 @@ class Settings(BaseModel):
         if self.screening == "jev" and self.summaries:
             result["reject_threshold"] = self.reject_threshold
         result["criteria"] = [c.model_dump(exclude={"weight"}) for c in self.active_criteria()]
+        if self.matching_policy >= 2 and (any(neutral_requirement(c, self) for c in self.active_criteria()) or
+                self.search_preferences is not None and self.search_preferences.languages is not None):
+            result['requirement_policy'] = 2
         if self.searches is not None:
             result['role_rules'] = 'custom'
         return result
@@ -244,9 +264,11 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
         if c.kind == "requirement":
             if value == "unmet":
                 unmet.append(c.name)
-            elif value != "met":
+            elif value != "met" and not (value == "not_applicable" and neutral_requirement(c, settings)):
                 unknown.append(c.name)
         if c.kind == "rating":
+            if settings.matching_policy >= 2 and c.weight == 0:
+                continue
             if c.id == 'compensation_fit' and settings.salary_min == 0 and not (type(value) in {int, float} and c.id in overrides):
                 continue
             total += c.weight
@@ -254,7 +276,7 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
                 weighted += value * c.weight
                 known += c.weight
                 components.append({"id": c.id, "name": c.name, "value": value, "weight": c.weight})
-    if settings.equity_expected:
+    if settings.equity_expected and (settings.matching_policy == 1 or settings.equity_weight > 0):
         total += settings.equity_weight
         flag = assessment.get('equity') or {}
         if flag.get('value') in {'yes', 'no'} and flag.get('confidence', 0) > 0 and flag.get('evidence'):
@@ -266,7 +288,7 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
     if settings.product_anti_interests.strip() and flag.get('value') == 'yes' and flag.get('confidence', 0) > 0 and flag.get('evidence'):
         cautions.append('Product overlaps your anti-interests')
     coverage = known / total if total else 0
-    match = round(weighted / known, 1) if known and coverage >= settings.minimum_coverage else None
+    match = round(weighted / known, 1) if known and (settings.matching_policy >= 2 or coverage >= settings.minimum_coverage) else None
     rejected = settings.auto_reject and any(
         (c.id in overrides and overrides[c.id] == "unmet") or
         (findings.get(c.id, {}).get("value") == "unmet" and findings[c.id].get("confidence", 0) >= settings.reject_threshold)

@@ -5,7 +5,7 @@
 <label>Type<select name="kind" data-criterion-kind aria-label="Type" aria-describedby="{{ key }}-type-help">{% for kind, title in [('requirement','Must-have check'),('rating','Match rating (0–10)'),('label','Position label')] %}<option value="{{ kind }}" {{ 'selected' if c and c.kind==kind else '' }}>{{ title }}</option>{% endfor %}</select></label>
 <div id="{{ key }}-type-help" class="criterion-type-help muted small">
 <p data-kind-fields="requirement">A must-have check: met, unmet or unknown. Unmet or unknown requirements keep jobs in review; confirmed failures can be excluded if automatic exclusion is enabled.</p>
-<p data-kind-fields="rating">A score from 0–10. Your ranking weights combine known ratings into Match; missing evidence stays unknown.</p>
+<p data-kind-fields="rating">A score from 0–10. Your ranking weights combine known ratings into Match; unknown ratings are excluded, without lowering Match.</p>
 <p data-kind-fields="label">One of your listed options, or unknown. Labels describe jobs without changing Match.</p>
 </div>
 <label>What to evaluate<textarea name="instructions" rows="3" minlength="10" maxlength="2000" required>{{ c.instructions if c else '' }}</textarea></label>

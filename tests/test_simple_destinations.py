@@ -85,7 +85,8 @@ def test_custom_and_disabled_criteria_are_preserved_and_languages_still_need_rev
         saved=Settings.model_validate(values)
         assert next(c for c in saved.criteria if c.id=='location').model_dump()==criterion
     settings.search_preferences=search_preferences.SearchPreferences(locations=[search_preferences.LocationRule(countries=['DE'])],languages=['en','de'])
-    assert 'mark the enabled Location fit (location) requirement unknown' in context(row,settings,[])['instructions']
+    assert 'only to an enabled Language requirements (language_fit) check' in context(row,settings,[])['instructions']
+    assert 'mark the enabled Location fit (location) requirement unknown' not in context(row,settings,[])['instructions']
 
 
 def test_new_form_ignores_retired_fields_but_validates_actual_places():

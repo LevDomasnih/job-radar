@@ -23,3 +23,5 @@ The Preferences & weights page combined unrelated settings in one long form. Loc
 ## Consequences
 
 Users edit small, focused forms and do not have to revisit unrelated settings. Education remains optional and private, with no automatic exclusion or university ranking added by default. The UI does not guarantee the truth of posting claims. There is no SQL migration, additional provider request, dependency or external service. Existing data/keys remain in place. `/preferences` remains a valid profile destination; former weights links now target `/weights`.
+
+Current scoring defaults and the separate language/optional education checks are refined by [0066](0066-known-evidence-ranking-and-default-checks.md); archived snapshots retain their original policy.
