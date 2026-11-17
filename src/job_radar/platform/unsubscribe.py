@@ -27,13 +27,13 @@ def owner(store,vault,token):
 
 
 def confirm(store,vault,token):
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         row=owner(store,vault,token)
         uid=row['id']
         store.db.execute('INSERT INTO email_opt_outs VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET recipient=excluded.recipient,created_at=excluded.created_at',(uid,row['email'],now()))
         # Preserve all unrelated preferences and raw historical snapshots.
-        store.db.execute("UPDATE user_settings SET settings_json=json_set(settings_json,'$.email_enabled',json('false')),updated_at=? WHERE user_id=?",(now(),uid))
+        store.db.execute("UPDATE user_settings SET settings_json=json_set(settings_json,'$.email_enabled',json('false')),updated_at=?,revision=revision+1 WHERE user_id=?",(now(),uid))
         for table in ['email_deliveries','approval_emails']:
             store.db.execute(f"UPDATE {table} SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),uid))
         from job_radar.platform.email_verification import cancel

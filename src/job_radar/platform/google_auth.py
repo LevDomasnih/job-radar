@@ -65,7 +65,7 @@ def start(store,vault,config,action,next_url,trusted=False,user=None,invite_hash
     state,browser,nonce,verifier=[secrets.token_urlsafe(32) for _ in range(4)]
     stamp=time.time()
     encrypted=vault.fernet.encrypt(json.dumps(['google-pkce',digest(state),verifier]).encode()).decode()
-    with store.db:
+    with store.transaction():
         store.db.execute('DELETE FROM oauth_transactions WHERE expires_at<=?',(stamp,))
         store.db.execute('INSERT INTO oauth_transactions VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
             (digest(state),digest(browser),digest(nonce),encrypted,config.fingerprint,action,user['id'] if user else None,user.get('session_id') if user else None,next_url,int(trusted),invite_hash,stamp,stamp+600))
@@ -78,8 +78,8 @@ def start(store,vault,config,action,next_url,trusted=False,user=None,invite_hash
 def claim(store,vault,config,state,browser,user=None):
     if not re.fullmatch(r'[A-Za-z0-9_-]{43}',state or '') or not re.fullmatch(r'[A-Za-z0-9_-]{43}',browser or ''):
         raise GoogleError('Google sign-in expired or belongs to another browser. Start again.')
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         row=store.db.execute('SELECT * FROM oauth_transactions WHERE state_hash=?',(digest(state),)).fetchone()
         if not row or row['expires_at']<=time.time() or not secrets.compare_digest(row['browser_hash'],digest(browser)) or row['client_hash']!=config.fingerprint:
             raise GoogleError('Google sign-in expired or belongs to another browser. Start again.')

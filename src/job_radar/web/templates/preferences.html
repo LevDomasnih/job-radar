@@ -10,7 +10,6 @@
 <form method="post" action="{{ request.url.path }}" class="narrow-panel">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if section=='location' %}<div class="location-editor" data-location-editor>{% else %}<section class="panel preference-panel">{% endif %}
-{% if section in profile_sections %}<input type="hidden" name="profile_version" value="3">{% endif %}
 {% if section == 'experience' %}
 <label>Additional experience<textarea name="background" aria-label="Additional experience" rows="7" maxlength="6000" placeholder="Experience, responsibilities or projects that your CV leaves out">{{ settings.background }}</textarea></label>
 {% elif section == 'skills' %}

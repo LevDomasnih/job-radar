@@ -6,7 +6,7 @@ import pytest
 
 from job_radar.platform.evaluation import evaluation_key
 from job_radar.platform.models import Assessment, BenefitFlag, Finding
-from job_radar.platform.service import save_evaluation, record_result
+from job_radar.platform.results import save_evaluation, record_result
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
 from test_dashboard import PASSWORD, platform
@@ -20,7 +20,9 @@ from browser_helpers import reveal_navigation
 def test_product_review_equity_preferences_and_search_setup(platform,width,engine,javascript):
     from playwright.sync_api import expect,sync_playwright
     db,key,alice,_=platform
-    with Store(db) as store:store.save_settings(alice,settings_for_test())
+    with Store(db) as store:
+        current=store.settings(alice)
+        store.save_settings(alice,settings_for_test(cv_context=current.cv_context,target_roles=current.target_roles))
     captures=Path('/tmp/job-radar-product-equity-browser');captures.mkdir(exist_ok=True)
     with dashboard_server(platform) as origin,sync_playwright() as pw:
         browser=getattr(pw,engine).launch()
@@ -50,7 +52,7 @@ def test_product_review_equity_preferences_and_search_setup(platform,width,engin
             result=Assessment(findings=[Finding(criterion_id='technical_fit',value=8,confidence=.9,evidence=['[p1] Build backend systems.'])],
                 equity=BenefitFlag(value='no',confidence=.9,evidence=['[p1] No employee equity awards.']),
                 product_caution=BenefitFlag(value='yes',confidence=.9,evidence=['[p1] Build advertising software.'],reason='Advertising overlaps your anti-interests.'))
-            save_evaluation(store,alice,job,evaluation_key(job,settings,[]),result,settings)
+            save_evaluation(store,alice,job,evaluation_key(job,settings),result,settings)
             run=store.enqueue(alice,'evaluate');record_result(store,alice,run,job,result,settings)
             with store.db:store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(run,))
         for path in ['/?view=review','/jobs/1','/runs/'+run,'/searches']:
@@ -65,7 +67,8 @@ def test_product_review_equity_preferences_and_search_setup(platform,width,engin
                 expect(page.get_by_text('Product overlaps your anti-interests.',exact=True)).to_be_visible()
             else:
                 expect(page.get_by_role('heading',name='Search setup.',exact=True)).to_be_visible()
-                assert 'One setup is active at a time' in page.content()
+                expect(page.get_by_role('heading', name='Current search', exact=True)).to_be_visible()
+                assert not page.locator('#search-advanced').evaluate('e=>e.open')
             for scale in ['100%','200%']:
                 page.evaluate('value=>document.documentElement.style.fontSize=value',scale)
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(path,width,scale)

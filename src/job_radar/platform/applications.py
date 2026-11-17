@@ -60,17 +60,18 @@ def _score_snapshot(store, user_id, job_id):
     # Capture only a current complete assessment and the weights/corrections at
     # application time. Future reweighting never changes this snapshot.
     from job_radar.platform.evaluation import evaluation_key
-    from job_radar.platform.models import RETIRED_CRITERION_IDS, score
+    from job_radar.platform.models import assessment_complete, score
     job = dict(store.db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone())
-    evaluation = store.db.execute('SELECT * FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC LIMIT 1', (user_id, job_id)).fetchone()
+    settings = store.settings(user_id)
+    evaluation = store.db.execute('SELECT * FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?',
+                                 (user_id, job_id, evaluation_key(job, settings))).fetchone()
     if not evaluation:
         return None, None
-    settings = store.settings(user_id)
     assessment = json.loads(evaluation['result_json'])
-    if assessment.get('stage') != 'complete' or evaluation['evaluation_key'] != evaluation_key(job, settings, store.company_sources(user_id, job['company'], job_id)):
-        return None, None
     marks = store.db.execute('SELECT overrides_json FROM user_jobs WHERE user_id=? AND job_id=?', (user_id, job_id)).fetchone()
-    overrides = {k: v for k, v in json.loads(marks[0] if marks else '{}').items() if k not in RETIRED_CRITERION_IDS}
+    overrides = json.loads(marks[0] if marks else '{}')
+    if not assessment_complete(assessment, settings, overrides):
+        return None, None
     return score(assessment, settings, overrides)['match'], evaluation['id']
 
 

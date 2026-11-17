@@ -4,6 +4,7 @@ import sqlite3
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from contextlib import contextmanager
 
 from job_radar.models import Classification
 
@@ -57,32 +58,54 @@ class Repository:
     def __exit__(self, *args):
         self.db.close()
 
-    def migrate(self):
+    @contextmanager
+    def transaction(self, *, write=True):
+        """The outer operation owns commit/rollback; helpers join its transaction.
+
+        A nested failure must propagate to that operation. This deliberately does
+        not provide savepoints or commit unrelated caller work.
+        """
+        if self.db.in_transaction:
+            yield self.db
+            return
+        self.db.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
         try:
-            applied = {r[0] for r in self.db.execute('SELECT version FROM schema_migrations')}
-        except sqlite3.OperationalError as exc:
-            if str(exc) != 'no such table: schema_migrations':
-                raise
-            self.db.execute("CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)")
+            yield self.db
+        except BaseException:
+            self.db.rollback()
+            raise
+        else:
             self.db.commit()
-            applied = set()
-        for migration in sorted(Path(__file__).with_name("migrations").glob("*.sql")):
-            if migration.name in applied:
-                continue
-            # Web and worker can start together. Recheck while holding the write lock.
-            with self.db:
-                self.db.execute("BEGIN IMMEDIATE")
-                if self.db.execute("SELECT 1 FROM schema_migrations WHERE version=?", (migration.name,)).fetchone():
+
+    def migrate(self):
+        migrations = sorted(Path(__file__).with_name('migrations').glob('*.sql'))
+        known = {p.name for p in migrations}
+        # Ordinary reads must not wait for an unrelated writer. Initialization
+        # rechecks below under the write lock when schema work is needed.
+        if self.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'").fetchone():
+            applied = {r[0] for r in self.db.execute('SELECT version FROM schema_migrations')}
+            if applied == known:
+                return
+        with self.transaction():
+            tables = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
+            if tables and 'schema_migrations' not in tables:
+                raise ValueError('Unsupported database schema. Export it with the previous release or explicitly reset branch development data; see docs/refactoring-plan.md.')
+            self.db.execute('CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
+            applied = {r[0] for r in self.db.execute('SELECT version FROM schema_migrations')}
+            if applied - known or (tables - {'schema_migrations'} and not applied):
+                raise ValueError('Unsupported pre-baseline database. Export it with the previous release or explicitly reset branch development data; see docs/refactoring-plan.md.')
+            for migration in migrations:
+                if migration.name in applied:
                     continue
-                statement = ""
+                statement = ''
                 for line in migration.read_text().splitlines(keepends=True):
                     statement += line
                     if sqlite3.complete_statement(statement):
                         self.db.execute(statement)
-                        statement = ""
+                        statement = ''
                 if statement.strip():
-                    raise ValueError(f"Incomplete migration: {migration.name}")
-                self.db.execute("INSERT INTO schema_migrations VALUES (?,?)", (migration.name, now()))
+                    raise ValueError(f'Incomplete migration: {migration.name}')
+                self.db.execute('INSERT INTO schema_migrations VALUES (?,?)', (migration.name, now()))
 
     def search(self, search):
         self.db.execute("""INSERT INTO searches (id,name,geography,config_json,updated_at) VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET
@@ -131,8 +154,23 @@ class Repository:
         return [dict(r) for r in self.db.execute(query, (role,) if role else ())]
 
     def backup(self, destination: str | Path):
-        if Path(destination).exists():
-            raise ValueError("backup destination already exists; choose a new path")
-        Path(destination).parent.mkdir(parents=True, exist_ok=True)
-        with sqlite3.connect(destination) as target:
-            self.db.backup(target)
+        destination = Path(destination)
+        missing = []
+        parent = destination.parent
+        while not parent.exists():
+            missing.append(parent)
+            parent = parent.parent
+        for directory in reversed(missing):
+            directory.mkdir(mode=0o700, exist_ok=True)
+        try:
+            fd = os.open(destination, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        except FileExistsError:
+            raise ValueError("backup destination already exists; choose a new path") from None
+        with os.fdopen(fd, 'wb'):
+            pass
+        target = sqlite3.connect(destination)
+        try:
+            with target:
+                self.db.backup(target)
+        finally:
+            target.close()

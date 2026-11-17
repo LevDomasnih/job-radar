@@ -25,8 +25,8 @@ def save(store,user_id,enabled,days,clock=None):
     stamp=time.time() if clock is None else clock
     if isinstance(days,bool) or not isinstance(days,int) or not 1<=days<=365:
         raise ValueError('Choose an interval from 1 to 365 days.')
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         previous=get(store,user_id)
         changed=bool(enabled)!=bool(previous['enabled']) or days!=previous['interval_days']
         due=stamp+days*86400 if enabled and (changed or previous['next_run_at'] is None) else previous['next_run_at'] if enabled else None
@@ -42,8 +42,8 @@ def save(store,user_id,enabled,days,clock=None):
 def tick(store,clock=None):
     """Atomically enqueue at most one due run and advance its schedule. No catch-up."""
     stamp=time.time() if clock is None else clock
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         row=store.db.execute('''SELECT s.*,u.active,u.approval_status,w.setup_complete FROM pipeline_schedules s
             JOIN users u ON u.id=s.user_id LEFT JOIN workspace_state w ON w.user_id=s.user_id
             WHERE s.enabled=1 AND s.admin_paused=0 AND s.next_run_at<=? AND s.retry_after<=?

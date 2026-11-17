@@ -130,14 +130,14 @@ def main(argv=None):
             with Store(args.db) as store:
                 if args.command == "create-user":
                     user_id=store.create_user(args.email, password, args.admin)
-                    with store.db:
+                    with store.transaction():
                         store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(user_id,))
                 else:
                     row = store.db.execute("SELECT id FROM users WHERE email=?", (args.email.lower().strip(),)).fetchone()
                     if not row:
                         raise ValueError("Account not found")
                     encoded = password_hash(password)
-                    with store.db:
+                    with store.transaction():
                         store.db.execute("UPDATE users SET password_hash=?,password_enabled=1 WHERE id=?", (encoded, row[0]))
                         store.db.execute("DELETE FROM sessions WHERE user_id=?", (row[0],))
                         store.db.execute('DELETE FROM session_devices WHERE user_id=?',(row[0],))
@@ -179,7 +179,7 @@ def main(argv=None):
             elif args.command == "classify":
                 profile = load_profile(args.profile)
                 rows = [dict(r) for r in repo.db.execute("SELECT * FROM jobs")]
-                with repo.db:
+                with repo.transaction():
                     for row in rows:
                         repo.save_classification(row["id"], classify(row, profile))
                 print(f"Classified {len(rows)} stored vacancies without API requests.")

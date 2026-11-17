@@ -86,7 +86,7 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                             next_offset = refresh_size if exhausted else end
                         detail.update(total=page.meta.total,cap_reached=page.meta.total>quota,
                                       query_bound_reached=page.meta.total>10000,next_offset=next_offset)
-                        with repo.db:
+                        with repo.transaction():
                             page_ids = set()
                             for job, payload in zip(page.data, raw['data'], strict=True):
                                 row = normalize(job, payload)

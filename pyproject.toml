@@ -5,7 +5,7 @@ description = "Deterministic vacancy discovery and quality analysis for a German
 requires-python = ">=3.12"
 dependencies = [
     "argon2-cffi>=23,<26",
-    "cryptography>=44,<48",
+    "cryptography>=50.0.2,<51",
     "defusedxml>=0.7,<1",
     "fastapi>=0.115,<1",
     "httpx>=0.28,<1",
@@ -34,4 +34,4 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["live: opt-in network smoke test (RUN_LIVE_API=1)", "browser: opt-in local browser smoke test (RUN_BROWSER=1)"]
+markers = ["live: opt-in network smoke test (RUN_LIVE_API=1)", "browser: opt-in local browser smoke test (RUN_BROWSER=1)", "benchmark: browser timings measured separately from functional workflows"]

@@ -16,7 +16,8 @@ from job_radar.platform.evaluation import screening_key,evaluation_key
 from job_radar.platform.models import Settings
 from job_radar.platform.queue import plan_queue
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run,inbox
+from job_radar.platform.run_execution import execute_run
+from job_radar.platform.inbox import inbox
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
 from test_dashboard import platform,sign_in,fake_text
@@ -24,7 +25,7 @@ from test_workspace_completion import search_form
 
 
 def prepare(store,key,user):
-    settings=Settings(screening='llm',summaries=True)
+    settings=store.settings(user).model_copy(update={'screening':'llm','summaries':True})
     store.save_settings(user,settings)
     store.save_secret(user,'openrouter','synthetic-only',Vault(key))
     return settings
@@ -152,7 +153,7 @@ def test_backfill_progress_newest_refresh_wrap_rename_and_isolation(platform,pay
             results=discovery.collect(store,client,settings,alice,lambda:False)
             assert sum(r['retrieved'] for r in results)<=cap
             assert results[0]['coverage'][0]['cap_reached']
-        assert store.db.execute('SELECT count(*) FROM user_discoveries WHERE user_id=?',(alice,)).fetchone()[0]==7
+        assert store.db.execute('SELECT count(*) FROM user_discoveries WHERE user_id=?',(alice,)).fetchone()[0]==8
         assert store.db.execute('SELECT count(*) FROM searches WHERE owner_id=?',(alice,)).fetchone()[0]==1
         assert store.db.execute('SELECT count(*) FROM discovery_cursors WHERE user_id=?',(alice,)).fetchone()[0]==1
         assert 0 in offsets and max(offsets)>0
@@ -176,7 +177,7 @@ def test_backfill_checkpoint_rollback_and_shared_outage_stop(platform,payload,mo
         monkeypatch.setattr(store,'save_classification',fail)
         assert discovery.collect(store,client,settings,alice,lambda:False)[0]['status']=='failed'
         assert not store.db.execute('SELECT 1 FROM discovery_cursors').fetchone()
-        assert not store.db.execute('SELECT 1 FROM user_discoveries').fetchone()
+        assert store.db.execute('SELECT count(*) FROM user_discoveries').fetchone()[0]==2
         monkeypatch.setattr(store,'save_classification',original)
     with Store(db) as store,FreehireClient(transport=httpx.MockTransport(lambda _:httpx.Response(401)),interval=0) as client:
         result=discovery.collect(store,client,settings,alice,lambda:False)
@@ -191,7 +192,7 @@ def test_private_preset_crud_apply_update_stale_and_no_side_effects(platform):
         assert response.status_code==200 and 'Private &lt;plan&gt;' in response.text
         with Store(db) as store:
             item=search_presets.listing(store,alice)[0]
-            assert store.settings(alice).searches is None
+            assert store.settings(alice).searches == Settings().searches
             assert not search_presets.listing(store,bob)
             version=search_presets.plan_version(store.settings(alice))
         url='/searches/presets/'+item['id']
@@ -268,25 +269,13 @@ def test_reservation_attempt_atomic_single_use_and_budget_preserved(platform):
         settings=prepare(store,key,alice)
         run=store.enqueue(alice,'evaluate',1,retry_ai=True)
         job=dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
-        attempt=(1,'text',evaluation_key(job,settings,[]))
+        attempt=(1,'text',evaluation_key(job,settings))
         first=store.reserve(alice,run,'openrouter:synthetic',.001,settings,attempt=attempt)
         assert first
         with pytest.raises(attempts.RetryBlocked):store.reserve(alice,run,'openrouter:synthetic',.001,settings,attempt=attempt)
         assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0]==1
         assert store.db.execute('SELECT count(*) FROM ai_attempts').fetchone()[0]==1
 
-
-def test_legacy_uncertain_failure_barrier_without_rewriting_history(platform):
-    db,key,alice,bob=platform
-    with Store(db) as store:
-        settings=prepare(store,key,alice)
-        evaluate(store,key,alice,lambda _:httpx.Response(503))
-        with store.db:store.db.execute('DELETE FROM ai_attempts')  # Pre-upgrade attribution.
-        assert not plan_queue(store,alice,settings).selected
-        assert plan_queue(store,alice,settings).items[0].queue['deferred']=='billing_uncertain'
-        _,status=evaluate(store,key,alice,fake_text,confirm=True)
-        assert status=='complete'
-        assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0]==2
 
 
 def test_legacy_synonym_budget_rotates_and_collection_details_are_private(platform,payload):

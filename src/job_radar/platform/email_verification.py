@@ -34,8 +34,8 @@ def request(store, vault, email):
     public resend request from invalidating the mailbox owner's current link.
     """
     stamp = time.time()
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         owner = store.db.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
         if owner and (owner['active'] or owner['approval_status']!='pending' or owner['email_verified_at']):
             return False
@@ -70,8 +70,8 @@ def proof(store, token):
 
 def complete(store, token, encoded_password):
     """Recheck after password hashing; exactly one concurrent completion wins."""
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         row = proof(store,token)
         uid = row['user_id']
         store.db.execute("""UPDATE users SET password_hash=?,password_enabled=1,
@@ -87,7 +87,7 @@ def complete(store, token, encoded_password):
 
 
 def recover(store):
-    with store.db:
+    with store.transaction():
         store.db.execute("""UPDATE email_verifications SET status='uncertain',token_ciphertext=NULL,
             error_code='worker_restarted',updated_at=? WHERE status='sending'""",(now(),))
 
@@ -96,8 +96,8 @@ def process_one(store, vault, config, send_mail=None):
     if send_mail is None:
         from job_radar.platform.mail import send
         send_mail = send
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         # Remove expired encrypted bearer payloads even when no mail is due.
         store.db.execute("""UPDATE email_verifications SET token_ciphertext=NULL,
             status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END,
@@ -125,7 +125,7 @@ def process_one(store, vault, config, send_mail=None):
     outcome,code = send_mail(config,dict(row)|{'purpose':'verification','token':token})
     if outcome=='retry':
         outcome='queued' if row['attempts']+1<3 else 'failed'
-    with store.db:
+    with store.transaction():
         store.db.execute("""UPDATE email_verifications SET status=?,error_code=?,next_attempt_at=?,updated_at=?,
             token_ciphertext=CASE WHEN ?='queued' THEN token_ciphertext ELSE NULL END
             WHERE id=? AND status='sending'""",

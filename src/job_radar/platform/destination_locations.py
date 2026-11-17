@@ -1,4 +1,4 @@
-"""Explicit destination alternatives and country-owned sponsorship choices."""
+"""Bounded destination editing with native draft-only actions."""
 from . import locations as loc
 
 MAX_DESTINATIONS=101
@@ -12,12 +12,12 @@ def count(data):
 
 
 def rows(data):
-    return [{key:str(data.get(f'dest_{i}_{key}','')) for key in ('country','city','relocation')} |
+    return [{key:str(data.get(f'dest_{i}_{key}','')) for key in ('country','city')} |
         {mode:data.get(f'dest_{i}_{mode}')=='on' for mode in loc.MODES} for i in range(count(data))]
 
 
 def blank():
-    return {'country':'','city':'','remote':False,'hybrid':False,'onsite':False,'relocation':'unspecified'}
+    return {'country':'','city':'','remote':False,'hybrid':False,'onsite':False}
 
 
 def codes(data):
@@ -30,100 +30,43 @@ def codes(data):
 def city(value,code):
     text=str(value).strip()
     if not text:return ''
-    parsed=loc.parse_places(text)
-    if parsed['anywhere'] or len(parsed['places'])!=1 or parsed['places'][0].kind!='city':
-        raise ValueError('Enter a city name or leave it blank for the whole country.')
-    place=parsed['places'][0]
-    if place.country and place.country!=code:raise ValueError('The city must belong to its selected country.')
-    return place.value
+    name, separator, base = text.partition('·')
+    if separator and loc.country(base.strip()) != code:
+        raise ValueError('The city must belong to its selected country.')
+    return loc.Place(kind='city', value=name.strip(), country=code).value
 
 
 def from_form(data):
-    base=loc.country(data.get('country',''))
-    simple=data.get('location_editor_version')=='4'
-    destinations=[]
+    base = loc.country(data.get('country', ''))
+    destinations = []
     for row in rows(data):
-        if not row['country'].strip() and not row['city'].strip() and not any(row[m] for m in loc.MODES) and (simple or row['relocation'] in {'','unspecified'}):continue
-        if not row['country'].strip():raise ValueError('Choose a country for each nonempty destination.')
-        country=loc.country(row['country'])
-        destinations.append(loc.Destination(country=country,city=city(row['city'],country),
-            modes=[m for m in loc.MODES if row[m]],relocation='unspecified' if simple else row['relocation'] or 'unspecified'))
-    countries={d.country for d in destinations}
-    if not simple and hasattr(data,'getlist') and any(len(data.getlist('sponsor_'+code))>1 for code in countries):
-        raise ValueError('Choose sponsorship once per country.')
-    sponsorship={} if simple else {code:str(data.get('sponsor_'+code,'unspecified')) for code in countries}
-    return loc.WorkLocations(base_city=city(data.get('base_city',''),base),
-        remote_excluded_countries=codes(data),destinations=destinations,sponsorship=sponsorship,simple_destinations=simple)
+        if not row['country'].strip() and not row['city'].strip() and not any(row[mode] for mode in loc.MODES):
+            continue
+        code = loc.country(row['country'])
+        destinations.append(loc.Destination(country=code, city=city(row['city'], code),
+                                            modes=[mode for mode in loc.MODES if row[mode]]))
+    return loc.WorkLocations(base_city=city(data.get('base_city', ''), base),
+                             remote_excluded_countries=codes(data), destinations=destinations)
 
 
-def draft(settings,data=None,rules=None):
-    data=data or {}
-    policy=settings.location_setup
-    from .search_preferences import effective
-    preferences=effective(settings)
-    result={'base_city':policy.base_city if policy else '', 'destinations':[],
-        'sponsorship':dict(policy.sponsorship) if policy else {},
-        'excluded':list(policy.remote_excluded_countries) if policy else [],
-        'legacy_remote_scope':False,
-        'legacy_eligibility':bool(policy and policy.destinations is not None and not policy.simple_destinations and
-            (any(d.relocation!='unspecified' for d in policy.destinations) or any(v!='unspecified' for v in policy.sponsorship.values()))) or
-            bool(not (policy and policy.destinations is not None) and (preferences.relocation!='unspecified' or preferences.visa_sponsorship!='unspecified'))}
-    if policy and policy.destinations is not None:
-        for d in policy.destinations:
-            result['destinations'].append({'country':loc.COUNTRIES[d.country],'city':d.city,'relocation':d.relocation,
-                **{mode:mode in d.modes for mode in loc.MODES}})
-    else:
-        old=loc.editor_draft(settings,data,rules=rules)
-        result['base_city']=old['base_city']
-        if old['remote_excluded_countries']:
-            try:result['excluded']=[loc.country(v) for v in old['remote_excluded_countries'].split(';') if v.strip()]
-            except ValueError:result['excluded_country_add']=old['remote_excluded_countries']
-        result['legacy_remote_scope']=old['legacy_remote_scope']
-        combined={}
-        def add(country,city,modes,label=''):
-            key=(country,city.casefold(),label)
-            row=combined.setdefault(key,{'country':country,'city':city,'relocation':str(data.get('relocation',preferences.relocation)),'legacy_label':label,
-                **{m:False for m in loc.MODES}})
-            for mode in modes:row[mode]=True
-        base=str(data.get('country',settings.country))
-        try:base=loc.COUNTRIES[loc.country(base)]
-        except ValueError:pass
-        base_city=old['base_city']
-        try:base_city=city(base_city,loc.country(base))
-        except ValueError:pass
-        if old['remote_enabled']:add(base,base_city,['remote'])
-        for row in old['offices']:
-            if not row['place']:continue
-            modes=[m for m in ('hybrid','onsite') if row[m]]
-            try:
-                parsed=loc.parse_places(row['place'])
-                for p in parsed['places']:
-                    if p.kind=='country':add(loc.COUNTRIES[p.value],'',modes)
-                    elif p.kind=='city':add(loc.COUNTRIES.get(p.country,''),p.value,modes)
-                    else:add('','',modes,p.label())
-                if parsed['anywhere']:add('','',modes,'Worldwide')
-            except ValueError:add('','',modes,row['place'])
-        result['destinations']=list(combined.values())
-        if data.get('action')=='add_office':result['destinations'].append(blank())
-        for row in result['destinations']:
-            try:result['sponsorship'][loc.country(row['country'])]=str(data.get('visa_sponsorship',preferences.visa_sponsorship))
-            except ValueError:pass
-    if data.get('location_editor_version') in {'3','4'}:
-        result['base_city']=str(data.get('base_city',''))
-        try:result['destinations']=rows(data)
-        except ValueError:pass
-        # Keep a safe unvalidated draft, including incomplete country choices.
-        raw=data.getlist('remote_excluded_country') if hasattr(data,'getlist') else data.get('remote_excluded_country',[])
-        result['excluded']=[str(c) for c in raw if str(c) in loc.COUNTRIES][:50]
-        result['excluded_country_add']=str(data.get('excluded_country_add',''))
-        result['sponsorship'].update({k.removeprefix('sponsor_'):str(v) for k,v in data.items() if k.startswith('sponsor_') and k.removeprefix('sponsor_') in loc.COUNTRIES})
-    if not result['destinations']:result['destinations']=[blank()]
-    active={}
-    for row in result['destinations']:
+def draft(settings, data=None):
+    data = data or {}
+    policy = settings.location_setup
+    result = {'base_city': policy.base_city, 'excluded': policy.remote_excluded_countries,
+              'destinations': [{'country': loc.COUNTRIES[destination.country], 'city': destination.city,
+                                **{mode: mode in destination.modes for mode in loc.MODES}}
+                               for destination in policy.destinations]}
+    if 'destination_count' in data:
+        result['base_city'] = str(data.get('base_city', ''))
         try:
-            code=loc.country(row['country']);active[code]=loc.COUNTRIES[code]
-        except ValueError:pass
-    result['countries']=dict(sorted(active.items(),key=lambda item:list(loc.COUNTRIES).index(item[0])))
+            result['destinations'] = rows(data)
+        except ValueError:
+            pass
+        excluded = data.getlist('remote_excluded_country') if hasattr(data, 'getlist') else data.get('remote_excluded_country', [])
+        result['excluded'] = [str(code) for code in excluded if str(code) in loc.COUNTRIES][:50]
+        result['excluded_country_add'] = str(data.get('excluded_country_add', ''))
+    if not result['destinations']:
+        result['destinations'] = [blank()]
     return result
 
 

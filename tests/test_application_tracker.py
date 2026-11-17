@@ -11,7 +11,7 @@ from job_radar.platform.evaluation import evaluation_key
 from job_radar.platform.models import Assessment, Finding
 from job_radar.platform.queue import plan_queue
 from job_radar.platform.security import Vault
-from job_radar.platform.service import save_evaluation
+from job_radar.platform.results import save_evaluation
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
 from job_radar.web.app import create_app
@@ -37,29 +37,6 @@ def past(days):
     return (date.fromisoformat(tracker.today()) - timedelta(days=days)).isoformat()
 
 
-def test_schema_24_upgrade_preserves_existing_tables_and_unknown_application_dates(platform):
-    path, key, alice, bob = platform
-    with Store(path) as store:
-        store.save_secret(alice, 'openrouter', 'synthetic-development-only', Vault(key))
-        with store.db:
-            store.db.execute("INSERT INTO user_jobs(user_id,job_id,state,notes,updated_at) VALUES (?,1,'applied','Private preserved note','2026-10-01')", (alice,))
-            store.db.execute("INSERT INTO user_jobs(user_id,job_id,state,updated_at) VALUES (?,1,'want_to_apply','2026-10-02')", (bob,))
-            for table in ['application_events', 'application_milestones', 'applications']:
-                store.db.execute('DROP TABLE ' + table)
-            store.db.execute("DELETE FROM schema_migrations WHERE version='025_application_tracker.sql'")
-        tables = [r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='schema_migrations'")]
-        before = {table: [dict(r) for r in store.db.execute('SELECT * FROM ' + table)] for table in tables}
-    for _ in range(2):
-        with Store(path) as store:
-            for table, values in before.items():
-                assert [dict(r) for r in store.db.execute('SELECT * FROM ' + table)] == values
-            record = tracker.get(store, alice, 1, history=True)
-            assert record['stage'] == 'applied' and record['applied_on'] is None
-            assert record['match_at_apply'] is None and record['evaluation_id'] is None
-            assert record['milestones'] == {'applied': None} and not record['events']
-            assert tracker.get(store, bob, 1) is None
-            assert store.db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
-            assert not store.db.execute('PRAGMA foreign_key_check').fetchall()
 
 
 def test_web_progress_ghosting_reopen_private_export_and_no_pipeline_side_effects(platform):
@@ -133,7 +110,7 @@ def test_cohort_funnel_skipped_stages_pending_and_outcome_attribution(platform, 
         assert tracker.insights([])['funnel'][0]['percent'] is None
         change(store, alice, 'reopen', 3)
         assert tracker.insights(tracker.cohort(tracker.records(store, alice), past(15)))['active'] == 3
-    with TestClient(create_app(path, path.parent/'key')) as client:
+    with TestClient(create_app(path, platform[1])) as client:
         sign_in(client)
         response = client.get('/applications?view=insights&after=' + past(15))
         assert response.status_code == 200
@@ -197,12 +174,12 @@ def test_snapshot_is_frozen_and_competing_updates_use_exact_revision(platform):
         store.save_settings(alice, settings)
         job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
         assessment = Assessment(findings=[Finding(criterion_id='technical_fit', value=8)])
-        save_evaluation(store, alice, job, evaluation_key(job, settings, []), assessment, settings)
+        save_evaluation(store, alice, job, evaluation_key(job, settings), assessment, settings)
         state(store, alice)
         record = tracker.get(store, alice, 1)
         assert record['match_at_apply'] == 8 and record['evaluation_id']
         assessment.findings[0].value = 2.0
-        save_evaluation(store, alice, job, evaluation_key(job, settings, []), assessment, settings)
+        save_evaluation(store, alice, job, evaluation_key(job, settings), assessment, settings)
         assert tracker.get(store, alice, 1)['match_at_apply'] == 8
     def competing(stage):
         with Store(path) as store:

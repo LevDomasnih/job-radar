@@ -1,5 +1,4 @@
 import fcntl
-import os
 import signal
 import sqlite3
 import threading
@@ -9,13 +8,13 @@ from pathlib import Path
 from job_radar.platform.security import Vault
 from job_radar.platform import mail, email_verification, email_digests, scheduling, unsubscribe
 from job_radar.platform import password_recovery, account_deletion, cv
-from job_radar.platform.service import execute_run
+from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
 
 
 def mail_cycle(store,vault,config,stopping):
-    with store.db:
+    with store.transaction():
         store.db.execute('UPDATE mail_state SET heartbeat=? WHERE id=1',(time.time(),))
     def deliver(config,row):
         row=dict(row)
@@ -85,10 +84,9 @@ def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
             email_digests.recover(store)
             password_recovery.recover(store)
             # Owning the file lock proves the previous worker is gone. Never replay ambiguous paid requests.
-            with store.db:
+            with store.transaction():
                 store.db.execute("UPDATE app_runs SET status='interrupted',ended_at=?,error='Worker restarted; completed assessments and cost reservations were retained.' WHERE status IN ('running','cancel_requested')", (now(),))
                 store.db.execute("UPDATE deliveries SET status='uncertain',updated_at=? WHERE status='sending'", (now(),))
-                store.db.execute("UPDATE company_research_attempts SET status='interrupted',ended_at=?,error='Worker restarted; research was not replayed.' WHERE status='running'", (now(),))
             sender=None
             if not once:
                 sender=threading.Thread(target=mail_loop,args=(db_path,key_path,mail_config,mail_stopping,send_lock),name='job-radar-mail',daemon=True)
@@ -97,7 +95,7 @@ def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
                 while not stopping:
                     if sender and not sender.is_alive():
                         raise RuntimeError("Email sender stopped; worker restart required")
-                    with store.db:
+                    with store.transaction():
                         store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (time.time(),))
                     if once:mail_cycle(store,vault,mail_config,mail_stopping)
                     if stopping:break

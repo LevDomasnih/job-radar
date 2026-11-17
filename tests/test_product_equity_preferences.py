@@ -8,7 +8,9 @@ from fastapi.testclient import TestClient
 from job_radar.platform.evaluation import Evaluator, context, evaluation_key, screening_key, validated
 from job_radar.platform.models import Assessment, BenefitFlag, Criterion, Finding, Settings, score
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run, inbox, record_result, save_evaluation
+from job_radar.platform.run_execution import execute_run
+from job_radar.platform.inbox import inbox
+from job_radar.platform.results import record_result, save_evaluation
 from job_radar.platform.store import Store
 from job_radar.platform import email_digests, search_presets
 from job_radar.platform.telegram import digest_messages
@@ -48,17 +50,21 @@ def test_equity_is_local_scoring_and_does_not_invalidate_paid_cache_or_frozen_ru
     with Store(db) as store:
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
         result=assessment(equity=BenefitFlag(value='yes',confidence=.9,evidence=['[p1] Employee stock options.']))
+        settings.cv_context=store.settings(alice).cv_context
+        settings.target_roles=store.settings(alice).target_roles
         store.save_settings(alice,settings)
-        old_key=evaluation_key(job,settings,[]);old_screen=screening_key(job,settings,[])
+        old_key=evaluation_key(job,settings);old_screen=screening_key(job,settings)
         save_evaluation(store,alice,job,old_key,result,settings)
         run=store.enqueue(alice,'evaluate');record_result(store,alice,run,job,result,settings)
         with store.db:store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(run,))
         frozen=store.db.execute('SELECT snapshot_json FROM run_results WHERE run_id=?',(run,)).fetchone()[0]
         before=inbox(store,alice)[0]
         settings.equity_expected=True;settings.equity_weight=3
+        settings.cv_context=store.settings(alice).cv_context
+        settings.target_roles=store.settings(alice).target_roles
         store.save_settings(alice,settings)
         after=inbox(store,alice)[0]
-        assert evaluation_key(job,settings,[])==old_key and screening_key(job,settings,[])==old_screen
+        assert evaluation_key(job,settings)==old_key and screening_key(job,settings)==old_screen
         assert not after['stale'] and before['ranking']['match']==8 and after['ranking']['match']==9.5
         assert store.db.execute('SELECT snapshot_json FROM run_results WHERE run_id=?',(run,)).fetchone()[0]==frozen
         assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
@@ -84,13 +90,13 @@ def test_anti_only_profile_gets_review_without_enabling_positive_interest_or_cha
         with Store(db) as store:
             other=store.settings(bob).model_dump_json()
             before=store.settings(alice);job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
-            old=evaluation_key(job,before,[])
+            old=evaluation_key(job,before)
         page=client.post('/preferences/products',data={'csrf':csrf,'product_interests':'','product_anti_interests':'<script>adtech</script>', 'run_budget':'99', 'user_id':bob})
         assert page.status_code==200 and '&lt;script&gt;adtech&lt;/script&gt;' in page.text
         with Store(db) as store:
             settings=store.settings(alice)
             assert not settings.product_interests and settings.product_anti_interests=='<script>adtech</script>'
-            assert evaluation_key(job,settings,[])!=old
+            assert evaluation_key(job,settings)!=old
             assert settings.run_budget==before.run_budget and store.settings(bob).model_dump_json()==other
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
         bad=client.post('/preferences/products',data={'csrf':csrf,'product_interests':'Preserved draft','product_anti_interests':'x'*3001})
@@ -133,7 +139,7 @@ def test_product_anti_interest_reaches_both_stages_with_optional_cited_caution(p
         run=store.enqueue(alice,'evaluate')
         evaluator=Evaluator(store,Vault(key),alice,run,settings,client);evaluator.request=request
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone())|{'description':'Build advertising software.'}
-        result=getattr(evaluator,stage)(context(job,settings,[]))
+        result=getattr(evaluator,stage)(context(job,settings))
         payload=captured[stage]
         state=payload['state'] if stage=='jev' else json.loads(payload['messages'][0]['content'])['state']
         assert state['candidate']['product_anti_interests']=='Advertising technology'
@@ -141,7 +147,7 @@ def test_product_anti_interest_reaches_both_stages_with_optional_cited_caution(p
         assert result.product_caution.value=='yes' and result.product_caution.evidence[0].startswith('[p1]')
         assert score(result.model_dump(),settings)['status']=='review'
         settings.product_anti_interests=''
-        captured.clear();getattr(evaluator,stage)(context(job,settings,[]))
+        captured.clear();getattr(evaluator,stage)(context(job,settings))
         if stage=='jev':assert '__product_caution' not in captured[stage]['questions']
         else:assert 'product_caution' not in captured[stage]['response_format']['json_schema']['schema']['properties']
         assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
@@ -163,6 +169,8 @@ def test_product_review_does_not_skip_the_brief_and_is_visible_in_all_result_cha
         return httpx.Response(200,json={'choices':[{'finish_reason':'stop','message':{'content':result.model_dump_json()}}], 'usage':{'prompt_tokens':100,'completion_tokens':50,'cost':.0001}})
     with Store(db) as store,httpx.Client(transport=httpx.MockTransport(respond)) as client:
         with store.db:store.db.execute('UPDATE jobs SET description=?',('Build advertising auction software.',))
+        settings.cv_context=store.settings(alice).cv_context
+        settings.target_roles=store.settings(alice).target_roles
         store.save_settings(alice,settings);store.save_secret(alice,'openrouter','synthetic-only',Vault(key))
         run=store.enqueue(alice,'evaluate');claimed=store.claim()
         assert execute_run(store,Vault(key),claimed,client=client)=='complete'
@@ -198,4 +206,4 @@ def test_search_setup_is_one_active_plan_and_applying_presets_replaces_it(platfo
         page=client.get('/searches').text
         assert '<h1>Search setup.</h1>' in page
         assert page.count('data-search-plan')==1
-        assert 'Query 1' in page and 'Query 2' in page
+        assert 'Query 1' in page and 'Query 2' not in page

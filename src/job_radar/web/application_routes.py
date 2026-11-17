@@ -3,6 +3,7 @@ from urllib.parse import urlencode
 
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
+from fastapi.concurrency import run_in_threadpool
 
 from job_radar.platform import applications
 from job_radar.platform.store import Store
@@ -64,10 +65,12 @@ def install(app, db_path, render, form, auth, detail, read_page):
     async def application_action(request: Request, job_id: int):
         user = auth(request)
         data = await form(request)
-        try:
-            with Store(db_path) as store, store.db:
-                store.db.execute('BEGIN IMMEDIATE')
+        def update():
+            with Store(db_path) as store, store.transaction():
+
                 applications.update(store, user['id'], job_id, data.get('revision'), str(data.get('action', '')), data)
+        try:
+            await run_in_threadpool(update)
         except applications.TrackerError as exc:
             if exc.status not in {400, 409}:
                 raise HTTPException(exc.status, str(exc)) from None

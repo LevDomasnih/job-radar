@@ -1,0 +1,272 @@
+import json
+from urllib.parse import urlencode
+from fastapi import Depends, HTTPException, Request
+from fastapi.responses import JSONResponse, RedirectResponse
+from starlette.datastructures import QueryParams
+from job_radar.platform.security import digest
+from job_radar.platform.job_states import JOB_STATES, LEGACY_VIEWS
+from job_radar.platform import notes
+from job_radar.platform.store import Store
+from job_radar.platform import applications
+from job_radar.web.navigation import destination, inbox_url, opportunities_url, list_destination, job_url, detail_destination
+from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, processing_result, legacy_shortlist, activity_ids, position_state
+from job_radar.storage.repository import now
+
+
+def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
+    def opportunity_page(request: Request, shortlist=False):
+        user = auth(request)
+        old_view=LEGACY_VIEWS.get(request.query_params.get('view'),request.query_params.get('view'))
+        if shortlist and old_view in {'applied','ignore'}:
+            return RedirectResponse(legacy_shortlist(request.url.query) if old_view=='applied' else inbox_url(request.url.query,view='ignore'),303)
+        path='/matches' if shortlist else '/'
+        views=MATCH_VIEWS if shortlist else INBOX_VIEWS
+        if not shortlist and legacy_shortlist(request.url.query):
+            return RedirectResponse(legacy_shortlist(request.url.query),303)
+        params, query_string, canonical = request.query_params, request.url.query, None
+        with Store(db_path) as store:
+            remembered=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
+            if not shortlist and params.get('reset')=='1':
+                with store.transaction():
+                    store.db.execute("INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,'') ON CONFLICT(user_id) DO UPDATE SET inbox_query=''",(user['id'],))
+                return RedirectResponse('/',303)
+            if not shortlist and not query_string and remembered and remembered[0]:
+                canonical = inbox_url(remembered[0], view='all') if legacy_shortlist(remembered[0]) else inbox_url(remembered[0])
+                if not request.headers.get('x-job-radar-navigation'):
+                    return RedirectResponse(canonical,303)
+                query_string = canonical.partition('?')[2]
+                params = QueryParams(query_string)
+            current_query=inbox_url(query_string).partition('?')[2]
+            if not shortlist and not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
+                with store.transaction():
+                    store.db.execute('INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query',(user['id'],current_query))
+            settings = store.settings(user["id"])
+            items = workspace_inbox(store, user["id"], settings)
+            spending = store.spending(user["id"])
+            activities = activity_ids(store,user['id']) if params.get('view')=='processed' else set()
+        counts = {"total": len(items), "matches": sum(processing_result(j) == "match" for j in items), "review": sum(processing_result(j) == "review" for j in items), "pending": sum((j["pending"] or j["stale"]) and not j['queue']['deferred'] for j in items)}
+        q = params.get("q", "").lower()[:200]
+        view = params.get("view", "want_to_apply" if shortlist else "all")
+        view = LEGACY_VIEWS.get(view, view)
+        if view not in views and view not in {"new","pending","hybrid","excluded"}:
+            view="want_to_apply" if shortlist else "all"
+        if not shortlist and view in {"new","hybrid"}:
+            view="all"
+        order = params.get("sort", "match")
+        label = params.get("label", "").lower()[:100]
+        segment = params.get("segment", "")[:80]
+        with Store(db_path) as store:
+            segments=[dict(r) for r in store.db.execute('SELECT id,name FROM searches WHERE owner_id=? OR owner_id IS NULL ORDER BY updated_at DESC,id',(user['id'],))]
+            if segment:
+                ids = {r[0] for r in store.db.execute('SELECT m.job_id FROM job_search_matches m JOIN searches s ON s.id=m.search_id WHERE m.search_id=? AND (s.owner_id=? OR s.owner_id IS NULL)', (segment,user['id']))}
+        if segment:
+            items = [j for j in items if j["id"] in ids]
+        after = params.get("after", "")[:10]
+        items = [j for j in items if (not q or q in (j["title"] + " " + j["company"] + " " + j["notes"]).lower()) and (not label or label in str(j['labels'] + list(j['criterion_values'].values())).lower()) and (not after or j["first_seen_at"][:10] >= after)]
+        if shortlist:
+            view=view if view in MATCH_VIEWS else 'want_to_apply'
+            items=[j for j in items if j['state']==view]
+        elif view=='processed':
+            items=[j for j in items if j['id'] in activities]
+        elif view=='ignore':
+            items=[j for j in items if j['state']=='ignore']
+        elif view=='pending':
+            items=[j for j in items if (j['pending'] or j['stale']) and not j['queue']['deferred']]
+        elif view in {'match','review','excluded'}:
+            items=[j for j in items if processing_result(j)==view]
+        items=[dict(j, processing=processing_result(j),position_state=position_state(j)) for j in items]
+        def sort_key(job):
+            if order == "newest":
+                return -(job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000)
+            value = job["ranking"]["match"] if order == "match" else job["effective_overrides"].get(order, job["criterion_values"].get(order))
+            return value if isinstance(value, (int, float)) else -1
+        items.sort(key=sort_key, reverse=True)
+        page = max(1, min(int(params.get("page", "1")) if params.get("page", "1").isdigit() else 1, 10000))
+        total = len(items)
+        page=min(page,max(1,(total+23)//24))
+        response = render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
+                      segments=segments,return_to=opportunities_url(path,query_string,view=view if shortlist else None),view_links={v:opportunities_url(path,query_string,view=v,page='') for v in views},views=views,shortlist=shortlist,active='matches' if shortlist else 'inbox')
+        if canonical:
+            response.headers['X-Job-Radar-URL'] = canonical
+        return response
+
+    @read_page('/')
+    def home(request: Request):
+        return opportunity_page(request)
+
+    @read_page('/matches')
+    def matches(request: Request):
+        return opportunity_page(request, shortlist=True)
+
+    @app.post('/jobs/{job_id}/state')
+    def quick_status(request: Request,job_id:int, data=Depends(forms.authenticated)):
+        user=auth(request)
+        state=str(data.get('state',''))
+        expected=str(data.get('expected',''))
+        if state not in JOB_STATES or expected not in JOB_STATES:
+            raise HTTPException(400,'Choose a valid application status.')
+        with Store(db_path) as store,store.transaction():
+
+            if not store.db.execute('SELECT 1 FROM jobs WHERE id=?',(job_id,)).fetchone():
+                raise HTTPException(404,'Vacancy not found')
+            previous=store.db.execute('SELECT state FROM user_jobs WHERE user_id=? AND job_id=?',(user['id'],job_id)).fetchone()
+            before=previous[0] if previous else 'new'
+            if before!=expected:
+                raise HTTPException(409,'This status changed in another tab. Reload the vacancy before changing it again.')
+            current_application=applications.get(store,user['id'],job_id)
+            if 'application_revision' in data and str(data['application_revision'])!=str(current_application['revision'] if current_application else 0):
+                raise HTTPException(409,'This application changed in another tab. Reload it before changing its status.')
+            store.db.execute('INSERT INTO user_jobs (user_id,job_id,state,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at',(user['id'],job_id,state,now()))
+            applications.sync_state(store,user['id'],job_id,state)
+            current_application=applications.get(store,user['id'],job_id)
+            application_revision=current_application['revision'] if current_application else 0
+        target,marker,fragment=destination(data.get('return_to')).partition('#')
+        separator='&' if '?' in target else '?'
+        return RedirectResponse(target+separator+urlencode({'notice':'status','job':job_id,'before_state':before,'application_revision':application_revision,'after_state':state})+('#'+fragment if marker else ''),303)
+
+    @read_page("/jobs/{job_id}")
+    def detail(request: Request, job_id: int):
+        user = auth(request)
+        with Store(db_path) as store:
+            settings = store.settings(user["id"])
+            job = next(iter(workspace_inbox(store, user["id"], settings, full=True, target_job_id=job_id)), None)
+            if not job:
+                raise HTTPException(404, "Vacancy not found")
+            company_id=job['company_record']['id'] if job['company_record'] else None
+            company_notes=notes.company_notes(store,user['id'],company_id) if company_id else []
+            history = [dict(r) for r in store.db.execute("SELECT id,created_at,evaluation_key FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC", (user["id"], job_id))]
+            state=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
+            back_to=list_destination(request.query_params.get('from'), inbox_url(state[0]) if state else '/')
+            application=applications.get(store,user['id'],job_id,history=True)
+        label='Want to Apply' if back_to.startswith('/matches') else 'Tracking' if back_to.startswith(('/tracking','/applications')) else 'Position notes' if back_to.startswith('/position-notes') else 'Company notes' if back_to.startswith('/companies') else 'Inbox'
+        return render(request, "detail.html", job=job, application=application, today=applications.today(), settings=settings, history=history, company_notes=company_notes,
+                      company_id=company_id, notes_hash=digest(job['notes']), back_to=back_to,back_label=label,return_to=job_url(job_id,back_to),criteria={c.id: c for c in settings.criteria})
+
+    @read_page('/position-notes')
+    def position_notes(request: Request):
+        user=auth(request)
+        query=request.query_params.get('q','')[:200].strip()
+        with Store(db_path) as store:
+            items=[j for j in workspace_inbox(store,user['id'],store.settings(user['id'])) if j['notes'].strip()]
+        items=[j for j in items if not query or query.casefold() in (j['title']+' '+j['company']+' '+j['notes']).casefold()]
+        raw=request.query_params.get('page','1')
+        pages=max(1,(len(items)+23)//24)
+        page=min(pages,max(1,int(raw) if raw.isdigit() and len(raw)<6 else 1))
+        return render(request,'position_notes.html',jobs=items[(page-1)*24:page*24],query=query,total=len(items),page=page,pages=pages,
+                      return_to=destination('/position-notes'+('?' + request.url.query if request.url.query else '')))
+
+    @read_page('/companies')
+    def company_library(request: Request):
+        user=auth(request)
+        query=request.query_params.get('q','')[:200].strip()
+        with Store(db_path) as store:
+            entries=notes.company_notes(store,user['id'])
+            groups={}
+            for note in entries:
+                company=groups.setdefault(note['company_id'],{'id':note['company_id'],'source_name':note['source_name'],'notes':[],'jobs':0})
+                company['notes'].append(note)
+            for job in workspace_inbox(store,user['id'],store.settings(user['id'])):
+                company=job['company_record']
+                if company and company['id'] in groups: groups[company['id']]['jobs']+=1
+        items=[c for c in groups.values() if not query or query.casefold() in (c['source_name']+' '+' '.join(n['text'] for n in c['notes'])).casefold()]
+        raw=request.query_params.get('page','1');pages=max(1,(len(items)+23)//24)
+        page=min(pages,max(1,int(raw) if raw.isdigit() and len(raw)<6 else 1))
+        return render(request,'companies.html',companies=items[(page-1)*24:page*24],query=query,total=len(items),page=page,pages=pages)
+
+    def company_access(store, owner, company_id):
+        row=store.db.execute('SELECT * FROM companies WHERE id=?',(company_id,)).fetchone()
+        jobs=[j for j in workspace_inbox(store,owner,store.settings(owner)) if j['company_record'] and j['company_record']['id']==company_id]
+        if not row or not (jobs or store.db.execute('SELECT 1 FROM company_notes WHERE user_id=? AND company_id=?',(owner,company_id)).fetchone()):
+            raise HTTPException(404,'Company not found')
+        return dict(row),jobs
+
+    @read_page('/companies/{company_id}')
+    def company_detail(request: Request, company_id: int):
+        user=auth(request)
+        with Store(db_path) as store:
+            company,jobs=company_access(store,user['id'],company_id)
+            entries=notes.company_notes(store,user['id'],company_id)
+        return render(request,'company.html',company=company,company_notes=entries,jobs=jobs,company_id=company_id,return_to=f'/companies/{company_id}')
+
+    @app.post('/companies/{company_id}/notes')
+    @app.post('/companies/{company_id}/notes/{note_id}')
+    def save_company_note(request: Request, company_id: int, note_id: int | None = None, data=Depends(forms.authenticated)):
+        user=auth(request)
+        note_id=request.path_params.get('note_id')
+        if data.get('action','save') not in {'save','delete'}:
+            raise HTTPException(400,'Choose a note action.')
+        with Store(db_path) as store:
+            _,jobs=company_access(store,user['id'],company_id)
+            try:
+                notes.save(store,user['id'],company_id,data.get('text',''),note_id,data.get('revision'),delete=data.get('action')=='delete')
+            except notes.NoteError as exc:
+                raise HTTPException(exc.status,str(exc)) from None
+            if not jobs and not store.db.execute('SELECT 1 FROM company_notes WHERE user_id=? AND company_id=?',(user['id'],company_id)).fetchone():
+                return RedirectResponse('/companies?saved=1',303)
+        target=destination(str(data.get('return_to','')),'')
+        company_path=f'/companies/{company_id}'
+        if target.partition('?')[0].partition('#')[0]!=company_path:
+            # Return only to a position in this owner's company list, never an external URL.
+            target=next((target for j in jobs if target and target.partition('?')[0].partition('#')[0]==f"/jobs/{j['id']}"),company_path)
+        target=target.partition('#')[0]
+        return RedirectResponse(target+('&' if '?' in target else '?')+'saved=1#company-notes',303)
+
+    @read_page("/jobs/{job_id}/evaluations/{evaluation_id}")
+    def evaluation_history(request: Request, job_id: int, evaluation_id: int):
+        user = auth(request)
+        with Store(db_path) as store:
+            row = store.db.execute("SELECT result_json,config_json,created_at,run_id,input_hash FROM evaluations WHERE id=? AND job_id=? AND user_id=?", (evaluation_id, job_id, user["id"])).fetchone()
+        if not row:
+            raise HTTPException(404, "Assessment not found")
+        return JSONResponse({"assessment": json.loads(row["result_json"]), "configuration": json.loads(row["config_json"]), "created_at": row["created_at"], "run_id": row["run_id"], "input_hash": row["input_hash"]})
+
+    @read_page('/jobs/{job_id}/evaluations/{evaluation_id}/view')
+    def assessment_page(request:Request,job_id:int,evaluation_id:int):
+        user=auth(request)
+        with Store(db_path) as store:
+            row=store.db.execute('SELECT e.*,j.title,j.company FROM evaluations e JOIN jobs j ON j.id=e.job_id WHERE e.id=? AND e.job_id=? AND e.user_id=?',(evaluation_id,job_id,user['id'])).fetchone()
+        if not row:
+            raise HTTPException(404,'Assessment not found')
+        config=json.loads(row['config_json'])
+        return render(request,'assessment.html',record=dict(row),assessment=json.loads(row['result_json']),criteria={c['id']:c for c in config.get('criteria',[])},job_id=job_id)
+
+    @app.post("/jobs/{job_id}")
+    def feedback(request: Request, job_id: int, data=Depends(forms.authenticated)):
+        user = auth(request)
+        state = str(data.get("state", "new"))
+        if state not in JOB_STATES:
+            raise HTTPException(400, "Invalid state")
+        position_note = str(data.get("notes", ""))
+        if len(position_note)>6000:
+            raise HTTPException(400,'Keep position notes within 6,000 characters.')
+        labels = [x.strip()[:80] for x in str(data.get("labels", "")).split(",") if x.strip()][:20]
+        with Store(db_path) as store:
+            if not store.db.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone():
+                raise HTTPException(404, "Vacancy not found")
+            overrides = {}
+            for c in store.settings(user["id"]).criteria:
+                value = str(data.get("override_"+c.id, "")).strip()
+                if value:
+                    if c.kind == "rating" and value != "unknown":
+                        value = float(value)
+                        if not 0 <= value <= 10:
+                            raise HTTPException(400, "Rating must be 0–10")
+                    elif c.kind != "rating" and value not in ({"met", "unmet", "unknown"} if c.kind == "requirement" else set(c.options) | {"unknown"}):
+                        raise HTTPException(400, "Invalid override")
+                    overrides[c.id] = value
+            with store.transaction():
+
+                previous=store.db.execute('SELECT state,notes FROM user_jobs WHERE user_id=? AND job_id=?',(user['id'],job_id)).fetchone()
+                if 'notes_hash' in data and data['notes_hash']!=digest(previous['notes'] if previous else ''):
+                    raise HTTPException(409,'These position notes changed in another tab. Reload before editing them again.')
+                if 'expected' in data and data['expected']!=(previous[0] if previous else 'new'):
+                    raise HTTPException(409,'This status changed in another tab. Reload the vacancy before saving again.')
+                current_application=applications.get(store,user['id'],job_id)
+                if state!=(previous[0] if previous else 'new') and 'application_revision' in data and str(data['application_revision'])!=str(current_application['revision'] if current_application else 0):
+                    raise HTTPException(409,'This application changed in another tab. Reload it before changing its status.')
+                store.db.execute("INSERT INTO user_jobs (user_id,job_id,state,notes,labels_json,overrides_json,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,notes=excluded.notes,labels_json=excluded.labels_json,overrides_json=excluded.overrides_json,updated_at=excluded.updated_at", (user["id"], job_id, state, position_note, json.dumps(labels), json.dumps(overrides), now()))
+                applications.sync_state(store,user['id'],job_id,state)
+        target=detail_destination(data.get('return_to'),job_id)
+        return RedirectResponse(target+('&' if '?' in target else '?')+'saved=1',303)
+
+    return detail, company_detail

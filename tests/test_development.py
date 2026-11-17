@@ -108,7 +108,7 @@ def test_missing_key_and_active_work_fail_closed(development):
     bootstrap_test_user(db, key, env)
     with Store(db) as store:
         user = store.db.execute("SELECT user_id FROM development_account").fetchone()[0]
-        run = store.enqueue(user, "evaluate")
+        run = store.enqueue(user, "notify")
     with pytest.raises(ValueError, match="runs"):
         bootstrap_test_user(db, key, env)
     with Store(db) as store, store.db:

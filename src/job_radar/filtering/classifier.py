@@ -4,6 +4,7 @@ import re
 
 from job_radar.config import Profile
 from job_radar.models import Classification
+from job_radar.filtering.attendance import work_mode
 
 VERSION = "1.1.0"
 
@@ -156,21 +157,11 @@ def classify(job: dict, profile: Profile | None = None) -> Classification:
         geography = "ineligible"
         reasons.append("relocation_required")
 
-    mode = job.get("work_mode")
     # The source facet remains untouched; stronger description evidence determines the pool.
-    hybrid = evidence(
-        r"(?:du arbeitest.{0,25}hybrid|hybrid (?:work(?:ing)? (?:model|arrangement)|role)|"
-        r"(?:office|in-office).{0,70}(?:each|per|a) week|"
-        r"(?:zwei|drei|2|3) tage.{0,25}(?:homeoffice|büro))", description)
-    onsite = evidence(r"(?:fully on-site model|office five days a week|location on-site in)", description)
-    if onsite:
-        mode = "onsite"
-        proof["work_mode_override"] = onsite
-        reasons.append("description_requires_onsite")
-    elif hybrid:
-        mode = "hybrid"
-        proof["work_mode_override"] = hybrid
-        reasons.append("description_requires_hybrid")
+    mode, attendance_evidence = work_mode(job)
+    if attendance_evidence:
+        proof['work_mode_override'] = attendance_evidence
+        reasons.append('description_requires_' + mode)
     proof["effective_work_mode"] = mode
     opportunity = {"remote": "remote", "onsite": "onsite"}.get(mode, "unknown")
     if mode == "hybrid" and geography == "eligible":

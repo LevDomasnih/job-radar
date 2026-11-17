@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from browser_helpers import reveal_navigation
+from browser_helpers import reveal_navigation, submit_native
 from job_radar.platform import sessions
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
@@ -41,7 +41,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(platform,eval
         approved=page.locator('.job-card').filter(has=page.get_by_role('link',name='approved-role',exact=True))
         expect(approved.get_by_role('button',name='Mark applied',exact=True)).to_have_count(0)
         page.screenshot(path=str(output/f'processed-{width}-{javascript}.png'),full_page=True)
-        approved.get_by_role('button',name='Want to apply',exact=True).click()
+        submit_native(page, approved.get_by_role('button',name='Want to apply',exact=True))
         reveal_navigation(page,'/matches').click()
         expect(page.get_by_role('heading',name='Want to Apply.',exact=True)).to_be_visible()
         page.get_by_label('Search role or company',exact=True).fill('approved')
@@ -51,10 +51,10 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(platform,eval
         expect(page.locator('.back-link')).to_contain_text('Want to Apply')
         expect(page.locator('#main-navigation a[aria-current="page"]')).to_have_attribute('href','/matches')
         page.get_by_label('Private notes',exact=True).fill('Check product scope before applying.')
-        page.get_by_role('button',name='Save your notes',exact=False).click()
+        submit_native(page, page.get_by_role('button',name='Save your notes',exact=False))
         page.locator('.back-link').click()
         expect(page.get_by_label('Search role or company',exact=True)).to_have_value('approved')
-        page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True).click()
+        submit_native(page, page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True))
         reveal_navigation(page,'/tracking').click()
         expect(page.locator('.application-card')).to_have_count(1)
         page.screenshot(path=str(output/f'applied-{width}-{javascript}.png'),full_page=True)
@@ -63,11 +63,11 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(platform,eval
         page.get_by_role('link',name='approved-role',exact=True).click()
         expect(page.locator('.back-link')).to_contain_text('Tracking')
         panel=page.locator('#application')
-        panel.get_by_role('button',name='Screening',exact=True).click()
+        submit_native(page, panel.get_by_role('button',name='Screening',exact=True))
         expect(panel.locator('.application-tags').get_by_text('Screening',exact=True)).to_be_visible()
         panel.locator('details > summary.button').click()
         panel.get_by_label('Outcome',exact=True).select_option('ghosted')
-        panel.get_by_role('button',name='Close application',exact=True).click()
+        submit_native(page, panel.get_by_role('button',name='Close application',exact=True))
         page.locator('.back-link').click()
         choose(page,'Tracking','Ghosted',width,javascript)
         expect(page.locator('.application-card')).to_have_count(1)
@@ -79,7 +79,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(platform,eval
         reveal_navigation(page,'/tracking').click()
         page.get_by_role('link',name='approved-role',exact=True).click()
         page.get_by_label('Status',exact=True).select_option('ignore')
-        page.get_by_role('button',name='Save your notes',exact=False).click()
+        submit_native(page, page.get_by_role('button',name='Save your notes',exact=False))
         reveal_navigation(page,'/matches').click()
         reveal_navigation(page,'/').click()
         choose(page,'Inbox','Ignored',width,javascript)

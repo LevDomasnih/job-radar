@@ -109,7 +109,7 @@ def enqueue(store,user_id,run_id,settings,progress,status):
         return
     existing = store.db.execute('SELECT id FROM email_deliveries WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone()
     if existing:return existing[0]
-    from job_radar.platform.service import select_notifications
+    from job_radar.platform.notifications import select_notifications
     selected = select_notifications(store,user_id,settings,channel='email')
     # Email is for new qualifying results; Telegram reports quiet runs as well.
     if not selected:return
@@ -129,15 +129,15 @@ def enqueue(store,user_id,run_id,settings,progress,status):
 
 
 def recover(store):
-    with store.db:
+    with store.transaction():
         store.db.execute("UPDATE email_deliveries SET status='uncertain',error_code='worker_restarted',updated_at=? WHERE status='sending'",(now(),))
 
 
 def process_one(store,config,send_mail=None):
     if not config:return False
     send_mail = send_mail or mail.send
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         row = store.db.execute("""SELECT d.* FROM email_deliveries d JOIN app_runs r ON r.id=d.run_id AND r.user_id=d.user_id
             WHERE d.status='queued' AND d.next_attempt_at<=? AND r.status NOT IN ('queued','running','cancel_requested')
             ORDER BY d.created_at,d.id LIMIT 1""",(time.time(),)).fetchone()
@@ -165,7 +165,7 @@ def process_one(store,config,send_mail=None):
     except Exception:
         outcome,code = 'uncertain','acceptance_unknown'
     if outcome=='retry':outcome='queued' if row['attempts']+1<3 else 'failed'
-    with store.db:
+    with store.transaction():
         store.db.execute("UPDATE email_deliveries SET status=?,error_code=?,next_attempt_at=?,updated_at=? WHERE id=? AND status='sending'",
                          (outcome,code if isinstance(code,str) and code in ERRORS else None,time.time()+60*(2**min(row['attempts'],2)),now(),row['id']))
         if outcome=='sent':
@@ -176,8 +176,8 @@ def process_one(store,config,send_mail=None):
 
 
 def retry(store,user_id,identity,expected,accept_duplicate=False):
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         row = store.db.execute('SELECT d.*,r.status AS run_status FROM email_deliveries d JOIN app_runs r ON r.id=d.run_id WHERE d.id=? AND d.user_id=?',(identity,user_id)).fetchone()
         if not row:raise ValueError('Email delivery not found')
         if row['status']!=expected or expected not in {'failed','uncertain','cancelled'} or row['run_status'] in {'queued','running','cancel_requested'}:

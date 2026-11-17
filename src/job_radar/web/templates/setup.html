@@ -3,7 +3,6 @@
 <div class="page-heading"><h1>Set up your profile.</h1></div>
 <div class="narrow-panel">{% include '_cv_upload.html' %}</div>
 <section class="panel narrow-panel spacing-top"><form action="/setup" method="post"><input type="hidden" name="csrf" value="{{ csrf }}">
-<input type="hidden" name="profile_version" value="3">
 <label>Roles & work you want<textarea name="target_roles" aria-label="Roles & work you want" rows="3" required minlength="3" maxlength="2000" placeholder="Roles, responsibilities and scope you want next">{{ settings.target_roles }}</textarea></label>
 <div class="form-grid"><label>Country code<input name="country" pattern="[A-Z]{2}" maxlength="2" value="{{ settings.country }}" required></label><label>Salary currency<input name="currency" pattern="[A-Z]{3}" maxlength="3" value="{{ settings.currency }}" required></label><label>Minimum base salary target<input type="number" name="salary_min" min="0" max="10000000" value="{{ settings.salary_min }}" required></label><p class="small muted">Annual base pay; 0 disables the target. A range qualifies if its upper end reaches your target.</p></div>
 <label>Product interests (optional)<textarea name="product_interests" maxlength="3000" rows="3">{{ settings.product_interests }}</textarea></label>

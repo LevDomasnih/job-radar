@@ -5,7 +5,7 @@
   {% if not suggestion_ready %}<p><a href="/preferences">Complete your CV and target role →</a></p>{% elif not suggestion_key %}<p><a href="/connections?section=keys">Connect OpenRouter →</a></p>{% else %}
   <form action="/searches/suggestions" method="post" class="actions">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="intent" value="{{ suggestion_token }}"><input type="hidden" name="profile_hash" value="{{ suggestion_profile }}"><input type="hidden" name="plan_version" value="{{ plan_version }}">
-    <button class="button primary" {{ 'disabled' if active_run else '' }}>{{ 'Regenerate from profile' if suggestion or not legacy else 'Generate from profile' }}</button><span class="small muted">GPT-6 Luna</span>
+    <button class="button primary" {{ 'disabled' if active_run else '' }}>{{ 'Regenerate from profile' if suggestion else 'Generate from profile' }}</button><span class="small muted">GPT-6 Luna</span>
   </form>{% endif %}
   {% if suggestion %}
     <p class="small muted">{{ suggestion.model }} · {{ suggestion.created_at[:16]|replace('T',' ') }} UTC · ${{ '%.4f'|format(suggestion.cost) }} spent/reserved · <a href="/runs?view=usage">AI usage</a></p>

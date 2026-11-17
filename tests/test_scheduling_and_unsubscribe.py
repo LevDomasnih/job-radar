@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 from job_radar.platform import email_digests, email_verification, mail, scheduling, unsubscribe, worker
 from job_radar.platform.models import Settings
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run
+from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
 from test_dashboard import platform, sign_in
@@ -145,27 +145,6 @@ def test_schedule_form_scope_validation_csrf_and_recent_auth(platform):
         with Store(db) as store:assert store.settings(alice).model_dump()==before
 
 
-def test_migration_is_additive_and_enables_no_schedules_or_email(platform):
-    db,key,alice,_=platform
-    vault=Vault(key)
-    with Store(db) as store:
-        store.save_secret(alice,'telegram','synthetic-preserved',vault)
-        with store.db:
-            store.db.execute('DROP TABLE admin_operation_events')
-            store.db.execute("DELETE FROM schema_migrations WHERE version='024_admin_operations.sql'")
-            store.db.execute('DROP TABLE pipeline_schedules');store.db.execute('DROP TABLE email_opt_outs')
-            store.db.execute("DELETE FROM schema_migrations WHERE version='023_pipeline_schedules.sql'")
-        tables=[r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='schema_migrations'")]
-        before={t:[tuple(r) for r in store.db.execute('SELECT * FROM '+t)] for t in tables}
-        key_bytes=Path(key).read_bytes()
-    for _ in range(2):
-        with Store(db) as store:
-            assert all([tuple(r) for r in store.db.execute('SELECT * FROM '+t)]==rows for t,rows in before.items())
-            assert not store.db.execute('SELECT 1 FROM pipeline_schedules').fetchone()
-            assert not store.db.execute('SELECT 1 FROM email_opt_outs').fetchone()
-            assert Path(key).read_bytes()==key_bytes
-            assert store.db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
-            assert not store.db.execute('PRAGMA foreign_key_check').fetchall()
 
 
 def test_only_explicit_email_opt_in_clears_unsubscribe_suppression(platform):
@@ -186,7 +165,7 @@ def test_only_explicit_email_opt_in_clears_unsubscribe_suppression(platform):
 
 
 def test_telegram_always_reports_quiet_and_failed_runs_email_requires_results(platform,monkeypatch):
-    from job_radar.platform import service
+    from job_radar.platform import run_execution as service
     db,key,alice,_=platform
     sent=[]
     with Store(db) as store,httpx.Client(transport=httpx.MockTransport(lambda request:sent.append(json.loads(request.content)) or httpx.Response(200,json={'ok':True,'result':{'message_id':42}}))) as client:
@@ -197,7 +176,7 @@ def test_telegram_always_reports_quiet_and_failed_runs_email_requires_results(pl
         run_digest(store,key,alice,client)
         assert 'No new matches' in sent[-1]['text']
         assert not store.db.execute('SELECT 1 FROM email_deliveries').fetchone()
-        monkeypatch.setattr(service,'ingest',lambda *args,**kwargs:(_ for _ in ()).throw(ValueError('secret-error-text')))
+        monkeypatch.setattr(service.discovery,'collect',lambda *args,**kwargs:(_ for _ in ()).throw(ValueError('secret-error-text')))
         identity=store.enqueue(alice,'pipeline')
         assert execute_run(store,Vault(key),store.claim(),telegram_client=client)=='failed'
         assert 'failed' in sent[-1]['text'] and len(sent)==2

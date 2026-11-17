@@ -138,7 +138,7 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
     from job_radar.models import WireJob
     from job_radar.platform.evaluation import evaluation_key
     from job_radar.platform.models import Assessment, Finding
-    from job_radar.platform.service import record_result, save_evaluation
+    from job_radar.platform.results import record_result, save_evaluation
     from job_radar.platform.store import Store
 
     db, _, alice, _ = platform
@@ -163,7 +163,7 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
             findings = [Finding(criterion_id=c.id, value=("met" if c.kind == "requirement" else rating if c.kind == "rating" else c.options[0]), confidence=.9, reason="Synthetic browser fixture.") for c in settings.criteria]
             assessment = Assessment(provider="browser fixture", model="synthetic", findings=findings,
                                     summary="Own backend services and platform reliability. Review scope, growth opportunities and the supporting evidence.")
-            save_evaluation(store, alice, job, evaluation_key(job, settings, []), assessment, settings)
+            save_evaluation(store, alice, job, evaluation_key(job, settings), assessment, settings)
         run_id = store.enqueue(alice, "evaluate")
         for raw in store.db.execute("SELECT * FROM jobs").fetchall():
             job = dict(raw)
@@ -172,8 +172,8 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
             record_result(store, alice, run_id, job, result, settings)
         with store.db:
             store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?", (run_id,))
-            ledger = store.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,charged_usd,status,created_at) VALUES (?,?,'company:openrouter:synthetic',.04,.009,'complete','2026-11-10')", (alice,run_id)).lastrowid
-        store.provider_diagnostic(alice,run_id,ledger,{'scope':'official','code':'answer_json','http_status':200,
+            ledger = store.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,charged_usd,status,created_at) VALUES (?,?,'openrouter:text:synthetic',.04,.009,'complete','2026-11-10')", (alice,run_id)).lastrowid
+        store.provider_diagnostic(alice,run_id,ledger,{'scope':'text','code':'answer_json','http_status':200,
             'response_id':'gen-12345-'+'A'*100,'finish':'stop','content_chars':47,'citation_count':3,'citation_content_count':0,
             'search_count':1})
 
@@ -214,7 +214,7 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
                 page.screenshot(path=str(directory / f"{path.strip('/').replace('/', '-')}-{width}.png"), full_page=True)
             if path == f"/runs/{run_id}":
                 assert page.locator('.run-result').count() == 6
-                page.get_by_text('Official website · Answer was not a JSON object', exact=True).click()
+                page.get_by_text('Job evaluation · Answer was not a JSON object', exact=True).click()
                 assert page.get_by_text('Provider reference:', exact=False).is_visible()
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
                 assert "This complete summary remains readable" in page.locator('.run-summary').first.inner_text()

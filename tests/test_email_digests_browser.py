@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from job_radar.platform import email_digests,mail
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run
+from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from test_dashboard import platform,PASSWORD
 from test_email_digests import enable
@@ -64,7 +64,7 @@ def test_channels_and_live_delivery_status_with_formatted_email(platform,width):
             assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
         email_page=browser.new_page(viewport={'width':width,'height':900})
         email_page.route('**/*',lambda route:route.abort())
-        html=(Path(__file__).parents[1]/'reports/email-digest-preview.html').read_text()
+        html=(Path(__file__).parents[1]/'tests/fixtures/email-digest-preview.html').read_text()
         email_page.set_content(html)
         assert email_page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert email_page.get_by_role('heading',name='Senior Platform Engineer',exact=True).is_visible()

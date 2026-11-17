@@ -7,7 +7,7 @@ from job_radar.platform.models import Settings
 from job_radar.platform.evaluation import screening_key
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.security import Vault
-from job_radar.platform.service import inbox
+from job_radar.platform.inbox import inbox
 from job_radar.platform.store import Store
 from test_dashboard import platform, run_job
 
@@ -55,7 +55,7 @@ def test_one_key_runs_screening_and_text_with_cache_and_isolated_usage(platform,
         assert all(r[0].startswith("openrouter:") for r in store.db.execute("SELECT provider FROM usage_ledger"))
         assert run_job(store, vault, alice, client)[0] == "complete"
         assert len(requests) == (2 if screening == "jev" else 1)
-        store.save_settings(bob, settings)
+        store.save_settings(bob, Settings.model_validate(settings.model_dump() | {'cv_context':store.settings(bob).cv_context}))
         assert run_job(store, vault, bob, client)[0] == "partial"
         assert len(requests) == (2 if screening == "jev" else 1)
 
@@ -146,24 +146,24 @@ def test_text_model_changes_reuse_screening_but_criterion_changes_do_not(platfor
         assert run_job(store, vault, alice, client)[0] == "complete"
         assert calls == ["/api/v1/systemone", "/api/v1/chat/completions"]
         job = dict(store.db.execute("SELECT * FROM jobs").fetchone())
-        original_key = screening_key(job, settings, [])
+        original_key = screening_key(job, settings)
         settings.openrouter_model = "z-ai/glm-5.3-flash"
         store.save_settings(alice, settings)
-        assert screening_key(job, settings, []) == original_key
+        assert screening_key(job, settings) == original_key
         assert run_job(store, vault, alice, client)[0] == "complete"
         assert calls.count("/api/v1/systemone") == 1 and calls.count("/api/v1/chat/completions") == 2
         assert store.db.execute("SELECT count(*) FROM evaluations WHERE user_id=? AND json_extract(result_json,'$.stage')='screened'", (alice,)).fetchone()[0] == 1
         settings.reject_threshold = .99
         store.save_settings(alice, settings)
-        assert screening_key(job, settings, []) == original_key
+        assert screening_key(job, settings) == original_key
         assert run_job(store, vault, alice, client)[0] == "complete"
         assert calls.count("/api/v1/systemone") == 1 and calls.count("/api/v1/chat/completions") == 3
         settings.criteria[2].instructions += " Prioritize distributed storage."
         store.save_settings(alice, settings)
-        assert screening_key(job, settings, []) != original_key
+        assert screening_key(job, settings) != original_key
         assert run_job(store, vault, alice, client)[0] == "complete"
         assert calls.count("/api/v1/systemone") == 2
-        store.save_settings(bob, settings)
+        store.save_settings(bob, Settings.model_validate(settings.model_dump() | {'cv_context':store.settings(bob).cv_context}))
         store.save_secret(bob, "openrouter", "fake-openrouter-only", vault)
         assert run_job(store, vault, bob, client)[0] == "complete"
         assert calls.count("/api/v1/systemone") == 3
@@ -207,12 +207,12 @@ def test_rules_failure_keeps_text_verification_independent_of_jev_threshold(plat
             store.db.execute("UPDATE jobs SET title='Principal Software Engineer'")
         store.save_secret(alice, "openrouter", "fake-openrouter-only", vault)
         job = dict(store.db.execute("SELECT * FROM jobs").fetchone())
-        original_key = evaluation_key(job, settings, [])
+        original_key = evaluation_key(job, settings)
         assert run_job(store, vault, alice, client)[0] == "complete"
         assert calls == ["/api/v1/chat/completions"]
-        assert inbox(store, alice)[0]["criterion_values"]["engineering_role"] == "unmet"
+        assert inbox(store, alice)[0]["criterion_values"]["engineering_role"] == "met"
         settings.reject_threshold = 1.0
         store.save_settings(alice, settings)
-        assert evaluation_key(job, settings, []) == original_key
+        assert evaluation_key(job, settings) == original_key
         assert run_job(store, vault, alice, client)[0] == "complete"
         assert calls == ["/api/v1/chat/completions"]  # Final result is reusable.

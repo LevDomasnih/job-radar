@@ -4,7 +4,7 @@ import re
 
 from fastapi.testclient import TestClient
 
-from job_radar.platform import applications, companies, notes
+from job_radar.platform import applications, notes
 from job_radar.platform.evaluation import evaluation_key, screening_key
 from job_radar.platform.security import Vault
 from job_radar.platform.store import Store
@@ -62,7 +62,7 @@ def test_position_and_company_notes_work_at_every_stage_without_changing_ai_or_s
     db,key,alice,_=platform
     with Store(db) as store:
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone());settings=store.settings(alice)
-        keys=(evaluation_key(job,settings,[]),screening_key(job,settings,[]))
+        keys=(evaluation_key(job,settings),screening_key(job,settings))
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
         for state in ['new','want_to_apply','applied','ignore']:
@@ -79,38 +79,12 @@ def test_position_and_company_notes_work_at_every_stage_without_changing_ai_or_s
         assert 'Position fact' not in client.get('/position-notes').text
         assert 'Company fact' not in client.get('/jobs/1').text
     with Store(db) as store:
-        assert store.company_sources(alice,job['company'],1)==[]
-        assert (evaluation_key(job,settings,[]),screening_key(job,settings,[]))==keys
+        assert (evaluation_key(job,settings),screening_key(job,settings))==keys
         assert not store.db.execute('SELECT 1 FROM evaluations').fetchone()
         for table in ['app_runs','usage_ledger','deliveries','email_deliveries']:
             assert not store.db.execute('SELECT 1 FROM '+table).fetchone()
 
 
-def test_upgrade_preserves_private_company_content_original_rows_and_credentials(platform):
-    db,key,alice,bob=platform
-    vault=Vault(key)
-    with Store(db) as store:
-        store.save_secret(alice,'openrouter','synthetic-private-key',vault)
-        companies.save_marks(store,alice,1,companies.CompanyMarks(notes='old freeform',labels=['favourite'],ratings={'company_prestige':0}))
-        companies.save_observation(store,1,alice,companies.Observation(field='description',text='Old private sourced description.',source_url='https://example.com/about'))
-        companies.save_observation(store,1,None,companies.Observation(field='description',text='Public research must stay out.',source_url='https://example.com/public'))
-        companies.save_product(store,1,bob,companies.Product(name='Private product',description='Old private product description.',source_url='https://example.com/product'))
-        with store.db:
-            store.db.execute('INSERT INTO company_evidence(user_id,company,text,source_url,observed_at) VALUES (?,?,?,?,?)',(alice,'Acme','Old legacy source','https://example.com/legacy','2026-11-01'))
-            store.db.execute('DROP TABLE company_notes')
-            store.db.execute("DELETE FROM schema_migrations WHERE version='028_simple_company_notes.sql'")
-        originals={t:[tuple(r) for r in store.db.execute('SELECT * FROM '+t)] for t in ['company_marks','company_observations','company_products','company_evidence','user_secrets','users','user_settings']}
-        before_key=key.read_bytes()
-    with Store(db) as store:
-        for table,rows in originals.items():assert [tuple(r) for r in store.db.execute('SELECT * FROM '+table)]==rows
-        mine='\n'.join(n['text'] for n in notes.company_notes(store,alice))
-        theirs='\n'.join(n['text'] for n in notes.company_notes(store,bob))
-        assert all(text in mine for text in ['old freeform','favourite','company_prestige','Old private sourced description','Old legacy source'])
-        assert 'Private product' not in mine and 'Private product' in theirs
-        assert 'Public research' not in mine+theirs
-        assert store.secret(alice,'openrouter',vault)=='synthetic-private-key' and key.read_bytes()==before_key
-        assert not store.db.execute('PRAGMA foreign_key_check').fetchall()
-    with Store(db) as store:assert len(notes.company_notes(store,alice))==3
 
 
 def test_tracking_starts_with_all_applied_and_old_applied_links_redirect(platform):

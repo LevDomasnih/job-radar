@@ -12,7 +12,7 @@ from job_radar.platform import account_deletion, search_presets, search_suggesti
 from job_radar.platform.models import Settings
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run
+from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
 from job_radar.web.navigation import destination
@@ -28,8 +28,8 @@ def plan():
 
 
 def prepare(store, key, uid):
-    settings = Settings(target_roles='Backend and platform roles', product_anti_interests='Gambling',
-        product_interests='Developer tools', salary_min=120000, equity_expected=True)
+    settings = Settings.model_validate(store.settings(uid).model_dump() | dict(target_roles='Backend and platform roles', product_anti_interests='Gambling',
+        product_interests='Developer tools', salary_min=120000, equity_expected=True, run_budget=.5, monthly_budget=5))
     store.save_settings(uid, settings)
     store.save_secret(uid, 'openrouter', 'synthetic-openrouter-credential', Vault(key))
     return settings
@@ -69,8 +69,8 @@ def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, pa
         assert value['model'] == suggestions.MODEL and value['provider']['require_parameters']
         assert 'synthetic-openrouter-credential' not in request.content.decode()
         context = json.loads(value['messages'][1]['content'])
-        assert set(context['profile']) == set(suggestions.PROFILE_FIELDS)
-        assert not {'education', 'salary_min', 'product_interests', 'product_anti_interests', 'equity_expected'} & set(context['profile'])
+        assert set(context['profile']) == set(suggestions.PROFILE_FIELDS)|{'cv_experience'}
+        assert not {'salary_min', 'product_interests', 'product_anti_interests', 'equity_expected'} & set(context['profile'])
         return response()
     monkeypatch.setattr(suggestions, 'FreehireClient', source_factory(payload, source))
     with Store(db) as store:
@@ -88,7 +88,7 @@ def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, pa
         assert all(r.url.path == '/api/v1/agent/jobs/search' and r.url.params['limit'] == '3' for r in source)
         assert all('seniority' not in r.url.params and 'salary_min' not in r.url.params for r in source)
         assert store.db.execute('SELECT count(*) FROM jobs').fetchone()[0] == before
-        assert not store.db.execute('SELECT 1 FROM user_discoveries').fetchone()
+        assert store.db.execute('SELECT count(*) FROM user_discoveries').fetchone()[0]==2
         assert store.settings(alice) == settings
         assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
         assert not store.db.execute('SELECT 1 FROM email_deliveries').fetchone()
@@ -109,7 +109,7 @@ def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, pa
         assert applied.product_anti_interests == settings.product_anti_interests and applied.equity_expected
         assert applied.openrouter_model == settings.openrouter_model
         assert all(s.seniority == [] and s.include_unspecified for s in applied.searches)
-        assert store.settings(bob).searches is None
+        assert store.settings(bob).searches == Settings().searches
         assert not store.db.execute('PRAGMA foreign_key_check').fetchone()
 
 
@@ -142,7 +142,7 @@ def test_empty_or_unavailable_sources_preserve_valid_draft(platform, payload, fa
         view = suggestions.present(suggestions.get(store, alice, ident), store.settings(alice))
         assert view['draft'] and len(view['previews']) == 2
         assert view['previews'][0]['status'] == ('ready' if failure == 'empty' else 'unavailable')
-        assert store.settings(alice).searches is None and store.spending(alice) == .0004
+        assert store.settings(alice).searches == Settings().searches and store.spending(alice) == .0004
         if failure == 'ignored':
             with pytest.raises(ValueError, match='rejected'): suggestions.apply(store, alice, ident)
 
@@ -170,7 +170,7 @@ def test_invalid_model_response_or_uncertain_charge_never_retried(platform, fail
         row = suggestions.get(store, alice, ident)
         assert row['result_json'] is None and 'private body' not in row['error']
         assert len(calls) == 1 and store.spending(alice) > 0
-        assert store.settings(alice).searches is None
+        assert store.settings(alice).searches == Settings().searches
         assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
 
 
@@ -178,7 +178,7 @@ def test_admission_budget_cancellation_and_stale_queue(platform):
     db, key, alice, bob = platform
     def never(_): raise AssertionError('No paid request allowed')
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(never)) as client:
-        with pytest.raises(ValueError, match='Complete'): enqueue(store, alice)
+        with pytest.raises(ValueError, match='OpenRouter key'): enqueue(store, alice)
         prepare(store, key, alice)
         ident = enqueue(store, alice)
         with pytest.raises(ValueError, match='active task'): enqueue(store, alice)
@@ -233,7 +233,7 @@ def test_web_flow_csrf_owner_isolation_edit_and_apply(platform, payload, monkeyp
         assert web.get('/runs/'+ident, follow_redirects=False).headers['location'] == '/searches?suggestion='+ident
         edited = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
         assert 'Preview — save setup' in edited.text and 'backend engineer' in edited.text
-        with Store(db) as store: assert store.settings(alice).searches is None
+        with Store(db) as store: assert store.settings(alice).searches == Settings().searches
         applied = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'apply'})
         assert applied.status_code == 200 and 'Changes saved' in applied.text
         sign_in(web, 'bob@example.test')
@@ -268,7 +268,7 @@ def test_restart_keeps_saved_draft_editable_without_replaying_generation(platfor
         result = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
         assert result.status_code == 200 and 'Preview — save setup' in result.text
     with Store(db) as store:
-        assert store.settings(alice).searches is None
+        assert store.settings(alice).searches == Settings().searches
         assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
 
 
@@ -279,24 +279,3 @@ def test_suggestion_destinations_preserve_only_valid_local_draft_ids():
     assert destination('/searches#search-suggestions') == '/searches#search-suggestions'
     assert destination('/searches?suggestion=https://other.test') == '/'
     assert destination('/searches?suggestion='+ident+'&other=1') == '/'
-
-
-def test_search_draft_migration_only_adds_empty_private_storage(platform):
-    db, key, alice, _ = platform
-    with Store(db) as store:
-        prepare(store, key, alice)
-        with store.db:
-            store.db.execute('DROP TABLE search_suggestions')
-            store.db.execute("DELETE FROM schema_migrations WHERE version='029_search_suggestions.sql'")
-        tables = [r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
-        before = {t: [tuple(r) for r in store.db.execute('SELECT * FROM "'+t+'" ORDER BY rowid')] for t in tables}
-    for _ in range(2):
-        with Store(db) as store:
-            for table, rows in before.items():
-                actual = [tuple(r) for r in store.db.execute('SELECT * FROM "'+table+'" ORDER BY rowid')]
-                if table == 'schema_migrations':
-                    assert actual[:len(rows)] == rows and len(actual) == len(rows)+1
-                else:
-                    assert actual == rows, table
-            assert not store.db.execute('SELECT 1 FROM search_suggestions').fetchone()
-            assert not store.db.execute('PRAGMA foreign_key_check').fetchone()

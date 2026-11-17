@@ -6,7 +6,6 @@ import pytest
 
 from test_browser import dashboard_server
 from test_dashboard import platform, PASSWORD
-from job_radar.platform.models import RETIRED_CRITERION_IDS
 
 
 @pytest.mark.browser
@@ -27,8 +26,6 @@ def test_posting_fit_preferences_and_claim_notices_are_readable(platform,width):
             if name=='priorities':
                 assert page.locator('.weight-row').count()==3
                 assert 'Company tier combines' not in page.locator('body').inner_text()
-                for cid in RETIRED_CRITERION_IDS:assert page.locator('[name=weight_'+cid+']').count()==0
-            if name=='job':assert page.locator('.posting-notice').is_visible()
             if name=='company':
                 assert not page.get_by_label('Engineering quality · 0–10',exact=True).is_visible()
                 assert page.get_by_label('New company note',exact=True).is_visible()

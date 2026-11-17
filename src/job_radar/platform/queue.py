@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from job_radar.platform.evaluation import rule_assessment, key_builder
-from job_radar.platform.models import Assessment, score
+from job_radar.platform.models import Assessment, assessment_complete, score
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform import discovery, attempts
 
@@ -46,7 +46,6 @@ def queue_metadata(job, settings, at=None, explicit=False):
 @dataclass
 class QueueItem:
     job: dict
-    sources: list
     key: str
     assessment: Assessment
     cached: bool
@@ -77,17 +76,16 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
     items = []
     baseline = baselines.bind(user_id, settings) if baselines is not None else lambda job: rule_assessment(job, settings)
     final_key, screen_key = key_builder(settings), key_builder(settings, screening=True)
-    personal = settings.searches is not None and target_job_id is None
+    personal = target_job_id is None
     rows = store.db.execute("""SELECT j.*,u.state,u.overrides_json FROM jobs j
         LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
         WHERE (? IS NULL OR j.id=?) """ + ('AND '+discovery.scope() if personal else '')+
         ' ORDER BY j.first_seen_at DESC,j.id DESC',
-        (user_id,target_job_id,target_job_id,*((user_id,)*3 if personal else ())))
+        (user_id,target_job_id,target_job_id,*((user_id,)*6 if personal else ())))
     for row in rows:
         job = dict(row)
-        sources = inputs.sources(job, inputs.company(job)) if inputs is not None else store.company_sources(user_id, job["company"], job["id"])
-        key = final_key(job, sources)
-        screen = screen_key(job, sources) if settings.screening == 'jev' else None
+        key = final_key(job)
+        screen = screen_key(job) if settings.screening == 'jev' else None
         cached = (inputs.results.get((job['id'],key)),) if inputs is not None and (job['id'],key) in inputs.cached else None
         if inputs is None:
             cached = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], key)).fetchone()
@@ -97,11 +95,11 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
             if inputs is None:
                 screened = store.db.execute("SELECT result_json FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?", (user_id, job["id"], screen)).fetchone()
         assessment = Assessment.model_validate_json((cached or screened)[0]) if cached or screened else baseline(job)
-        complete = bool(cached) and assessment.stage == "complete"
+        overrides = json.loads(job['overrides_json'] or '{}')
+        complete = bool(cached) and assessment_complete(assessment.model_dump(), settings, overrides)
         meta = queue_metadata(job, settings, at, explicit=target_job_id is not None)
         if not complete and not meta['deferred']:
-            meta['deferred']=attempts.pending_reason(store,user_id,job,settings,sources,run_id=run_id,at=at.timestamp(),inputs=inputs,final_key=key,screen_key=screen)
-        overrides = json.loads(job["overrides_json"] or "{}")
+            meta['deferred']=attempts.pending_reason(store,user_id,job,settings,run_id=run_id,at=at.timestamp(),inputs=inputs,final_key=key,screen_key=screen)
         rank = score(assessment.model_dump(), settings, overrides)
         components = rank["components"]
         weight = sum(c["weight"] for c in components)
@@ -111,7 +109,7 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
         known_met = sum(overrides.get(f.criterion_id, f.value) == "met" for f in assessment.findings
                         if any(c.id == f.criterion_id and c.kind == "requirement" and c.enabled for c in settings.active_criteria()))
         priority = (rating + known_met) * (.25 if rank["unmet"] else 1) * 2 ** (-(meta["age_days"] or 0) / 30)
-        items.append(QueueItem(job, sources, key, assessment, bool(cached), complete, meta, priority))
+        items.append(QueueItem(job, key, assessment, bool(cached), complete, meta, priority))
 
     def newest(item):
         dated = timestamp(item.job.get(item.queue["age_basis"]))

@@ -10,10 +10,10 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from job_radar.platform import attempts, companies, sessions
+from job_radar.platform import attempts, sessions
 from job_radar.platform.evaluation import evaluation_key, screening_key, key_builder
 from job_radar.platform.models import Settings, fingerprint
-from job_radar.platform.service import inbox
+from job_radar.platform.inbox import inbox
 from job_radar.platform.store import Store
 from job_radar.platform.telegram import http_url
 from job_radar.platform.workspace import Baselines, Inputs
@@ -43,31 +43,6 @@ def test_initialized_database_opens_without_waiting_for_an_unrelated_writer(tmp_
         release.set(); thread.join()
 
 
-def test_batched_company_context_matches_live_sources_and_preserves_owner_boundaries(platform):
-    db, _, alice, bob = platform
-    with Store(db) as store:
-        job = dict(store.db.execute('SELECT * FROM jobs').fetchone())
-        with store.db:
-            store.db.execute("INSERT INTO companies(source_name,updated_at) VALUES('Resolved employer','now')")
-        ident = store.db.execute("SELECT id FROM companies WHERE source_name='Resolved employer'").fetchone()[0]
-        with store.db:
-            store.db.execute('INSERT INTO company_aliases VALUES(?,?)', (job['company'], ident))
-        companies.save_marks(store, alice, ident, companies.CompanyMarks(labels=['private-a'], notes='Alice only'))
-        companies.save_marks(store, bob, ident, companies.CompanyMarks(labels=['private-b'], notes='Bob only'))
-        old = companies.save_product(store, ident, alice, companies.Product(name='Platform', description='Original private platform.', source_url='https://example.com/product'))
-        companies.link_job(store, alice, job['id'], ident, old)
-        companies.save_product(store, ident, alice, companies.Product(name='Platform', description='Current private platform.', source_url='https://example.com/product'))
-        companies.save_product(store, ident, bob, companies.Product(name='Private B', description='A different private product.', source_url='https://example.com/b'))
-        companies.save_observation(store, ident, alice, companies.Observation(field='description', text='Private A source description.', source_url='https://example.com/a'))
-        with store.db:
-            store.db.execute('INSERT INTO company_evidence(user_id,company,text,source_url,observed_at) VALUES(?,?,?,?,?)', (alice,'Resolved employer','Private A legacy note','https://example.com/manual','now'))
-        for owner in (alice, bob):
-            inputs = Inputs(store, owner)
-            company = inputs.company(job)
-            assert company == companies.for_job(store, owner, job)
-            assert inputs.job_marks(company) == companies.job_marks(store, owner, job)
-            assert inputs.sources(job, company) == store.company_sources(owner, job['company'], job['id'])
-        assert 'Private A' not in json.dumps(Inputs(store,bob).sources(job,Inputs(store,bob).company(job)))
 
 
 def test_baselines_are_owner_scoped_bounded_copied_and_invalidated(platform, monkeypatch):
@@ -89,7 +64,9 @@ def test_baselines_are_owner_scoped_bounded_copied_and_invalidated(platform, mon
         cache.bind(alice, weighted)(job); assert len(calls) == 2
         relocated = job | {'raw_payload': json.dumps({'enrichment':{'relocation':'required'}})}
         result = a(relocated)
-        assert next(f.value for f in result.findings if f.criterion_id=='location') == 'unmet'
+        assert next(f.value for f in result.findings if f.criterion_id=='location') == 'unknown'
+        assert len(calls) == 2  # Retired relocation metadata is not a dashboard input.
+        a(job | {'work_mode':'onsite'})
         assert len(calls) == 3
         a(job | {'description':'Materially changed scope.', 'content_hash':'new-material-hash'})
         assert len(calls) == 4 and len(cache.entries) <= 2 and cache.size <= cache.max_bytes
@@ -119,11 +96,10 @@ def test_slow_cache_miss_does_not_lock_out_another_owners_warm_read(platform,mon
 
 
 @pytest.mark.parametrize('mode',['rules','jev','llm'])
-@pytest.mark.parametrize('sources',[[],[{'id':'private','text':'Quoted "scope" — 日本語','nested':{'b':None,'a':1.0}}]])
-def test_prepared_keys_preserve_exact_existing_paid_cache_identity(row, mode, sources):
-    settings = Settings(profile_version=2, screening=mode, target_roles='Platform ownership — nuanced alternatives.')
-    assert key_builder(settings)(row,sources) == evaluation_key(row,settings,sources)
-    assert key_builder(settings,screening=True)(row,sources) == screening_key(row,settings,sources)
+def test_prepared_keys_preserve_exact_existing_paid_cache_identity(row, mode):
+    settings = Settings(screening=mode, target_roles='Platform ownership — nuanced alternatives.')
+    assert key_builder(settings)(row) == evaluation_key(row,settings)
+    assert key_builder(settings,screening=True)(row) == screening_key(row,settings)
 
 
 def test_compact_reads_reuse_only_fallback_and_refresh_annotations_and_filters(platform):
@@ -135,11 +111,9 @@ def test_compact_reads_reuse_only_fallback_and_refresh_annotations_and_filters(p
         assert [{k:v for k,v in j.items() if k not in {'description','raw_payload'}} for j in full] == compact
         with store.db:
             store.db.execute("INSERT INTO user_jobs(user_id,job_id,state,overrides_json,updated_at) VALUES(?,1,'want_to_apply','{\"technical_fit\":8}','now')",(alice,))
-        companies.save_marks(store,alice,1,companies.CompanyMarks(labels=['new-private-label']))
         changed = inbox(store,alice,baselines=cache,full=False)[0]
         assert changed['state']=='want_to_apply' and changed['effective_overrides']['technical_fit']==8
-        assert changed['company_marks']['labels']==['new-private-label']
-        assert not inbox(store,bob,baselines=cache,full=False)[0]['company_marks']['labels']
+        assert inbox(store,bob,baselines=cache,full=False)[0]['state']=='new'
         assert inbox(store,alice,baselines=cache,target_job_id=999)==[]
 
 
@@ -151,25 +125,20 @@ def test_batched_retry_barrier_matches_live_billing_checks(platform):
         evaluate(store,key,alice,lambda _:httpx.Response(503))
         settings=store.settings(alice)
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
-        sources=store.company_sources(alice,job['company'],job['id'])
-        expected=attempts.pending_reason(store,alice,job,settings,sources)
+        expected=attempts.pending_reason(store,alice,job,settings)
         assert expected=='billing_uncertain'
-        assert attempts.pending_reason(store,alice,job,settings,sources,inputs=Inputs(store,alice))==expected
+        assert attempts.pending_reason(store,alice,job,settings,inputs=Inputs(store,alice))==expected
 
 
 def test_reused_view_refreshes_in_place_results_and_evidence_expiry(platform, monkeypatch):
     import job_radar.platform.workspace as workspace
     from job_radar.platform.evaluation import rule_assessment
-    from job_radar.platform.service import save_evaluation
+    from job_radar.platform.results import save_evaluation
     db,_,alice,_=platform
     with Store(db) as store:
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone()); settings=store.settings(alice)
-        observation=companies.save_observation(store,1,alice,companies.Observation(
-            field='description',text='A private company description.',source_url='https://example.com/about'))
-        expires=store.db.execute('SELECT expires_at FROM company_observations WHERE id=?',(observation,)).fetchone()[0]
-        sources=store.company_sources(alice,job['company'],job['id'])
         assessment=rule_assessment(job,settings); assessment.stage='complete'; assessment.summary='First result.'
-        save_evaluation(store,alice,job,evaluation_key(job,settings,sources),assessment)
+        save_evaluation(store,alice,job,evaluation_key(job,settings),assessment)
         cache=Baselines(); first=inbox(store,alice,baselines=cache,full=False)
         # A hit must return independent objects; unchanged row IDs/timestamps
         # must not conceal an in-place correction to an assessment.
@@ -178,8 +147,6 @@ def test_reused_view_refreshes_in_place_results_and_evidence_expiry(platform, mo
         with store.db:
             store.db.execute("UPDATE evaluations SET result_json=json_set(result_json,'$.summary','Corrected result.') WHERE user_id=?",(alice,))
         assert inbox(store,alice,baselines=cache,full=False)[0]['assessment']['summary']=='Corrected result.'
-        monkeypatch.setattr(workspace,'now',lambda:expires)
-        assert inbox(store,alice,baselines=cache,full=False)[0]['stale']
 
 
 def test_reused_view_rechecks_clock_age_and_live_billing(platform,monkeypatch):
@@ -199,9 +166,8 @@ def test_reused_view_rechecks_clock_age_and_live_billing(platform,monkeypatch):
         assert inbox(store,alice,baselines=cache,full=False)[0]['queue']['deferred']=='age_limit'
         clock-=timedelta(days=1)
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
-        sources=store.company_sources(alice,job['company'],job['id'])
         run=store.enqueue(alice,'evaluate')
-        ledger=store.reserve(alice,run,'openrouter',.01,settings,attempt=(job['id'],'text',evaluation_key(job,settings,sources)))
+        ledger=store.reserve(alice,run,'openrouter',.01,settings,attempt=(job['id'],'text',evaluation_key(job,settings)))
         assert inbox(store,alice,baselines=cache,full=False)[0]['retry_reason']=='billing_uncertain'
         store.settle(ledger,.005,1,1)
         monkeypatch.setattr(attempts.time,'time',lambda:clock.timestamp())
@@ -224,31 +190,18 @@ def test_read_snapshot_preserves_caller_transaction_and_cache_erasure(platform):
         assert not cache.entries and cache.size==0
 
 
-def test_legacy_ledgers_without_stage_do_not_break_prepared_reads(platform):
-    db,_,alice,_=platform
-    with Store(db) as store:
-        settings=store.settings(alice); settings.screening='llm'; store.save_settings(alice,settings)
-        job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
-        run=store.enqueue(alice,'evaluate')
-        store.save_run_result(alice,run,job['id'],{'signature':job['content_hash'],'error':'Synthetic old failure'})
-        for diagnostics in ({},{'scope':'text'}):
-            ledger=store.reserve(alice,run,'openrouter',.001,settings)
-            with store.db:
-                store.db.execute('UPDATE usage_ledger SET diagnostics_json=? WHERE id=?',(json.dumps(diagnostics),ledger))
-        job=inbox(store,alice,baselines=Baselines(),full=False)[0]
-        assert job['retry_reason']=='billing_uncertain'
 
 
 def test_batched_queue_estimate_keeps_worker_decisions_and_prices(platform):
     from job_radar.platform.queue import plan_queue
-    from job_radar.platform.service import estimate_work,save_evaluation
+    from job_radar.platform.run_execution import estimate_work
+    from job_radar.platform.results import save_evaluation
     from job_radar.platform.evaluation import rule_assessment
     db,_,alice,bob=platform
     with Store(db) as store:
         settings=store.settings(alice); settings.screening='jev'
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
-        sources=store.company_sources(alice,job['company'],job['id'])
-        save_evaluation(store,alice,job,screening_key(job,settings,sources),rule_assessment(job,settings))
+        save_evaluation(store,alice,job,screening_key(job,settings),rule_assessment(job,settings))
         at=datetime.now(UTC)
         live=plan_queue(store,alice,settings,at=at)
         batch=plan_queue(store,alice,settings,at=at,inputs=Inputs(store,alice),baselines=Baselines())

@@ -20,8 +20,8 @@ def save(store, owner, company_id, text, note_id=None, revision=None, *, delete=
         raise NoteError('Choose a note to delete.')
     if not delete and not 1<=len(text)<=20000:
         raise NoteError('Write a note of 1–20,000 characters.')
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         if note_id is None:
             return store.db.execute('''INSERT INTO company_notes(user_id,company_id,text,created_at,updated_at)
                 VALUES (?,?,?,?,?)''',(owner,company_id,text,now(),now())).lastrowid

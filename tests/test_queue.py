@@ -1,3 +1,4 @@
+from job_radar.platform import notifications
 """Offline queue policy: age is a scheduling signal, never evidence of closure."""
 import json
 from datetime import UTC, datetime, timedelta, timezone
@@ -13,7 +14,8 @@ from job_radar.platform.evaluation import evaluation_key, rule_assessment, scree
 from job_radar.platform.models import Assessment, Finding, Settings
 from job_radar.platform.queue import plan_queue, queue_metadata
 from job_radar.platform.security import Vault
-from job_radar.platform.service import estimate_work, execute_run, save_evaluation
+from job_radar.platform.run_execution import estimate_work, execute_run
+from job_radar.platform.results import save_evaluation
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
 from test_dashboard import sign_in
@@ -27,6 +29,11 @@ def queue_store(tmp_path):
         alice = store.create_user('alice@example.test', 'a-long-test-password-only', True)
         bob = store.create_user('bob@example.test', 'a-long-test-password-only')
         store.search(Search(id='S01', name='Backend', geography='germany', seniority='senior', category=['backend'], queries=['title:"senior backend"']))
+        from job_radar.platform import cv
+        for owner in (alice,bob):
+            options=store.settings(owner);options.target_roles='Backend engineering'
+            store.save_settings(owner,options)
+            cv.replace(store,Vault(tmp_path/'master.key'),owner,'none','cv.pdf',b'private-file','Built Python backend systems.')
         store.db.commit()
         yield store, alice, bob
 
@@ -35,6 +42,8 @@ def vacancy(store, payload, slug, days, **updates):
     data = payload | {'public_slug': slug, 'posted_at': (AT-timedelta(days=days)).isoformat()} | updates
     row = normalize(WireJob.model_validate(data), data)
     identity, _ = store.upsert(row, 'S01')
+    for owner in store.db.execute('SELECT id FROM users').fetchall():
+        store.db.execute("INSERT OR IGNORE INTO user_discoveries VALUES (?,?,'fixture')",(owner[0],identity))
     store.db.commit()
     return dict(store.db.execute('SELECT * FROM jobs WHERE id=?', (identity,)).fetchone())
 
@@ -44,8 +53,9 @@ def state(store, user, job, value, until=None, overrides=None):
         store.db.execute('INSERT INTO user_jobs VALUES (?,?,?,?,?,?,?,?)', (user, job['id'], value, '', '[]', json.dumps(overrides or {}), until, AT.isoformat()))
 
 
-def settings(**kwargs):
-    return Settings(summaries=False, **kwargs)
+def settings(store=None,owner=None,**kwargs):
+    base=store.settings(owner) if store is not None else Settings()
+    return Settings.model_validate(base.model_dump() | {'summaries':False} | kwargs)
 
 
 def ids(plan):
@@ -57,7 +67,7 @@ def test_fresh_posts_precede_recently_discovered_old_posts(queue_store, payload)
     vacancy(store, payload, 'newest', 1)
     vacancy(store, payload, 'second', 3)
     vacancy(store, payload, 'just-imported-old', 40)
-    plan = plan_queue(store, alice, settings(max_jobs=2), at=AT)
+    plan = plan_queue(store, alice, settings(store, alice, max_jobs=2), at=AT)
     assert ids(plan) == ['newest', 'second']
     assert plan.pending == 3 and plan.deferred == 0
 
@@ -67,15 +77,15 @@ def test_reserved_backlog_slots_and_borrowing(queue_store, payload):
     for day in range(1, 8):
         vacancy(store, payload, f'fresh-{day}', day)
     vacancy(store, payload, 'older', 40)
-    assert ids(plan_queue(store, alice, settings(max_jobs=5), at=AT)) == ['fresh-1', 'fresh-2', 'fresh-3', 'fresh-4', 'older']
-    assert len(plan_queue(store, alice, settings(max_jobs=20), at=AT).selected) == 8
+    assert ids(plan_queue(store, alice, settings(store, alice, max_jobs=5), at=AT)) == ['fresh-1', 'fresh-2', 'fresh-3', 'fresh-4', 'older']
+    assert len(plan_queue(store, alice, settings(store, alice, max_jobs=20), at=AT).selected) == 8
 
 
 def test_small_runs_carry_share_without_other_users_or_manual_runs(queue_store, payload):
     store, alice, bob = queue_store
     vacancy(store, payload, 'fresh', 1)
     old = vacancy(store, payload, 'older', 40)
-    store.save_settings(alice, settings(max_jobs=1))
+    store.save_settings(alice, Settings.model_validate(store.settings(alice).model_dump() | settings(store, alice, max_jobs=1).model_dump(exclude={'cv_context','target_roles'})))
     for user, target, count in [(bob, None, 99), (alice, old['id'], 99), (alice, None, 3)]:
         run_id = store.enqueue(user, 'evaluate', target)
         with store.db:
@@ -90,10 +100,10 @@ def test_backlog_uses_owned_current_screening_and_age_decay(queue_store, payload
     store, alice, bob = queue_store
     older = vacancy(store, payload, 'strong-older', 40)
     newer = vacancy(store, payload, 'weak-newer', 30)
-    options = settings(screening='jev', queue_backlog_percent=100, max_jobs=1)
+    options = settings(store, alice, screening='jev', queue_backlog_percent=100, max_jobs=1)
     for user, job, rating in [(alice, older, 10), (alice, newer, 2), (bob, newer, 10)]:
         assessment = Assessment(stage='screened', findings=[Finding(criterion_id='technical_fit', value=rating)])
-        save_evaluation(store, user, job, screening_key(job, options, []), assessment, config=screening_config(options))
+        save_evaluation(store, user, job, screening_key(job, options), assessment, config=screening_config(options))
     assert ids(plan_queue(store, alice, options, at=AT)) == ['strong-older']
     changed = options.model_copy(update={'background': 'Different candidate'})
     assert ids(plan_queue(store, alice, changed, at=AT)) == ['weak-newer']
@@ -110,12 +120,12 @@ def test_age_limit_saved_override_and_explicit_escape_hatch(queue_store, payload
     old = vacancy(store, payload, 'sixty-one', 61)
     ancient = vacancy(store, payload, 'saved-old', 100)
     state(store, alice, ancient, 'want_to_apply')
-    plan = plan_queue(store, alice, settings(), at=AT)
+    plan = plan_queue(store, alice, settings(store, alice), at=AT)
     assert set(ids(plan)) == {edge['public_slug'], ancient['public_slug']}
     assert plan.pending == 2 and plan.deferred == 1
-    assert plan_queue(store, bob, settings(), at=AT).deferred == 2
-    assert ids(plan_queue(store, alice, settings(), old['id'], at=AT)) == ['sixty-one']
-    assert len(plan_queue(store, alice, settings(queue_max_age_days=90), at=AT).selected) == 3
+    assert plan_queue(store, bob, settings(store, alice), at=AT).deferred == 2
+    assert ids(plan_queue(store, alice, settings(store, alice), old['id'], at=AT)) == ['sixty-one']
+    assert len(plan_queue(store, alice, settings(store, alice, queue_max_age_days=90), at=AT).selected) == 3
     assert store.db.execute('SELECT closed_at FROM jobs WHERE id=?', (old['id'],)).fetchone()[0] is None
 
 
@@ -124,18 +134,18 @@ def test_private_shortlist_controls_automatic_work(queue_store, payload, value, 
     store, alice, bob = queue_store
     job = vacancy(store, payload, 'job', 1)
     state(store, alice, job, value, until)
-    plan = plan_queue(store, alice, settings(), at=AT)
+    plan = plan_queue(store, alice, settings(store, alice), at=AT)
     assert plan.items[0].queue['deferred'] == reason
     assert len(plan.selected) == (not reason)
-    assert len(plan_queue(store, bob, settings(), at=AT).selected) == 1
-    assert len(plan_queue(store, alice, settings(), job['id'], at=AT).selected) == 1
+    assert len(plan_queue(store, bob, settings(store, alice), at=AT).selected) == 1
+    assert len(plan_queue(store, alice, settings(store, alice), job['id'], at=AT).selected) == 1
 
 
 def test_closed_source_deferred_even_if_saved(queue_store, payload):
     store, alice, _ = queue_store
     job = vacancy(store, payload, 'closed', 1, closed_at=(AT-timedelta(hours=1)).isoformat())
     state(store, alice, job, 'want_to_apply')
-    plan = plan_queue(store, alice, settings(), at=AT)
+    plan = plan_queue(store, alice, settings(store, alice), at=AT)
     assert not plan.selected and plan.items[0].queue['deferred'] == 'source_closed'
 
 
@@ -154,30 +164,30 @@ def test_date_offsets_naive_dates_and_rediscovery_preserve_posting_age(queue_sto
     job = vacancy(store, payload, 'rediscovered', 61)
     vacancy(store, payload, 'rediscovered', 61, description='Material update today')
     updated = dict(store.db.execute('SELECT * FROM jobs WHERE id=?', (job['id'],)).fetchone())
-    assert queue_metadata(updated, settings(), AT)['deferred'] == 'age_limit'
+    assert queue_metadata(updated, settings(store, alice), AT)['deferred'] == 'age_limit'
     assert updated['first_seen_at'] == job['first_seen_at']
     for value in [(AT-timedelta(days=15)).replace(tzinfo=None).isoformat(), (AT-timedelta(days=15)).astimezone(timezone(timedelta(hours=5))).isoformat()]:
-        assert queue_metadata({'posted_at': value}, settings(), AT)['age_days'] == 15
+        assert queue_metadata({'posted_at': value}, settings(store, alice), AT)['age_days'] == 15
 
 
 def test_queue_controls_do_not_invalidate_either_cache(queue_store, payload):
     store, alice, _ = queue_store
     job = vacancy(store, payload, 'cached', 100)
-    before = settings(screening='jev')
-    after = settings(screening='jev', queue_fresh_days=7, queue_max_age_days=90, queue_backlog_percent=50)
-    assert evaluation_key(job, before, []) == evaluation_key(job, after, [])
-    assert screening_key(job, before, []) == screening_key(job, after, [])
-    save_evaluation(store, alice, job, evaluation_key(job, before, []), rule_assessment(job, before), before)
+    before = settings(store, alice, screening='jev')
+    after = settings(store, alice, screening='jev', queue_fresh_days=7, queue_max_age_days=90, queue_backlog_percent=50)
+    assert evaluation_key(job, before) == evaluation_key(job, after)
+    assert screening_key(job, before) == screening_key(job, after)
+    save_evaluation(store, alice, job, evaluation_key(job, before), rule_assessment(job, before), before)
     plan = plan_queue(store, alice, after, at=AT)
     assert not plan.selected and plan.pending == plan.deferred == 0 and plan.items[0].complete
 
 
 def test_estimate_and_execution_use_same_selection_and_snapshot_deferrals(queue_store, payload, tmp_path, monkeypatch):
-    from job_radar.platform import service
+    from job_radar.platform import run_execution as service
     store, alice, _ = queue_store
     for day in [1, 2, 3, 4, 5, 40, 61]:
         vacancy(store, payload, f'job-{day}', day)
-    options = settings(max_jobs=5)
+    options = settings(store, alice, max_jobs=5)
     store.save_settings(alice, options)
     selected = ids(plan_queue(store, alice, options))
     estimate = estimate_work(store, alice, options)
@@ -196,7 +206,7 @@ def test_estimate_and_execution_use_same_selection_and_snapshot_deferrals(queue_
     assert old['queue']['deferred'] == 'age_limit' and old['pending']
     progress = json.loads(store.db.execute('SELECT progress_json FROM app_runs WHERE id=?', (run_id,)).fetchone()[0])
     assert progress['evaluated'] == 5 and progress['pending'] == 1 and progress['deferred'] == 1
-    store.save_settings(alice, settings(queue_max_age_days=90))
+    store.save_settings(alice, settings(store, alice, queue_max_age_days=90))
     assert next(j for j in store.run_results(alice, run_id) if j['id'] == old['id'])['queue']['deferred'] == 'age_limit'
     assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
 
@@ -204,7 +214,7 @@ def test_estimate_and_execution_use_same_selection_and_snapshot_deferrals(queue_
 def test_only_deferred_work_completes_without_spending_and_manual_run_works(queue_store, payload, tmp_path):
     store, alice, _ = queue_store
     job = vacancy(store, payload, 'very-old', 100)
-    store.save_settings(alice, settings())
+    store.save_settings(alice, settings(store, alice))
     vault = Vault(tmp_path / 'master.key')
     run_id = store.enqueue(alice, 'evaluate')
     assert execute_run(store, vault, store.claim()) == 'complete'
@@ -216,33 +226,33 @@ def test_only_deferred_work_completes_without_spending_and_manual_run_works(queu
 
 
 def test_age_deferred_cached_jobs_are_not_announced_unless_saved(queue_store, payload, tmp_path, monkeypatch):
-    from job_radar.platform import service
+    from job_radar.platform import run_execution as service
     store, alice, _ = queue_store
     job = vacancy(store, payload, 'old-match', 100)
-    options = settings(telegram_enabled=True, telegram_chat='123', notify_review=True)
+    options = settings(store, alice, telegram_enabled=True, telegram_chat='123', notify_review=True)
     assessment = Assessment(findings=[Finding(criterion_id=c.id, value='met' if c.kind == 'requirement' else 9 if c.kind == 'rating' else c.options[0]) for c in options.criteria])
-    save_evaluation(store, alice, job, evaluation_key(job, options, []), assessment, options)
+    save_evaluation(store, alice, job, evaluation_key(job, options), assessment, options)
     store.save_settings(alice, options)
     run_id = store.enqueue(alice, 'notify')
     # Persist an intent without making any Telegram request.
-    monkeypatch.setattr(service, 'send_delivery', lambda *a, **k: None)
+    monkeypatch.setattr(notifications, 'send_delivery', lambda *a, **k: None)
     vault = Vault(tmp_path / 'master.key')
-    quiet=service.notify(store,vault,alice,run_id,options,{},'complete')
+    quiet=notifications.notify(store,vault,alice,run_id,options,{},'complete')
     assert not json.loads(quiet['payload_json'])['jobs']
     with store.db:store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(run_id,))
     state(store, alice, job, 'want_to_apply')
     run_id=store.enqueue(alice,'notify')
-    result=service.notify(store,vault,alice,run_id,options,{},'complete')
+    result=notifications.notify(store,vault,alice,run_id,options,{},'complete')
     assert result['status']=='queued' and json.loads(result['payload_json'])['jobs'][0]['id']==job['id']
 
 
 @pytest.mark.parametrize('new_state', ['ignore', 'applied'])
 def test_status_change_during_run_prevents_later_processing(queue_store, payload, tmp_path, monkeypatch, new_state):
-    from job_radar.platform import service
+    from job_radar.platform import run_execution as service
     store, alice, _ = queue_store
     later = vacancy(store, payload, 'later', 2)
     vacancy(store, payload, 'first', 1)
-    store.save_settings(alice, settings())
+    store.save_settings(alice, settings(store, alice))
     original = service.save_evaluation
     processed = []
     def capture(store, user_id, job, *args, **kwargs):
@@ -264,18 +274,18 @@ def test_extreme_shares_and_saved_priority(queue_store, payload, share, expected
     saved = vacancy(store, payload, 'old', 50)
     vacancy(store, payload, 'older-lane-newer', 20)
     state(store, alice, saved, 'want_to_apply')
-    assert ids(plan_queue(store, alice, settings(max_jobs=1, queue_backlog_percent=share), at=AT)) == [expected]
+    assert ids(plan_queue(store, alice, settings(store, alice, max_jobs=1, queue_backlog_percent=share), at=AT)) == [expected]
 
 
 def test_collection_uses_snapshotted_personal_age_window(queue_store, tmp_path, monkeypatch):
-    from job_radar.platform import service
+    from job_radar.platform import run_execution as service
     store, alice, _ = queue_store
-    store.save_settings(alice, settings(queue_max_age_days=90))
+    store.save_settings(alice, settings(store, alice, queue_max_age_days=90))
     observed = []
-    monkeypatch.setattr(service, 'ingest', lambda store, source, config, profile, **kw: observed.append(config.open_within_days) or [])
+    monkeypatch.setattr(service.discovery, 'collect', lambda store, source, frozen, *a, **kw: observed.append(frozen.queue_max_age_days) or [])
     store.enqueue(alice, 'collect')
     run = store.claim()
-    store.save_settings(alice, settings(queue_max_age_days=30))
+    store.save_settings(alice, settings(store, alice, queue_max_age_days=30))
     assert execute_run(store, Vault(tmp_path / 'master.key'), run) == 'complete'
     assert observed == [90]
 

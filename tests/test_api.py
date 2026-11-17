@@ -20,6 +20,18 @@ def test_live_shape_parsing(payload):
     assert raw["data"][0]["description"].startswith("<p>")
 
 
+def test_long_configured_pacing_checkpoints_without_a_heartbeat_thread(payload):
+    clock, checkpoints = [0.0], []
+    with FreehireClient(transport=httpx.MockTransport(lambda r: response(r, payload)), interval=240,
+                       clock=lambda:clock[0], sleep=lambda seconds:clock.__setitem__(0,clock[0]+seconds),
+                       checkpoint=lambda:checkpoints.append(clock[0])) as client:
+        client.page({'limit':1, 'offset':0})
+        client.page({'limit':1, 'offset':0})
+    assert clock[0] == 240
+    assert len(checkpoints) >= 9
+    assert max(b-a for a,b in zip(checkpoints, checkpoints[1:])) <= 30
+
+
 @pytest.mark.parametrize("invalid", [{"title": None}, {"created_at": "not-a-date"}, {"countries": "DE"}, {"company": ""}])
 def test_invalid_schema_fails(payload, invalid):
     payload.update(invalid)

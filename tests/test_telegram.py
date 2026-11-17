@@ -9,7 +9,9 @@ from fastapi.testclient import TestClient
 from job_radar.platform.evaluation import evaluation_key
 from job_radar.platform.models import Assessment, Finding
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run, notify, record_result, save_evaluation, send_delivery
+from job_radar.platform.run_execution import execute_run
+from job_radar.platform.notifications import notify, send_delivery
+from job_radar.platform.results import record_result, save_evaluation
 from job_radar.platform.store import Store
 from job_radar.platform.telegram import digest_messages, http_url, run_url, units
 from job_radar.web.app import create_app, login_destination
@@ -105,7 +107,7 @@ def seed(store, owner, summary="Complete review summary."):
     assessment = Assessment(findings=[Finding(criterion_id=c.id, value="met" if c.kind == "requirement" else 9 if c.kind == "rating" else c.options[0], confidence=.99) for c in settings.criteria], summary=summary)
     for row in store.db.execute("SELECT * FROM jobs").fetchall():
         job = dict(row)
-        save_evaluation(store, owner, job, evaluation_key(job, settings, []), assessment, settings)
+        save_evaluation(store, owner, job, evaluation_key(job, settings), assessment, settings)
     return settings, assessment
 
 
@@ -162,7 +164,7 @@ def test_cached_runs_keep_their_own_snapshots_after_reweighting_and_other_user_l
         store.save_settings(alice, settings)
         changed = assessment.model_copy(update={"summary": "A different assessment after the original run."})
         job = dict(store.db.execute("SELECT * FROM jobs").fetchone())
-        save_evaluation(store, alice, job, evaluation_key(job, settings, []), changed, settings)
+        save_evaluation(store, alice, job, evaluation_key(job, settings), changed, settings)
         assert store.run_results(alice, original) == results
         with pytest.raises(ValueError):
             store.save_run_result(bob, original, job["id"], results[0])

@@ -48,7 +48,8 @@ class FreehireClient:
                  transport: httpx.BaseTransport | None = None,
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic,
-                 cancelled: Callable[[], bool] | None = None, deadline: float | None = None):
+                 cancelled: Callable[[], bool] | None = None, deadline: float | None = None,
+                 checkpoint: Callable[[], None] | None = None):
         token = token or (os.environ.get("FREEHIRE_API_TOKEN") if use_environment_token else None)
         self.deadline = deadline if deadline is not None else time.monotonic() + RUN_SECONDS
         headers = {"Accept-Encoding": "identity", "Accept": "application/json", "User-Agent": "JobRadar/0.1 personal-research"}
@@ -59,6 +60,8 @@ class FreehireClient:
         self.interval, self.retries = interval, retries
         self.sleep, self.clock = sleep, clock
         self.cancelled = cancelled
+        self.checkpoint = checkpoint
+        self.last_checkpoint = None
         self.last_request: float | None = None
         self.requests = 0
 
@@ -78,8 +81,16 @@ class FreehireClient:
         if time.monotonic() >= self.deadline:
             raise APIError("deadline", "collection wall-clock limit reached")
 
+    def _checkpoint(self, *, force=False):
+        if not self.checkpoint:
+            return
+        stamp = self.clock()
+        if force or self.last_checkpoint is None or stamp-self.last_checkpoint >= 30:
+            self.checkpoint()
+            self.last_checkpoint = stamp
+
     def _wait(self,seconds):
-        if not self.cancelled:
+        if not self.cancelled and not self.checkpoint:
             self._check()
             if seconds > self.deadline-time.monotonic():
                 raise APIError("deadline", "retry wait exceeds collection deadline")
@@ -88,6 +99,7 @@ class FreehireClient:
             return
         while seconds>0:
             self._check()
+            self._checkpoint()
             delay=min(seconds,.25)
             self.sleep(delay)
             seconds-=delay
@@ -96,6 +108,8 @@ class FreehireClient:
     def page(self, params: dict) -> tuple[SearchPage, dict]:
         for attempt in range(self.retries + 1):
             self._check()
+            # Outside the HTTP signal deadline and all page transactions.
+            self._checkpoint(force=True)
             self._pace()
             self._check()
             self.requests += 1

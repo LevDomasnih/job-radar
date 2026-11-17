@@ -1,0 +1,107 @@
+{
+  "date": "2026-11-17",
+  "status": "complete",
+  "branch": "codex/prelaunch-refactoring",
+  "review_kind": "Focused implementation review and regression verification; not an independent audit",
+  "base": "68512bd",
+  "implementation_head": "ffc1ea8",
+  "implementation_commits": [
+    "2ab6328",
+    "00ead93",
+    "c7b38a6",
+    "ffc1ea8"
+  ],
+  "final_delta": "Documentation and end-of-file whitespace only; no executable behavior changes.",
+  "verification": {
+    "full_offline": {
+      "passed": 897,
+      "skipped": 87,
+      "log": "/tmp/job-radar-refactor-tests-final.txt"
+    },
+    "follow_up_revision_and_delivery": {
+      "passed": 70,
+      "log": "/tmp/job-radar-refactor-delta-3.txt"
+    },
+    "follow_up_source_and_locations": {
+      "passed": 40,
+      "log": "/tmp/job-radar-refactor-source-delta.txt"
+    },
+    "follow_up_provider_boundaries": {
+      "passed": 207,
+      "new_cases": 16,
+      "log": "/tmp/job-radar-refactor-type-boundary-final.txt"
+    },
+    "functional_browsers": {
+      "distinct_cases_passed": 87,
+      "engines": [
+        "Chromium",
+        "WebKit"
+      ],
+      "native_forms": true,
+      "enlarged_text": true,
+      "broad_sweep": {
+        "passed": 86,
+        "failed": 1,
+        "log": "/tmp/job-radar-refactor-browsers-final.txt"
+      },
+      "resolved_failure": "Mobile suggestion fixture now opens the navigation group as well as the menu.",
+      "workflow_rerun": {
+        "passed": 3,
+        "log": "/tmp/job-radar-refactor-browser-delta-final.txt"
+      }
+    },
+    "benchmark": {
+      "passed": 1,
+      "positions": 232,
+      "injected_latency_ms": 45,
+      "isolated": true,
+      "log": "/tmp/job-radar-refactor-benchmark.txt"
+    },
+    "intermediate_flat_contract": {
+      "passed": 51,
+      "log": "/tmp/job-radar-contract-stage-tests-final.txt"
+    },
+    "staged_contract_schema": {
+      "passed": 13,
+      "inventory_check": true,
+      "log": "/tmp/job-radar-contract-index-tests.txt"
+    },
+    "package_build": true,
+    "wheel_sql_files": [
+      "job_radar/storage/migrations/001_prelaunch.sql"
+    ],
+    "wheel_local_javascript_files": 6,
+    "javascript_syntax": true,
+    "schema_inventory_check": true,
+    "compose_configuration": [
+      "production",
+      "development"
+    ],
+    "disposable_compose": {
+      "healthy_services": [
+        "web",
+        "worker",
+        "cv-parser"
+      ],
+      "tables": 52,
+      "previous_tables": 62,
+      "migration": "001_prelaunch.sql",
+      "integrity": "ok",
+      "foreign_key_violations": 0,
+      "accounts": 0,
+      "worker_heartbeat": true,
+      "http_health": true,
+      "real_sandboxed_docx_round_trip": true,
+      "reopen_retained_schema_and_key": true,
+      "strict_provider_boundary_active": true,
+      "source_bytes_match_workspace": true,
+      "source_tree_sha256": "a629c15d43673d3e34025184d0714c611cc514b6b2b323dcdb7f614ab56ee46a",
+      "network_override": "Unused 10.233.65.0/24 for this verification project because host default pools were exhausted."
+    }
+  },
+  "limitations": [
+    "Historical databases need explicit export with their previous release or a branch development reset; there is no automatic import.",
+    "Overlapping targeted checks are not added to the full-suite count. Later browser cases and new numeric-boundary cases ran in follow-ups.",
+    "No production data or deployment was changed, and no real provider generation or message was sent."
+  ]
+}

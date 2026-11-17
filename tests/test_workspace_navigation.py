@@ -37,7 +37,7 @@ def test_prefetch_is_read_only_and_context_requires_the_current_session_and_csrf
         assert len(result.json()['ui']) == 16
         with Store(db) as store:
             assert store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?', (alice,)).fetchone()[0] == 'view=applied'
-            assert not store.db.execute('SELECT 1 FROM workspace_state WHERE user_id=?', (bob,)).fetchone()
+            assert store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?', (bob,)).fetchone()[0]==''
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
         sign_in(client, 'bob@example.test')
         assert client.post('/navigation/context', data={'csrf': csrf, 'destination': '/preferences'}).status_code == 403
@@ -244,3 +244,102 @@ def test_auth_release_and_no_javascript_fall_back_to_normal_navigation(platform,
         if case != 'no-javascript':
             assert page.evaluate('window.navigationMarker') is None
         browser.close()
+
+
+@pytest.mark.browser
+@browser_check
+@pytest.mark.parametrize('engine', ['chromium', 'webkit'])
+@pytest.mark.parametrize('mismatch', ['owner', 'ui'])
+def test_live_refresh_rejects_a_different_workspace_before_inserting_private_html(platform, engine, mismatch):
+    from playwright.sync_api import sync_playwright
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        store.enqueue(alice, 'evaluate')
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client, 'bob@example.test' if mismatch == 'owner' else 'alice@example.test')
+        html = client.get('/runs').text
+        if mismatch == 'ui':
+            html = re.sub(r'(name="job-radar-ui" content=")[^"]+', r'\g<1>different-deployment', html)
+        html = html.replace('data-live="history"', 'data-private-canary="true" data-live="history"')
+    with dashboard_server(platform) as origin, sync_playwright() as pw:
+        browser, context, page = browser_page(pw, origin, platform, engine=engine)
+        page.clock.install()
+        page.goto(origin+'/runs')
+        inserted, reloads = [], []
+        page.expose_function('recordPrivateInsertion', lambda: inserted.append(True))
+        page.evaluate('''new MutationObserver(() => {
+            if (document.querySelector('[data-private-canary]')) recordPrivateInsertion();
+        }).observe(document.body, {childList:true, subtree:true})''')
+        def intercept(route):
+            if route.request.headers.get('x-job-radar-refresh'):
+                route.fulfill(status=200, content_type='text/html', body=html)
+            elif route.request.is_navigation_request():
+                reloads.append(True)
+                route.abort()
+            else:
+                route.continue_()
+        page.route(origin+'/runs', intercept)
+        page.clock.fast_forward(5000)
+        for _ in range(100):
+            if reloads:break
+            page.wait_for_timeout(25)
+        assert reloads and not inserted
+        context.close();browser.close()
+
+
+@pytest.mark.browser
+@browser_check
+def test_stalled_live_refresh_times_out_and_can_refresh_again(platform):
+    from playwright.sync_api import sync_playwright, expect
+    with Store(platform[0]) as store:
+        store.enqueue(platform[2], 'evaluate')
+    with dashboard_server(platform) as origin, sync_playwright() as pw:
+        browser, context, page = browser_page(pw, origin, platform)
+        page.clock.install()
+        page.goto(origin+'/runs')
+        requests = []
+        def intercept(route):
+            if route.request.headers.get('x-job-radar-refresh'):
+                requests.append(route)
+                if len(requests) > 1:route.continue_()
+            else:route.continue_()
+        page.route(origin+'/runs', intercept)
+        page.clock.fast_forward(5000)
+        for _ in range(100):
+            if requests:break
+            page.wait_for_timeout(10)
+        assert len(requests) == 1
+        page.clock.fast_forward(11000)
+        page.wait_for_timeout(100)  # Let the timed-out response settle and schedule recovery.
+        with page.expect_response(lambda response: response.request.headers.get('x-job-radar-refresh')=='1'):
+            page.clock.fast_forward(5000)
+        assert len(requests) == 2
+        context.close();browser.close()
+
+
+@pytest.mark.browser
+@browser_check
+@pytest.mark.parametrize('engine',['chromium','webkit'])
+def test_edits_before_modules_load_remain_unsaved_drafts(platform,engine):
+    from playwright.sync_api import sync_playwright,expect
+    with dashboard_server(platform) as origin,sync_playwright() as pw:
+        browser,context,page=browser_page(pw,origin,platform,engine=engine)
+        pending=[];dialogs=[]
+        def hold_module(route):
+            pending.append(route)
+            page.evaluate('window.__moduleRequestHeld = true')
+        page.route('**/workspace-document.js',hold_module)
+        page.goto(origin+'/preferences/experience',wait_until='commit')
+        field=page.get_by_label('Additional experience',exact=True)
+        field.fill('Private draft entered before enhancement loaded')
+        page.wait_for_function('window.__moduleRequestHeld === true')
+        assert pending
+        assert page.evaluate('!document.documentElement.classList.contains("enhanced")')
+        pending.pop().continue_()
+        page.wait_for_load_state('load')
+        page.on('dialog',lambda dialog:(dialogs.append(dialog.message),dialog.dismiss()))
+        reveal_navigation(page,'/criteria').click()
+        expect(page).to_have_url(origin+'/preferences/experience')
+        expect(field).to_have_value('Private draft entered before enhancement loaded')
+        assert len(dialogs)==1
+        context.close();browser.close()

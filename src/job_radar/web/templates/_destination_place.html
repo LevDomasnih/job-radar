@@ -1,5 +1,4 @@
 <div class="destination-row" data-destination-row>
-{% if row.legacy_label|default('') %}<p class="notice small">Previously saved: {{ row.legacy_label }}. Choose a country and optional city, or remove this destination.</p>{% endif %}
 <div class="form-grid">
 {{ picker('Destination country','dest_'~i~'_country',row.country,'country','destination-'~i~'-country','Search countries') }}
 {{ picker('City (optional)','dest_'~i~'_city',row.city,'city','destination-'~i~'-city','Whole country') }}

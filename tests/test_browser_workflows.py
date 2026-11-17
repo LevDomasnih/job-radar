@@ -99,7 +99,7 @@ def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evid
     from playwright.sync_api import sync_playwright
     from job_radar.platform.store import Store
     from job_radar.platform.models import Assessment
-    from job_radar.platform.service import record_result
+    from job_radar.platform.results import record_result
     with Store(platform[0]) as store:
         run=store.enqueue(platform[2],'evaluate')
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone())

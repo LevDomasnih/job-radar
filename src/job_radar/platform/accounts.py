@@ -18,8 +18,8 @@ def email_address(value):
 def throttle(store,keys,window=900):
     """Count starts, including successful submissions, before hashing or outbound calls."""
     stamp=time.time()
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         for key,limit in keys:
             row=store.db.execute('SELECT failures,reset_at FROM login_attempts WHERE key=?',(digest(key),)).fetchone()
             if row and row['reset_at']>stamp and row['failures']>=limit:
@@ -54,7 +54,7 @@ def create(store,email,encoded=DUMMY_HASH,password_enabled=False,approved=False,
     # New profiles do not silently exclude positions by source career tags.
     for search in searches:
         search.seniority = []
-    store.db.execute('INSERT INTO user_settings VALUES (?,?,?)',(uid,Settings(profile_version=3,background='',salary_min=0,searches=searches).model_dump_json(),now()))
+    store.db.execute('INSERT INTO user_settings (user_id,settings_json,updated_at) VALUES (?,?,?)',(uid,Settings(searches=searches).model_dump_json(),now()))
     store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(uid,))
     return uid
 
@@ -64,8 +64,8 @@ def local_signup(store,email,encoded,invite_hash=None):
     # after mailbox proof. This path is only the private operator bootstrap.
     if not invite_hash:
         raise ValueError('Verify your email before setting a registration password')
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         invite=invitation(store,token_hash=invite_hash) if invite_hash else None
         if invite_hash and (not invite or invite['email'].lower()!=email):
             raise ValueError('Invitation is invalid or expired')
@@ -90,8 +90,8 @@ def local_signup(store,email,encoded,invite_hash=None):
 
 def google_signin(store,identity,invite_hash=None):
     email,subject=identity['email'],identity['sub']
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         linked=store.db.execute('SELECT u.* FROM google_identities g JOIN users u ON u.id=g.user_id WHERE g.subject=?',(subject,)).fetchone()
         invite=invitation(store,token_hash=invite_hash) if invite_hash else None
         if invite and invite['email'].lower()!=email:

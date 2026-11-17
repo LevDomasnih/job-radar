@@ -16,6 +16,8 @@ def test_processed_includes_private_attempts_feedback_and_run_activity_but_not_c
     db,key,alice,bob=platform
     with Store(db) as store:
         ids={name:add_job(store,row,name) for name in ['attempt-only','run-only','feedback-only','other-users-activity','untouched-position']}
+        store.db.execute("INSERT INTO user_discoveries VALUES (?,?,'fixture')",(alice,ids['untouched-position']))
+        store.db.commit()
         settings=store.settings(alice)
         run=store.enqueue(alice,'evaluate')
         assert store.reserve(alice,run,'openrouter',.001,settings,attempt=(ids['attempt-only'],'text','synthetic-semantic-key'))

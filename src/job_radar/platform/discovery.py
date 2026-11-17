@@ -5,8 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from job_radar.config import SearchConfig
 from job_radar.platform.security import digest
-from job_radar.storage.repository import now
-from job_radar.platform.search_preferences import LocationRule
+from job_radar.platform.search_preferences import country_codes, city_names, language_codes
 
 LEVELS = ('intern', 'junior', 'middle', 'senior', 'lead', 'staff', 'principal', 'c_level')
 REGIONS = ('global', 'north_america', 'latam', 'eu', 'uk', 'mena', 'africa', 'apac', 'cis', 'none')
@@ -30,24 +29,23 @@ class DiscoverySearch(BaseModel):
     countries: list[str] = Field(default_factory=list, max_length=50)
     cities: list[str] = Field(default_factory=list, max_length=50)
     regions: list[str] = Field(default_factory=list, max_length=9)
-    employment_types: list[Literal['full_time','part_time','contract','internship','fellowship']] = Field(default_factory=list, max_length=5)
+    employment_types: list[Literal['full_time','part_time','contract','internship']] = Field(default_factory=list, max_length=4)
     posting_languages: list[str] = Field(default_factory=list, max_length=20)
 
     @field_validator('countries')
     @classmethod
     def valid_countries(cls, values):
-        return LocationRule.country_codes(values)
+        return country_codes(values)
 
     @field_validator('cities')
     @classmethod
     def valid_cities(cls, values):
-        return LocationRule.city_names(values)
+        return city_names(values)
 
     @field_validator('posting_languages')
     @classmethod
     def valid_languages(cls, values):
-        from job_radar.platform.search_preferences import SearchPreferences
-        return SearchPreferences.language_codes(values)
+        return language_codes(values)
 
     @model_validator(mode='after')
     def valid(self):
@@ -70,8 +68,8 @@ def preset(name, country='DE'):
              'frontend': 'frontend OR front-end', 'data': 'data engineer OR analytics engineer'}
     if name not in PRESETS:raise ValueError('Choose an available preset.')
     if name=='custom':return [DiscoverySearch(name='My search',query='engineer',country=country)]
-    base=dict(name=PRESETS[name],query=terms[name],country=country,seniority=['senior','staff','lead'])
-    return [DiscoverySearch(**base), DiscoverySearch(**(base|{'name':PRESETS[name]+' · Europe remote'}),geography='region',work_mode=['remote'])]
+    base=dict(name=PRESETS[name],query=terms[name],country=country,geography='anywhere')
+    return [DiscoverySearch(**base)]
 
 
 def params(search, config):
@@ -103,23 +101,6 @@ def identity(search):
     return value
 
 
-def legacy_plan(country):
-    """Capture the dashboard's legacy role queries before adopting shared places."""
-    from job_radar.config import load_searches
-    result=[]
-    try:legacy=load_searches('config/searches.yaml')
-    except (OSError,ValueError):
-        raise ValueError('Save your role queries in Search setup before configuring shared locations.') from None
-    for item in legacy.searches:
-        for query in item.queries:
-            result.append(DiscoverySearch(name=item.name,query=query,country=country,
-                seniority=[item.seniority],categories=item.category,
-                geography='country' if item.geography=='germany' else 'region',
-                region='eu',work_mode=[] if item.geography=='germany' else ['remote']))
-    if len(result)>10:raise ValueError('Save up to ten role queries in Search setup before adopting shared locations.')
-    return result
-
-
 def role_searches(searches):
     """Strip only geography/attendance; deduplicate old expanded role copies."""
     from .models import fingerprint
@@ -135,11 +116,7 @@ def role_searches(searches):
 
 def effective_searches(settings, searches=None):
     entries=searches if searches is not None else settings.searches
-    if entries is None:return []
-    from .search_preferences import shared_languages
-    if shared_languages(settings):
-        entries=[s.model_copy(update={'posting_languages':settings.search_preferences.languages}) for s in entries]
-    if settings.location_setup is None:return entries
+    entries = [search.model_copy(update={'posting_languages': settings.search_preferences.languages}) for search in entries]
     result=[]
     for role in role_searches(entries):
         for group in settings.location_setup.groups():
@@ -147,8 +124,7 @@ def effective_searches(settings, searches=None):
             result.append(role.model_copy(update={'geography':'anywhere' if places.anywhere else 'places',
                 'country':settings.country,'work_mode':[] if len(group['modes'])==3 else group['modes'],
                 'countries':[p.value for p in places.places if p.kind=='country'],
-                'cities':list(dict.fromkeys(p.value for p in places.places if p.kind=='city')),
-                'regions':[p.value for p in places.places if p.kind=='region']}))
+                'cities':list(dict.fromkeys(p.value for p in places.places if p.kind=='city'))}))
     if len(result)>30:raise ValueError('Keep up to ten role queries and three working arrangements.')
     return result
 
@@ -187,12 +163,11 @@ class PersonalConfig(SearchConfig):
 
 
 def scope(alias='j'):
-    """Used only for configured personal discovery; legacy CLI accounts retain their pool."""
+    """Keep discovered positions and all position-specific private work visible."""
     return f'''(EXISTS (SELECT 1 FROM user_discoveries ud WHERE ud.user_id=? AND ud.job_id={alias}.id)
         OR EXISTS (SELECT 1 FROM user_jobs uj WHERE uj.user_id=? AND uj.job_id={alias}.id)
-        OR EXISTS (SELECT 1 FROM evaluations ev WHERE ev.user_id=? AND ev.job_id={alias}.id))'''
-
-
-def retain_legacy_pool(store, user_id):
-    if store.settings(user_id).searches is None:
-        store.db.execute('INSERT OR IGNORE INTO user_discoveries SELECT ?,id,? FROM jobs',(user_id,now()))
+        OR EXISTS (SELECT 1 FROM evaluations ev WHERE ev.user_id=? AND ev.job_id={alias}.id)
+        OR EXISTS (SELECT 1 FROM ai_attempts at WHERE at.user_id=? AND at.job_id={alias}.id)
+        OR EXISTS (SELECT 1 FROM applications ap WHERE ap.user_id=? AND ap.job_id={alias}.id)
+        OR EXISTS (SELECT 1 FROM run_results rr JOIN app_runs ar ON ar.id=rr.run_id
+                   WHERE ar.user_id=? AND rr.job_id={alias}.id))'''

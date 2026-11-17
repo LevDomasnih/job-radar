@@ -126,6 +126,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             page.get_by_label('Email address').fill('alice@example.test')
             page.get_by_label('Password',exact=True).fill(PASSWORD)
             page.get_by_role('button',name='Sign in',exact=True).click()
+            expect(page.locator('#main-navigation')).to_be_visible()
             page.goto(origin+'/admin')
             assert page.get_by_text('new-user@gmail.com',exact=True).is_visible()
             page.once('dialog',lambda dialog:dialog.accept())

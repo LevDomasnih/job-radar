@@ -21,13 +21,9 @@ CODES = {
     'finish': 'Model did not finish a final answer', 'refusal': 'Model refused the request',
     'empty_content': 'Model returned no answer text', 'answer_json': 'Answer was not a JSON object',
     'schema': 'Answer did not match the requested schema', 'citations': 'Source citations were missing or invalid',
-    'identity': 'Employer identity could not be validated', 'evidence': 'Source quotation or metric could not be validated',
-    'source_blocks': 'Requested source results were missing or duplicated',
-    'not_searched': 'No completed search was confirmed',
-    'no_data': 'No usable source data', 'accepted': 'Validated result', 'partial': 'Some source results were rejected',
+    'accepted': 'Validated result',
 }
-SCOPES = {'company': 'Company research', 'official': 'Official website', 'ratings': 'Review and pay sources',
-          'jev': 'Preliminary screening', 'text': 'Job evaluation', 'search': 'Search suggestions'}
+SCOPES = {'jev': 'Preliminary screening', 'text': 'Job evaluation', 'search': 'Search suggestions'}
 SCHEMA_FIELDS = set(('identity website observations products name description labels source_url source_context field text value '
     'scale unit review_count scope as_of source_kind sources source status profile_url findings criterion_id confidence evidence '
     'reason summary concerns questions provider model stage').split())
@@ -35,7 +31,7 @@ SCHEMA_FIELDS = set(('identity website observations products name description la
 
 class Diagnostic(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    scope: Literal['company', 'official', 'ratings', 'jev', 'text', 'search']
+    scope: Literal['jev', 'text', 'search']
     code: str
     http_status: int | None = Field(default=None, ge=100, le=999)
     finish: Literal['stop', 'length', 'tool_calls', 'content_filter', 'error', 'unknown'] | None = None
@@ -47,13 +43,10 @@ class Diagnostic(BaseModel):
     schema_fields: list[str] = Field(default_factory=list, max_length=12)
     schema_errors: list[dict[str, str]] = Field(default_factory=list, max_length=12)
     schema_hash: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
-    step: Literal['discovery', 'extraction'] | None = None
-    cached_excerpts: bool = False
     response_id: str | None = Field(default=None, pattern=r'^gen-[0-9]{1,20}-[A-Za-z0-9]{1,100}$')
     retry_after_seconds: int | None = Field(default=None, ge=0, le=86400)
     # Only fixed adapter codes and source names; never exception messages,
     # unknown JSON keys, headers, prompts, source bodies or generated prose.
-    issues: list[dict[str, str]] = Field(default_factory=list, max_length=12)
 
     @field_validator('code')
     @classmethod
@@ -79,14 +72,6 @@ class Diagnostic(BaseModel):
             if not 1 <= len(parts) <= 8 or any(p not in SCHEMA_FIELDS | {'unknown'} and not re.fullmatch(r'[0-9]{1,3}', p) for p in parts):
                 raise ValueError('Invalid schema path')
         return errors
-
-    @field_validator('issues')
-    @classmethod
-    def fixed_issues(cls, issues):
-        for item in issues:
-            if set(item) != {'source', 'code'} or item['source'] not in {'official', 'indeed', 'comparably', 'levels'} or item['code'] not in CODES:
-                raise ValueError('Invalid source diagnostic')
-        return issues
 
 
 def metadata(data):
@@ -263,10 +248,3 @@ def _bounded_response(client, url, secret, payload):
         headers = {'Retry-After': str(delay)} if delay is not None else {}
         return httpx.Response(response.status_code, headers=headers,
                               content=bytes(body), request=response.request)
-
-
-def report(evaluator, code, source=None):
-    """Pure adapter test doubles need not implement persistence."""
-    callback = getattr(evaluator, 'diagnostic', None)
-    if callback:
-        callback(code, source=source)

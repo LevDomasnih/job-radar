@@ -3,8 +3,8 @@ from job_radar.storage.repository import now
 
 
 def request(store,user_id):
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         owner=store.db.execute('SELECT * FROM users WHERE id=? AND active=1',(user_id,)).fetchone()
         if not owner:raise ValueError('Account access is inactive.')
         if owner['is_admin'] and not store.db.execute("SELECT 1 FROM users WHERE id!=? AND is_admin=1 AND active=1 AND approval_status='approved'",(user_id,)).fetchone():
@@ -28,8 +28,8 @@ def request(store,user_id):
 
 def purge_one(store):
     """Called only by the exclusive worker between runs. Foreign keys check the purge."""
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         rows=store.db.execute('SELECT user_id FROM account_deletions ORDER BY requested_at').fetchall()
         for row in rows:
             uid=row['user_id']
@@ -45,8 +45,6 @@ def purge_one(store):
             store.db.execute('DELETE FROM ingestion_runs WHERE search_id IN (SELECT id FROM searches WHERE owner_id=?)',(uid,))
             store.db.execute('DELETE FROM job_search_matches WHERE search_id IN (SELECT id FROM searches WHERE owner_id=?)',(uid,))
             store.db.execute('DELETE FROM searches WHERE owner_id=?',(uid,))
-            store.db.execute('DELETE FROM invitations WHERE created_by=?',(uid,))
-            store.db.execute('DELETE FROM invitations WHERE lower(email)=(SELECT lower(email) FROM users WHERE id=?)',(uid,))
             store.db.execute('DELETE FROM admin_operation_events WHERE actor_id=?',(uid,))
             # Every private entity declares user_id or owner_id. Fail atomically
             # on any unexpected inbound FK rather than orphaning another tenant.

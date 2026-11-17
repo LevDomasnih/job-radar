@@ -1,0 +1,258 @@
+{
+  "date": "2026-11-17",
+  "review_type": "whole-project code review with temporary synthetic-account probes",
+  "initial_head": "457da3ad8e76c7fab20f1855ec5fa67d2ae44524",
+  "final_validation_head": "e6ca6c85314dd9e17927cee9badfe9cd6b2a2043",
+  "source_manifest_sha256": "f39e18632add434f69b8c5646f39bd485ed53af6051b587cbe3c7102ba8d9166",
+  "current_review_inputs_unchanged": false,
+  "test_results": {
+    "initial_full_offline": {
+      "passed": 1003,
+      "failed": 7,
+      "skipped": 82,
+      "seconds": 725.51,
+      "qualification": "Checkout changed during this run; not a final-head full-suite attestation."
+    },
+    "final_fixed_affected_tests": {
+      "passed": 112,
+      "failed": 0,
+      "seconds": 79.06
+    },
+    "fixed_browser_sweep": {
+      "passed": 71,
+      "failed": 10,
+      "deselected": 1011,
+      "seconds": 839.62,
+      "failure_categories": {
+        "obsolete_tracking_link": 3,
+        "obsolete_search_copy": 3,
+        "webkit_document_compactness": 1,
+        "navigation_timing_threshold": 1,
+        "omitted_review_copy_html_fixture": 2
+      }
+    },
+    "browser_followup": {
+      "passed": 6,
+      "failed": 1,
+      "seconds": 71.29,
+      "results": "All email-digest cases and isolated navigation benchmark passed; WebKit compactness assertion repeated."
+    },
+    "latest_commit_ci": {
+      "head": "e6ca6c85314dd9e17927cee9badfe9cd6b2a2043",
+      "conclusion": "success",
+      "passed": 1012,
+      "failed": 0,
+      "skipped": 82,
+      "seconds": 230.05,
+      "workflow_run": 44042849796,
+      "url": "https://github.com/ValeriiZhyla/job-radar/actions/runs/44042849796",
+      "event": "push",
+      "completed_at": "2026-11-17T08:02:45Z",
+      "python": "3.14",
+      "build": "success",
+      "production_compose_config": "success",
+      "development_compose_config": "success"
+    },
+    "latest_commit_local_focused": {
+      "head": "e6ca6c85314dd9e17927cee9badfe9cd6b2a2043",
+      "passed": 20,
+      "failed": 0,
+      "seconds": 4.88,
+      "selection": [
+        "tests/test_known_evidence_ranking.py",
+        "tests/test_dashboard.py::test_unknown_coverage_and_requirement_gates"
+      ]
+    }
+  },
+  "checks": {
+    "offline_build": "passed",
+    "production_compose_config": "passed",
+    "development_compose_config": "passed",
+    "same_scope_duplicate_definitions": "none found",
+    "latest_head_tree_identity": "passed",
+    "latest_head_complete_ci": "passed"
+  },
+  "probes": {
+    "chunked_form": {
+      "bytes": 150086,
+      "chunked_status": 200,
+      "with_content_length_status": 413
+    },
+    "event_loop": {
+      "controlled_password_verification_seconds": 0.3,
+      "unrelated_tick_delay_seconds": 0.335,
+      "tick_after_hash_finished": true
+    },
+    "settings_cv_interleaving": {
+      "settings_post_status": 303,
+      "cv_row_exists": true,
+      "settings_cv_context_exists": false,
+      "profile_version_after_stale_save": 1
+    },
+    "backup_umask_022": {
+      "database_mode": "0600",
+      "backup_mode": "0644",
+      "new_backup_directory_mode": "0755"
+    },
+    "browser_account_switch": {
+      "old_owner_shell_retained": true,
+      "new_owner_private_run_marker_inserted": true
+    },
+    "salary": {
+      "explicit_description_annual_base_range_eur": [
+        130000,
+        150000
+      ],
+      "target_eur": 120000,
+      "normalized_salary_kind": "unspecified",
+      "validated_salary_finding": null
+    },
+    "telegram_mock": {
+      "response_bytes": 3145784,
+      "delivery_status": "sent",
+      "external_requests": 0
+    },
+    "manual_requirement_correction": {
+      "policy_1_override_met": {
+        "status": "excluded",
+        "match": null,
+        "unmet": [],
+        "unknown": []
+      },
+      "policy_1_override_unknown": {
+        "status": "excluded",
+        "match": null,
+        "unmet": [],
+        "unknown": [
+          "Role fit"
+        ]
+      },
+      "policy_1_override_unmet": {
+        "status": "excluded",
+        "match": null,
+        "unmet": [
+          "Role fit"
+        ],
+        "unknown": []
+      },
+      "policy_1_auto_reject_off_override_met": {
+        "status": "match",
+        "match": 8.0
+      },
+      "policy_2_override_met": {
+        "status": "excluded",
+        "match": null,
+        "unmet": [],
+        "unknown": []
+      },
+      "policy_2_override_unknown": {
+        "status": "excluded",
+        "match": null,
+        "unmet": [],
+        "unknown": [
+          "Role fit"
+        ]
+      },
+      "policy_2_override_unmet": {
+        "status": "excluded",
+        "match": null,
+        "unmet": [
+          "Role fit"
+        ],
+        "unknown": []
+      },
+      "policy_2_auto_reject_off_override_met": {
+        "status": "match",
+        "match": 8.0
+      },
+      "pre_existing_before_latest_commit": true
+    }
+  },
+  "dependencies": {
+    "pinned_runtime_packages_audited": 30,
+    "flagged_packages": [
+      {
+        "name": "cryptography",
+        "version": "47.0.0",
+        "raw_advisory_entries": 7,
+        "distinct_advisories": [
+          {
+            "id": "PYSEC-2026-3554",
+            "aliases": [
+              "GHSA-m2h6-j472-rp4c",
+              "CVE-2026-69248"
+            ],
+            "fixed_versions": [
+              "49.0.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-3552",
+            "aliases": [
+              "GHSA-g6cj-pr64-35w5",
+              "CVE-2026-69247"
+            ],
+            "fixed_versions": [
+              "50.0.0"
+            ]
+          },
+          {
+            "id": "PYSEC-2026-3553",
+            "aliases": [
+              "CVE-2026-69249",
+              "GHSA-jwv3-5hgf-82ww"
+            ],
+            "fixed_versions": [
+              "49.0.0"
+            ]
+          },
+          {
+            "id": "GHSA-537c-gmf6-5ccf",
+            "aliases": [],
+            "fixed_versions": [
+              "48.0.1"
+            ]
+          }
+        ]
+      }
+    ],
+    "local_cryptography_openssl": "OpenSSL 4.0.0 14 Apr 2026",
+    "reachability": "No direct application calls to flagged X.509 verifier or PKCS#7 decryption APIs found; bundled OpenSSL requires per-issue triage."
+  },
+  "limitations": [
+    "No production-data inspection",
+    "No destructive production fault injection",
+    "No deployed container image audit",
+    "No audit of independent Caddy or release guard",
+    "No paid AI calls or outgoing account messages"
+  ],
+  "initial_fixed_validation_head": "2301cf0a376c3ade591c02611d703210b604ab5b",
+  "followup_review": {
+    "range_base": "457da3ad8e76c7fab20f1855ec5fa67d2ae44524",
+    "reviewed_commit": "e6ca6c85314dd9e17927cee9badfe9cd6b2a2043",
+    "incorporated_branch_commits": [
+      "3491dad4d09316502bbd9478f9b37c2c3e3cfb48",
+      "2301cf0a376c3ade591c02611d703210b604ab5b"
+    ],
+    "identical_tracked_tree": {
+      "previous_head": "2301cf0a376c3ade591c02611d703210b604ab5b",
+      "latest_head": "e6ca6c85314dd9e17927cee9badfe9cd6b2a2043",
+      "tree": "42a3d156566614d806226f2ae32ff84e9df5fb91"
+    },
+    "prior_findings_1_through_9": "all remain open; affected code and dependencies unchanged",
+    "additional_finding": {
+      "id": 10,
+      "priority": "P2",
+      "summary": "Manual requirement corrections cannot clear automatic exclusion from a prior AI unmet finding.",
+      "introduced_by_latest_commit": false
+    },
+    "evidence_reuse": "Prior probes, fixed-copy tests, browser checks and packaging reused after verifying complete tracked-tree identity."
+  },
+  "remediation": {
+    "status": "addressed",
+    "report": "reports/review-remediation-2026-11-17.md",
+    "evidence": "reports/review-remediation-evidence-2026-11-17.json",
+    "refactoring_plan": "docs/refactoring-plan.md",
+    "qualification": "Original source manifest describes the reviewed base; implementation changes are documented separately."
+  }
+}

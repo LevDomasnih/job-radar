@@ -9,7 +9,7 @@ from job_radar.platform.models import Settings
 from job_radar.platform.security import Vault
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
-from test_dashboard import PASSWORD, platform
+from test_dashboard import PASSWORD, empty_platform as platform
 from test_cv_profiles import CV_TEXT, docx_bytes, parser
 
 
@@ -20,7 +20,7 @@ def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,en
     from playwright.sync_api import expect,sync_playwright
     db,key,alice,_=platform
     with Store(db) as store:
-        store.save_settings(alice,Settings(profile_version=3,background='',target_roles='',salary_min=0))
+        store.save_settings(alice,Settings(background='',target_roles='',salary_min=0))
         with store.db:store.db.execute('INSERT OR REPLACE INTO workspace_state(user_id,setup_complete) VALUES (?,0)',(alice,))
     captures=Path('/tmp/job-radar-simple-profile-browser');captures.mkdir(exist_ok=True)
     with dashboard_server(platform) as origin,sync_playwright() as pw:
@@ -76,10 +76,10 @@ def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,en
         with Store(db) as store:
             before=cv.metadata(store,alice)
             settings=store.settings(alice)
-            assert settings.profile_version==3 and cv.text(settings,Vault(key),alice)==CV_TEXT
+            assert settings.snapshot_version==1 and cv.text(settings,Vault(key),alice)==CV_TEXT
             assert settings.additional_skills=='Rust, Kafka, Kubernetes'
             assert settings.background=='Built additional event-driven platforms.'
-            assert not settings.current_title and settings.filtering_notes=='Avoid customer-facing consulting.'
+            assert settings.filtering_notes=='Avoid customer-facing consulting.'
             assert store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(alice,)).fetchone()[0]==1
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
@@ -92,6 +92,7 @@ def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,en
         if not javascript:page.get_by_role('button',name='Replace CV',exact=True).click()
         expect(page.get_by_role('alert')).to_be_visible();expect(page.get_by_text('resume.docx',exact=True)).to_be_visible()
         with Store(db) as store:assert cv.metadata(store,alice)==before
+        page.wait_for_load_state('load')
         page.locator('[name="cv_file"]').set_input_files({'name':'updated.docx','mimeType':'application/octet-stream','buffer':docx_bytes(CV_TEXT+' Added synthetic experience.')})
         if not javascript:page.get_by_role('button',name='Replace CV',exact=True).click()
         expect(page.get_by_text('updated.docx',exact=True)).to_be_visible()

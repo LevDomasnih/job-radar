@@ -1,4 +1,5 @@
 """Offline mobile/native and enhanced suggestion preview, editing and application."""
+from browser_helpers import reveal_navigation
 import os
 import re
 from pathlib import Path
@@ -8,7 +9,7 @@ import pytest
 
 from job_radar.platform import search_suggestions as suggestions
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run
+from job_radar.platform.run_execution import execute_run
 from job_radar.platform import discovery
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
@@ -142,9 +143,7 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
             active_queries=store.settings(alice).searches
-        search_link=page.locator('.sidebar a[href="/searches"]')
-        if not search_link.is_visible():page.get_by_role('button',name='More',exact=True).click()
-        search_link.click()
+        reveal_navigation(page,'/searches').click()
         expect(page).to_have_url(origin+'/searches')
         page.locator('main').screenshot(path=str(captures/f'setup-{width}.png'))
         page.get_by_role('button', name=re.compile('Generate from profile|Regenerate from profile'), exact=True).click()

@@ -1,0 +1,111 @@
+{
+  "date": "2026-11-17T08:54:07.860407+00:00",
+  "base_commit": "e6ca6c85314dd9e17927cee9badfe9cd6b2a2043",
+  "branch": "codex/review-remediation",
+  "findings_addressed": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10
+  ],
+  "backend_full": {
+    "passed": 1049,
+    "skipped": 87,
+    "seconds": 696.73
+  },
+  "backend_followups": [
+    {
+      "passed": 118,
+      "seconds": 80.34
+    },
+    {
+      "passed": 66,
+      "seconds": 23.4
+    }
+  ],
+  "browser_full": {
+    "passed": 84,
+    "failed": 2,
+    "seconds": 715.55
+  },
+  "browser_followup": {
+    "passed": 3,
+    "seconds": 37.22,
+    "cases": [
+      "OAuth WebKit mobile",
+      "OAuth Chromium desktop",
+      "isolated click-to-paint benchmark"
+    ]
+  },
+  "browser_unique_cases_with_passing_evidence": 86,
+  "benchmark_ms": {
+    "regular_max": 369,
+    "prefetched_max": 128.40000009536743
+  },
+  "runtime_audit": {
+    "packages": 30,
+    "known_vulnerabilities": 0,
+    "cryptography": "50.0.2",
+    "openssl": "4.0.3"
+  },
+  "checks": {
+    "build": true,
+    "production_compose": true,
+    "development_compose": true,
+    "frozen_lock": true,
+    "diff_whitespace": true
+  },
+  "verification_scope": "Offline synthetic accounts and mocked external services; no deployment or database reset. Full sweep plus targeted reruns, not all tests rerun on the final tree.",
+  "documents": [
+    "docs/0067-review-boundaries-and-reliability.md",
+    "docs/refactoring-plan.md",
+    "reports/review-remediation-2026-11-17.md"
+  ],
+  "implementation_file_sha256": {
+    ".github/workflows/checks.yml": "04bdd4aa3957b5b0b9d17641ace65a5921140e5b0e57beecd6a20a7fc3202139",
+    "AGENTS.md": "ba9f76c8b0779f0ecc59b27c1f1b90049603679d0910ed55d335fe85ccb4e378",
+    "docs/0067-review-boundaries-and-reliability.md": "0098e330d500ffbcfdaccacdc5ed3a7172d1b545c451a63b334bef232aa59f6f",
+    "docs/index.md": "f5089074a3b3921a076888e875ed2638fe08216415794e60f2b74f59d654607f",
+    "docs/operations.md": "0c57ee6896af23b3c005ab3018ad96187c8eb8908dd4d612dba345c87643f051",
+    "docs/refactoring-plan.md": "0609c61fc56eb3c0cf610b68aa9ab2030a49a24ea3915e3cdd75875dbd4015b4",
+    "pyproject.toml": "d02751ded3863d69ea1752eb78d02e002959f3015569024cdd16eba1304d1247",
+    "src/job_radar/api/client.py": "7ee03690e70502651b2615a1d3fcfa246540e000a6c6acb42d084481ceb83e52",
+    "src/job_radar/platform/bot.py": "5ab249acecb171917cb7342bf1d7e16486f661056c9ced2950bdb5920aa23252",
+    "src/job_radar/platform/companies.py": "87b2c113c056a4ac9c624e59916a29c10ad8b9fba93779a880837cc2a577e5e4",
+    "src/job_radar/platform/compensation.py": "17aecffe096d83f0c548ae953fe7b6e7ee23577ecd211a0dd0b4880ec1711669",
+    "src/job_radar/platform/evaluation.py": "36acce31a0df37d6ebff35dbf5863014c2391e317ee3a6278c5b2f7a55da3a79",
+    "src/job_radar/platform/models.py": "03b64d1257fe261c296d7b8e67da05faa1ae8d08540aa24fbe446e31b97e15c9",
+    "src/job_radar/platform/service.py": "efc1beb15b5ecfa100a40b73ffce579b834ebaf9a47e3f239e51eec6ad0ebeb9",
+    "src/job_radar/platform/store.py": "2c0f6d493901c1ea833795097cf1273bc7f6a703d6aa2dff620ed8d14b788821",
+    "src/job_radar/platform/telegram_transport.py": "b4e505c904df0302a02235c2cf2bc9c9074d6a2707a82b18451dc772d7ac7bdf",
+    "src/job_radar/platform/worker.py": "08824a54b6ca22c3db14d1c57cd9fb44d45f20b9ba8a8a1b5f2dfa12c9005125",
+    "src/job_radar/storage/repository.py": "ee69a69ecaf3aa9e722cfeace9a3f8d0d0297b21dc0565cb0af99cced2bc727f",
+    "src/job_radar/web/app.py": "14e30adf95961b3f3795a247c283996abac9067cae225b78436950f345d7f146",
+    "src/job_radar/web/application_routes.py": "df9723770aac1c6b57089499fb820e255d1670e6081ab510d730b3cc6f1fa45d",
+    "src/job_radar/web/auth_routes.py": "f268ff7033a5eaed5ff0ddd7a977473078a87495a99465adf5923f63332bd788",
+    "src/job_radar/web/cv_routes.py": "1d710a3cc6199e5177c666d8784a6bc0a747368452dbb5f7a23b751ab59e21ff",
+    "src/job_radar/web/requests.py": "b38c9ef49f9b1e91f1b883fb491f360e48883a46e30863e550ce4e843169c230",
+    "src/job_radar/web/search_suggestion_routes.py": "eeff754f365215234c18ce2a878cd263ccda0e45a7575723a1a2fe7cf0a22d91",
+    "src/job_radar/web/static/app.css": "3301af32126736d6bab7f26f1dbdd86376ce4958a4ec174ff5a00b047f59cb00",
+    "src/job_radar/web/static/app.js": "7910757db9311763011c7572795f3e080b4d08377215c151acf756b7c0465219",
+    "src/job_radar/web/workspace_routes.py": "522e24da05e74f069abb83d135dae9f9fa2ad5fc413b3ee0b7673adbd948a153",
+    "tests/test_api.py": "cdc068ced3ff87d6d996934272e196c22ef0596ccbe0308fccefcbc0adc8fbba",
+    "tests/test_application_tracker_browser.py": "0588b989a7dad15afd65bb6d7a96eddf775efdbfaf92e3fec2ef5728a56aa81b",
+    "tests/test_browser_oauth.py": "a6385a57055b62ee8ce7b4999c82cee2e5203450f0cea7c5c9f231d894b3de0f",
+    "tests/test_compensation.py": "7eb9dce9735500817294b87b473093bba0d7b85e3aa6a56aca00b4917847df5e",
+    "tests/test_cv_profiles.py": "7af2fe2a76308ad485e72f8e79c8e2d66d12b93dace1eaf7506799d75a3d2728",
+    "tests/test_product_equity_browser.py": "e4cbe115e199f8799b610cce14360d514a21f2d260e90f82ddf310ccd1094c38",
+    "tests/test_review_remediation.py": "9aaca9e09fb8c2abea24825d4195c3068cdaaf5409f3afa48251732e3a143743",
+    "tests/test_storage.py": "0ce7887e9671ac0096e243e6daa453fa17da8783fd91f8d6ab949f098a39f6de",
+    "tests/test_telegram_transport.py": "3bc95118b7ef62f1af5910dd408292e242303ec1916d1656e82d4129447f4129",
+    "tests/test_workspace_navigation.py": "f8ddca6b4628afee44643a8e47e33c18ccb4983a2dd2b5ae9fae3420cb4d5ff3",
+    "tests/test_workspace_performance_browser.py": "942317ca85a22b0bf18598bd7397a74cd791bdde7e76eac88be11717d4e5bd17",
+    "uv.lock": "520ae5ebf8433a3d199714b1085ad9410d8892664e0228b512d045718b251257"
+  }
+}

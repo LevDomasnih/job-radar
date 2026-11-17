@@ -27,8 +27,8 @@ def eligible(row):
 
 def request(store, vault, email):
     stamp=time.time()
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         owner=store.db.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
         if not eligible(owner):return False
         uid=owner['id']
@@ -53,8 +53,8 @@ def proof(store, token):
 
 
 def complete(store,token,encoded):
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         row=proof(store,token)
         uid=row['user_id']
         store.db.execute('UPDATE users SET password_hash=? WHERE id=?',(encoded,uid))
@@ -66,7 +66,7 @@ def complete(store,token,encoded):
 
 
 def recover(store):
-    with store.db:
+    with store.transaction():
         store.db.execute("UPDATE password_resets SET status='uncertain',token_ciphertext=NULL,error_code='worker_restarted',updated_at=? WHERE status='sending'",(now(),))
 
 
@@ -74,8 +74,8 @@ def process_one(store,vault,config,send_mail=None):
     if send_mail is None:
         from job_radar.platform.mail import send
         send_mail=send
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         store.db.execute("""UPDATE password_resets SET token_ciphertext=NULL,invalidated_at=COALESCE(invalidated_at,?),
             status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END,updated_at=?
             WHERE expires_at<=? AND invalidated_at IS NULL""",(now(),now(),time.time()))
@@ -92,7 +92,7 @@ def process_one(store,vault,config,send_mail=None):
         store.db.execute("UPDATE password_resets SET status='sending',attempts=attempts+1,updated_at=? WHERE id=?",(now(),row['id']))
     outcome,code=send_mail(config,dict(row)|{'recipient':valid['email'],'purpose':'password-reset','token':token})
     if outcome=='retry':outcome='queued' if row['attempts']+1<3 else 'failed'
-    with store.db:
+    with store.transaction():
         store.db.execute("""UPDATE password_resets SET status=?,error_code=?,next_attempt_at=?,updated_at=?,
             token_ciphertext=CASE WHEN ?='queued' THEN token_ciphertext ELSE NULL END WHERE id=? AND status='sending'""",
             (outcome,code,time.time()+60*(2**min(row['attempts'],2)),now(),outcome,row['id']))

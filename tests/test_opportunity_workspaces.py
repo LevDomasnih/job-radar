@@ -9,7 +9,7 @@ import pytest
 from job_radar.platform import applications as tracker
 from job_radar.platform.evaluation import evaluation_key
 from job_radar.platform.models import Assessment, Finding
-from job_radar.platform.service import save_evaluation
+from job_radar.platform.results import save_evaluation
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
 from job_radar.web.navigation import destination, job_url
@@ -28,7 +28,7 @@ def evaluate(store, owner, job_id, requirement='met', stage='complete'):
     job=dict(store.db.execute('SELECT * FROM jobs WHERE id=?',(job_id,)).fetchone())
     findings=[Finding(criterion_id=c.id,value=(requirement if c.id=='location' else 'met') if c.kind=='requirement' else 8 if c.kind=='rating' else c.options[0],confidence=.99,reason='Synthetic posting fixture.') for c in settings.active_criteria()]
     assessment=Assessment(provider='fixture',model='fixture',stage=stage,summary='The posting describes a synthetic engineering role.',findings=findings)
-    save_evaluation(store,owner,job,evaluation_key(job,settings,[]),assessment,settings)
+    save_evaluation(store,owner,job,evaluation_key(job,settings),assessment,settings)
 
 
 def cards(response):

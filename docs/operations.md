@@ -2,7 +2,7 @@
 
 ## Runtime and persistent data
 
-Job Radar retains its CLI and now has a web service and one durable worker, sharing SQLite and a persistent encryption key. Docker Compose publishes only `127.0.0.1:8805`. Services run as an unprivileged UID with restart policies and health checks. Setup, accounts and public HTTPS configuration are described in [the dashboard guide](dashboard.md). No scheduler is installed.
+Job Radar retains its CLI and now has a web service and one durable worker, sharing SQLite and a persistent encryption key. Docker Compose publishes only `127.0.0.1:8805`. Services run as an unprivileged UID with restart policies and health checks. Setup, accounts and public HTTPS configuration are described in [the dashboard guide](dashboard.md). Opt-in dashboard schedules are driven by the durable worker.
 
 The default database is `data/job-radar.sqlite3`; `--db` or `JOB_RADAR_DB` selects another path. Keep live data, backups and full-description review packs excluded from Git. [AGENTS.md](../AGENTS.md) maps modules and tables; [decision 0002](0002-vacancy-identity-and-ingestion-history.md) explains identity and audit history.
 
@@ -19,6 +19,10 @@ docker compose stats --no-stream
 On this VM use `sudo` for Docker. Avoid dumping container environments or database secret columns. Web readiness is `http://127.0.0.1:8805/healthz`; worker readiness is its durable heartbeat. Test restarts with `docker compose restart`, then check health and data/key persistence. The first administrator is created with the interactive `create-user` command; there is no default password.
 
 ## Schema changes
+
+The pre-launch schema starts at `001_prelaunch.sql`; older development databases are intentionally rejected. Opening a database never resets or converts it implicitly. Preserve any needed historical data with the previous release before using a fresh database. See [0068](0068-prelaunch-current-contract-and-schema.md) and the [entity inventory](schema-inventory.md).
+
+For isolated branch development, `scripts/develop.sh reset --confirm` stops only that branch project and permanently removes its `.development/<branch-slug>` database, uploads and master key. `scripts/develop.sh up` initializes fresh data. This command never resets production `data/`. Do not use it to retain a dataset.
 
 SQL files under `src/job_radar/storage/migrations/` are applied in filename order on database open. Each migration and its `schema_migrations` record commit atomically. Add a forward-only numbered migration; do not edit one already applied. WAL and foreign keys are enabled. Page-level transactions keep job upserts, classifications and ingestion-page audit rows together.
 
@@ -45,11 +49,13 @@ uv sync --frozen
 uv run --offline --frozen pytest -q
 uv build
 # Optional local browser check:
-uv run playwright install chromium
+uv run playwright install chromium webkit
 RUN_BROWSER=1 uv run pytest -q -m browser
 ```
 
-Regular tests use mocked HTTP and temporary databases. Dashboard coverage includes access checks, tenant isolation, CSRF/origin protection, write-only encrypted secrets, invitation/password flows, cache reuse, provider validation, atomic budgets and delivery deduplication/uncertainty. Browser checks use a temporary local server and test-only accounts, never production credentials. Coverage includes parsing, query construction, ignored filters/values, retry and pacing behavior, pagination, upserts, deduplication, associations, transaction rollback, closure safety, classification, reclassification, migrations, backup reopen and reporting. The optional live smoke test makes one public search request:
+CI runs functional browser workflows with `-m 'browser and not benchmark'` and the timing check with `-m benchmark` on a separate runner. Run timing checks without competing test processes when comparing the recorded latency thresholds.
+
+Regular tests use mocked HTTP and temporary databases. Dashboard coverage includes access checks, tenant isolation, CSRF/origin protection, write-only encrypted secrets, first-admin bootstrap, mailbox proof and password recovery, cache reuse, provider validation, atomic budgets and delivery deduplication/uncertainty. Browser checks use a temporary local server and test-only accounts, never production credentials. Coverage includes parsing, query construction, ignored filters/values, retry and pacing behavior, pagination, upserts, deduplication, associations, transaction rollback, closure safety, classification, reclassification, migrations, backup reopen and reporting. The optional live smoke test makes one public search request:
 
 ```bash
 RUN_LIVE_API=1 uv run pytest -q -m live

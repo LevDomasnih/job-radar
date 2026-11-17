@@ -60,8 +60,8 @@ def enabled_accounts(store, vault):
 
 def synchronize(store, accounts, clock):
     """A new/changed binding starts accepting commands now, never from its backlog."""
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         active_ids = {a["user_id"] for a in accounts if a['controller_id']}
         for row in store.db.execute("SELECT user_id FROM telegram_command_accounts").fetchall():
             if row[0] not in active_ids:
@@ -140,8 +140,8 @@ def accept_update(store, vault, bot_key, update, origin, clock):
     update_id = update.get("update_id")
     if type(update_id) is not int or not 0<=update_id<2**63-1:
         return
-    with store.db:
-        store.db.execute("BEGIN IMMEDIATE")
+    with store.transaction():
+
         state = store.db.execute("SELECT username,next_update FROM telegram_bot_state WHERE bot_key=?", (bot_key,)).fetchone()
         if not state or update_id < state["next_update"]:
             return
@@ -185,7 +185,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             if not settings.telegram_chat.startswith('-'):
                 settings.telegram_chat=str(sender['id'])
             settings.telegram_commands_enabled=True
-            store.db.execute('UPDATE user_settings SET settings_json=?,updated_at=? WHERE user_id=?',(settings.model_dump_json(),now(),link['user_id']))
+            store.save_settings(link['user_id'], settings)
             store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),clock))
             store.db.execute('DELETE FROM telegram_links WHERE user_id=? AND code_hash=?',(link['user_id'],link['code_hash']))
             root=run_url(origin,'placeholder').rsplit('/runs/',1)[0]
@@ -218,14 +218,15 @@ class BotAPIError(Exception):
 
 async def api(client, token, method, body):
     try:
-        response = await client.post(f"https://api.telegram.org/bot{token}/{method}", json=body)
-        if response.status_code != 200:
-            raise BotAPIError("polling_conflict" if response.status_code == 409 else "telegram_http_error")
-        data = response.json()
+        from job_radar.platform.telegram_transport import async_post, MAX_RESPONSE, MAX_POLL_RESPONSE
+        status, data = await async_post(client, f"https://api.telegram.org/bot{token}/{method}", body,
+                                       limit=MAX_POLL_RESPONSE if method == 'getUpdates' else MAX_RESPONSE)
+        if status != 200:
+            raise BotAPIError("polling_conflict" if status == 409 else "telegram_http_error")
         if not isinstance(data, dict) or data.get("ok") is not True:
             raise BotAPIError("invalid_response")
         return data["result"]
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, TimeoutError):
         raise BotAPIError("network_or_response_error") from None
 
 
@@ -235,10 +236,10 @@ async def send_replies(store, vault, bot_key, token, client):
         payload = json.loads(row["reply_json"])
         owner = authorize(store, vault, bot_key, payload["chat_id"])
         if not owner or owner["user_id"] != row["user_id"]:
-            with store.db:
+            with store.transaction():
                 store.db.execute("UPDATE telegram_command_updates SET status='failed' WHERE bot_key=? AND update_id=? AND status='queued'", (bot_key, row["update_id"]))
             continue
-        with store.db:
+        with store.transaction():
             claim = store.db.execute("UPDATE telegram_command_updates SET status='sending' WHERE bot_key=? AND update_id=? AND status='queued'", (bot_key, row["update_id"]))
         if not claim.rowcount:
             continue
@@ -250,7 +251,7 @@ async def send_replies(store, vault, bot_key, token, client):
             status, message_id = "sent", str(result["message_id"])
         except BotAPIError:
             pass  # Replies are never replayed automatically; the queued run stays valid.
-        with store.db:
+        with store.transaction():
             store.db.execute("UPDATE telegram_command_updates SET status=?,message_id=? WHERE bot_key=? AND update_id=?", (status, message_id, bot_key, row["update_id"]))
         if status != "sent":
             break
@@ -270,7 +271,7 @@ async def poll_bot(store, vault, bot_key, token, client, origin, clock=None):
             if not isinstance(identity, dict) or type(identity.get("id")) is not int or not isinstance(identity.get("username"), str) or not re.fullmatch(r"[a-zA-Z0-9_]{1,32}", identity["username"]):
                 raise BotAPIError("invalid_response")
             await api(client, token, "setMyCommands", {"commands": COMMANDS, "scope": {"type": "all_private_chats"}})
-            with store.db:
+            with store.transaction():
                 store.db.execute("UPDATE telegram_bot_state SET initialized=1,bot_id=?,username=? WHERE bot_key=?", (identity["id"], identity["username"], bot_key))
         updates = await api(client, token, "getUpdates", {"offset": state["next_update"], "limit": 20, "timeout": 5, "allowed_updates": ["message"]})
         if not isinstance(updates, list):
@@ -278,10 +279,10 @@ async def poll_bot(store, vault, bot_key, token, client, origin, clock=None):
         for update in sorted((u for u in updates if isinstance(u, dict) and type(u.get("update_id")) is int), key=lambda u:u["update_id"]):
             accept_update(store, vault, bot_key, update, origin, time.time() if clock is None else clock)
         await send_replies(store, vault, bot_key, token, client)
-        with store.db:
+        with store.transaction():
             store.db.execute("UPDATE telegram_bot_state SET error=NULL,last_poll=?,next_attempt=0 WHERE bot_key=?", (time.time(), bot_key))
     except BotAPIError as exc:
-        with store.db:
+        with store.transaction():
             store.db.execute("UPDATE telegram_bot_state SET error=?,last_poll=?,next_attempt=? WHERE bot_key=?", (exc.code, time.time(), time.time()+30, bot_key))
 
 
@@ -291,7 +292,7 @@ async def listen(db_path, key_path, stopping):
     run_url(origin, "placeholder")
     with Store(db_path) as store:
         vault = Vault(key_path)
-        with store.db:
+        with store.transaction():
             store.db.execute("UPDATE telegram_command_updates SET status='uncertain' WHERE status='sending'")
         async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=5), follow_redirects=False, trust_env=False) as client:
             while not stopping.is_set():

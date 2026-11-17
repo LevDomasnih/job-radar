@@ -164,26 +164,6 @@ def test_web_run_goes_directly_to_one_active_run(platform):
             assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
 
 
-def test_existing_sessions_migrate_without_extending_or_replacing_credentials(tmp_path):
-    db=sqlite3.connect(tmp_path/'legacy.db')
-    for migration in sorted((Path(repository.__file__).parent/'migrations').glob('*.sql')):
-        if migration.name>='016_':break
-        if migration.name=='001_initial.sql':
-            db.execute('CREATE TABLE schema_migrations (version TEXT PRIMARY KEY,applied_at TEXT NOT NULL)')
-        db.executescript(migration.read_text())
-        db.execute('INSERT INTO schema_migrations VALUES (?,?)',(migration.name,'before'))
-    user='legacy-user'
-    expiry=time.time()+3600
-    db.execute("INSERT INTO users (id,email,password_hash,created_at) VALUES (?,'legacy@example.test','synthetic','before')",(user,))
-    db.execute('INSERT INTO sessions VALUES (?,?,?,?)',(digest('legacy-token'),user,'old-csrf',expiry))
-    db.execute('INSERT INTO user_secrets VALUES (?,?,?,?)',(user,'openrouter','preserved-ciphertext','before'))
-    db.commit();db.close()
-    for _ in range(2):
-        with Store(tmp_path/'legacy.db') as store:
-            assert store.session('legacy-token')['csrf']=='old-csrf'
-            assert store.db.execute('SELECT absolute_expires_at FROM session_devices').fetchone()[0]==expiry
-            assert store.db.execute('SELECT ciphertext FROM user_secrets').fetchone()[0]=='preserved-ciphertext'
-            assert not store.db.execute('PRAGMA foreign_key_check').fetchall()
 
 
 @pytest.mark.parametrize('body,headers',[

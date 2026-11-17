@@ -13,7 +13,8 @@ from fastapi.testclient import TestClient
 from job_radar.platform import email_digests as digest,mail
 from job_radar.platform.models import Settings
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run,save_evaluation
+from job_radar.platform.run_execution import execute_run
+from job_radar.platform.results import save_evaluation
 from job_radar.platform.evaluation import evaluation_key
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
@@ -261,31 +262,6 @@ def test_mail_rendering_escapes_source_preserves_full_summary_and_uses_safe_run_
     assert again['Message-ID']==msg['Message-ID']
 
 
-def test_additive_migration_preserves_existing_data_credentials_and_does_not_enable_email(platform):
-    db,key,alice,_=platform
-    with Store(db) as store:
-        store.save_secret(alice,'telegram','synthetic-preserved-key',Vault(key))
-        settings=store.settings(alice).model_dump();settings.pop('email_enabled')
-        raw=json.dumps(settings)
-        with store.db:
-            store.db.execute('DROP TABLE email_notified_jobs');store.db.execute('DROP TABLE email_deliveries')
-            store.db.execute('DROP INDEX app_runs_identity_owner')
-            store.db.execute("DELETE FROM schema_migrations WHERE version='022_email_job_digests.sql'")
-            store.db.execute('UPDATE user_settings SET settings_json=? WHERE user_id=?',(raw,alice))
-        tables=[r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")]
-        before={t:[tuple(r) for r in store.db.execute('SELECT * FROM '+t)] for t in tables}
-        key_bytes=Path(key).read_bytes()
-    for _ in range(2):
-        with Store(db) as store:
-            for table,rows in before.items():
-                after=[tuple(r) for r in store.db.execute('SELECT * FROM '+table)]
-                assert after[:len(rows)]==rows if table=='schema_migrations' else after==rows,table
-            assert not store.settings(alice).email_enabled
-            assert not store.db.execute('SELECT 1 FROM email_deliveries').fetchone()
-            assert store.secret(alice,'telegram',Vault(key))=='synthetic-preserved-key'
-            assert Path(key).read_bytes()==key_bytes
-            assert store.db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
-            assert not store.db.execute('PRAGMA foreign_key_check').fetchall()
 
 
 def test_daily_new_digest_allowance_keeps_extra_work_queued_without_blocking_service_mail(platform,config,monkeypatch):
@@ -361,10 +337,10 @@ def test_corrupt_digest_fails_without_transport_or_blocking_the_mail_thread(plat
 
 
 def test_bot_quiet_reply_does_not_override_email_quiet_preference(platform,monkeypatch):
-    from job_radar.platform import bot,service
+    from job_radar.platform import bot,run_execution as service
     from test_bot import enable as enable_bot,sync,update,KEY,ORIGIN,CLOCK
     db,key,alice,_=platform
-    monkeypatch.setattr(service,'ingest',lambda *args,**kwargs:[])
+    monkeypatch.setattr(service.discovery,'collect',lambda *args,**kwargs:[])
     with Store(db) as store:
         vault=Vault(key)
         enable(store,alice)

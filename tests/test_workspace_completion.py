@@ -1,3 +1,4 @@
+from settings_helpers import configured as settings_for
 import json
 import time
 import uuid
@@ -15,7 +16,7 @@ from job_radar.platform.evaluation import evaluation_key, rule_assessment, scree
 from job_radar.platform.models import Settings
 from job_radar.platform.queue import plan_queue
 from job_radar.platform.security import Vault, password_hash, password_matches
-from job_radar.platform.service import inbox
+from job_radar.platform.inbox import inbox
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
 from job_radar.web.app import create_app
@@ -44,45 +45,47 @@ def test_search_presets_preview_customization_validation_snapshot_and_tenant_bou
         assert client.get('/searches').status_code==200
         page=client.post('/searches',data={'csrf':csrf,'action':'preset','preset':'frontend'})
         assert 'Frontend engineering' in page.text and 'Preview — save setup' in page.text
-        with Store(db) as store:assert store.settings(alice).searches is None
+        with Store(db) as store:assert store.settings(alice).searches == Settings().searches
         result=client.post('/searches',data=search_form(csrf))
         assert result.status_code==200 and 'Changes saved' in result.text
         result=client.post('/searches',data=search_form(csrf,**{'0_query':' OR '.join(['private']*6)}))
         assert result.status_code==400 and 'My private query' in result.text
         with Store(db) as store:
             saved=store.settings(alice)
-            assert saved.searches[0].country=='NL' and saved.searches[0].seniority==['junior']
-            assert store.settings(bob).searches is None
+            assert saved.searches[0].country=='DE' and saved.searches[0].seniority==['junior']
+            assert store.settings(bob).searches == Settings().searches
             assert store.db.execute('SELECT count(*) FROM user_discoveries WHERE user_id=?',(alice,)).fetchone()[0]==1
             run_id=store.enqueue(alice,'collect')
             updated=Settings.model_validate(saved.model_dump()|{'searches':[discovery.DiscoverySearch(name='Changed',query='staff platform').model_dump()]})
             store.save_settings(alice,updated)
             frozen=Settings.model_validate_json(store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run_id,)).fetchone()[0])
             assert frozen.searches[0].query=='junior frontend'
-            assert evaluation_key(row,saved,[])==evaluation_key(row,updated,[])
-            assert screening_key(row,saved,[])==screening_key(row,updated,[])
+            assert evaluation_key(row,saved)==evaluation_key(row,updated)
+            assert screening_key(row,saved)==screening_key(row,updated)
         sign_in(client,'bob@example.test')
         assert 'My private query' not in client.get('/searches').text
 
 
 def test_personal_collection_scopes_membership_and_preserves_cli_pool(platform,payload):
     db,key,alice,bob=platform
-    settings=Settings(searches=discovery.preset('frontend','NL'),summaries=False)
+    settings=Settings(searches=discovery.preset('frontend','NL'),summaries=False,location_setup={'destinations':[{'country':'NL','modes':['hybrid']}]})
     calls=[]
     def handler(request):
         calls.append(dict(request.url.params))
         return httpx.Response(200,json={'data':[payload|{'public_slug':'frontend-only','title':'Junior Frontend Developer'}],
             'meta':{'total':1,'limit':int(request.url.params['limit']),'offset':0}})
     with Store(db) as store,FreehireClient(transport=httpx.MockTransport(handler),interval=0) as client:
+        with store.transaction():store.db.execute('DELETE FROM user_discoveries')
         store.save_settings(alice,settings)
         results=discovery.collect(store,client,settings,alice,lambda:False)
         assert all(r['status']=='complete' for r in results)
         assert calls[0]['countries']=='NL' and 'regions' not in calls[0]
-        assert calls[1]['regions']=='eu' and 'countries' not in calls[1] and calls[1]['work_mode']=='remote'
-        assert store.db.execute('SELECT count(*) FROM searches WHERE owner_id=?',(alice,)).fetchone()[0]==2
+        assert len(calls)==1 and calls[0]['work_mode']=='hybrid'
+        assert store.db.execute('SELECT count(*) FROM searches WHERE owner_id=?',(alice,)).fetchone()[0]==1
+        assert store.db.execute('SELECT count(*) FROM jobs').fetchone()[0]==2
         assert [j['public_slug'] for j in inbox(store,alice)]==['frontend-only']
         assert len(plan_queue(store,alice,settings).items)==1
-        store.save_settings(bob,Settings(searches=discovery.preset('data')))
+        store.save_settings(bob,settings_for(store, bob, searches=discovery.preset('data')))
         assert inbox(store,bob)==[] and plan_queue(store,bob,store.settings(bob)).items==[]
         assessment=rule_assessment(dict(store.db.execute("SELECT * FROM jobs WHERE public_slug='frontend-only'").fetchone()),settings)
         assert next(f.value for f in assessment.findings if f.criterion_id=='engineering_role')=='unknown'
@@ -225,16 +228,14 @@ def test_deletion_erases_private_search_audits_products_and_cyclic_delivery_hist
         aid=seed_history(store,alice,1)[0]
         with store.db:
             company=store.db.execute('SELECT id FROM companies LIMIT 1').fetchone()[0]
-            product=store.db.execute('''INSERT INTO company_products (company_id,owner_id,name,description,source_url,observed_at,expires_at)
-                VALUES (?,?,'Private roadmap','Owner description','https://example.test','2026-01-01','2999-01-01')''',(company,bob)).lastrowid
-            store.db.execute('INSERT INTO company_job_links VALUES (?,?,?,?)',(bob,1,company,product))
+            store.db.execute("INSERT INTO company_notes(user_id,company_id,text,created_at,updated_at) VALUES (?,?,'Private company note','before','before')",(bob,company))
             store.db.execute('UPDATE app_runs SET retry_delivery_id=(SELECT id FROM deliveries WHERE user_id=? LIMIT 1) WHERE id=?',(bob,ident))
             store.db.execute('INSERT INTO admin_operation_events(actor_id,user_id,action,run_id,created_at) VALUES (?,?,?,?,?)',(alice,bob,'pause_schedule',ident,now()))
         account_deletion.request(store,bob)
         assert account_deletion.purge_one(store)
         assert not store.db.execute('SELECT 1 FROM searches WHERE owner_id=?',(bob,)).fetchone()
         assert not store.db.execute('SELECT 1 FROM ingestion_pages').fetchone()
-        assert not store.db.execute('SELECT 1 FROM company_products WHERE owner_id=?',(bob,)).fetchone()
+        assert not store.db.execute('SELECT 1 FROM company_notes WHERE user_id=?',(bob,)).fetchone()
         assert store.db.execute('SELECT count(*) FROM jobs').fetchone()[0]==1
         assert store.db.execute('SELECT id FROM app_runs').fetchone()[0]==aid
         assert not store.db.execute('PRAGMA foreign_key_check').fetchone()

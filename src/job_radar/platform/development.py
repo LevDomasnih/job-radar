@@ -55,11 +55,19 @@ def bootstrap_test_user(db_path, key_path, env_file):
         if not key_path.exists() and (store.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone() or cv.key_required(store)):
             raise ValueError("Development master key is missing; restore it before provisioning")
         vault = Vault(key_path)
-        with store.db:
-            store.db.execute("BEGIN IMMEDIATE")
+        # Argon2 work must finish before acquiring SQLite's write lock.
+        ownership = store.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='development_account'").fetchone()
+        previous = store.db.execute('SELECT u.* FROM users u JOIN development_account d ON d.user_id=u.id WHERE d.id=1').fetchone() if ownership else None
+        previous_hash = previous['password_hash'] if previous else None
+        password_changed = not previous or not password_matches(previous_hash, password)
+        encoded = password_hash(password) if password_changed else previous_hash
+        with store.transaction():
+
             store.db.execute("CREATE TABLE IF NOT EXISTS development_account (id INTEGER PRIMARY KEY CHECK(id=1), user_id TEXT NOT NULL REFERENCES users(id))")
             ownership = store.db.execute("SELECT user_id FROM development_account WHERE id=1").fetchone()
             user = store.db.execute("SELECT * FROM users WHERE id=?", (ownership[0],)).fetchone() if ownership else None
+            if (user['password_hash'] if user else None) != previous_hash:
+                raise ValueError('Development account changed; retry provisioning.')
             collision = store.db.execute("SELECT id FROM users WHERE email=?", (email,)).fetchone()
             if collision and (not user or collision[0] != user["id"]):
                 raise ValueError("Test email belongs to an existing unmanaged account; choose another email")
@@ -84,14 +92,14 @@ def bootstrap_test_user(db_path, key_path, env_file):
                 raise ValueError("Invalid development provider/model, budget or Telegram settings") from None
             user_id = user["id"] if user else str(uuid.uuid4())
             if not user:
-                store.db.execute("INSERT INTO users (id,email,password_hash,is_admin,created_at) VALUES (?,?,?,1,?)", (user_id, email, password_hash(password), now()))
+                store.db.execute("INSERT INTO users (id,email,password_hash,is_admin,created_at) VALUES (?,?,?,1,?)", (user_id, email, encoded, now()))
                 store.db.execute("INSERT INTO development_account VALUES (1,?)", (user_id,))
-            elif user["email"] != email or not password_matches(user["password_hash"], password):
-                store.db.execute("UPDATE users SET email=?,password_hash=?,password_enabled=1 WHERE id=?", (email, password_hash(password), user_id))
+            elif user["email"] != email or password_changed:
+                store.db.execute("UPDATE users SET email=?,password_hash=?,password_enabled=1 WHERE id=?", (email, encoded, user_id))
                 store.db.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))
                 store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
             if not user or settings.model_dump() != store.settings(user_id).model_dump():
-                store.db.execute("INSERT INTO user_settings VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=excluded.updated_at", (user_id, settings.model_dump_json(), now()))
+                store.save_settings(user_id, settings)
             for kind, value in credentials.items():
                 if value and value != store.secret(user_id, kind, vault):
                     ciphertext = vault.encrypt(user_id, kind, value)

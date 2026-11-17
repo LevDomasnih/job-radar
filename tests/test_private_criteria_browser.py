@@ -1,6 +1,7 @@
 """Criterion explanations, phone geometry, direct controls and native forms."""
 import os
 import pytest
+from browser_helpers import submit_native
 
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
@@ -23,9 +24,13 @@ def test_private_criteria_controls_and_type_explanations(platform,width,javascri
         assert page.locator('input[name="id"]').count()==0
         toggle=page.get_by_role('switch',name='Use Technical fit',exact=True)
         expect(toggle).to_be_checked()
-        toggle.focus();toggle.press('Space')
+        toggle.focus()
+        if javascript:toggle.press('Space')
+        else:submit_native(page, toggle, key='Space')
         expect(toggle).not_to_be_checked()
-        toggle.focus();toggle.press('Enter')
+        toggle.focus()
+        if javascript:toggle.press('Enter')
+        else:submit_native(page, toggle, key='Enter')
         expect(toggle).to_be_checked()
         assert page.locator('.criterion-title').get_by_text('Enabled',exact=True).count()==0
         assert page.locator('.criterion-toggle button').filter(has_text='Disable').count()==0
@@ -43,7 +48,7 @@ def test_private_criteria_controls_and_type_explanations(platform,width,javascri
         new.get_by_label('Name',exact=True).fill('Private ownership model')
         new.get_by_label('What to evaluate',exact=True).fill('Identify the ownership model explicitly described in the posting.')
         new.get_by_label('Possible labels (comma-separated)').fill('individual, shared')
-        new.get_by_role('button',name='Add criterion +',exact=True).click()
+        submit_native(page, new.get_by_role('button',name='Add criterion +',exact=True))
         expect(page.get_by_text('Private ownership model',exact=True)).to_be_visible()
         with Store(db) as store:
             criterion=next(c for c in store.settings(alice).criteria if c.name=='Private ownership model')
@@ -51,7 +56,7 @@ def test_private_criteria_controls_and_type_explanations(platform,width,javascri
         card=page.locator('#criterion-'+criterion.id)
         card.locator('summary').filter(has_text='Edit').click()
         card.get_by_label('Name',exact=True).fill('Private decision ownership')
-        card.get_by_role('button',name='Save rules',exact=True).click()
+        submit_native(page, card.get_by_role('button',name='Save rules',exact=True))
         expect(page.get_by_text('Private decision ownership',exact=True)).to_be_visible()
         # All controls retain the shared dimensions, including quick toggles.
         if javascript:
@@ -102,7 +107,7 @@ def test_switch_saves_without_navigation_and_keeps_drafts_focus_and_pending_read
         page.locator('.sidebar a[href="/preferences"]').click()
         assert len(dialogs)==1
         expect(field).to_have_value('Keep this private draft while switching the criterion.')
-        card.get_by_role('button',name='Save rules',exact=True).click()
+        submit_native(page, card.get_by_role('button',name='Save rules',exact=True))
         expect(page.get_by_role('switch',name='Use Technical fit',exact=True)).not_to_be_checked()
         # A navigation clicked during a save waits for its committed state.
         held.clear();reads.clear()

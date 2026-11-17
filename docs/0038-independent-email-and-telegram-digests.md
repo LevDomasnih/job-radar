@@ -28,4 +28,4 @@ Render multipart plain text and responsive HTML with a monochrome header, clear 
 
 Users can configure automatic delivery independently of their AI and bot credentials. The website remains the durable source of results when channels are off or unavailable. Shared SMTP failure is visible as queued/failed/unknown delivery without rerunning evaluations or preventing Telegram delivery. Email cannot guarantee inbox placement or exactly-once transport; the outbox makes uncertainty explicit.
 
-See [notification usage](notifications.md), [email operations](signup-and-email.md), [verification](../reports/email-digests-verification-2026-11-13.md) and [synthetic email preview](../reports/email-digest-preview.html).
+See [notification usage](notifications.md), [email operations](signup-and-email.md), [verification](../reports/email-digests-verification-2026-11-13.md) and [synthetic email preview](../tests/fixtures/email-digest-preview.html).

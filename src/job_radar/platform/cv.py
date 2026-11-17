@@ -86,8 +86,8 @@ def metadata(store, owner):
 
 
 def attempt(store, owner):
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         live = store.db.execute("SELECT 1 FROM users WHERE id=? AND active=1 AND approval_status='approved'", (owner,)).fetchone()
         if not live: raise CVError('Account access is inactive.')
         stamp = time.time()
@@ -104,17 +104,17 @@ def replace(store, vault, owner, expected, name, data, extracted):
     raw = extracted.encode('utf-8')
     frozen = CVSnapshot(text_hash=hashlib.sha256(raw).hexdigest(), text_ciphertext=seal(vault, owner, 'text', raw), text_bytes=len(raw))
     encrypted = seal(vault, owner, 'file', data)
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         if not store.db.execute("SELECT 1 FROM users WHERE id=? AND active=1 AND approval_status='approved'", (owner,)).fetchone(): raise CVError('Account access is inactive.')
         current = metadata(store, owner)
         if expected != (current['revision'] if current else 'none'): raise CVError('Your CV changed in another tab. Reload before replacing it.')
         settings = store.settings(owner)
-        settings = Settings.model_validate(settings.model_dump() | {'cv_context': frozen, 'profile_version': 3})
+        settings = Settings.model_validate(settings.model_dump() | {'cv_context': frozen})
         store.db.execute('''INSERT INTO user_cvs VALUES (?,?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET
             filename=excluded.filename,size=excluded.size,revision=excluded.revision,file_ciphertext=excluded.file_ciphertext,updated_at=excluded.updated_at''',
             (owner, name, len(data), secrets.token_hex(16), encrypted, now()))
-        store.db.execute('INSERT INTO user_settings VALUES (?,?,?) ON CONFLICT(user_id) DO UPDATE SET settings_json=excluded.settings_json,updated_at=excluded.updated_at', (owner,settings.model_dump_json(),now()))
+        store.save_settings(owner, settings)
         from .profile import ready
         if ready(settings):
             store.db.execute('INSERT INTO workspace_state(user_id,setup_complete) VALUES (?,1) ON CONFLICT(user_id) DO UPDATE SET setup_complete=1',(owner,))
@@ -122,16 +122,15 @@ def replace(store, vault, owner, expected, name, data, extracted):
 
 def remove(store, owner, expected):
     from .models import Settings
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         if not store.db.execute("SELECT 1 FROM users WHERE id=? AND active=1 AND approval_status='approved'", (owner,)).fetchone(): raise CVError('Account access is inactive.')
         current = metadata(store, owner)
         if expected != (current['revision'] if current else 'none'): raise CVError('Your CV changed in another tab. Reload before removing it.')
         store.db.execute('DELETE FROM user_cvs WHERE user_id=?', (owner,))
         settings = Settings.model_validate(store.settings(owner).model_dump() | {'cv_context': None})
-        store.db.execute('UPDATE user_settings SET settings_json=?,updated_at=? WHERE user_id=?',(settings.model_dump_json(),now(),owner))
-        if settings.profile_version == 3:
-            store.db.execute('INSERT INTO workspace_state(user_id,setup_complete) VALUES (?,0) ON CONFLICT(user_id) DO UPDATE SET setup_complete=0',(owner,))
+        store.save_settings(owner, settings)
+        store.db.execute('INSERT INTO workspace_state(user_id,setup_complete) VALUES (?,0) ON CONFLICT(user_id) DO UPDATE SET setup_complete=0',(owner,))
 
 
 def key_required(store):

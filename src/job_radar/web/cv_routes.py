@@ -74,8 +74,11 @@ def install(app, db_path, vault, form, auth, preference_page, public_origin=''):
     async def remove(request: Request):
         user = auth(request)
         data = await form(request)
+        def erase():
+            with Store(db_path) as store:
+                cv.remove(store, user['id'], str(data.get('revision', '')))
         try:
-            with Store(db_path) as store: cv.remove(store, user['id'], str(data.get('revision', '')))
+            await run_in_threadpool(erase)
         except CVError as exc:
             return await run_in_threadpool(show_error, request, str(exc), 409)
         return RedirectResponse('/preferences/cv?saved=1', 303)

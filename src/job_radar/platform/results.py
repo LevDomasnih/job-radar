@@ -1,0 +1,40 @@
+import json
+from job_radar.platform.models import score
+from job_radar.platform.telegram import http_url
+from job_radar.storage.repository import now
+
+
+def safe_url(value):
+    return http_url(value)
+
+
+def run_snapshot(job, assessment, ranking, pending=False, overrides=None, effective_overrides=None):
+    values = {f["criterion_id"]: f.get("value") for f in assessment["findings"]}
+    overrides = overrides if overrides is not None else job.get('overrides', {})
+    return {"id": job["id"], "signature": job["content_hash"], "title": job["title"], "company": job["company"],
+            "location": job.get("location"), "url": safe_url(job.get("original_url")), "work_mode": values.get("work_mode"),
+            "assessment": assessment, "summary": assessment["summary"], "ranking": ranking, "match": ranking["match"],
+            "review": ranking["status"] == "review", "pending": pending, "overrides": overrides,
+            "effective_overrides": effective_overrides if effective_overrides is not None else job.get('effective_overrides', overrides)}
+
+
+def record_result(store, user_id, run_id, job, assessment, settings, pending=False, error=None, queue=None):
+    row = store.db.execute("SELECT overrides_json FROM user_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
+    raw = assessment.model_dump()
+    overrides = json.loads(row[0]) if row else {}
+    effective_overrides = overrides
+    snapshot = run_snapshot(job, raw, score(raw, settings, effective_overrides), pending, overrides, effective_overrides)
+    if error:
+        snapshot["error"] = error
+    if queue is not None:
+        snapshot["queue"] = queue
+    store.save_run_result(user_id, run_id, job["id"], snapshot)
+    return snapshot
+
+
+def save_evaluation(store, user_id, job, key, assessment, settings=None, run_id=None, config=None):
+    with store.transaction():
+        store.db.execute("""INSERT INTO evaluations (user_id,job_id,evaluation_key,input_hash,result_json,created_at,config_json,run_id) VALUES (?,?,?,?,?,?,?,?)
+            ON CONFLICT(user_id,job_id,evaluation_key) DO UPDATE SET result_json=excluded.result_json,created_at=excluded.created_at,
+            config_json=excluded.config_json,run_id=COALESCE(evaluations.run_id,excluded.run_id)""",
+                         (user_id, job["id"], key, job["content_hash"], assessment.model_dump_json(), now(), json.dumps(config if config is not None else settings.evaluation_config() if settings else {}), run_id))

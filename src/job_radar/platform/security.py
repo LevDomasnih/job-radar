@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 import stat
+import tempfile
 from pathlib import Path
 
 from argon2 import PasswordHasher
@@ -39,17 +40,30 @@ class Vault:
     def __init__(self, key_file: str | Path):
         path = Path(key_file)
         path.parent.mkdir(parents=True, exist_ok=True)
+        flags = os.O_RDONLY | getattr(os, 'O_NOFOLLOW', 0)
         try:
-            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        except FileExistsError:
-            pass
-        else:
-            with os.fdopen(fd, "wb") as stream:
-                stream.write(Fernet.generate_key())
-                stream.flush()
-                os.fsync(stream.fileno())
-        flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-        fd = os.open(path, flags)
+            fd = os.open(path, flags)
+        except FileNotFoundError:
+            # Publish only a fully durable key. link() elects one creator
+            # without ever replacing another process's key or a symlink.
+            temporary_fd, temporary = tempfile.mkstemp(prefix='.' + path.name + '.', dir=path.parent)
+            try:
+                with os.fdopen(temporary_fd, 'wb') as stream:
+                    stream.write(Fernet.generate_key())
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                try:
+                    os.link(temporary, path)
+                except FileExistsError:
+                    pass
+                directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+            finally:
+                os.unlink(temporary)
+            fd = os.open(path, flags)
         with os.fdopen(fd, "rb") as stream:
             if stat.S_IMODE(os.fstat(stream.fileno()).st_mode) & 0o077:
                 raise ValueError("Master key permissions must be 0600")

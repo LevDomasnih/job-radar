@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from job_radar.platform import bot
 from job_radar.platform.models import Settings
 from job_radar.platform.security import Vault, digest
-from job_radar.platform.service import execute_run
+from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app, login_destination
 from test_dashboard import platform, sign_in
@@ -309,8 +309,8 @@ def test_poll_failure_preserves_webhook_and_records_safe_backoff(platform, failu
 
 def test_command_pipeline_uses_normal_worker_and_sends_quiet_digest(platform, monkeypatch):
     db, key, alice, _ = platform
-    from job_radar.platform import service
-    monkeypatch.setattr(service, "ingest", lambda *a, **k: [])
+    from job_radar.platform import run_execution as service
+    monkeypatch.setattr(service.discovery, "collect", lambda *a, **k: [])
     sent = []
     def transport(request):
         sent.append(json.loads(request.content))

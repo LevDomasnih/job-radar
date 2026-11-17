@@ -1,5 +1,5 @@
 """Offline rendered flows, in-place navigation, no-JS fallback and text enlargement."""
-from browser_helpers import reveal_navigation
+from browser_helpers import reveal_navigation, submit_native
 import os
 from pathlib import Path
 
@@ -27,7 +27,7 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         expect(page.get_by_role('link',name='Forgot password?')).to_be_visible()
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         page.goto(origin+'/overview')
         page.evaluate('window.__workspaceCompletionMarker=1')
         reveal_navigation(page, '/searches').click()
@@ -36,38 +36,39 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         expect(page.locator('form[data-search-plan]')).to_be_hidden()
         page.locator('#search-advanced > summary').click()
         page.get_by_label('Start with a preset').select_option('frontend')
-        page.get_by_role('button',name='Preview preset').click()
+        submit_native(page, page.get_by_role('button',name='Preview preset'))
         expect(page.get_by_text('Preview — save setup to use these queries.',exact=True)).to_be_visible()
         page.locator('[name="0_query"]').fill('junior frontend')
         page.locator('[name="0_name"]').fill('My frontend search')
-        page.get_by_role('button',name='Save setup',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Save setup',exact=True))
         expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
         with Store(platform[0]) as store:assert store.settings(platform[2]).searches[0].query=='junior frontend'
         page.get_by_label('Preset name',exact=True).fill('Remote platform library')
-        page.get_by_role('button',name='Save as preset',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Save as preset',exact=True))
         expect(page.get_by_text('Preset saved. Your active setup is unchanged.',exact=True)).to_be_visible()
         row=page.locator('.preset-row').filter(has=page.get_by_text('Remote platform library',exact=True))
-        row.get_by_role('button',name='Duplicate',exact=True).click()
+        submit_native(page, row.get_by_role('button',name='Duplicate',exact=True))
         expect(page.locator('.preset-row')).to_have_count(2)
         row=page.locator('.preset-row').filter(has=page.get_by_text('Remote platform library',exact=True))
         row.get_by_text('Rename',exact=True).first.click()
         row.get_by_label('Preset name',exact=True).fill('Renamed private library')
-        row.get_by_role('button',name='Rename',exact=True).click()
+        submit_native(page, row.get_by_role('button',name='Rename',exact=True))
         page.wait_for_load_state('load')
-        page.wait_for_function('document.documentElement.classList.contains("enhanced")')  # Edit after deferred listeners are ready.
+        page.wait_for_function('() => document.documentElement.classList.contains("enhanced")')  # Edit after deferred listeners are ready.
         row=page.locator('.preset-row').filter(has=page.get_by_text('Renamed private library',exact=True))
         page.locator('[name="0_query"]').fill('unsaved query')
+        assert page.locator('[name="0_query"]').evaluate('input => input.form !== null')
         page.once('dialog',lambda dialog:dialog.dismiss())
         row.get_by_role('button',name='Apply',exact=True).click()
         expect(page.locator('[name="0_query"]')).to_have_value('unsaved query')
         page.once('dialog',lambda dialog:dialog.accept())
-        row.get_by_role('button',name='Apply',exact=True).click()
+        submit_native(page, row.get_by_role('button',name='Apply',exact=True))
         expect(page.locator('[name="0_query"]')).to_have_value('junior frontend')
         page.locator('[name="0_enabled"]').uncheck()
-        page.get_by_role('button',name='Save setup',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Save setup',exact=True))
         expect(page.locator('[name="0_enabled"]')).not_to_be_checked()
         page.locator('[name="0_enabled"]').check()
-        page.get_by_role('button',name='Save setup',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Save setup',exact=True))
         for path,name in [('/overview','overview'),('/searches','searches'),('/runs?view=runs','runs'),('/runs?view=email','email'),('/runs?view=usage&page=4','usage'),('/account','account')]:
             page.goto(origin+path)
             for scale in ['100%','200%']:

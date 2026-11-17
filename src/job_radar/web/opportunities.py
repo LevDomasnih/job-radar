@@ -13,7 +13,7 @@ RESULT_LABELS = {'match': 'Approved', 'review': 'Needs human review', 'excluded'
 
 def activity_ids(store, owner):
     """Position-specific owner activity; merely collecting a position does not count."""
-    tables=('user_jobs','evaluations','ai_attempts','applications','company_job_links')
+    tables=('user_jobs','evaluations','ai_attempts','applications')
     sql=' UNION '.join('SELECT job_id FROM '+table+' WHERE user_id=?' for table in tables)
     sql+=' UNION SELECT x.job_id FROM run_results x JOIN app_runs r ON r.id=x.run_id WHERE r.user_id=?'
     return {r[0] for r in store.db.execute(sql,[owner]*(len(tables)+1))}

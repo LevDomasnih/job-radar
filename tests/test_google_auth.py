@@ -74,11 +74,6 @@ def test_google_absent_or_partial_configuration_hides_button_and_routes(platform
             assert client.post('/auth/google/start').status_code==404
 
 
-def archived_invite(store,user_id,email):
-    token='archived-normal-invitation'
-    with store.db:store.db.execute('INSERT INTO invitations VALUES (?,?,?,?,NULL)',(digest(token),email,time.time()+86400,user_id))
-    return token
-
 
 def approved_google(store,fixture):
     uid,_=accounts.google_signin(store,{'email':fixture['email'],'sub':fixture['sub'],'authoritative':True})
@@ -88,7 +83,7 @@ def approved_google(store,fixture):
 
 def test_local_registration_requires_approval_and_cannot_claim_invited_email(platform):
     db,key,alice,_=platform
-    with Store(db) as store:token=archived_invite(store,alice,'new@example.test')
+    token='unsupported-invitation'
     with TestClient(create_app(db,key)) as client:
         page=client.get('/register');csrf=client.cookies['jr_login_csrf']
         assert 'Everyone can sign up' in page.text and 'admin approval' in page.text
@@ -99,14 +94,13 @@ def test_local_registration_requires_approval_and_cannot_claim_invited_email(pla
         with Store(db) as store:
             row=store.db.execute("SELECT * FROM users WHERE email='new@example.test'").fetchone()
             assert not row['active'] and not row['is_admin'] and row['approval_status']=='pending'
-            assert store.db.execute('SELECT used_at FROM invitations WHERE token_hash=?',(digest(token),)).fetchone()[0] is None
         assert client.get('/join/'+token).status_code==404
         assert client.post('/join/'+token,data={'csrf':csrf,'password':'different-owner-password'}).status_code==404
 
 
 def test_google_archived_invitation_cannot_bypass_admin_approval(google_app,platform):
     app,fixture=google_app
-    with Store(platform[0]) as store:invite=archived_invite(store,platform[2],fixture['email'])
+    invite='unsupported-invitation'
     with TestClient(app,base_url='https://testserver') as client:
         assert 'Continue with Google' in client.get('/login').text
         state=begin(client,fixture,remember='on')
@@ -117,7 +111,6 @@ def test_google_archived_invitation_cannot_bypass_admin_approval(google_app,plat
         with Store(platform[0]) as store:
             row=store.db.execute('SELECT * FROM users WHERE email=?',(fixture['email'],)).fetchone()
             assert not row['active'] and not row['password_enabled'] and row['email_verified_at'] and not row['is_admin']
-            assert store.db.execute('SELECT used_at FROM invitations WHERE token_hash=?',(digest(invite),)).fetchone()[0] is None
             assert not store.db.execute('SELECT 1 FROM oauth_transactions').fetchone()
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
         assert finish(client,state).status_code==400
@@ -219,7 +212,7 @@ def test_google_only_security_confirmation_checks_linked_identity_and_rotates(go
 
 def test_non_authoritative_google_email_requires_mailbox_proof_before_approval(google_app,platform):
     app,fixture=google_app;fixture['email']='new@example.test'
-    with Store(platform[0]) as store:token=archived_invite(store,platform[2],fixture['email'])
+    token='unsupported-invitation'
     with TestClient(app,base_url='https://testserver') as client:
         assert 'Check your email' in finish(client,begin(client,fixture)).text
         assert not client.cookies.get('jr_session')

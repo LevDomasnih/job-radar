@@ -1,5 +1,5 @@
 {% from '_location_picker.html' import picker %}
-<input type="hidden" name="location_setup_present" value="1"><input type="hidden" name="location_editor_version" value="4">
+<input type="hidden" name="location_setup_present" value="1">
 <script type="application/json" data-location-countries>{{ country_names|tojson }}</script>
 <section class="location-section" data-base-location>
 <h2>Where are you based?</h2>
@@ -8,8 +8,6 @@
 <section class="location-section">
 <h2>Where would you work?</h2>
 <p class="small muted">Choose cities or whole countries you’re willing to work in. Remote means working from that destination.</p>
-{% if location_editor.legacy_eligibility %}<p class="notice small">Save to remove your previous relocation and visa constraints from AI review.</p>{% endif %}
-{% if location_editor.legacy_remote_scope %}<p class="notice small">Saving these destinations switches your restricted remote search to worldwide. Allowed work locations are checked against your selected destinations.</p>{% endif %}
 <input type="hidden" name="destination_count" value="{{ location_editor.destinations|length }}">
 <div data-destination-rows>{% for row in location_editor.destinations %}{% set i=loop.index0 %}{% include '_destination_place.html' %}{% endfor %}</div>
 <button class="button" name="action" value="add_destination" data-destination-add formnovalidate>Add destination</button>

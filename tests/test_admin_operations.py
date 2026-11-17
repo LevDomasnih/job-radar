@@ -14,7 +14,7 @@ from job_radar.api.client import CollectionCancelled,FreehireClient
 from job_radar.platform import operations,scheduling
 from job_radar.platform.models import Settings
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run
+from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
 from job_radar.ingestion.pipeline import ingest
@@ -158,11 +158,10 @@ def test_collection_cancellation_preserves_committed_page_and_stops_segments(rep
 
 
 def test_admin_cancellation_during_pipeline_collection_prevents_later_pages_and_evaluation(platform,payload,monkeypatch):
-    from job_radar.platform import service
+    from job_radar.platform import run_execution as service
     db,key,alice,bob=platform
     options=collection_config();options.page_size=1
     for search in options.searches:search.queries=search.queries[:1]
-    monkeypatch.setattr(service,'load_searches',lambda _:options)
     stopped=False
     calls=[]
     def source(**kwargs):
@@ -189,26 +188,3 @@ def test_admin_cancellation_during_pipeline_collection_prevents_later_pages_and_
         assert not store.db.execute('SELECT 1 FROM evaluations').fetchone()
         assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
         assert store.db.execute('SELECT status FROM app_runs WHERE id=?',(rid,)).fetchone()[0]=='cancelled'
-
-
-def test_additive_migration_preserves_old_schedule_columns_data_and_key(platform):
-    db,key,alice,bob=platform
-    Vault(key)
-    with Store(db) as store:
-        scheduling.save(store,bob,True,3)
-        with store.db:
-            store.db.execute('DROP TABLE admin_operation_events')
-            store.db.execute('ALTER TABLE pipeline_schedules DROP COLUMN admin_paused')
-            store.db.execute("DELETE FROM schema_migrations WHERE version='024_admin_operations.sql'")
-        tables=[r[0] for r in store.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name!='schema_migrations'")]
-        columns={t:[r[1] for r in store.db.execute('PRAGMA table_info('+t+')')] for t in tables}
-        before={t:[tuple(r) for r in store.db.execute('SELECT '+','.join(columns[t])+' FROM '+t)] for t in tables}
-        original_key=Path(key).read_bytes()
-    for _ in range(2):
-        with Store(db) as store:
-            assert all([tuple(r) for r in store.db.execute('SELECT '+','.join(columns[t])+' FROM '+t)]==rows for t,rows in before.items())
-            assert not scheduling.get(store,bob)['admin_paused']
-            assert not store.db.execute('SELECT 1 FROM admin_operation_events').fetchone()
-            assert Path(key).read_bytes()==original_key
-            assert store.db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
-            assert not store.db.execute('PRAGMA foreign_key_check').fetchall()

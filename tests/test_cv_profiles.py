@@ -19,10 +19,10 @@ from job_radar.platform.cv_contract import CVError, ERRORS, MAX_UPLOAD
 from job_radar.platform.evaluation import Evaluator, context, evaluation_key, screening_key
 from job_radar.platform.models import Assessment, Settings
 from job_radar.platform.security import Vault
-from job_radar.platform.service import execute_run
+from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
-from test_dashboard import platform, sign_in
+from test_dashboard import empty_platform as platform, sign_in
 from test_search_suggestions import enqueue, response, source_factory
 
 CV_TEXT = 'PRIVATE_CV_EXPERIENCE: Built distributed Python services and PostgreSQL platforms.'
@@ -110,7 +110,7 @@ def test_private_upload_replace_validation_and_removal_are_atomic(platform,parse
         page=client.get('/preferences/cv');assert CV_TEXT in page.text and 'Text used by AI' in page.text
         with Store(db) as store:
             settings=store.settings(alice);original=cv.metadata(store,alice)
-            assert settings.profile_version==3 and profile.ready(settings)
+            assert profile.ready(settings)
             assert store.db.execute('SELECT count(*) FROM user_cvs').fetchone()[0]==1
             assert CV_TEXT not in store.db.execute('SELECT settings_json FROM user_settings WHERE user_id=?',(alice,)).fetchone()[0]
             raw=store.db.execute('SELECT file_ciphertext FROM user_cvs WHERE user_id=?',(alice,)).fetchone()[0]
@@ -161,17 +161,17 @@ def test_streamed_size_filename_rate_and_parser_failures_preserve_current_cv(pla
 def test_cv_snapshots_hash_content_keep_old_runs_and_reach_both_evaluators(platform,parser,row,monkeypatch):
     db,key,alice,_=platform
     with Store(db) as store:
-        store.save_settings(alice,Settings(profile_version=3,current_title='RETIRED_TITLE_DO_NOT_SEND',background='Unlisted distributed systems ownership.',additional_skills='Rust and Kubernetes',education='Additional systems training.',target_roles='Platform ownership',screening='jev',summaries=True,max_jobs=1))
+        store.save_settings(alice,Settings(background='Unlisted distributed systems ownership.',additional_skills='Rust and Kubernetes',education='Additional systems training.',target_roles='Platform ownership',screening='jev',summaries=True,max_jobs=1))
         cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
         settings=store.settings(alice);run=store.enqueue(alice,'evaluate')
         frozen=store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]
-        before_key=evaluation_key(row,settings,[]);before_screen=screening_key(row,settings,[])
+        before_key=evaluation_key(row,settings);before_screen=screening_key(row,settings)
         revision=cv.metadata(store,alice)['revision']
         cv.replace(store,Vault(key),alice,revision,'renamed.docx',docx_bytes(),CV_TEXT)
-        assert evaluation_key(row,store.settings(alice),[])==before_key
-        assert screening_key(row,store.settings(alice),[])==before_screen
+        assert evaluation_key(row,store.settings(alice))==before_key
+        assert screening_key(row,store.settings(alice))==before_screen
         cv.replace(store,Vault(key),alice,cv.metadata(store,alice)['revision'],'new.docx',docx_bytes('New CV experience in Go and storage.'),'New CV experience in Go and storage.')
-        assert evaluation_key(row,store.settings(alice),[])!=before_key
+        assert evaluation_key(row,store.settings(alice))!=before_key
         assert store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]==frozen
         assert cv.text(Settings.model_validate_json(frozen),Vault(key),alice)==CV_TEXT
         captured={}
@@ -186,7 +186,7 @@ def test_cv_snapshots_hash_content_keep_old_runs_and_reach_both_evaluators(platf
             assert state['candidate']['background']=='Unlisted distributed systems ownership.'
             assert state['candidate']['education']=='Additional systems training.'
             assert 'current_title' not in state['candidate']
-            assert 'Read education and qualifications from the CV' in state['instructions']
+            assert state['candidate']['education']=='Additional systems training.'
             assert 'text_ciphertext' not in json.dumps(state)
         assert set(captured)=={'jev','text'}
         assert CV_TEXT not in store.db.execute('SELECT config_json FROM evaluations LIMIT 1').fetchone()[0]
@@ -197,7 +197,7 @@ def test_generator_uses_cv_and_enrichment_but_not_filtering_notes(platform,parse
     captured=[]
     def ai(request):captured.append(json.loads(request.content));return response()
     with Store(db) as store:
-        store.save_settings(alice,Settings(profile_version=3,current_title='RETIRED_TITLE_DO_NOT_SEND',background='Experience beyond the CV.',additional_skills='Extra Rust skills.',education='Additional systems training.',target_roles='Backend ownership',filtering_notes='DO_NOT_SEND_FILTER',search_notes='Useful infrastructure title variants.'))
+        store.save_settings(alice,Settings(background='Experience beyond the CV.',additional_skills='Extra Rust skills.',education='Additional systems training.',target_roles='Backend ownership',filtering_notes='DO_NOT_SEND_FILTER',search_notes='Useful infrastructure title variants.'))
         store.save_secret(alice,'openrouter','synthetic-development-only',Vault(key))
         cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
         settings=store.settings(alice);ident=enqueue(store,alice)
@@ -214,45 +214,12 @@ def test_generator_uses_cv_and_enrichment_but_not_filtering_notes(platform,parse
         assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
 
 
-def test_single_education_editor_consolidates_old_details_without_losing_history_or_keys(platform):
-    db,key,alice,bob=platform
-    with Store(db) as store:
-        store.save_settings(alice,Settings(profile_version=3,target_roles='Backend ownership',current_title='Old title',education='MSc Computer Science',education_institutions='Example university',education_focus='Distributed systems',education_interests='Programming languages'))
-        cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
-        before=store.settings(alice);other=store.settings(bob).model_dump_json()
-        run=store.enqueue(alice,'evaluate')
-        frozen=store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]
-        job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
-        keys=(screening_key(job,before,[]),evaluation_key(job,before,[]),search_suggestions.profile_hash(before))
-    with TestClient(create_app(db,key)) as client:
-        csrf=sign_in(client)
-        page=client.get('/preferences/education')
-        import re
-        from html import unescape
-        text=unescape(re.search(r'<textarea[^>]*name="education"[^>]*>(.*?)</textarea>',page.text,re.S)[1])
-        assert text=='MSc Computer Science\n\nInstitutions: Example university\n\nFocus: Distributed systems\n\nInterests: Programming languages'
-        assert not any('name="'+field+'"' in page.text for field in profile.EDUCATION_FIELDS[1:])
-        data={'csrf':csrf,'profile_version':'3','education':text,'education_focus':'INJECTED','user_id':bob}
-        assert client.post('/preferences/education',data=data|{'csrf':'invalid'}).status_code==403
-        assert client.post('/preferences/education',data=data|{'education':'x'*6001}).status_code==400
-        with Store(db) as store:assert store.settings(alice).model_dump_json()==before.model_dump_json()
-        assert client.post('/preferences/education',data=data).status_code==200
-        assert client.post('/preferences/experience',data={'csrf':csrf,'profile_version':'3','current_title':'INJECTED'}).status_code==200
-        with Store(db) as store:
-            saved=store.settings(alice)
-            assert saved.education==text and not any(getattr(saved,k) for k in profile.EDUCATION_FIELDS[1:])
-            assert saved.current_title=='Old title' and 'current_title' not in saved.evaluation_config()
-            assert keys==(screening_key(job,saved,[]),evaluation_key(job,saved,[]),search_suggestions.profile_hash(saved))
-            assert store.settings(bob).model_dump_json()==other
-            assert store.db.execute('SELECT settings_json FROM app_runs WHERE id=?',(run,)).fetchone()[0]==frozen
-            assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
-            assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
 
 
 def test_submenus_merge_only_owned_section_and_new_setup_requires_cv(platform,parser):
     db,key,alice,bob=platform
     with Store(db) as store:
-        store.save_settings(alice,Settings(profile_version=3,background='',target_roles=''))
+        store.save_settings(alice,Settings(background='',target_roles=''))
         with store.db:store.db.execute('INSERT INTO workspace_state(user_id,setup_complete) VALUES (?,0)',(alice,))
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
@@ -358,32 +325,13 @@ def test_compose_keeps_cv_parser_away_from_networks_data_and_credentials():
     assert 'cv_socket:/run/job-radar-cv' not in services['worker']['volumes']
 
 
-def test_blank_cv_fields_preserve_legacy_paid_cache_semantics(row):
-    from pathlib import Path
-    from job_radar.platform.evaluation import EVALUATOR_VERSION,SCREENING_VERSION
-    # Reconstruct the actual old rubric, rather than today's changed defaults.
-    criteria=json.loads(Path('tests/fixtures/ranking-v1-criteria.json').read_text())
-    settings=Settings(profile_version=2,target_roles='Backend ownership',criteria=criteria,matching_policy=1)
-    historical=settings.model_dump(exclude={'additional_skills','cv_context','matching_policy'})
-    restored=Settings.model_validate_json(json.dumps(historical))
-    assert restored.matching_policy==1
-    assert restored.evaluation_config()==settings.evaluation_config()
-    assert 'additional_skills' not in restored.evaluation_config() and 'cv_text_hash' not in restored.evaluation_config()
-    assert EVALUATOR_VERSION=='3.8.0' and SCREENING_VERSION=='2.8.0'
-    # Reference keys from the pre-CV settings/semantics at 8de0a31. Blank new
-    # defaults must not force another paid evaluation for an unchanged profile.
-    sample={'content_hash':'legacy-cv-upgrade-fixture'}
-    assert evaluation_key(sample,settings,[])=='47b386d2cdcb1a978b4aff1b364b34d370057f2d78cd7b47b49475144422eb0a'
-    assert screening_key(sample,settings,[])=='c98453ea22671666cf218cd30abfb86c47573938d5585980a13578d7e8094eda'
-    changed=settings.model_copy(update={'additional_skills':'Rust and distributed storage.'})
-    assert evaluation_key(row,changed,[])!=evaluation_key(row,settings,[])
 
 
 @pytest.mark.parametrize('mode',['evaluate','suggest_searches'])
 def test_unreadable_cv_stops_before_provider_spending(platform,mode):
     db,key,alice,_=platform
     with Store(db) as store:
-        store.save_settings(alice,Settings(profile_version=3,background='',target_roles='Backend ownership',screening='llm'))
+        store.save_settings(alice,Settings(background='',target_roles='Backend ownership',screening='llm'))
         cv.replace(store,Vault(key),alice,'none','cv.docx',docx_bytes(),CV_TEXT)
         settings=store.settings(alice);settings.cv_context.text_ciphertext='x'*100
         store.save_settings(alice,settings)

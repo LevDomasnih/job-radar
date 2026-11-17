@@ -63,7 +63,7 @@ def enqueue(store,user_id,email):
 
 
 def recover(store):
-    with store.db:
+    with store.transaction():
         store.db.execute("UPDATE approval_emails SET status='uncertain',error_code='worker_restarted',updated_at=? WHERE status='sending'",(now(),))
 
 
@@ -177,8 +177,8 @@ def send(config,row):
 
 def process_one(store,config,send_mail=send):
     if not config:return False
-    with store.db:
-        store.db.execute('BEGIN IMMEDIATE')
+    with store.transaction():
+
         row=store.db.execute("SELECT * FROM approval_emails WHERE status='queued' AND next_attempt_at<=? ORDER BY id LIMIT 1",(time.time(),)).fetchone()
         if not row:return False
         owner=store.db.execute('SELECT active,approval_status,email FROM users WHERE id=?',(row['user_id'],)).fetchone()
@@ -189,7 +189,7 @@ def process_one(store,config,send_mail=send):
         store.db.execute("UPDATE approval_emails SET status='sending',attempts=attempts+1,updated_at=? WHERE id=?",(now(),row['id']))
     outcome,code=send_mail(config,row)
     if outcome=='retry':outcome='queued' if row['attempts']+1<3 else 'failed'
-    with store.db:
+    with store.transaction():
         store.db.execute('UPDATE approval_emails SET status=?,error_code=?,next_attempt_at=?,updated_at=? WHERE id=?',
                          (outcome,code,time.time()+60*(2**min(row['attempts'],2)),now(),row['id']))
     return True
@@ -201,6 +201,6 @@ def configuration(store):
         status='ready' if config else 'unconfigured'
     except (ValueError,TypeError):
         config,status=None,'invalid'
-    with store.db:
+    with store.transaction():
         store.db.execute('INSERT INTO mail_state VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET status=excluded.status,heartbeat=excluded.heartbeat',(status,time.time()))
     return config

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from browser_helpers import reveal_navigation
+from browser_helpers import reveal_navigation, submit_native
 from job_radar.platform import sessions
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
@@ -19,7 +19,8 @@ def test_notes_from_positions_private_library_and_tracking(platform,row,width,ja
     from playwright.sync_api import sync_playwright,expect
     db,_,alice,bob=platform
     with Store(db) as store:
-        store.upsert(row|{'public_slug':'other-position','title':'Platform Engineer — distributed systems, infrastructure and developer tools'},'S01')
+        job_id,_=store.upsert(row|{'public_slug':'other-position','title':'Platform Engineer — distributed systems, infrastructure and developer tools'},'S01')
+        store.db.execute("INSERT INTO user_discoveries VALUES (?,?,'fixture')",(alice,job_id))
         store.db.commit();token=sessions.issue(store,alice)
     directory=Path('/tmp/job-radar-simple-notes');directory.mkdir(exist_ok=True)
     with dashboard_server(platform) as origin,sync_playwright() as pw:
@@ -32,12 +33,12 @@ def test_notes_from_positions_private_library_and_tracking(platform,row,width,ja
         expect(page.get_by_role('heading',name='No company notes yet.',exact=True)).to_be_visible()
         page.goto(origin+'/jobs/1')
         page.get_by_label('Private notes',exact=True).fill('Ask about on-call coverage.\nMy position-specific question.')
-        page.get_by_role('button',name='Save your notes',exact=False).click()
+        submit_native(page, page.get_by_role('button',name='Save your notes',exact=False))
         page.get_by_label('New company note',exact=True).fill('The company builds infrastructure tools.')
-        page.get_by_role('button',name='Add note',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Add note',exact=True))
         expect(page.locator('#company-notes .note-entry')).to_have_count(1)
         page.get_by_label('New company note',exact=True).fill('Ask the recruiter about remote contracts.')
-        page.get_by_role('button',name='Add note',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Add note',exact=True))
         expect(page.locator('#company-notes .note-entry')).to_have_count(2)
         assert page.get_by_label('Private notes',exact=True).input_value().startswith('Ask about on-call')
         if javascript:page.evaluate('window.notesNavigationMarker=1')
@@ -57,21 +58,25 @@ def test_notes_from_positions_private_library_and_tracking(platform,row,width,ja
         first=page.locator('.note-entry').first
         first.get_by_text('Edit note',exact=True).click()
         first.get_by_label('Company note',exact=True).fill('Recruiter confirmed remote contracts.')
-        first.get_by_role('button',name='Save note',exact=True).click()
+        submit_native(page, first.get_by_role('button',name='Save note',exact=True))
         expect(page.locator('.note-entry').first).to_contain_text('Recruiter confirmed')
         assert page.locator('[name=parent_id],[name=alias_id],[data-company-selector],[name=rating_company_engineering],[name=source_kind]').count()==0
         for scale in ['100%','200%']:
             page.evaluate('scale=>document.documentElement.style.fontSize=scale',scale)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,javascript,scale)
         page.evaluate('document.documentElement.style.fontSize="100%"')
-        boxes=[r.bounding_box() for r in page.locator('.position-row').all()]
+        # Compare one layout snapshot: viewport scroll anchoring can change
+        # between separate protocol round trips after restoring text size.
+        boxes=page.locator('.position-row').evaluate_all('''rows=>rows.map(row=>{
+            const {x,y,width,height}=row.getBoundingClientRect();return {x,y,width,height};
+        })''')
         assert boxes[1]['y']>=boxes[0]['y']+boxes[0]['height']
         assert abs(boxes[0]['width']-boxes[1]['width'])<1
         page.evaluate('document.activeElement?.blur(); window.scrollTo(0,0)')
         page.screenshot(path=str(directory/f'company-{width}-{javascript}.png'),full_page=True)
         page.get_by_role('link',name='Senior Backend Engineer',exact=True).click()
         expect(page.locator('.back-link')).to_contain_text('Company notes')
-        page.get_by_role('button',name='Mark applied',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Mark applied',exact=True))
         expect(page.get_by_label('Private notes',exact=True)).to_have_value('Ask about on-call coverage.\nMy position-specific question.')
         reveal_navigation(page,'/tracking').click()
         expect(page.locator('nav[aria-label="Tracking views"] a').first).to_contain_text('Applied')

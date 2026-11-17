@@ -26,7 +26,7 @@ def issue(store, user_id, trusted=False, label="Browser", clock=None):
     token, csrf, device = secrets.token_urlsafe(48), secrets.token_urlsafe(32), str(uuid.uuid4())
     idle, maximum = (TRUSTED_IDLE, TRUSTED_MAXIMUM) if trusted else (SHARED_IDLE, SHARED_MAXIMUM)
     label=browser_label(str(label)[:1000])
-    with store.db:
+    with store.transaction():
         store.db.execute("INSERT INTO session_devices VALUES (?,?,?,?,?,?,?,?,?)",
                          (device, user_id, stamp, stamp, stamp, stamp+maximum, idle, int(trusted), label))
         store.db.execute("INSERT INTO sessions (token_hash,user_id,csrf,expires_at,device_id,rotated_at) VALUES (?,?,?,?,?,?)",
@@ -56,8 +56,8 @@ def renew(store, token, force=False, clock=None):
     finish during a short grace interval, but never overwrite the new cookie.
     """
     stamp = time.time() if clock is None else clock
-    with store.db:
-        store.db.execute("BEGIN IMMEDIATE")
+    with store.transaction():
+
         if not lookup(store, token, stamp):
             return None
         row = store.db.execute("""SELECT s.*,d.idle_seconds,d.trusted,d.absolute_expires_at
@@ -79,7 +79,7 @@ def renew(store, token, force=False, clock=None):
 
 
 def revoke(store, user_id, device_id=None, except_device=None):
-    with store.db:
+    with store.transaction():
         if device_id is not None:
             store.db.execute("DELETE FROM session_devices WHERE id=? AND user_id=?", (device_id,user_id))
         elif except_device is not None:

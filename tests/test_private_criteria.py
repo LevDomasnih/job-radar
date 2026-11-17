@@ -126,8 +126,7 @@ def test_default_toggle_is_private_and_preserves_customized_rubric_and_history(p
 def test_missing_defaults_are_read_only_disabled_choices_until_explicitly_enabled(platform):
     db,key,alice,_=platform
     with Store(db) as store:
-        settings=store.settings(alice);settings.profile_version=2
-        settings.criteria=[c for c in settings.criteria if c.id!='engineering_role']
+        settings=store.settings(alice);settings.criteria=[c for c in settings.criteria if c.id!='engineering_role']
         store.save_settings(alice,settings);before=store.settings(alice).model_dump()
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
@@ -231,11 +230,11 @@ def test_type_meanings_match_scoring_and_disabled_criteria_do_not_enter_ai(platf
             result['findings'][1]['value']=None
             assert score(result,settings)['match'] is None
             job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
-            old_key=evaluation_key(job,settings,[])
+            old_key=evaluation_key(job,settings)
         assert client.post('/criteria/'+rating.id+'/toggle',data={'csrf':csrf,'enabled':'off'}).status_code==200
         with Store(db) as store:
             settings=store.settings(alice)
-            assert evaluation_key(job,settings,[])!=old_key
+            assert evaluation_key(job,settings)!=old_key
             assert rating.id not in {c['id'] for c in settings.evaluation_config()['criteria']}
             called=[]
             def inspect(request):
@@ -248,5 +247,5 @@ def test_type_meanings_match_scoring_and_disabled_criteria_do_not_enter_ai(platf
             store.save_secret(alice,'openrouter','synthetic-only',Vault(key))
             run=store.enqueue(alice,'evaluate');store.claim()
             with httpx.Client(transport=httpx.MockTransport(inspect)) as transport:
-                Evaluator(store,Vault(key),alice,run,settings,client=transport).text(context(job,settings,[]))
+                Evaluator(store,Vault(key),alice,run,settings,client=transport).text(context(job,settings))
             assert called==[1]

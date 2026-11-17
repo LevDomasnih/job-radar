@@ -2,7 +2,7 @@
 import json
 import uuid
 
-from job_radar.platform.discovery import DiscoverySearch, retain_legacy_pool
+from job_radar.platform.discovery import DiscoverySearch
 from job_radar.platform.models import Settings, fingerprint
 from job_radar.storage.repository import now
 
@@ -10,7 +10,7 @@ MAX_PRESETS = 50
 
 
 def plan_version(settings):
-    return fingerprint([s.model_dump() for s in settings.searches] if settings.searches is not None else None)
+    return fingerprint([s.model_dump() for s in settings.searches])
 
 
 def listing(store, user_id):
@@ -58,11 +58,9 @@ def mutate(store,user_id,ident,revision,action,*,name='',version=''):
         current=store.settings(user_id)
         if version!=plan_version(current):raise ValueError('Active searches changed. Reload before applying a preset.')
         entries=[DiscoverySearch.model_validate(e) for e in json.loads(row['searches_json'])]
-        if current.location_setup:
-            from .discovery import role_searches
-            entries=role_searches(entries)
+        from .discovery import role_searches
+        entries=role_searches(entries)
         updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
-        retain_legacy_pool(store,user_id)
         store.save_settings(user_id,updated)
     else:raise ValueError('Choose a valid preset action.')
     return ident

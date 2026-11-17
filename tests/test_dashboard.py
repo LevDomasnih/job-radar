@@ -12,23 +12,50 @@ from job_radar.config import Search
 from job_radar.platform.evaluation import context, evaluation_key, rule_assessment, validated
 from job_radar.platform.models import Assessment, Criterion, Finding, Settings, score
 from job_radar.platform.security import Vault, digest
-from job_radar.platform.service import execute_run, inbox, notify, save_evaluation, send_delivery
+from job_radar.platform.run_execution import execute_run
+from job_radar.platform.inbox import inbox
+from job_radar.platform.notifications import notify, send_delivery
+from job_radar.platform.results import save_evaluation
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
 
 PASSWORD = "a-long-test-password-only"
 
 
-@pytest.fixture
-def platform(tmp_path, row):
+def create_platform(tmp_path, row):
     path, key = tmp_path / "app.sqlite3", tmp_path / "master.key"
     with Store(path) as store:
         alice = store.create_user("alice@example.test", PASSWORD, True)
         bob = store.create_user("bob@example.test", PASSWORD)
         store.search(Search(id="S01", name="Backend", geography="germany", seniority="senior", category=["backend"], queries=['title:"senior backend"']))
         store.upsert(row, "S01")
+        for owner in (alice,bob):
+            store.db.execute("INSERT OR IGNORE INTO user_discoveries VALUES (?,1,'fixture')",(owner,))
         store.db.commit()
     return path, key, alice, bob
+
+
+@pytest.fixture
+def empty_platform(tmp_path, row):
+    return create_platform(tmp_path, row)
+
+
+@pytest.fixture
+def platform(tmp_path, row):
+    from job_radar.platform import cv
+    result = create_platform(tmp_path, row)
+    db, key, alice, bob = result
+    with Store(db) as store:
+        vault = Vault(key)
+        for owner in (alice, bob):
+            settings = store.settings(owner)
+            settings.target_roles = 'Backend and platform engineering'
+            store.save_settings(owner, settings)
+            cv.replace(store, vault, owner, 'none', 'fixture.pdf', b'synthetic-private-file',
+                       'Built Python services and distributed PostgreSQL systems.')
+            with store.transaction():
+                store.db.execute("INSERT OR IGNORE INTO user_discoveries VALUES (?,1,'fixture')", (owner,))
+    return result
 
 
 def sign_in(client, email="alice@example.test"):
@@ -165,7 +192,7 @@ def test_criteria_and_weights_edit_through_dashboard(platform):
             cid=settings.criteria[-1].id
             assert cid.startswith('custom_') and settings.criteria[-1].name=='On-call burden'
             before = settings.evaluation_config()
-        data = {k: getattr(settings, k) for k in ["background", "country", "currency", "product_interests", "salary_min", "minimum_coverage"]}
+        data = {k: getattr(settings, k) for k in ["background", "country", "currency", "product_interests", "salary_min"]}
         data.update(csrf=csrf, **{'weight_'+cid:9})
         assert client.post("/weights", data=data).status_code == 200
         with Store(db) as store:
@@ -183,12 +210,8 @@ def test_unknown_coverage_and_requirement_gates():
     settings.auto_reject = True
     assert score(assessment.model_dump(), settings)["status"] == "excluded"
     assert score(assessment.model_dump(), settings)["match"] is None
-    settings.minimum_coverage = .8
     settings.auto_reject = False
     assert score(assessment.model_dump(), settings)["match"] == 10
-    settings.matching_policy = 1
-    assert score(assessment.model_dump(), settings)["match"] is None
-    settings.matching_policy = 2
     result = score(assessment.model_dump(), settings, {"eligible": "met", "growth": 0})
     assert result["match"] == 5 and result["coverage"] == 1
 
@@ -196,7 +219,7 @@ def test_unknown_coverage_and_requirement_gates():
 def test_evidence_references_are_validated_and_product_needs_preferences(row):
     settings = Settings()
     result = Assessment(findings=[Finding(criterion_id="technical_fit", value=9, evidence=["invented"]), Finding(criterion_id="product_interest", value=9, evidence=["p0"])])
-    result = validated(result, settings, context(row, settings, [])["passages"])
+    result = validated(result, settings, context(row, settings)["passages"])
     values = {f.criterion_id: f.value for f in result.findings}
     assert values["technical_fit"] is None and values["product_interest"] is None
 
@@ -327,7 +350,7 @@ def test_telegram_deduplication_and_delivery_uncertainty(platform):
         store.save_secret(alice, "telegram", "fake-bot-token", vault)
         job = dict(store.db.execute("SELECT * FROM jobs").fetchone())
         result = Assessment(findings=[Finding(criterion_id=c.id, value="met" if c.kind == "requirement" else 9 if c.kind == "rating" else c.options[0], evidence=["posting"], confidence=.99) for c in settings.criteria], summary="Strong backend responsibilities.")
-        save_evaluation(store, alice, job, evaluation_key(job, settings, []), result)
+        save_evaluation(store, alice, job, evaluation_key(job, settings), result)
         run_id = store.enqueue(alice, "notify")
         calls = []
         def sent(request):
@@ -423,24 +446,9 @@ def test_login_rate_limit_and_secure_cookie_flags(platform):
         assert client.post("/login", data={"csrf": token, "email": "nobody@example.test", "password": PASSWORD}).status_code == 429
 
 
-def test_model_cannot_cancel_an_explicit_principal_exclusion(platform):
-    db, key, alice, _ = platform
-    vault = Vault(key)
-    with Store(db) as store:
-        with store.db:
-            store.db.execute("UPDATE jobs SET title='Principal Backend Engineer',content_hash='changed'")
-        settings = store.settings(alice)
-        settings.screening = "llm"
-        settings.auto_reject = True
-        store.save_settings(alice, settings)
-        store.save_secret(alice, "openrouter", "fake-key", vault)
-        with httpx.Client(transport=httpx.MockTransport(fake_text)) as client:
-            run_job(store, vault, alice, client)
-        assert inbox(store, alice)[0]["ranking"]["status"] == "excluded"
-
 
 def test_dry_estimate_makes_no_network_calls(platform):
-    from job_radar.platform.service import estimate_work
+    from job_radar.platform.run_execution import estimate_work
     db, key, alice, _ = platform
     with Store(db) as store:
         result = estimate_work(store, alice, store.settings(alice))
@@ -465,7 +473,7 @@ def test_link_labels_keep_long_urls_from_crowding_out_digest_jobs(platform):
             store.db.commit()
             job = dict(store.db.execute("SELECT * FROM jobs WHERE id=?", (identity,)).fetchone())
             result = Assessment(findings=[Finding(criterion_id=c.id, value="met" if c.kind == "requirement" else 9 if c.kind == "rating" else c.options[0], evidence=["posting"], confidence=.99) for c in settings.criteria])
-            save_evaluation(store, alice, job, evaluation_key(job, settings, []), result)
+            save_evaluation(store, alice, job, evaluation_key(job, settings), result)
         run_id = store.enqueue(alice, "notify")
         def sent(request):
             from html import unescape
