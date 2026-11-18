@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from '_forms.html' import password_confirmation with context %}
+{% extends "base.html" %}{% from '_forms.html' import password_confirmation with context %}{% from '_components.html' import status_class %}
 {% block breadcrumb %}Connections & budget{% endblock %}
 {% block content %}
 <div class="page-heading"><div><h1>Connections & budget.</h1></div></div>
@@ -6,7 +6,7 @@
 {% if section=='keys' %}
 <p class="muted">Saved keys are encrypted and never displayed. Checks validate account metadata without AI generation or messages.</p>
 <div class="connection-grid">{% for kind,name in [('openrouter','OpenRouter'),('telegram','Telegram')] %}
-<section class="panel connection-card"><div class="section-bar"><h2>{{ name }}</h2><span class="tag {{ 'tag-green' if checks.get(kind)=='valid' else 'tag-red' if checks.get(kind)=='invalid' else 'tag-muted' }}">{{ 'Key checked' if checks.get(kind)=='valid' else 'Key not accepted' if checks.get(kind)=='invalid' else 'Check unavailable' if checks.get(kind)=='unavailable' else 'Saved · not verified' if kind in credentials else 'Not configured' }}</span></div>
+<section class="panel connection-card"><div class="section-bar"><h2>{{ name }}</h2><span class="tag {{ status_class(checks.get(kind), 'connection') }}">{{ 'Key checked' if checks.get(kind)=='valid' else 'Key not accepted' if checks.get(kind)=='invalid' else 'Check unavailable' if checks.get(kind)=='unavailable' else 'Saved · not verified' if kind in credentials else 'Not configured' }}</span></div>
 <form action="/connections/credentials/{{ kind }}" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><label>{{ 'Replace ' if kind in credentials else '' }}{{ 'API key' if kind=='openrouter' else 'Bot token' }}<input type="password" name="token" autocomplete="off" maxlength="4000" placeholder="{{ 'Leave blank to keep saved value' if kind in credentials else 'Paste your credential' }}"></label>{{ password_confirmation(recent_auth_needed) }}<div class="connection-actions"><button class="button" name="action" value="save">Save securely</button>{% if kind in credentials %}<button class="text-button danger-text" name="action" value="delete" data-confirm="Remove this saved credential?" formnovalidate>Remove</button>{% endif %}</div></form>
 {% if kind in credentials %}<form action="/connections/check/{{ kind }}" method="post" class="spacing-top"><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}<button class="button">Check {{ name }} key</button></form>{% endif %}
 </section>{% endfor %}</div>
@@ -26,7 +26,7 @@
 <form action="/connections/schedule" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><section class="panel" id="pipeline-schedule"><h2>Pipeline schedule</h2>
 <label class="checkbox"><input type="checkbox" name="enabled" {{ 'checked' if schedule.enabled else '' }}> Run automatically</label>
 <label>Run every, days<input type="number" name="interval_days" min="1" max="365" step="1" required value="{{ schedule.interval_days }}"></label>
-{% if schedule.admin_paused %}<p class="notice notice-warning">Scheduled runs are paused by an administrator. Manual runs remain available.</p>{% elif schedule.enabled and schedule.next_run_at %}<p class="small">Next run: {{ schedule.next_run_at|datetime }}</p>{% endif %}
+{% if schedule.admin_paused %}<p class="notice">Scheduled runs are paused by an administrator. Manual runs remain available.</p>{% elif schedule.enabled and schedule.next_run_at %}<p class="small">Next run: {{ schedule.next_run_at|datetime }}</p>{% endif %}
 {% if schedule.blocked_reason %}<p class="notice notice-warning">{{ schedule_reasons.get(schedule.blocked_reason,'Schedule is waiting.') }}</p>{% endif %}
 {% if schedule.last_run_id %}<a class="button" href="/runs/{{ schedule.last_run_id }}">Last scheduled run →</a>{% endif %}
 <p class="small muted">Uses your current job and spending limits. Enabling or changing the interval starts the countdown from saving. Missed runs are not replayed.</p>

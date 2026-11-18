@@ -1,5 +1,7 @@
 # Documentation
 
+- [0070: Restrained semantic color accents](0070-restrained-semantic-color-accents.md): Emotional Damage palette, context-specific status tones and monochrome controls.
+
 - [0069: Current results and recoverable briefs](0069-current-results-and-recoverable-briefs.md): live corrections, semantic caches, generic attendance and atomic key publication.
 - [Current review remediation](../reports/current-review-remediation-2026-11-17.md): five follow-up fixes and regression evidence.
 - [0068: Current dashboard contract and pre-launch baseline](0068-prelaunch-current-contract-and-schema.md): retired entities, explicit transactions, workflow modules and development reset.

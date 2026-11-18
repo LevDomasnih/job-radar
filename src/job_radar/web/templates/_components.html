@@ -2,16 +2,34 @@
 <svg class="icon" width="20" height="20" aria-hidden="true" focusable="false"><use href="/static/icons.svg#{{ name }}"></use></svg>
 {%- endmacro %}
 
-{% macro status_class(value) -%}
-{{ 'tag-green' if value in ['match','complete','sent','met','active','connected','settled','applied','offer','offer_accepted'] else 'tag-red' if value in ['excluded','failed','unmet','disabled','rejected'] else 'tag-yellow' if value in ['review','queued','running','cancel_requested','partial','uncertain','interrupted','pending','sending','reserved','want_to_apply','ghosted','screening','interviewing'] else 'tag-muted' }}
+{# Context keeps user choices and application stages separate from outcomes. #}
+{% set status_tones = {
+  'operation': {'complete':'positive', 'sent':'positive', 'settled':'positive', 'failed':'negative', 'partial':'review', 'uncertain':'review', 'interrupted':'review', 'cancelled':'notice'},
+  'assessment': {'match':'positive', 'excluded':'negative', 'review':'review'},
+  'application': {'offer_accepted':'positive', 'rejected':'negative', 'ghosted':'review', 'withdrawn':'notice', 'offer_declined':'notice'},
+  'connection': {'valid':'positive', 'online':'positive', 'invalid':'negative', 'offline':'negative', 'unavailable':'review'},
+  'account': {'approved':'positive', 'pending':'review'},
+  'requirement': {'met':'positive', 'unmet':'negative', 'unknown':'review'}
+} %}
+
+{% macro status_class(value, context='operation') -%}
+tone-{{ status_tones.get(context, {}).get(value, 'neutral') }}
 {%- endmacro %}
 
-{% macro score_class(value) -%}
-{{ 'score-green' if value is number and value >= 8 else 'score-yellow' if value is number and value >= 5 else 'score-red' if value is number else 'score-neutral' }}
+{% macro score_class(value, subdued=false) -%}
+score tone-{{ 'neutral' if subdued or value is not number or value is boolean else 'positive' if value >= 8 else 'notice' if value >= 5 else 'negative' }}
+{%- endmacro %}
+
+{% macro finding_class(value, kind) -%}
+{% if kind == 'rating' %}{{ score_class(value) }}{% else %}signal-text {{ status_class(value if value is not none else 'unknown', 'requirement') if kind == 'requirement' else 'tone-neutral' }}{% endif %}
+{%- endmacro %}
+
+{% macro outcome_class(value) -%}
+{{ status_class(value, 'application') }}{{ ' outcome-pattern' if value == 'offer_declined' else '' }}
 {%- endmacro %}
 
 {% macro benefit_tags(assessment) -%}
-{% for name,label in [('bonus','Bonuses'),('equity','Equity')] %}{% set flag = assessment.get(name,{}) %}<span class="tag {{ 'tag-green' if flag.get('value') == 'yes' else 'tag-muted' }}">{{ label }}: {{ {'yes':'Yes','no':'No'}.get(flag.get('value'),'Unknown') }}</span>{% endfor %}
+{% for name,label in [('bonus','Bonuses'),('equity','Equity')] %}{% set flag = assessment.get(name,{}) %}<span class="tag {{ 'tone-positive' if flag.get('value') == 'yes' else 'tone-neutral' }}">{{ label }}: {{ {'yes':'Yes','no':'No'}.get(flag.get('value'),'Unknown') }}</span>{% endfor %}
 {%- endmacro %}
 
 {% macro benefit_evidence(assessment) -%}

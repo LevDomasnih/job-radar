@@ -1,7 +1,7 @@
 <section class="cv-panel">
 {% if document %}<h2>Current CV</h2><p class="cv-filename">{{ document.filename }}</p><p class="small muted">{{ '%.0f'|format(document.size / 1024) }} KiB · {{ document.updated_at[:16]|replace('T',' ') }} UTC</p>{% endif %}
 <p class="small muted">Extracted text is sent to OpenRouter only when you run search suggestions or AI filtering.</p>
-{% if document_error|default('') %}<p class="notice notice-warning">{{ document_error }}</p>{% endif %}
+{% if document_error|default('') %}<p class="notice notice-error">{{ document_error }}</p>{% endif %}
 <form action="/preferences/cv/upload" method="post" enctype="multipart/form-data" data-cv-upload>
 <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ document.revision if document else 'none' }}">
 <div class="cv-drop" data-cv-drop><label for="cv-file">Choose a CV or drop it here</label><input id="cv-file" name="cv_file" type="file" accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" aria-describedby="cv-limits cv-upload-status" required></div>

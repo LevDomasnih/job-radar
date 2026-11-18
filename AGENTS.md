@@ -69,7 +69,7 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/web/opportunities.py` | Owner-only position-activity batches, presentation state/result labels, one private shortlist and legacy destinations. |
 | `src/job_radar/web/navigation.py` | Validated local login/POST destinations and account-owned inbox context. |
 | `src/job_radar/web/static/app.js`, `workspace-document.js`, `cv-upload.js`, `criterion-switch.js`, `live-regions.js` | Navigation coordination, shared owner/UI validation and deadlines, CV selection, pessimistic switches and live-region replacement. |
-| `src/job_radar/web/static/theme.css`, `app.css`, `fonts/`, `icons.svg` | Monochrome tokens, responsive components, bundled OFL console typography and local SVG icons. |
+| `src/job_radar/web/static/theme.css`, `app.css`, `fonts/`, `icons.svg` | Neutral surfaces, semantic accent tokens, responsive components, bundled OFL console typography and local SVG icons. |
 | `src/job_radar/web/templates/_components.html` | Decorative icons and presentation-only status/score color macros. |
 | `visuals/` | Adapted personal-infra visual guide and local reference using the real application CSS. |
 | `compose.yaml`, `Dockerfile` | Unprivileged web/worker services, loopback binding, health checks and persistent data. |
@@ -130,6 +130,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 | `company_notes` | Private plain company note entries with revisions/timestamps; independent from scores, AI inputs and application state. |
 
 ## Account and side-effect invariants
+
+- Follow [0070](docs/0070-restrained-semantic-color-accents.md): one semantic palette in `theme.css`, shared treatments in `app.css` and context-specific presentation macros. Positive/negative outcomes use sage/coral, information/neutral closures ochre, human review/uncertainty peach. Keep navigation, controls, routine work and application stages neutral; suppress headline score color for pending/stale/review states without changing values or ranking. Preserve zero/unknown, coverage, ownership, paid keys and snapshots. See [visual guide](visuals/design-guide.md).
 
 - Follow [0069](docs/0069-current-results-and-recoverable-briefs.md): live manual corrections govern brief/exclusion decisions; skipped briefs can become pending after corrections without repeating screening. Only authorized runs make requests. Inbox/application snapshots select current semantic-key results and prepared reads fingerprint their payloads. Dashboard attendance and cache versions are independent of CLI pools. Validate raw Jev bounds before combining values. Publish complete private master keys atomically without replacing existing keys.
 
@@ -244,7 +246,7 @@ A real ingestion changes local observations and consumes public API requests; us
 
 ## Branches, review and deployment
 
-UI follows [visuals/design-guide.md](visuals/design-guide.md): dark monochrome surfaces, local console fonts, white primary actions, and green/yellow/red only for meaningful states. Color must supplement explicit labels/numbers and must not change ranking semantics. Unknowns remain gray and unscored. Use the shared rem typography scale: 16px body/controls, 14px minimum meaningful metadata, 17px descriptions at the default root; honor browser font preferences and check narrow layouts/200% resizing. Lighthouse scores supplement rendered-size and visual checks; its font-size audit was removed in version 13. See [0029](docs/0029-readable-typography-and-lightweight-checks.md). Keep font licenses, mobile account/logout access, focus/skip navigation, responsive forms and independently scrolling tables. Do not introduce CDNs or a frontend build pipeline for presentation changes.
+UI follows [visuals/design-guide.md](visuals/design-guide.md) and [0070](docs/0070-restrained-semantic-color-accents.md): dark monochrome surfaces, local console fonts, white primary actions, and restrained semantic sage/ochre/peach/coral accents. Color supplements explicit labels/numbers and never changes ranking semantics. Unknown scores remain gray and unscored; unknown mandatory requirements needing review use peach. Use the shared rem typography scale: 16px body/controls, 14px minimum meaningful metadata, 17px descriptions at the default root; honor browser font preferences and check narrow layouts/200% resizing. Lighthouse scores supplement rendered-size and visual checks; its font-size audit was removed in version 13. See [0029](docs/0029-readable-typography-and-lightweight-checks.md). Keep font licenses, mobile account/logout access, focus/skip navigation, responsive forms and independently scrolling tables. Do not introduce CDNs or a frontend build pipeline for presentation changes.
 
 Preload both bundled font weights, use optional display and cache only successful GET/HEAD responses for the explicit content-hashed font paths. When font bytes change, update filenames, CSS, base preloads and the cache allowlist together. Never extend public caching to private HTML, account/export responses, errors or cookie-setting responses. Check actual rendered glyphs before font readiness on cold/warm navigation and delayed/failed downloads; waiting for `document.fonts.ready` alone misses flashes. See [0030](docs/0030-stable-font-loading.md).
 

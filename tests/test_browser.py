@@ -194,8 +194,8 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
         page.get_by_role("button", name="Sign in").click()
         page.wait_for_load_state("networkidle")
         assert page.locator(".job-card").count() == 6
-        for color in ("score-green", "score-yellow", "score-red", "score-neutral"):
-            assert page.locator(f".match-number.{color}").count() > 0
+        for tone in ("positive", "notice", "negative", "neutral"):
+            assert page.locator(f".match-number.score.tone-{tone}").count() > 0
         assert page.locator(".icon").first.evaluate("e => getComputedStyle(e).stroke") != "none"
         page.screenshot(path=str(directory / f"populated-inbox-{width}.png"), full_page=True)
         for path in ("/", "/jobs/1", "/preferences", "/criteria", "/connections", "/runs", f"/runs/{run_id}", "/account"):

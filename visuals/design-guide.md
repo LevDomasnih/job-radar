@@ -1,21 +1,28 @@
 # Job Radar visual language
 
-Source: Valerii Zhyla's [Home/Links visual guide](https://github.com/ValeriiZhyla/personal-infra/blob/bc75d7ac232f5972be3704366e8101f6d99122d0/visuals/visual-style-guide.md), adapted for an authenticated job dashboard. Its monochrome status guidance is superseded here by the user's explicit request for red, green and yellow accents.
+Source: Valerii Zhyla's [Home/Links visual guide](https://github.com/ValeriiZhyla/personal-infra/blob/bc75d7ac232f5972be3704366e8101f6d99122d0/visuals/visual-style-guide.md), adapted for an authenticated job dashboard. The user-approved Emotional Damage accents and [0070](../docs/0070-restrained-semantic-color-accents.md) define current color usage.
 
 ## Palette and surfaces
 
-Retain canvas `#101010`, panel `#111111`, control `#171717`, hover `#202020`, 1px border `#383838`, white text `#f5f5f5`, supporting gray `#b3b3b3` and muted gray `#999999`. Use 4–6px corners, no gradients, shadows, stock images or decorative animation. Primary actions are off-white with black text. Navigation remains neutral.
+Retain canvas `#101010`, panel `#111111`, control `#171717`, hover `#202020`, 1px border `#383838`, white text `#F5F5F5`, supporting gray `#B3B3B3` and muted gray `#999999`. Keep 4–6px corners, white primary actions, neutral navigation and the existing fonts. No shadows, stock images, decorative animation, ambient glow or decorative gradients. Functional hatching distinguishes chart categories sharing one hue.
 
-Use color sparingly and always with an explicit text label or numeric value:
+`theme.css` is the only source for accent hex values. Components use semantic roles and derive an 8% tint over the control surface. Status badges keep gray borders; notices keep off-white text with a 2px accent rail. Most visible area remains neutral. The 90–95% neutral aim is a visual heuristic, not a quota.
 
-| Color | Meaning | Examples |
+| Token | Color | Meaning and examples |
 | --- | --- | --- |
-| Green `#86d69b` | Positive or complete | Assessed match, completed run, connected provider, met requirement, saved confirmation |
-| Yellow `#e5bf62` | Attention or uncertainty | Pending evaluation, review, stale evidence, running work, uncertain delivery |
-| Red `#ff8d86` | Failure or exclusion | Failed run, worker offline, unmet requirement, disabled account, destructive control |
-| Gray | Neutral or unknown | Unscored match, personal label, source metadata, navigation |
+| `--signal-positive` | Sage `#97C77B` | Current Match, Met, completed operation, accepted delivery, checked connection, offer accepted |
+| `--signal-notice` | Ochre `#E0BC70` | Informational preview/notification, withdrawn, offer declined, canceled work |
+| `--signal-review` | Peach `#E79C70` | Human review, ambiguous required evidence, stale result needing refresh, uncertain/partial/interrupted work, unavailable check, manual Ghosted outcome, overdue follow-up |
+| `--signal-negative` | Coral `#FF4D5A` | Failed operation, unmet requirement, rejected application, invalid key, destructive control |
+| Neutral gray/white | Existing neutral tokens | Queued/running/sending/reserved work, application stages, disabled choices, intentional pauses, personal labels, source metadata, normal spend, unknown optional evidence |
 
-Match/rating number colors use 8–10 green, 5–<8 yellow, <5 red, and unknown gray. These are presentation thresholds only: they never change ranking, eligibility, notifications or automatic exclusion. Pending/stale card status takes precedence over an older match badge. Keep unknown values explicit; never show them as zero or as a successful result.
+Apply `.tone-*` to shared components. `_components.html` owns context-specific mappings for operations, assessments, applications, connections, accounts and requirements. `_application_components.html` supplies one outcome tag shared by Tracking and position actions/panels; the chart macro uses the same mapping. Keep local templates free of color-name mappings and accent hexes. Unknown enum values fall back to neutral.
+
+Match/rating numbers retain the existing 8/5 thresholds: >=8 positive, >=5 notice, lower known values negative, unknown neutral. Pending/stale/review state suppresses headline score color even when a number is high; it does not change the value, thresholds, stored assessment or sorting. Keep zero visible as zero. Unknown mandatory requirements use review, ordinary missing optional evidence and partial coverage stay neutral. Coverage alone never becomes an exclusion or warning.
+
+Navigation, active tabs, primary buttons and switches stay monochrome. Switch position/ARIA also conveys on/off. Applied, Screening, Interviewing and Offer are stages, not outcomes. Funnel bars remain gray; outcome bars and legends share semantic tones. Withdrawn and offer declined share ochre, with a hatch for the latter to retain a second visual distinction. Explicit outcome labels and counts remain visible.
+
+The four text accents have at least 5.85:1 calculated contrast on the canvas and 5.07:1 on their corresponding 8% status surfaces. These values concern those foreground/background pairs only. Every state also has a text label/number, and keyboard focus remains white. Forced colors retain visible status/notice boundaries, switches and chart distinctions.
 
 ## Typography
 

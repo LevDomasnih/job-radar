@@ -39,12 +39,12 @@
   --label: #e9e9e9;
   --secondary: #b3b3b3;
   --muted: #999999;
-  --green: #86d69b;
-  --green-bg: #14221a;
-  --yellow: #e5bf62;
-  --yellow-bg: #272113;
-  --red: #ff8d86;
-  --red-bg: #2b1919;
+  /* Emotional Damage anchors; components consume semantic roles. */
+  --signal-positive: #97c77b;
+  --signal-notice: #e0bc70;
+  --signal-review: #e79c70;
+  --signal-negative: #ff4d5a;
+  --signal-tint: 8%;
   --focus: #ffffff;
   --radius: 6px;
   --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, "Liberation Mono", monospace;

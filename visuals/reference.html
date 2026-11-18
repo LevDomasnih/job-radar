@@ -7,18 +7,38 @@
   <link rel="stylesheet" href="../src/job_radar/web/static/app.css">
 </head>
 <body>
-<div class="auth-workspace">
-  <header class="window-bar"><a class="window-brand" href="https://valeriizhyla.com" aria-label="Valerii Zhyla home">vz</a><span>/job-radar/style</span></header>
-  <main class="auth-panel">
-    <div class="eyebrow">COMPONENT REFERENCE</div><h1>Job Radar<span class="heading-dot">.</span></h1>
-    <p class="muted">Dark surfaces. Console typography. Meaningful color.</p>
-    <div class="job-tags"><span class="tag tag-green">Match</span><span class="tag tag-yellow">Needs review</span><span class="tag tag-red">Failed</span><span class="tag tag-muted">Unknown</span></div>
-    <section class="panel spacing-top"><h2>Match rating</h2><div class="match-number score-green">8.7 <span>/ 10 match</span></div><p class="small muted">Illustrative value. Color never changes ranking rules.</p></section>
-    <label>Product interests<input placeholder="Developer tools, infrastructure…"></label>
-    <button class="button primary full" type="button">Primary action →</button>
-    <div class="notice notice-warning">Unknown evidence stays available for review.</div>
-    <a class="button" href="design-guide.md">Read the design guide →</a>
-  </main>
-</div>
+<header class="window-bar"><span class="window-brand">vz</span><span>/job-radar/style</span></header>
+<main class="main-content">
+  <div class="page-heading"><div><h1>Color & components<span class="heading-dot">.</span></h1><p class="muted">Presentation examples using the application's shared styles.</p></div></div>
+  <section class="panel"><h2>Semantic tones</h2><div class="job-tags">
+    <span class="tag tone-positive">Positive · Match</span><span class="tag tone-notice">Notice · Withdrawn</span><span class="tag tone-review">Review · Uncertain</span><span class="tag tone-negative">Negative · Failed</span><span class="tag tone-neutral">Neutral · Queued</span>
+  </div><p class="small muted">Small labels and numbers carry accents. Navigation, surfaces and primary actions stay monochrome.</p></section>
+  <div class="two-column spacing-top">
+    <section class="panel"><h2>Scores and review</h2><div class="job-tags"><span class="score tone-positive">9.1 /10</span><span class="score tone-notice">6.3 /10</span><span class="score tone-negative">0 /10</span><span class="score tone-neutral">— unknown</span></div>
+      <div class="section-bar"><span class="tag tone-review">Needs human review</span><strong class="score tone-neutral">9.1 /10</strong></div><p class="small muted">A high known score does not resolve an unclear mandatory requirement. Coverage alone is informational.</p>
+      <div class="job-tags"><span class="tag tone-positive">Met</span><span class="tag tone-negative">Unmet</span><span class="tag tone-review">Required · unknown</span><span class="tag tone-neutral">Optional · unknown</span></div>
+    </section>
+    <section class="panel"><h2>Stages and outcomes</h2><div class="job-tags"><span class="tag">Applied</span><span class="tag">Screening</span><span class="tag">Interviewing</span><span class="tag">Offer</span></div>
+      <div class="job-tags"><span class="tag tone-positive">Offer accepted</span><span class="tag tone-negative">Rejected</span><span class="tag tone-review">Ghosted</span><span class="tag tone-notice">Withdrawn</span><span class="tag tone-notice">Offer declined</span></div>
+      <div class="outcome-legend"><span class="small"><span class="outcome-swatch tone-notice" aria-hidden="true"></span>Withdrawn</span><span class="small"><span class="outcome-swatch tone-notice outcome-pattern" aria-hidden="true"></span>Offer declined</span></div><p class="small muted">Neutral closures share ochre. A hatch and explicit labels distinguish them in charts.</p>
+    </section>
+    <section class="panel"><h2>Feedback and intervention</h2>
+      <div class="notice notice-success">Changes saved.</div><div class="notice notice-info">Preview — save setup to use these queries.</div><div class="notice notice-warning">Acceptance is uncertain. Check delivery before retrying.</div><div class="notice notice-error">Changes could not be saved. Check the entered values.</div>
+    </section>
+    <section class="panel"><h2>Monochrome controls</h2><div class="section-bar"><span>Technical fit</span><button class="criterion-switch" type="button" role="switch" aria-checked="true" aria-label="Use Technical fit"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></button></div><div class="section-bar"><span>Education requirements</span><button class="criterion-switch" type="button" role="switch" aria-checked="false" aria-label="Use Education requirements"><span class="switch-track" aria-hidden="true"><span class="switch-thumb"></span></span></button></div>
+      <div class="job-tags"><span class="tag tone-neutral">Paused by you</span><span class="tag tone-neutral">Disabled</span><span class="tag tone-neutral">Saved · not verified</span></div>
+      <button class="button primary" type="button" data-example-action>Primary action →</button><span class="small muted" role="status" data-example-result></span>
+    </section>
+  </div>
+  <p><a class="button" href="design-guide.md">Read the design guide →</a></p>
+</main>
+<script>
+document.querySelectorAll('.criterion-switch').forEach(button => button.addEventListener('click', () => {
+  button.setAttribute('aria-checked', String(button.getAttribute('aria-checked') !== 'true'));
+}));
+document.querySelector('[data-example-action]').addEventListener('click', () => {
+  document.querySelector('[data-example-result]').textContent = 'Component example.';
+});
+</script>
 </body>
 </html>

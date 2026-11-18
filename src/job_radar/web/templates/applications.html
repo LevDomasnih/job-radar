@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from '_application_components.html' import application_card, outcome_tag %}
+{% extends 'base.html' %}{% from '_application_components.html' import application_card %}{% from '_components.html' import outcome_class %}
 {% block title %}Tracking · Job Radar{% endblock %}{% block breadcrumb %}Tracking{% endblock %}
 {% block content %}
 <div class="page-heading application-heading"><h1>Tracking<span class="heading-dot">.</span></h1><a class="button" href="/matches?view=want_to_apply">Want to apply →</a></div>
@@ -16,19 +16,19 @@
 <section class="metrics application-totals" aria-label="Application totals">
   <div class="metric"><span>Applications</span><strong>{{ stats.total }}</strong></div>
   <div class="metric"><span>Still active</span><strong>{{ stats.active }}</strong></div>
-  <div class="metric"><span>Offers received</span><strong class="green">{{ stats.funnel[3].count }}</strong></div>
+  <div class="metric"><span>Offers received</span><strong>{{ stats.funnel[3].count }}</strong></div>
   <div class="metric"><span>Median days to interview</span><strong>{{ stats.median_interview_days if stats.median_interview_days is not none else '—' }}</strong><small>{{ stats.interview_date_count }} with recorded dates</small></div>
 </section>
 {% if stats.total %}
 <div class="two-column application-insights">
   <section class="panel"><h2>Application funnel</h2><p class="small muted">Reached this stage or further · {{ stats.active }} still active</p>
     <ol class="funnel-chart" aria-label="Cumulative application funnel">
-    {% for row in stats.funnel %}<li><div class="chart-label"><span>{{ row.label }}</span><strong>{{ row.count }} <small class="muted">· {{ row.percent }}%</small></strong></div><div class="funnel-track" aria-hidden="true"><span class="funnel-fill {{ 'offer-fill' if row.stage=='offer' else '' }}" style="width:{{ row.percent }}%"></span></div>{% if not loop.first %}<p class="small muted">{{ row.conversion|string+'% from previous stage' if row.conversion is not none else 'No previous-stage applications' }}</p>{% endif %}</li>{% endfor %}
+    {% for row in stats.funnel %}<li><div class="chart-label"><span>{{ row.label }}</span><strong>{{ row.count }} <small class="muted">· {{ row.percent }}%</small></strong></div><div class="funnel-track" aria-hidden="true"><span class="funnel-fill" style="width:{{ row.percent }}%"></span></div>{% if not loop.first %}<p class="small muted">{{ row.conversion|string+'% from previous stage' if row.conversion is not none else 'No previous-stage applications' }}</p>{% endif %}</li>{% endfor %}
     </ol>
   </section>
   <section class="panel"><h2>Closed by stage</h2>
-    <div class="outcome-legend">{% for key,label in application_outcomes.items() %}<span class="small"><span class="outcome-swatch outcome-{{ key }}" aria-hidden="true"></span>{{ label }} · {{ stats.outcomes[key] }}</span>{% endfor %}</div>
-    <ol class="outcome-chart" aria-label="Closing outcomes by last stage reached">{% for row in stats.closed %}<li><div class="chart-label"><span>{{ row.label }}</span><strong>{{ row.total }}</strong></div><div class="outcome-track" aria-hidden="true">{% for key,count in row.counts.items() %}{% if count %}<span class="outcome-{{ key }}" style="width:{{ 100*count/stats.max_closed if stats.max_closed else 0 }}%"></span>{% endif %}{% endfor %}</div><p class="small muted">{% for key,count in row.counts.items() if count %}{{ application_outcomes[key] }} {{ count }}{{ ' · ' if not loop.last else '' }}{% else %}No closed applications{% endfor %}</p></li>{% endfor %}</ol>
+    <div class="outcome-legend">{% for key,label in application_outcomes.items() %}<span class="small"><span class="outcome-swatch {{ outcome_class(key) }}" aria-hidden="true"></span>{{ label }} · {{ stats.outcomes[key] }}</span>{% endfor %}</div>
+    <ol class="outcome-chart" aria-label="Closing outcomes by last stage reached">{% for row in stats.closed %}<li><div class="chart-label"><span>{{ row.label }}</span><strong>{{ row.total }}</strong></div><div class="outcome-track" aria-hidden="true">{% for key,count in row.counts.items() %}{% if count %}<span class="{{ outcome_class(key) }}" style="width:{{ 100*count/stats.max_closed if stats.max_closed else 0 }}%"></span>{% endif %}{% endfor %}</div><p class="small muted">{% for key,count in row.counts.items() if count %}{{ application_outcomes[key] }} {{ count }}{{ ' · ' if not loop.last else '' }}{% else %}No closed applications{% endfor %}</p></li>{% endfor %}</ol>
   </section>
 </div>
 <p class="small muted spacing-top">Counts follow the application-date cohort, including later outcomes. Active applications are unresolved; ghosting is recorded manually.</p>
