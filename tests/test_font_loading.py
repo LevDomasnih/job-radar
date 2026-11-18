@@ -103,7 +103,7 @@ def test_fonts_do_not_change_after_text_is_visible_or_refetch_on_navigation(plat
         def rendered_fonts():
             root = cdp.send('DOM.getDocument')['root']['nodeId']
             fonts = []
-            for selector in ['.sidebar-caption', '.brand > span']:
+            for selector in ['.primary-navigation a[href="/"] > span', '.brand > span']:
                 node = cdp.send('DOM.querySelector', {'nodeId': root, 'selector': selector})['nodeId']
                 fonts.extend(cdp.send('CSS.getPlatformFontsForNode', {'nodeId': node})['fonts'])
             assert fonts and all(font['glyphCount'] > 0 for font in fonts)
@@ -120,7 +120,7 @@ def test_fonts_do_not_change_after_text_is_visible_or_refetch_on_navigation(plat
             # document.fonts.ready here would hide the original bug.
             page.wait_for_timeout(160)
             early = rendered_fonts()
-            assert page.locator('.sidebar-caption').is_visible()
+            assert page.locator('.primary-navigation a[href="/"] > span').is_visible()
             page.wait_for_timeout(700)
             assert rendered_fonts() == early, (mode, path, early, rendered_fonts())
             if mode != 'unavailable' and path != '/':

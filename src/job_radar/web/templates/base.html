@@ -31,8 +31,7 @@
     <a href="{{ path }}" class="{{ 'selected' if selected else '' }}" {{ 'aria-current=page' if selected else '' }}>{% if symbol %}{{ icon(symbol) }}{% endif %}<span>{{ name }}</span></a>
   {%- endmacro %}
   <nav aria-label="Main navigation" id="main-navigation">
-    <section class="primary-navigation" aria-labelledby="job-search-heading">
-      <h2 class="sidebar-caption" id="job-search-heading">Job search</h2>
+    <section class="primary-navigation" aria-label="Job search">
       <div class="navigation-links">
         {{ navigation_link('/overview', 'Overview', 'overview', 'overview') }}
         {{ navigation_link('/', 'Inbox', 'inbox', 'inbox') }}

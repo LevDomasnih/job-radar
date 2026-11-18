@@ -17,7 +17,7 @@ label:has(input[type="checkbox"], input[type="radio"]) { -webkit-user-select: no
 .brand { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; font-size: 1.1875rem; font-weight: 600; letter-spacing: -.8px; }
 .brand .icon { width: 28px; height: 28px; }
 .brand-cursor { color: var(--muted); }
-.sidebar-caption { color: var(--muted); font: 400 var(--text-meta)/1.5 var(--mono); letter-spacing: .5px; margin: 28px 12px 12px; }
+.primary-navigation { margin-top: 28px; }
 .sidebar .menu-toggle { display: none; }
 .sidebar nav { display: flex; flex-direction: column; gap: 20px; }
 .navigation-links { display: grid; gap: 5px; }
@@ -299,7 +299,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
   .brand { padding: 0; font-size: 1.125rem; min-width: 0; }
   .brand > span { min-width: 0; overflow-wrap: anywhere; }
   .brand .icon { width: 25px; height: 25px; }
-  .sidebar-caption { margin: 16px 0 8px; }
+  .primary-navigation { margin-top: 16px; }
   .sidebar nav { grid-column: 1 / -1; gap: 12px; padding-bottom: 12px; }
   .primary-navigation > .navigation-links { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sidebar nav a, .navigation-group > summary { font-size: var(--text-ui); }
