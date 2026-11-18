@@ -23,6 +23,10 @@ PRODUCT_CAUTION_INSTRUCTIONS = "Does the product or problem explicitly described
 class ProviderError(Exception):
     """Systemic failure: stop the batch. Messages never contain upstream bodies."""
 
+    def __init__(self, message, *, code='provider_error'):
+        super().__init__(message)
+        self.code = code
+
 
 class JobAssessmentError(ProviderError):
     """This vacancy's input/output is unusable; other vacancies may proceed."""
@@ -243,9 +247,12 @@ class Evaluator:
         self.request_diagnostic = {'scope': stage}
         if stage not in {"jev", "text", "search"} or any(key in payload for key in ("tools", "plugins", "web_search_options")):
             raise ValueError("Only screening, text assessment and search suggestions are supported")
-        secret = self.store.secret(self.user_id, "openrouter", self.vault)
+        from job_radar.platform import connections, run_alerts
+        with self.store.transaction():
+            secret = self.store.secret(self.user_id, "openrouter", self.vault)
+            secret_revision = self.store.secret_status(self.user_id).get('openrouter')
         if not secret:
-            raise ProviderError("Add your OpenRouter API credential in Connections.")
+            raise ProviderError(run_alerts.message("openrouter_missing"), code="openrouter_missing")
         encoded = json.dumps(payload, ensure_ascii=False).encode()
         if len(encoded) > 180000:
             raise JobAssessmentError("Evaluation context is too large; shorten criteria or company notes.")
@@ -302,7 +309,9 @@ class Evaluator:
                 self.diagnostic('http_error')
                 if response.status_code in {400, 404, 422}:
                     raise ProviderError(f"OpenRouter rejected this model request (HTTP {response.status_code}). Check model availability and structured-output support. No automatic paid retry was made.")
-                raise ProviderError(f"OpenRouter returned HTTP {response.status_code}. Check credentials, credit and rate limits. No automatic paid retry was made.")
+                code = run_alerts.openrouter_failure(response.status_code, failure)
+                connections.record_failure(self.store, self.user_id, secret_revision, code)
+                raise ProviderError(run_alerts.message(code) + f" OpenRouter returned HTTP {response.status_code}. No automatic paid retry was made.", code=code)
             self.diagnostic('response_json')
             data = object_json(response.content.decode('utf-8'))
             details = metadata(data)
@@ -321,7 +330,9 @@ class Evaluator:
                 for choice in choices)
             if data.get("error") is not None or choice_error:
                 self.diagnostic('provider_error')
-                raise ProviderError("OpenRouter reported a provider error; check service health and connection settings. No automatic paid retry was made.")
+                code = run_alerts.openrouter_failure(200, data)
+                connections.record_failure(self.store, self.user_id, secret_revision, code)
+                raise ProviderError(run_alerts.message(code) + " No automatic paid retry was made.", code=code)
             if stage == "jev":
                 valid_envelope = isinstance(data.get("answers"), dict)
             else:
@@ -333,6 +344,7 @@ class Evaluator:
             if not valid_envelope:
                 self.diagnostic('envelope')
                 raise ProviderError("OpenRouter returned an unusable response envelope; check the model route. No automatic paid retry was made.")
+            connections.record_success(self.store, self.user_id, secret_revision)
             self.diagnostic('received')
             return data
         except ResponseTooLarge as exc:

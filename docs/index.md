@@ -1,5 +1,7 @@
 # Documentation
 
+- [0075: Actionable run failure alerts](0075-actionable-run-failure-alerts.md): credential guidance, per-run website/Telegram actions, weekly email alerts and encryption limits.
+
 - [0074: Focused search setup subpages](0074-focused-search-setup-subpages.md): separate presets, profile generation and Advanced, explicit review, semantic states and spacious controls.
 
 - [0073: Explicit search choice](0073-explicit-search-choice.md): no assigned queries, ten free starter groups, explicit activation and collection guards.

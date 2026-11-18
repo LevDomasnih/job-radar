@@ -1,0 +1,279 @@
+"""Offline credential classification, failure delivery and rolling email suppression."""
+import asyncio
+import json
+import time
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from job_radar.platform import connections, email_digests, mail, run_alerts
+from job_radar.platform.notifications import notify
+from job_radar.platform.run_execution import execute_run
+from job_radar.platform.security import Vault, PASSWORDS, password_hash, password_matches
+from job_radar.platform.store import Store
+from job_radar.web.app import create_app
+from test_dashboard import platform, sign_in
+from test_email_digests import config
+
+
+SECRET = 'synthetic-private-openrouter-token'
+
+
+def setup(store, key, owner, *, email=True, telegram=True):
+    settings = store.settings(owner)
+    settings.screening = 'llm'
+    settings.run_budget = 1
+    settings.email_enabled, settings.telegram_enabled = email, telegram
+    settings.telegram_chat = '123456'
+    store.save_settings(owner, settings)
+    store.save_secret(owner, 'openrouter', SECRET, Vault(key))
+    store.save_secret(owner, 'telegram', 'synthetic-bot-token', Vault(key))
+    with store.transaction():
+        store.db.execute("UPDATE users SET email_verified_at='verified' WHERE id=?", (owner,))
+    return settings
+
+
+def fail_run(store, key, owner, *, status=402, body=None, mode='evaluate', telegram_status=200):
+    # A new profile revision represents fresh authorized work, keeping the
+    # persistent retry barrier for the previous failed context intact.
+    settings = store.settings(owner)
+    count = store.db.execute('SELECT count(*) FROM app_runs WHERE user_id=?',(owner,)).fetchone()[0]
+    settings.filtering_notes = f'Synthetic review context revision {count}'
+    store.save_settings(owner, settings)
+    identity = store.enqueue(owner, mode)
+    ai_calls, telegram_calls = [], []
+    def ai(request):
+        ai_calls.append(request)
+        return httpx.Response(status, json=body or {'error': {'message': SECRET}})
+    def telegram(request):
+        telegram_calls.append(json.loads(request.content))
+        return httpx.Response(telegram_status, json={'ok': telegram_status==200, 'result': {'message_id': len(telegram_calls)+1}})
+    with httpx.Client(transport=httpx.MockTransport(ai)) as client, httpx.Client(transport=httpx.MockTransport(telegram)) as bot:
+        run = store.claim()
+        result = execute_run(store, Vault(key), run, client=client, telegram_client=bot)
+        assert result in {'partial', 'failed'}
+        return identity, ai_calls, telegram_calls
+
+
+@pytest.mark.parametrize('status,body,expected', [
+    (401, {}, 'openrouter_invalid'),
+    (401, {'error': {'message': 'API key expired'}}, 'openrouter_expired'),
+    (402, {}, 'openrouter_credit'),
+    (403, {}, 'openrouter_forbidden'),
+    (403, {'error': {'metadata': {'limit_source': 'openrouter_key_limit'}}}, 'openrouter_limit'),
+    (402, {'error': {'metadata': {'limit_source': 'openrouter_in_flight_budget'}}}, 'openrouter_busy'),
+    (200, {'error': {'code': 401, 'message': 'API key expired'}}, 'openrouter_expired'),
+])
+def test_paid_failures_are_actionable_private_and_do_not_repeat_requests(platform, status, body, expected):
+    db, key, alice, bob = platform
+    with Store(db) as store:
+        setup(store, key, alice)
+        identity, calls, telegram = fail_run(store, key, alice, status=status, body=body)
+        assert len(calls) == len(telegram) == 1
+        row = store.db.execute('SELECT * FROM app_runs WHERE id=?', (identity,)).fetchone()
+        assert json.loads(row['progress_json'])['failure_code'] == expected
+        assert run_alerts.message(expected) in row['error']
+        text = telegram[0]['text']
+        assert run_alerts.message(expected) in text and SECRET not in text
+        outbox = dict(store.db.execute('SELECT * FROM email_deliveries').fetchone())
+        assert outbox['failure_code'] == expected and outbox['user_id'] == alice
+        assert not json.loads(outbox['payload_json'])['jobs']
+        assert SECRET not in outbox['payload_json'] and SECRET not in row['error']
+        assert not store.db.execute('SELECT 1 FROM email_deliveries WHERE user_id=?', (bob,)).fetchone()
+        assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
+        # Re-entering notification presentation never replays a sent run event.
+        settings=store.settings(alice)
+        with httpx.Client(transport=httpx.MockTransport(lambda _:pytest.fail('Duplicate Telegram'))) as bot:
+            notify(store, Vault(key), alice, identity, settings, json.loads(row['progress_json']), row['status'], bot)
+        with store.transaction():
+            email_digests.enqueue(store, alice, identity, settings, json.loads(row['progress_json']), row['status'])
+        assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0] == 1
+
+
+def test_rolling_email_cap_survives_restarts_uncertainty_and_new_cases(platform, config, monkeypatch):
+    db,key,alice,bob=platform
+    base=time.time()
+    with Store(db) as store:
+        setup(store,key,alice)
+        first,_,telegram=fail_run(store,key,alice)
+        assert len(telegram)==1
+        second,_,telegram=fail_run(store,key,alice,status=401)
+        assert len(telegram)==1
+        assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0]==1
+        assert email_digests.process_one(store,config,lambda *_:('uncertain','acceptance_unknown'))
+    with Store(db) as store:
+        email_digests.recover(store)
+        row=dict(store.db.execute('SELECT * FROM email_deliveries').fetchone())
+        attempted=row['alert_attempted_at']
+        assert attempted>=base
+        with pytest.raises(ValueError,match='once every seven days'):
+            email_digests.retry(store,alice,row['id'],'uncertain',True)
+        monkeypatch.setattr(email_digests.time,'time',lambda:attempted+email_digests.FAILURE_INTERVAL-1)
+        fail_run(store,key,alice)
+        assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0]==1
+        assert not email_digests.process_one(store,config,lambda *_:pytest.fail('Uncertain replay'))
+        monkeypatch.setattr(email_digests.time,'time',lambda:attempted+email_digests.FAILURE_INTERVAL)
+        last,_,_=fail_run(store,key,alice,status=401)
+        assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0]==2
+        # The cap is per owner, independent of cause, credential replacement and recipient.
+        setup(store,key,bob,telegram=False)
+        fail_run(store,key,bob)
+        assert store.db.execute('SELECT count(*) FROM email_deliveries WHERE user_id=?',(bob,)).fetchone()[0]==1
+
+
+@pytest.mark.parametrize('change', ['off','optout','disabled','unverified','address'])
+def test_failure_outbox_rechecks_consent_and_admission(platform, config, change):
+    db,key,alice,_=platform
+    with Store(db) as store:
+        setup(store,key,alice)
+        fail_run(store,key,alice)
+        with store.transaction():
+            if change=='off':
+                settings=store.settings(alice);settings.email_enabled=False;store.save_settings(alice,settings)
+            elif change=='optout':store.db.execute("INSERT INTO email_opt_outs VALUES (?,'alice@example.test','now')",(alice,))
+            elif change=='disabled':store.db.execute('UPDATE users SET active=0 WHERE id=?',(alice,))
+            elif change=='unverified':store.db.execute('UPDATE users SET email_verified_at=NULL WHERE id=?',(alice,))
+            else:store.db.execute("UPDATE users SET email='changed@example.test' WHERE id=?",(alice,))
+        assert email_digests.process_one(store,config,lambda *_:pytest.fail('Ineligible send'))
+        assert store.db.execute('SELECT status FROM email_deliveries').fetchone()[0]=='cancelled'
+
+
+def test_telegram_rejection_still_produces_email_and_owner_only_web_notice(platform, config):
+    db,key,alice,bob=platform
+    with Store(db) as store:
+        setup(store,key,alice)
+        identity,_,telegram=fail_run(store,key,alice,telegram_status=401)
+        assert len(telegram)==1
+        assert store.db.execute('SELECT status FROM deliveries').fetchone()[0]=='failed'
+        sent=[]
+        assert email_digests.process_one(store,config,lambda _,row:sent.append(row) or ('sent',None))
+        subject,plain,html=email_digests.content(sent[0]['payload'],config.origin,'https://jobs.example.test/unsubscribe')
+        assert 'attention' in subject and 'cannot fund' in plain and '/connections?section=keys' in html
+        assert 'once every seven days' in plain and 'unsubscribe' in html.lower()
+        assert SECRET not in plain+html
+    with TestClient(create_app(db,key)) as client:
+        sign_in(client)
+        overview=client.get('/overview')
+        assert overview.status_code==200 and 'Your last run needs attention' in overview.text
+        assert identity in overview.text and 'cannot fund' in overview.text
+        keys=client.get('/connections').text
+        assert 'Insufficient credit' in keys and 'separate OpenRouter API key' in keys
+        assert 'small spending limit' in keys and 'never a management key' in keys
+        sign_in(client,'bob@example.test')
+        assert identity not in client.get('/overview').text
+        assert 'Your last run needs attention' not in client.get('/overview').text
+
+
+@pytest.mark.parametrize('status,data,expected', [
+    (200,{'data':{'limit_remaining':0}},'budget_exhausted'),
+    (200,{'data':{'limit_remaining':None}},'valid'),
+    (200,{'data':{'expires_at':'2020-01-01T00:00:00Z'}},'expired'),
+    (200,{'data':{'effective_budget':{'remaining_usd':-1}}},'budget_exhausted'),
+    (401,{'error':{'message':'API key expired'}},'expired'),
+    (402,{'error':{'message':SECRET}},'insufficient_funds'),
+    (403,{'error':{'metadata':{'limit_source':'openrouter_key_limit'}}},'budget_exhausted'),
+    (403,{'error':{'message':SECRET}},'blocked'),
+])
+def test_metadata_checks_reveal_only_fixed_status_without_generation(status,data,expected):
+    calls=[]
+    def transport(request):
+        calls.append(request)
+        assert request.method=='GET' and request.url.path=='/api/v1/key'
+        return httpx.Response(status,json=data)
+    result=asyncio.run(connections.check('openrouter',SECRET,httpx.MockTransport(transport)))
+    assert result=={'status':expected} and len(calls)==1
+
+
+def test_key_replacement_during_request_cannot_poison_new_key_status(platform):
+    db,key,alice,_=platform
+    with Store(db) as store:
+        setup(store,key,alice,email=False,telegram=False)
+        original=store.secret_status(alice)['openrouter']
+        store.save_secret(alice,'openrouter','new-synthetic-key',Vault(key))
+        connections.record_failure(store,alice,original,'openrouter_invalid')
+        assert not store.db.execute('SELECT 1 FROM connection_checks').fetchone()
+
+
+def test_salt_is_random_and_vault_is_authenticated_and_owner_bound(tmp_path):
+    first,second=password_hash('long-synthetic-password'),password_hash('long-synthetic-password')
+    assert first.startswith('$argon2id$') and first!=second and PASSWORDS.salt_len==16
+    assert password_matches(first,'long-synthetic-password')
+    vault=Vault(tmp_path/'key')
+    ciphertext=vault.encrypt('alice','openrouter',SECRET)
+    assert SECRET not in ciphertext and vault.decrypt('alice','openrouter',ciphertext)==SECRET
+    for owner,kind in [('bob','openrouter'),('alice','telegram')]:
+        with pytest.raises(ValueError):vault.decrypt(owner,kind,ciphertext)
+
+
+def test_pipeline_failure_each_run_but_failure_email_only_weekly(platform, monkeypatch):
+    from job_radar.platform import discovery
+    db,key,alice,_=platform
+    monkeypatch.setattr(discovery,'collect',lambda *args,**kwargs:[])
+    with Store(db) as store:
+        setup(store,key,alice)
+        for _ in range(3):
+            identity,calls,telegram=fail_run(store,key,alice,mode='pipeline')
+            assert len(calls)==len(telegram)==1
+            assert identity in telegram[0]['reply_markup']['inline_keyboard'][0][0]['url']
+        assert store.db.execute('SELECT count(*) FROM deliveries').fetchone()[0]==3
+        assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0]==1
+
+
+def test_expected_application_budget_stop_does_not_create_failure_email(platform):
+    db,key,alice,_=platform
+    with Store(db) as store:
+        settings=setup(store,key,alice,telegram=False)
+        settings.run_budget=0;store.save_settings(alice,settings)
+        identity,_,_=fail_run(store,key,alice)
+        run=store.db.execute('SELECT progress_json FROM app_runs WHERE id=?',(identity,)).fetchone()
+        assert 'failure_code' not in json.loads(run[0])
+        assert not store.db.execute('SELECT 1 FROM email_deliveries').fetchone()
+
+
+def test_cancelled_owner_has_no_failure_alert(platform):
+    db,key,alice,_=platform
+    with Store(db) as store:
+        setup(store,key,alice)
+        identity=store.enqueue(alice,'evaluate');run=store.claim()
+        with store.transaction():store.db.execute("UPDATE app_runs SET status='cancel_requested' WHERE id=?",(identity,))
+        assert execute_run(store,Vault(key),run)=='cancelled'
+        assert not store.db.execute('SELECT 1 FROM email_deliveries').fetchone()
+        assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
+
+
+@pytest.mark.parametrize('status,expected',[(401,'telegram_invalid'),(403,'telegram_forbidden')])
+def test_telegram_token_or_chat_failure_is_actionable_without_matches(platform,status,expected):
+    db,key,alice,_=platform
+    with Store(db) as store:
+        setup(store,key,alice)
+        identity=store.enqueue(alice,'notify')
+        with httpx.Client(transport=httpx.MockTransport(lambda _:httpx.Response(status,json={'ok':False,'error_code':status}))) as bot:
+            assert execute_run(store,Vault(key),store.claim(),telegram_client=bot)=='partial'
+        row=store.db.execute('SELECT error,progress_json FROM app_runs WHERE id=?',(identity,)).fetchone()
+        assert json.loads(row['progress_json'])['failure_code']==expected
+        assert run_alerts.message(expected) in row['error']
+        outbox=store.db.execute('SELECT failure_code,payload_json FROM email_deliveries').fetchone()
+        assert outbox['failure_code']==expected and not json.loads(outbox['payload_json'])['jobs']
+        saved=store.db.execute("SELECT status FROM connection_checks WHERE user_id=? AND kind='telegram'",(alice,)).fetchone()
+        assert (saved[0] if saved else None)==('invalid' if status==401 else None)
+
+
+def test_forward_migration_keeps_existing_mail_and_does_not_enqueue_alerts(platform):
+    db,key,alice,_=platform
+    payload='{"legacy":"synthetic historical payload"}'
+    with Store(db) as store:
+        identity=store.enqueue(alice,'evaluate')
+        with store.transaction():
+            store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(identity,))
+            store.db.execute("INSERT INTO email_deliveries (id,user_id,run_id,recipient,payload_json,status,created_at,updated_at) VALUES ('historical',?,?, 'alice@example.test',?,'sent','before','before')",(alice,identity,payload))
+            store.db.execute('DROP INDEX email_failure_window')
+            store.db.execute('ALTER TABLE email_deliveries DROP COLUMN failure_code')
+            store.db.execute('ALTER TABLE email_deliveries DROP COLUMN alert_attempted_at')
+            store.db.execute("DELETE FROM schema_migrations WHERE version='004_run_failure_alerts.sql'")
+    with Store(db) as store:
+        row=store.db.execute('SELECT * FROM email_deliveries').fetchone()
+        assert row['payload_json']==payload and row['status']=='sent'
+        assert row['failure_code'] is None and row['alert_attempted_at'] is None
+        assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0]==1
+        assert not store.settings(alice).email_enabled

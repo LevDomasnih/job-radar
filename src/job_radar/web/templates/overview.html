@@ -6,6 +6,10 @@
   <div><h2 id="overview-setup-heading">Choose your search</h2><p>No search is active yet. Choose starter presets or generate a search from your profile.</p></div>
   <a class="button" href="/searches#search-start">Choose a search →</a>
 </section>{% endif %}
+{% if failure_alert %}<section class="notice notice-error overview-setup" aria-labelledby="run-failure-heading">
+  <div><h2 id="run-failure-heading">Your last run needs attention</h2><p>{{ failure_alert.message }}</p></div>
+  <div class="connection-actions"><a class="button" href="/runs/{{ failure_alert.run_id }}">Review run →</a><a class="text-button" href="/connections?section=keys">Connections →</a></div>
+</section>{% endif %}
 <div class="overview-metrics">
 {% for value,label,url in [(match_count,'Selected for you by AI','/?view=match'),(shortlist_count,'Want to apply','/matches'),(active_count,'Active applications','/tracking'),(followup_count,'Follow-ups due','/tracking')] %}<a class="panel overview-metric" href="{{ url }}"><strong>{{ value }}</strong><span>{{ label }}</span></a>{% endfor %}
 </div>

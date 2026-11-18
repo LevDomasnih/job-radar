@@ -19,11 +19,16 @@ ERRORS = {
     'daily_limit': 'Daily email limit reached; queued for later.',
 }
 DAILY_LIMIT = 24
+FAILURE_INTERVAL = 7 * 24 * 3600
 
 
 def content(payload, origin, unsubscribe_url=None):
     """Complete summaries, local assessment links, inline styles, no remote assets."""
     url = run_url(origin, str(uuid.UUID(payload['run_id'])))
+    from job_radar.platform.run_alerts import MESSAGES, message
+    failure = payload.get('failure_code')
+    if failure is not None and failure not in MESSAGES:
+        raise ValueError('Invalid failure alert')
     jobs = payload['jobs']
     if not isinstance(jobs,list) or len(jobs)>10:
         raise ValueError('Invalid digest')
@@ -36,6 +41,17 @@ def content(payload, origin, unsubscribe_url=None):
     activity = ' · '.join(f'{int(payload.get("progress",{}).get(k,0))} {label}' for k,label in [('new','new'),('evaluated','evaluated'),('cached','cached'),('pending','pending'),('failed','failed')] if payload.get('progress',{}).get(k))
     plain = [f'JOB RADAR — {heading}',f'{status} · {stamp}',activity,'Based on unverified posting claims.',f'Run results: {url}']
     cards = []
+    if failure:
+        heading = 'Your run needs attention'
+        plain = [f'JOB RADAR — {heading}', f'{status} · {stamp}', message(failure),
+                 'Completed work is retained. No automatic paid retry was made.', f'Run details: {url}',
+                 'Connections: '+origin.rstrip('/')+'/connections?section=keys',
+                 'Failure emails are limited to once every seven days. Each failed run remains visible in Job Radar.']
+        cards.append('<tr><td style="padding:24px 0;border-bottom:1px solid #dedede">'
+                     +'<p>'+escape(message(failure))+'</p>'
+                     +'<p>Completed work is retained. No automatic paid retry was made.</p>'
+                     +'<p><a href="'+escape(origin.rstrip('/')+'/connections?section=keys',quote=True)+'">Review Connections →</a></p>'
+                     +'<p style="color:#555;font-size:14px">Failure emails are limited to once every seven days. Each failed run remains visible in Job Radar.</p></td></tr>')
     for job in jobs:
         identity = int(job['id'])
         if identity<=0:raise ValueError('Invalid vacancy')
@@ -67,7 +83,7 @@ def content(payload, origin, unsubscribe_url=None):
             f'<p style="margin:0 0 16px;color:#555;font-size:14px">{escape(coverage)}</p>'
             +(f'<p style="margin:0 0 16px;color:#856600;font-size:14px">{escape(checks)}</p>' if checks else '')
             +f'<p style="margin:0;font-size:14px;line-height:1.7">{links}</p></td></tr>')
-    if not jobs:
+    if not jobs and not failure:
         plain.append('\nNo new vacancies meet your notification settings.')
         cards.append('<tr><td style="padding:24px 0">No new vacancies meet your notification settings.</td></tr>')
     settings_url = origin.rstrip('/')+'/connections?section=notifications'
@@ -86,7 +102,7 @@ def content(payload, origin, unsubscribe_url=None):
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0">'+''.join(cards)+'</table></td></tr>'
         f'<tr><td style="padding:24px;color:#555;font-size:14px"><a href="{escape(settings_url,quote=True)}" style="color:#555">Notification preferences</a>{optout_html}</td></tr>'
         '</table></body></html>')
-    return 'Job Radar · '+('Run failed' if payload['status']=='failed' else heading),'\n'.join(x for x in plain if x is not None)+optout_plain,html
+    return 'Job Radar · '+('Run needs attention' if failure else 'Run failed' if payload['status']=='failed' else heading),'\n'.join(x for x in plain if x is not None)+optout_plain,html
 
 
 def eligible(store,user_id,recipient=None):
@@ -109,10 +125,16 @@ def enqueue(store,user_id,run_id,settings,progress,status):
         return
     existing = store.db.execute('SELECT id FROM email_deliveries WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone()
     if existing:return existing[0]
+    from job_radar.platform.run_alerts import MESSAGES
+    failure = progress.get('failure_code')
+    if failure is not None and failure not in MESSAGES:
+        raise ValueError('Invalid failure code')
+    if failure and failure_reserved(store, user_id):
+        return
     from job_radar.platform.notifications import select_notifications
     selected = select_notifications(store,user_id,settings,channel='email')
-    # Email is for new qualifying results; Telegram reports quiet runs as well.
-    if not selected:return
+    # Failure alerts do not depend on new matches or digest thresholds.
+    if not selected and not failure:return
     run = store.db.execute('SELECT mode,created_at FROM app_runs WHERE id=? AND user_id=?',(run_id,user_id)).fetchone()
     if not run:raise ValueError('Run not found')
     briefs = []
@@ -122,10 +144,19 @@ def enqueue(store,user_id,run_id,settings,progress,status):
         brief['assessment'] = {k:{'value':job.get('assessment',{}).get(k,{}).get('value','unknown')} for k in ['bonus','equity']}
         briefs.append(brief)
     payload = {'version':1,'run_id':run_id,'created_at':run['created_at'],'mode':run['mode'],'status':status,'progress':progress,'jobs':briefs}
+    if failure:
+        payload['failure_code'] = failure
     identity = str(uuid.uuid4())
-    store.db.execute('INSERT INTO email_deliveries (id,user_id,run_id,recipient,payload_json,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
-                     (identity,user_id,run_id,recipient,json.dumps(payload),now(),now()))
+    store.db.execute('INSERT INTO email_deliveries (id,user_id,run_id,recipient,payload_json,created_at,updated_at,failure_code) VALUES (?,?,?,?,?,?,?,?)',
+                     (identity,user_id,run_id,recipient,json.dumps(payload),now(),now(),failure))
     return identity
+
+
+def failure_reserved(store, user_id, *, exclude=None):
+    """Caller holds the write lock: reserve pending alerts and a rolling send window."""
+    return bool(store.db.execute("""SELECT 1 FROM email_deliveries WHERE user_id=? AND failure_code IS NOT NULL
+        AND (? IS NULL OR id!=?) AND (status IN ('queued','sending') OR alert_attempted_at>?) LIMIT 1""",
+        (user_id, exclude, exclude, time.time()-FAILURE_INTERVAL)).fetchone())
 
 
 def recover(store):
@@ -145,6 +176,9 @@ def process_one(store,config,send_mail=None):
         if not eligible(store,row['user_id'],row['recipient']):
             store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE id=?",(now(),row['id']))
             return True
+        if row['failure_code'] and failure_reserved(store, row['user_id'], exclude=row['id']):
+            store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE id=?", (now(),row['id']))
+            return True
         since = (datetime.now(UTC)-timedelta(days=1)).isoformat()
         recent = store.db.execute('SELECT count(*) FROM email_deliveries WHERE user_id=? AND attempts>0 AND updated_at>?',(row['user_id'],since)).fetchone()[0]
         if row['attempts']==0 and recent>=DAILY_LIMIT:
@@ -155,10 +189,11 @@ def process_one(store,config,send_mail=None):
             payload = json.loads(row['payload_json'])
             content(payload,config.origin)
             if payload['run_id']!=row['run_id']:raise ValueError('Wrong run')
+            if payload.get('failure_code') != row['failure_code']:raise ValueError('Wrong failure')
         except (ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError):
             store.db.execute("UPDATE email_deliveries SET status='failed',error_code='payload_unavailable',updated_at=? WHERE id=?",(now(),row['id']))
             return True
-        store.db.execute("UPDATE email_deliveries SET status='sending',attempts=attempts+1,error_code=NULL,updated_at=? WHERE id=? AND status='queued'",(now(),row['id']))
+        store.db.execute("UPDATE email_deliveries SET status='sending',attempts=attempts+1,error_code=NULL,updated_at=?,alert_attempted_at=CASE WHEN failure_code IS NOT NULL THEN ? ELSE NULL END WHERE id=? AND status='queued'",(now(),time.time(),row['id']))
     try:
         outcome,code = send_mail(config,dict(row)|{'purpose':'digest','payload':payload})
         if outcome not in {'sent','retry','failed','uncertain'}:raise ValueError('Invalid send outcome')
@@ -186,4 +221,7 @@ def retry(store,user_id,identity,expected,accept_duplicate=False):
             raise ValueError('Acknowledge the possible duplicate before retrying.')
         if not eligible(store,user_id,row['recipient']):
             raise ValueError('Enable email notifications for your verified sign-in address first.')
+        if row['failure_code'] and (failure_reserved(store, user_id, exclude=identity)
+                or row['alert_attempted_at'] is not None and row['alert_attempted_at'] > time.time()-FAILURE_INTERVAL):
+            raise ValueError('Failure emails are limited to once every seven days. Review the run on the website.')
         store.db.execute("UPDATE email_deliveries SET status='queued',attempts=0,next_attempt_at=0,error_code=NULL,updated_at=? WHERE id=? AND user_id=?",(now(),identity,user_id))

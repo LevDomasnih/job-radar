@@ -77,6 +77,9 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
     header = f"<b>JOB RADAR</b> · {escape(title)}\n{task} {escape(label.lower())} · {timestamp}"
     if activity:
         header += "\n" + escape(activity)
+    if progress.get('failure_code'):
+        from job_radar.platform.run_alerts import message
+        header += "\n\n<b>Action needed</b>\n" + escape(message(progress['failure_code']))
     if jobs:
         header += "\n<i>Based on unverified posting claims.</i>"
     pages = [{"body": [], "used": 0, "jobs": []}]

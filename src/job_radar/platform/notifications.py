@@ -66,7 +66,9 @@ def send_delivery(store, vault, delivery, client=None, active_run_id=None):
             return
         delivery = dict(store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (delivery["id"], user_id)).fetchone())
     try:
-        token = store.secret(user_id, "telegram", vault)
+        with store.transaction():
+            token = store.secret(user_id, "telegram", vault)
+            token_revision = store.secret_status(user_id).get('telegram')
         payload = json.loads(delivery["payload_json"])
         if not isinstance(payload, dict) or "chat_id" not in payload:
             raise ValueError
@@ -98,6 +100,13 @@ def send_delivery(store, vault, delivery, client=None, active_run_id=None):
                 raise ValueError
             if status_code != 200 or not data.get("ok"):
                 state = "uncertain" if status_code >= 500 or data.get("error_code", 0) >= 500 else "failed"
+                if status_code == 401 or data.get('error_code') == 401:
+                    payload['failure_code'] = 'telegram_invalid'
+                    with store.transaction():
+                        if store.secret_status(user_id).get('telegram') == token_revision:
+                            store.db.execute("INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at", (user_id,'telegram',token_revision,'invalid',now()))
+                elif status_code == 403 or data.get('error_code') == 403:
+                    payload['failure_code'] = 'telegram_forbidden'
                 break
             received = data["result"]["message_id"]
             if type(received) is not int or received <= 0:
@@ -116,4 +125,4 @@ def send_delivery(store, vault, delivery, client=None, active_run_id=None):
         if owned:
             client.close()
     with store.transaction():
-        store.db.execute("UPDATE deliveries SET status=?,message_id=?,updated_at=? WHERE id=? AND user_id=?", (state, message_id, now(), delivery["id"], user_id))
+        store.db.execute("UPDATE deliveries SET status=?,message_id=?,payload_json=?,updated_at=? WHERE id=? AND user_id=?", (state, message_id, json.dumps(payload), now(), delivery["id"], user_id))

@@ -1,4 +1,5 @@
 """Personal searches, daily overview, password recovery and account erasure."""
+import json
 import re
 import secrets
 import time
@@ -206,6 +207,13 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             active=[a for a in applications.records(store,user['id']) if not a['outcome']]
             followups=sorted([a for a in active if a['follow_up_on'] and a['follow_up_on']<=application_day],key=lambda a:(a['follow_up_on'],a['job_id']))
             runs=[dict(r) for r in store.db.execute('SELECT id,mode,status,created_at,progress_json,error FROM app_runs WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 5',(user['id'],))]
+            from job_radar.platform.run_alerts import message as failure_message
+            latest = store.db.execute("SELECT id,progress_json FROM app_runs WHERE user_id=? AND mode IN ('pipeline','evaluate','collect') AND status IN ('complete','partial','failed') ORDER BY ended_at DESC,created_at DESC,id DESC LIMIT 1",(user['id'],)).fetchone()
+            failure_alert = None
+            if latest:
+                code = json.loads(latest['progress_json']).get('failure_code')
+                if code:
+                    failure_alert = {'run_id':latest['id'], 'message':failure_message(code)}
             costs=dict(store.db.execute('''SELECT COALESCE(SUM(charged_usd),0) AS charged,
                 COALESCE(SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END),0) AS held
                 FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?''',(user['id'],today[:7])).fetchone())
@@ -213,7 +221,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             schedule=scheduling.get(store,user['id'])
             heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
         return render(request,'overview.html',today=today,matches=matches[:5],match_count=len(matches),
-            search_initialized=search_initialized,
+            search_initialized=search_initialized,failure_alert=failure_alert,
             active_count=len(active),followups=followups[:5],followup_count=len(followups),
             shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,settings=settings,
             today_runs=day,schedule=schedule,schedule_reasons=scheduling.REASONS,

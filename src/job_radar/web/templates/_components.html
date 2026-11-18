@@ -7,7 +7,7 @@
   'operation': {'complete':'positive', 'sent':'positive', 'settled':'positive', 'failed':'negative', 'partial':'review', 'uncertain':'review', 'interrupted':'review', 'cancelled':'notice'},
   'assessment': {'match':'positive', 'excluded':'negative', 'review':'review'},
   'application': {'offer_accepted':'positive', 'rejected':'negative', 'ghosted':'review', 'withdrawn':'notice', 'offer_declined':'notice'},
-  'connection': {'valid':'positive', 'online':'positive', 'invalid':'negative', 'offline':'negative', 'unavailable':'review'},
+  'connection': {'valid':'positive', 'online':'positive', 'invalid':'negative', 'expired':'negative', 'insufficient_funds':'negative', 'budget_exhausted':'review', 'blocked':'review', 'offline':'negative', 'unavailable':'review'},
   'account': {'approved':'positive', 'pending':'review'},
   'requirement': {'met':'positive', 'unmet':'negative', 'unknown':'review'}
 } %}

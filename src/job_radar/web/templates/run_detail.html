@@ -5,7 +5,7 @@
 <div class="page-heading"><div><h1>Run results<span class="heading-dot">.</span></h1><p class="muted">{{ run.mode|capitalize }} · {{ run.created_at[:16]|replace('T',' ') }} UTC · {{ total }} positions</p></div><a class="button" href="/runs">All runs {{ icon('arrow') }}</a></div>
 {% include "_posting_notice.html" %}
 <div class="panel" data-live="run-summary" {{ 'data-refresh=true' if run.status in ['queued','running','cancel_requested'] or emailing else '' }}>
-  <div class="section-bar"><span class="tag {{ status_class(run.status) }}">{{ run.status|capitalize }}</span><span class="small muted">{% for k,v in run.progress.items() if v %}{{ k }}: {{ v }}{{ ' · ' if not loop.last else '' }}{% endfor %}</span></div>
+  <div class="section-bar"><span class="tag {{ status_class(run.status) }}">{{ run.status|capitalize }}</span><span class="small muted">{% for k,v in run.progress.items() if v and k!='failure_code' %}{{ k }}: {{ v }}{{ ' · ' if not loop.last else '' }}{% endfor %}</span></div>
   {% if run.status in ['queued','running'] %}<form action="/runs/{{ run.id }}/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Cancel run</button></form>{% endif %}
   {% if run.error %}<p class="run-error">{{ run.error }}</p>{% endif %}
   <p class="small muted">Saved results reflect this run’s settings.</p>

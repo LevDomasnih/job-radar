@@ -8,7 +8,7 @@ from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.cv_contract import CVError
-from job_radar.platform import email_digests, discovery
+from job_radar.platform import email_digests, discovery, run_alerts
 from job_radar.storage.repository import now
 from job_radar.platform.results import record_result, save_evaluation
 from job_radar.platform.notifications import notify, send_delivery
@@ -49,7 +49,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
     progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "deferred": 0, "failed": 0}
     from job_radar.platform.deadlines import RUN_SECONDS
     deadline=time.monotonic()+RUN_SECONDS
-    status, error = "complete", None
+    status, error, failure_code = "complete", None, None
     evaluator = Evaluator(store, vault, user_id, run_id, settings, client=client)
     evaluator.deadline=deadline
     def check_deadline():
@@ -70,6 +70,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             if cancelled() or any(r['status']=='cancelled' for r in results):raise CollectionCancelled
             if any(r["status"] != "complete" for r in results):
                 status, error = "partial", "Some collection segments failed; available jobs were retained."
+                failure_code = 'collection_error'
         if run["mode"] in {"evaluate", "pipeline"}:
             plan = plan_queue(store, user_id, settings, run["target_job_id"], run_id)
             selected_ids = {item.job["id"] for item in plan.selected}
@@ -138,6 +139,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     status, error = "partial", str(exc)
                     break
                 except JobAssessmentError as exc:
+                    failure_code = 'assessment_error'
                     record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     progress["failed"] += 1
                     consecutive_job_errors += 1
@@ -150,6 +152,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                         break
                     continue
                 except (ProviderError, CVError) as exc:
+                    failure_code = exc.code if isinstance(exc, ProviderError) else 'cv_error'
                     record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     progress["failed"] += 1
                     status, error = "partial", str(exc)
@@ -172,28 +175,40 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
             status, error = "partial", "Telegram delivery did not finish. Review its status before retrying in Runs & delivery."
     except ProviderError as exc:
         status,error="partial",str(exc)
+        failure_code = exc.code
     except CollectionCancelled:
         status,error='cancelled',None
     except Exception as exc:
         # Error types only: third-party exceptions can contain credentials and request URLs.
         status, error = "failed", f"Run stopped ({type(exc).__name__}). Check settings and service health."
+        failure_code = 'run_error'
     finally:
         evaluator.close()
         if cancelled():status,error='cancelled',None
         bot_requested=bool(store.db.execute('SELECT 1 FROM telegram_command_updates WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone())
-        if settings.telegram_enabled and (store.settings(user_id).telegram_enabled or bot_requested) and not run.get('retry_delivery_id') and run['mode']!='collect' and status!='cancelled':
+        if failure_code and status != 'cancelled':
+            progress['failure_code'] = failure_code
+        if settings.telegram_enabled and (store.settings(user_id).telegram_enabled or bot_requested) and not run.get('retry_delivery_id') and (run['mode']!='collect' or failure_code) and status!='cancelled':
             try:
                 delivery=notify(store,vault,user_id,run_id,settings,progress,status,telegram_client)
                 if delivery and delivery['status']!='sent':
                     if status=='complete':status='partial'
+                    delivery_code = json.loads(delivery['payload_json']).get('failure_code', 'telegram_error')
+                    failure_code = failure_code or delivery_code
+                    if delivery_code in run_alerts.MESSAGES:
+                        error=(error+' ' if error else '')+run_alerts.message(delivery_code)
                     error=(error+' ' if error else '')+'Telegram delivery did not finish. Review its status before retrying in Runs & delivery.'
             except Exception:
                 if status=='complete':status='partial'
+                failure_code = failure_code or 'telegram_error'
                 error=(error+' ' if error else '')+'Telegram delivery could not finish. Review its status in Runs & delivery.'
         with store.transaction():
-
             if cancelled():status,error='cancelled',None
-            if settings.email_enabled and not run.get('retry_delivery_id') and run['mode']!='collect' and status!='cancelled':
+            if failure_code and status != 'cancelled':
+                progress['failure_code'] = failure_code
+            else:
+                progress.pop('failure_code', None)
+            if settings.email_enabled and not run.get('retry_delivery_id') and (run['mode']!='collect' or failure_code) and status!='cancelled':
                 store.db.execute('SAVEPOINT email_digest')
                 try:
                     email_digests.enqueue(store,user_id,run_id,settings,progress,status)
@@ -202,6 +217,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     store.db.execute('ROLLBACK TO email_digest')
                     store.db.execute('RELEASE email_digest')
                     if status=='complete':status='partial'
+                    progress['failure_code'] = failure_code or 'email_error'
                     error=(error+' ' if error else '')+'Email digest could not be queued. Results are retained.'
             store.db.execute("UPDATE app_runs SET status=?,ended_at=?,heartbeat=?,progress_json=?,error=? WHERE id=?", (status, now(), time.time(), json.dumps(progress), error, run_id))
     return status

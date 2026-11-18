@@ -165,7 +165,7 @@ def test_only_explicit_email_opt_in_clears_unsubscribe_suppression(platform):
             assert not store.db.execute('SELECT 1 FROM email_opt_outs WHERE user_id=?',(alice,)).fetchone()
 
 
-def test_telegram_always_reports_quiet_and_failed_runs_email_requires_results(platform,monkeypatch):
+def test_telegram_reports_every_failure_email_allows_one_weekly_alert_without_results(platform,monkeypatch):
     from job_radar.platform import run_execution as service
     db,key,alice,_=platform
     sent=[]
@@ -182,7 +182,14 @@ def test_telegram_always_reports_quiet_and_failed_runs_email_requires_results(pl
         assert execute_run(store,Vault(key),store.claim(),telegram_client=client)=='failed'
         assert 'failed' in sent[-1]['text'] and len(sent)==2
         assert 'secret-error-text' not in str(sent)
-        assert not store.db.execute('SELECT 1 FROM email_deliveries').fetchone()
+        delivery=store.db.execute('SELECT * FROM email_deliveries').fetchone()
+        assert delivery['run_id']==identity and delivery['failure_code']=='run_error'
+        assert json.loads(delivery['payload_json'])['jobs']==[]
+        assert 'secret-error-text' not in delivery['payload_json']
+        store.enqueue(alice,'pipeline')
+        assert execute_run(store,Vault(key),store.claim(),telegram_client=client)=='failed'
+        assert len(sent)==3 and 'failed' in sent[-1]['text']
+        assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0]==1
 
 
 def test_unsubscribe_is_read_only_on_get_anonymous_scoped_and_cancels_mail(platform,config):

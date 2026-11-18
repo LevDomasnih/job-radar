@@ -1,0 +1,47 @@
+"""Fixed, credential-free failure labels shared by web, email and Telegram."""
+
+MESSAGES = {
+    'openrouter_missing': 'Add an OpenRouter API key in Connections before running AI evaluation.',
+    'openrouter_invalid': 'OpenRouter did not accept your API key. It may be invalid, disabled or expired. Replace it in Connections.',
+    'openrouter_expired': 'Your OpenRouter API key has expired. Create a new key and replace it in Connections.',
+    'openrouter_credit': 'OpenRouter cannot fund this request. Check your credit balance and API key spending limit, or choose a less expensive model.',
+    'openrouter_limit': 'Your OpenRouter spending limit is exhausted. Check the key or workspace budget and its reset date.',
+    'openrouter_rate': 'OpenRouter rate-limited this request. Wait before starting another run; no automatic paid retry was made.',
+    'openrouter_busy': 'OpenRouter temporarily blocked spending while other requests settle. Wait before starting another run.',
+    'openrouter_forbidden': 'OpenRouter blocked this request. Check key permissions, workspace budgets and provider restrictions.',
+    'provider_error': 'AI evaluation could not finish. Check Connections and the run details before trying again.',
+    'collection_error': 'Some vacancy searches failed. Collected positions are retained; review the run details.',
+    'assessment_error': 'Some AI assessments failed and remain pending. Review the run details before retrying.',
+    'cv_error': 'Your saved CV could not be used. Check your profile and the run details.',
+    'run_error': 'The run stopped unexpectedly. Completed work is retained; review the run details.',
+    'email_error': 'Your email digest could not be queued. Results are retained; review the run details and notification settings.',
+    'telegram_invalid': 'Telegram did not accept your bot token. Replace it in Connections; email and website run details remain available.',
+    'telegram_forbidden': 'Telegram cannot send to your chat. Start or unblock your bot and check its chat permissions.',
+    'telegram_error': 'Telegram delivery could not finish. Check the bot token, chat access and delivery status before retrying.',
+}
+
+
+def message(code):
+    return MESSAGES.get(code, MESSAGES['run_error'])
+
+
+def openrouter_failure(status, data=None):
+    """Interpret only documented codes/exact literals; never echo provider text."""
+    error = data.get('error') if isinstance(data, dict) else None
+    error = error if isinstance(error, dict) else {}
+    if status == 200 and type(error.get('code')) is int:
+        status = error['code']
+    metadata = error.get('metadata')
+    metadata = metadata if isinstance(metadata, dict) else {}
+    source = metadata.get('limit_source')
+    if status in {402, 403} and source == 'openrouter_key_limit':
+        return 'openrouter_limit'
+    if status == 402:
+        return 'openrouter_busy' if source == 'openrouter_in_flight_budget' else 'openrouter_credit'
+    if status == 401:
+        return 'openrouter_expired' if error.get('message') == 'API key expired' else 'openrouter_invalid'
+    if status == 403:
+        return 'openrouter_forbidden'
+    if status == 429:
+        return 'openrouter_rate'
+    return 'provider_error'

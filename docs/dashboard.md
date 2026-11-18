@@ -131,7 +131,7 @@ Your profile uses a private CV as current experience, with separate **Additional
 
 ## Notification channels
 
-In **Connections & budget → Notifications**, choose email, Telegram, both or neither. Email uses the verified sign-in address and the operator’s configured mail service; no user mail token is needed. Common match/item/review filters apply to both channels, with independent deduplication and delivery history. Results remain on the website. See [notifications](notifications.md) for setup, recovery and the email preview.
+In **Connections & budget → Notifications**, choose email, Telegram, both or neither. Email uses the verified sign-in address and the operator’s configured mail service; no user mail token is needed. Common match/item/review filters apply to vacancy digests in both channels, with independent deduplication and delivery history. Failure alerts bypass match filters: Telegram reports each failed run, and email sends at most one failure alert per rolling seven days. Results remain on the website. See [notifications](notifications.md) for setup, recovery and the email preview.
 
 Administrators can open **Administration → Operations** for per-user pipeline counts, outcomes, AI costs/reservations, tokens and schedule/current-run state, with pause/cancel controls. Private job results and credentials remain account-owned. See [administrator operations](admin-operations.md).
 
