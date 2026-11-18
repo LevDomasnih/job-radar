@@ -16,19 +16,19 @@ def destination(value, default='/'):
         return default
     path=url.path
     uuid=r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-    if path not in {'/','/matches','/tracking','/overview','/searches','/runs','/applications','/companies','/position-notes','/preferences','/preferences/location','/preferences/search','/preferences/compensation','/preferences/products','/weights','/criteria','/connections','/account','/setup','/admin'} and not re.fullmatch(r'/preferences/(?:cv|experience|skills|target-role|education|filtering)|/jobs/[0-9]{1,10}(?:/evaluations/[0-9]{1,10}/view)?|/companies/[0-9]{1,10}|/runs/'+uuid,path):
+    if path not in {'/','/matches','/tracking','/overview','/searches','/searches/presets','/searches/from-profile','/searches/advanced','/runs','/applications','/companies','/position-notes','/preferences','/preferences/location','/preferences/search','/preferences/compensation','/preferences/products','/weights','/criteria','/connections','/account','/setup','/admin'} and not re.fullmatch(r'/preferences/(?:cv|experience|skills|target-role|education|filtering)|/jobs/[0-9]{1,10}(?:/evaluations/[0-9]{1,10}/view)?|/companies/[0-9]{1,10}|/runs/'+uuid,path):
         return default
-    allowed = INBOX_KEYS if path in {'/','/matches'} else {'view','stage','q','after','before','page'} if path in {'/applications','/tracking'} else {'view','q','page','period'} if path=='/admin' else {'q','page'} if path in {'/companies','/position-notes'} else {'view','status','mode','after','before','page'} if path=='/runs' else {'suggestion','advanced'} if path=='/searches' else {'job','page'} if path.startswith('/runs/') else {'section'} if path=='/connections' else {'from'} if re.fullmatch(r'/jobs/[0-9]{1,10}',path) else set()
+    allowed = INBOX_KEYS if path in {'/','/matches'} else {'view','stage','q','after','before','page'} if path in {'/applications','/tracking'} else {'view','q','page','period'} if path=='/admin' else {'q','page'} if path in {'/companies','/position-notes'} else {'view','status','mode','after','before','page'} if path=='/runs' else {'suggestion','advanced','choose'} if path=='/searches' else {'suggestion'} if path in {'/searches/from-profile','/searches/advanced'} else {'job','page'} if path.startswith('/runs/') else {'section'} if path=='/connections' else {'from'} if re.fullmatch(r'/jobs/[0-9]{1,10}',path) else set()
     pairs=parse_qsl(url.query,keep_blank_values=False)
     if len(pairs)>10 or any(k not in allowed or len(v)>(1800 if k=='from' else 400) for k,v in pairs):
         return default
     if len({k for k,v in pairs})!=len(pairs):
         return default
-    if any(k=='suggestion' and not re.fullmatch(uuid,v) or path=='/searches' and k=='advanced' and v!='1' for k,v in pairs):
+    if any(k=='suggestion' and not re.fullmatch(uuid,v) or path=='/searches' and k in {'advanced','choose'} and v!='1' for k,v in pairs):
         return default
     if any(k=='from' and not list_destination(v, '') for k,v in pairs):
         return default
-    if url.fragment and not re.fullmatch(r'job-[0-9]{1,10}|application|marks|position-notes|company-notes|evaluation-queue|weights|search-suggestions|search-advanced|search-customization|search-start|search-starters|posting-age',url.fragment):
+    if url.fragment and not re.fullmatch(r'job-[0-9]{1,10}|application|marks|position-notes|company-notes|evaluation-queue|weights|search-suggestions|search-advanced|search-api|search-customization|search-start|search-starters|posting-age',url.fragment):
         return default
     result=path+('?' + urlencode(pairs) if pairs else '')
     fragment=url.fragment

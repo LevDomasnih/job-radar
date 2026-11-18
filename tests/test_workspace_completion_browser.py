@@ -1,6 +1,7 @@
 """Offline rendered flows, in-place navigation, no-JS fallback and text enlargement."""
 from browser_helpers import reveal_navigation, submit_native
 import os
+import re
 from pathlib import Path
 
 import pytest
@@ -34,26 +35,35 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         expect(page.get_by_role('heading',name='Search setup.',exact=True)).to_be_visible()
         assert page.evaluate('window.__workspaceCompletionMarker')==1
         expect(page.locator('form[data-search-plan]')).to_be_hidden()
-        page.locator('#search-advanced > summary').click()
-        page.get_by_label('Start with a preset').select_option('frontend')
-        submit_native(page, page.get_by_role('button',name='Preview preset'))
-        expect(page.get_by_text('Preview — save setup to use these queries.',exact=True)).to_be_visible()
+        page.get_by_role('link',name='Change search',exact=True).click()
+        page.get_by_role('link',name='Browse presets',exact=False).click()
+        page.get_by_role('checkbox',name='Frontend engineering',exact=False).check()
+        submit_native(page,page.get_by_role('button',name='Preview selected presets'))
+        submit_native(page,page.get_by_role('button',name='Adjust in Advanced'))
+        expect(page.get_by_text('Preview — review this draft before using it.',exact=True)).to_be_visible()
         page.locator('[name="0_query"]').fill('junior frontend')
         page.locator('[name="0_name"]').fill('My frontend search')
-        submit_native(page, page.get_by_role('button',name='Save setup',exact=True))
+        submit_native(page,page.get_by_role('button',name='Review search',exact=True))
+        page.once('dialog',lambda dialog:dialog.accept())
+        submit_native(page,page.get_by_role('button',name='Use this search',exact=True))
         expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
+        page.get_by_role('link',name='Edit search',exact=True).click()
         with Store(platform[0]) as store:assert store.settings(platform[2]).searches[0].query=='junior frontend'
+        page.get_by_text('Save a reusable search',exact=True).click()
         page.get_by_label('Preset name',exact=True).fill('Remote platform library')
         submit_native(page, page.get_by_role('button',name='Save as preset',exact=True))
         expect(page.get_by_text('Preset saved. Your active setup is unchanged.',exact=True)).to_be_visible()
+        page.get_by_text(re.compile('^My presets ·')).click()
         row=page.locator('.preset-row').filter(has=page.get_by_text('Remote platform library',exact=True))
         submit_native(page, row.get_by_role('button',name='Duplicate',exact=True))
         expect(page.locator('.preset-row')).to_have_count(2)
+        page.get_by_text(re.compile('^My presets ·')).click()
         row=page.locator('.preset-row').filter(has=page.get_by_text('Remote platform library',exact=True))
         row.get_by_text('Rename',exact=True).first.click()
         row.get_by_label('Preset name',exact=True).fill('Renamed private library')
         submit_native(page, row.get_by_role('button',name='Rename',exact=True))
         page.wait_for_load_state('load')
+        page.get_by_text(re.compile('^My presets ·')).click()
         page.wait_for_function('() => document.documentElement.classList.contains("enhanced")')  # Edit after deferred listeners are ready.
         row=page.locator('.preset-row').filter(has=page.get_by_text('Renamed private library',exact=True))
         page.locator('[name="0_query"]').fill('unsaved query')
@@ -65,10 +75,16 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         submit_native(page, row.get_by_role('button',name='Apply',exact=True))
         expect(page.locator('[name="0_query"]')).to_have_value('junior frontend')
         page.locator('[name="0_enabled"]').uncheck()
-        submit_native(page, page.get_by_role('button',name='Save setup',exact=True))
+        submit_native(page,page.get_by_role('button',name='Review search',exact=True))
+        page.once('dialog',lambda dialog:dialog.accept())
+        submit_native(page,page.get_by_role('button',name='Use this search',exact=True))
+        page.get_by_role('link',name='Edit search',exact=True).click()
         expect(page.locator('[name="0_enabled"]')).not_to_be_checked()
         page.locator('[name="0_enabled"]').check()
-        submit_native(page, page.get_by_role('button',name='Save setup',exact=True))
+        submit_native(page,page.get_by_role('button',name='Review search',exact=True))
+        page.once('dialog',lambda dialog:dialog.accept())
+        submit_native(page,page.get_by_role('button',name='Use this search',exact=True))
+        page.get_by_role('link',name='Edit search',exact=True).click()
         for path,name in [('/overview','overview'),('/searches','searches'),('/runs?view=runs','runs'),('/runs?view=email','email'),('/runs?view=usage&page=4','usage'),('/account','account')]:
             page.goto(origin+path)
             for scale in ['100%','200%']:
@@ -101,8 +117,8 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         expect(plain.get_by_text('65 records · Page 4 of 4',exact=True)).to_be_visible()
         plain.get_by_role('link',name='Previous',exact=True).click()
         expect(plain.get_by_text('65 records · Page 3 of 4',exact=True)).to_be_visible()
-        plain.goto(origin+'/searches')
-        plain.locator('#search-advanced > summary').click()
+        plain.goto(origin+'/searches/advanced')
+        plain.get_by_text(re.compile('^My presets ·')).click()
         expect(plain.locator('[name="0_query"]')).to_have_value('junior frontend')
         library_row=plain.locator('.preset-row').filter(has=plain.get_by_text('Renamed private library',exact=True))
         library_row.get_by_role('button',name='Apply',exact=True).click()

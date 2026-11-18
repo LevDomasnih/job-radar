@@ -79,7 +79,7 @@ def test_posting_age_has_one_editor_and_queue_saves_cannot_overwrite_it(platform
         csrf = sign_in(client)
         target = '/preferences/search#posting-age'
         assert destination(target) == target
-        assert f'href="{target}"' in client.get('/searches').text
+        assert f'href="{target}"' in client.get('/searches/from-profile').text
         page = client.get('/preferences/search').text
         assert 'name="queue_max_age_days"' in page and 'name="queue_fresh_days"' in page
         queue = client.get('/connections?section=queue').text

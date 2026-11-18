@@ -1,5 +1,7 @@
 # Documentation
 
+- [0074: Focused search setup subpages](0074-focused-search-setup-subpages.md): separate presets, profile generation and Advanced, explicit review, semantic states and spacious controls.
+
 - [0073: Explicit search choice](0073-explicit-search-choice.md): no assigned queries, ten free starter groups, explicit activation and collection guards.
 - [Explicit search-choice verification](../reports/explicit-search-choice-verification-2026-11-18.md): activation, migration, guarded entry points and responsive/native checks.
 

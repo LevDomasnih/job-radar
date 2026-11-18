@@ -40,6 +40,8 @@ def test_daily_views_disclosures_history_and_session_access(platform, width, jav
         # Daily views need no menu expansion, including on phones.
         reveal_navigation(page, '/tracking').click()
         expect(page).to_have_url(origin + '/tracking')
+        # A native navigation can commit its URL before the stylesheet arrives.
+        page.wait_for_load_state('load')
         if width < 800 and javascript:
             expect(page.get_by_role('button', name='More', exact=True)).to_have_attribute('aria-expanded', 'false')
         if javascript:

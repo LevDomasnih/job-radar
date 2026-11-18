@@ -271,7 +271,7 @@ def test_web_flow_csrf_owner_isolation_edit_and_apply(platform, payload, monkeyp
     with Store(db) as store: prepare(store, key, alice)
     with TestClient(create_app(db, key)) as web:
         csrf = sign_in(web)
-        page = web.get('/searches')
+        page = web.get('/searches/from-profile')
         def hidden(name): return re.search(r'name="'+name+r'" value="([^"]+)"', page.text)[1]
         fields = {'csrf': csrf, 'intent': hidden('intent'), 'profile_hash': hidden('profile_hash'), 'plan_version': hidden('plan_version')}
         assert web.post('/searches/suggestions', data=fields | {'csrf': 'wrong'}).status_code == 403
@@ -286,7 +286,7 @@ def test_web_flow_csrf_owner_isolation_edit_and_apply(platform, payload, monkeyp
         assert 'href="javascript:' not in page.text and '12+' in page.text
         assert web.get('/runs/'+ident, follow_redirects=False).headers['location'] == '/searches?suggestion='+ident
         edited = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
-        assert 'Preview — save setup' in edited.text and 'backend engineer' in edited.text
+        assert 'Preview — review this draft' in edited.text and 'backend engineer' in edited.text
         with Store(db) as store: assert store.settings(alice).searches == saved_searches()
         applied = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'apply'})
         assert applied.status_code == 200 and 'Changes saved' in applied.text
@@ -318,9 +318,10 @@ def test_restart_keeps_saved_draft_editable_without_replaying_generation(platfor
     with TestClient(create_app(db, key)) as web:
         csrf = sign_in(web)
         page = web.get('/searches?suggestion='+ident)
-        assert 'Search plan JSON' in page.text and 'Use this search' in page.text
+        assert 'Generated API details' in page.text and 'Use this search' in page.text
+        assert 'Search plan JSON' in web.get('/searches/advanced?suggestion='+ident).text
         result = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
-        assert result.status_code == 200 and 'Preview — save setup' in result.text
+        assert result.status_code == 200 and 'Preview — review this draft' in result.text
     with Store(db) as store:
         assert store.settings(alice).searches == saved_searches()
         assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1

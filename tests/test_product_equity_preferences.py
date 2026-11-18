@@ -205,5 +205,7 @@ def test_search_setup_is_one_active_plan_and_applying_presets_replaces_it(platfo
         sign_in(client)
         page=client.get('/searches').text
         assert '<h1>Search setup.</h1>' in page
+        assert 'data-search-plan' not in page
+        page=client.get('/searches/advanced').text
         assert page.count('data-search-plan')==1
         assert 'Query 1' in page and 'Query 2' not in page

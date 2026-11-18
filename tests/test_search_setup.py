@@ -21,7 +21,7 @@ def summary(html):
 
 
 def advanced(html):
-    return re.search(r'<details[^>]*id="search-advanced"[^>]*>',html)[0]
+    return re.search(r'<section[^>]*id="search-advanced"[^>]*>',html)[0]
 
 
 def test_summary_describes_saved_searches_and_current_shared_places_and_languages():
@@ -62,13 +62,14 @@ def test_current_summary_is_private_read_only_and_manual_errors_keep_the_draft_o
         csrf=sign_in(client)
         page=client.get('/searches')
         assert '<script>Private role' not in page.text and '&lt;script&gt;Private role&lt;/script&gt;' in summary(page.text)
-        assert 'open' not in advanced(page.text)
-        assert page.text.index('id="current-search"')<page.text.index('id="search-suggestions"')<page.text.index('id="search-advanced"')
+        assert 'id="search-suggestions"' not in page.text
+        assert 'href="/searches/advanced#search-advanced"' in page.text
+        assert 'id="search-advanced"' not in page.text
         draft=client.post('/searches',data={'csrf':csrf,'count':'1','0_name':'Draft replacement',
             '0_query':' OR '.join(['backend']*6),'0_country':'DE','action':'save'})
-        assert draft.status_code==400 and 'open' in advanced(draft.text)
-        assert 'Draft replacement' not in summary(draft.text) and 'value="Draft replacement"' in draft.text
-        assert 'open' in advanced(client.get('/searches?advanced=1').text)
+        assert draft.status_code==400 and 'aria-label="Advanced search editor"' in advanced(draft.text)
+        assert 'Draft replacement' not in summary(client.get('/searches').text) and 'value="Draft replacement"' in draft.text
+        assert 'aria-label="Advanced search editor"' in advanced(client.get('/searches?advanced=1').text)
         sign_in(client,'bob@example.test')
         assert 'Private role' not in client.get('/searches').text
     with Store(db) as store:
@@ -97,9 +98,10 @@ def test_an_active_generated_plan_stays_active_after_profile_edits(platform,payl
         before=settings.model_dump_json()
     with TestClient(create_app(db,key)) as client:
         sign_in(client);page=client.get('/searches')
-        assert 'Your search is active.' in page.text and 'Your profile changed. Regenerate' in page.text
+        profile=client.get('/searches/from-profile')
+        assert 'Your search is active.' in profile.text and 'Your profile changed. Regenerate' in profile.text
         assert 'Use this search</button>' not in page.text
-        assert 'Backend roles' in summary(page.text) and 'open' not in advanced(page.text)
+        assert 'Backend roles' in summary(page.text) and 'data-search-view="home"' in page.text
     with Store(db) as store:assert store.settings(alice).model_dump_json()==before
 
 
@@ -155,7 +157,7 @@ def test_initial_checklist_is_automatic_required_optional_and_read_only(empty_pl
         assert 'Choose your search' in overview
         assert 'href="/searches#search-start"' in overview
         assert destination('/searches#search-customization') == '/searches#search-customization'
-        page = client.get('/searches').text
+        page = client.get('/searches/from-profile').text
         assert '2/5 required ready' in page  # Valid default destination and available budget.
         assert 'disabled' in generation_button(page)
         assert 'Optional' in page and 'never blocks generation' not in page
@@ -167,7 +169,7 @@ def test_initial_checklist_is_automatic_required_optional_and_read_only(empty_pl
         assert 'checked' not in re.search(r'<input[^>]*>', checklist_row(page, 'cv'))[0]
         assert 'checked' in re.search(r'<input[^>]*>', checklist_row(page, 'location'))[0]
         assert 'Not generated yet' in page
-        assert '>Not selected</span>' in summary(page)
+        assert '>Not selected</span>' in summary(client.get('/searches').text)
     with Store(db) as store:
         assert store.settings(alice).model_dump_json() == before
         assert not store.search_initialized(alice)
@@ -183,7 +185,7 @@ def test_generation_unlocks_without_optional_fields_and_rechecks_server_admissio
         store.save_secret(alice, 'openrouter', 'synthetic-only', Vault(key))
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
-        page = client.get('/searches').text
+        page = client.get('/searches/from-profile').text
         assert '5/5 required ready' in page and 'disabled' not in generation_button(page)
         assert 'Not added' in checklist_row(page, 'experience')
         fields = {name: re.search(r'name="'+name+r'" value="([^"]+)"', page)[1]
@@ -191,7 +193,7 @@ def test_generation_unlocks_without_optional_fields_and_rechecks_server_admissio
         with Store(db) as store:
             settings = store.settings(alice); settings.run_budget = 0
             store.save_settings(alice, settings)
-        page = client.get('/searches').text
+        page = client.get('/searches/from-profile').text
         assert 'disabled' in generation_button(page) and 'Unavailable' in checklist_row(page, 'budget')
         denied = client.post('/searches/suggestions', data=fields | {'csrf': csrf})
         assert denied.status_code == 409
@@ -200,11 +202,11 @@ def test_generation_unlocks_without_optional_fields_and_rechecks_server_admissio
             settings = store.settings(alice); settings.run_budget = .5
             store.save_settings(alice, settings)
             cv.remove(store, alice, cv.metadata(store, alice)['revision'])
-        assert 'disabled' in generation_button(client.get('/searches').text)
+        assert 'disabled' in generation_button(client.get('/searches/from-profile').text)
         denied = client.post('/searches/suggestions', data=fields | {'csrf': csrf})
         assert denied.status_code == 409
         sign_in(client, 'bob@example.test')
-        assert 'Missing' in checklist_row(client.get('/searches').text, 'connection')
+        assert 'Missing' in checklist_row(client.get('/searches/from-profile').text, 'connection')
 
 
 def test_checklist_compares_last_success_not_failed_or_selected_generation(platform, payload, monkeypatch):
@@ -237,7 +239,7 @@ def test_checklist_compares_last_success_not_failed_or_selected_generation(platf
         before = store.settings(alice).model_dump_json()
     with TestClient(create_app(db, key)) as client:
         sign_in(client)
-        for path in ('/searches', '/searches?suggestion='+first, '/searches?suggestion='+failed):
+        for path in ('/searches/from-profile', '/searches?suggestion='+first, '/searches?suggestion='+failed):
             page = client.get(path).text
             assert 'Unchanged' in checklist_row(page, 'cv')
             assert 'Changed' in checklist_row(page, 'target-role')
@@ -250,7 +252,7 @@ def test_checklist_compares_last_success_not_failed_or_selected_generation(platf
         # A usable preview is not yet an active search.
         assert 'Choose your search' in client.get('/overview').text
         sign_in(client, 'bob@example.test')
-        page = client.get('/searches').text
+        page = client.get('/searches/from-profile').text
         assert 'Not generated yet' in page and 'Changes since last generation' not in page
         assert client.get('/searches?suggestion='+first).status_code == 404
     with Store(db) as store:
@@ -306,7 +308,7 @@ def test_identical_generated_plan_still_needs_explicit_first_use(platform, paylo
         assert not view['current'] and not view['applied'] and not view['stale']
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
-        page = client.get('/searches').text
+        page = client.get('/searches/from-profile').text
         button = re.search(r'<button[^>]*[^<]*>Use this search</button>', page)[0]
         assert ('disabled' in button) == ignored
         assert 'Your search is active.' not in page
@@ -315,6 +317,6 @@ def test_identical_generated_plan_still_needs_explicit_first_use(platform, paylo
             with Store(db) as store: assert not store.search_initialized(alice)
             return
         assert client.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'apply'}).status_code == 200
-        assert 'Your search is active.' in client.get('/searches').text
+        assert 'Your search is active.' in client.get('/searches/from-profile').text
         assert 'id="overview-setup-heading"' not in client.get('/overview').text
     with Store(db) as store: assert store.search_initialized(alice)

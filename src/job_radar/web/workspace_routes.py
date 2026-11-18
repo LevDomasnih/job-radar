@@ -19,6 +19,12 @@ from job_radar.web.search_setup import current_search, customization_checklist
 def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
     def search_page(request,store,user_id,**context):
         settings=store.settings(user_id)
+        view=context.pop('search_view',None)
+        if view is None:
+            view={'/searches/from-profile':'profile','/searches/presets':'presets','/searches/advanced':'advanced'}.get(request.url.path)
+            if view is None:
+                view=('profile' if request.url.path.startswith('/searches/suggestions') or request.query_params.get('suggestion')
+                      else 'advanced' if request.query_params.get('advanced')=='1' or request.method=='POST' else 'home')
         if 'entries' in context and all(isinstance(e,discovery.DiscoverySearch) for e in context['entries']):
             context['entries']=discovery.role_searches(context['entries'])
         ident=request.query_params.get('suggestion')
@@ -40,20 +46,23 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             starters=discovery.STARTERS,starter_selected=selected,
             starter_version=search_presets.starter_version(selected),
             starter_preview=context.pop('starter_preview',False),
-            current_search=current_search(settings),advanced_open=request.query_params.get('advanced')=='1' or request.method=='POST' and (request.url.path=='/searches' or request.url.path.startswith('/searches/presets/')),
-            plan_version=search_presets.plan_version(settings),
+            current_search=current_search(settings),search_view=view,
+            choose_search=request.query_params.get('choose')=='1',
+            plan_version=context.pop('draft_version',None) or search_presets.plan_version(settings),
             suggestion=search_suggestions.present(suggestion,settings,initialized=initialized),suggestion_token=secrets.token_urlsafe(24),
             suggestion_profile=search_suggestions.profile_hash(settings),
             employment_types=search_preferences.EMPLOYMENT,posting_languages=search_preferences.LANGUAGES,
             presets=discovery.PRESETS,levels=discovery.LEVELS,**context)
 
-    @read_page('/searches')
     def searches(request:Request):
         user=auth(request)
         with Store(db_path) as store, store.transaction(write=False):
             settings=store.settings(user['id'])
             entries=settings.searches
             return search_page(request,store,user['id'],entries=entries)
+
+    for path in ('/searches','/searches/from-profile','/searches/presets','/searches/advanced'):
+        read_page(path)(searches)
 
     from job_radar.web.search_suggestion_routes import install as install_suggestions
     install_suggestions(app,forms,db_path,auth,search_page)
@@ -73,7 +82,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                 response=search_page(request,store,user['id'],entries=store.settings(user['id']).searches,errors={'form':str(exc)})
                 response.status_code=409
                 return response
-        return RedirectResponse('/searches?saved=1&advanced=1#search-advanced',303)
+        return RedirectResponse('/searches/advanced?saved=1#search-advanced',303)
 
     @app.post('/searches')
     def save_searches(request:Request, data=Depends(forms.authenticated)):
@@ -100,9 +109,9 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                             store.initialize_search(user['id'])
                         return RedirectResponse('/searches?saved=1',303)
                     if action=='edit_starters':
-                        return search_page(request,store,user['id'],entries=entries,preview=True)
+                        return search_page(request,store,user['id'],entries=entries,preview=True,search_view='advanced')
                     return search_page(request,store,user['id'],entries=entries,
-                        starter_preview=True,starter_selected=selected)
+                        starter_preview=True,starter_selected=selected,search_view='review',review_kind='starters')
                 elif action=='preset':
                     entries=discovery.preset(str(data.get('preset','')),settings.country)
                     # Preview only: the explicit Save searches commits the replacement.
@@ -128,6 +137,14 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                         index=int(action.split(':')[1])
                         if not 0<=index<count or count<=1:raise ValueError('Keep at least one search.')
                         entries.pop(index)
+                    elif action=='review':
+                        version=str(data.get('plan_version',''))
+                        if version and version!=search_presets.plan_version(settings):
+                            raise ValueError('Active searches changed. Reload before reviewing.')
+                        return search_page(request,store,user['id'],entries=entries,search_view='review',
+                            review_kind='manual',draft_version=version)
+                    elif action=='edit_review':
+                        pass  # Return the validated draft to Advanced without saving.
                     elif action in {'save','save_preset','update_preset'}:
                         updated=Settings.model_validate(settings.model_dump()|{'searches':[e.model_dump() for e in entries]})
                         with store.transaction():
@@ -144,12 +161,14 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                                 updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
                                 store.save_settings(user['id'],updated)
                                 store.initialize_search(user['id'])
-                        if action=='save':return RedirectResponse('/searches?saved=1&advanced=1#search-advanced',303)
-                        return search_page(request,store,user['id'],entries=entries,preview=True,preset_saved=True)
+                        if action=='save':return RedirectResponse('/searches?saved=1',303)
+                        return search_page(request,store,user['id'],entries=entries,preview=True,preset_saved=True,
+                            draft_version=str(data.get('plan_version','')))
                     else:raise ValueError('Choose a valid action.')
             except (ValueError,ValidationError) as exc:
                 if action in {'starter','use_starters','edit_starters'}:
                     response=search_page(request,store,user['id'],entries=[],
+                        search_view='presets',
                         starter_selected=[value for value in data.getlist('starter') if value in discovery.STARTERS],
                         errors={'form':str(exc)})
                     response.status_code=409 if action=='use_starters' else 400
@@ -165,11 +184,13 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                         employment_types=data.getlist(f'{i}_employment_types'),posting_languages=settings.search_preferences.languages)
                     drafts.append(raw)
                 response=search_page(request,store,user['id'],entries=drafts,
+                    search_view='advanced',draft_version=str(data.get('plan_version','')),
                     preset_name=str(data.get('preset_name','')),
                     errors={'form':str(exc) if isinstance(exc,ValueError) and not isinstance(exc,ValidationError) else 'Check your search fields: names, queries, valid filters and at most five OR alternatives.'})
                 response.status_code=400
                 return response
-            return search_page(request,store,user['id'],entries=entries,preview=True)
+            return search_page(request,store,user['id'],entries=entries,preview=True,search_view='advanced',
+                draft_version=str(data.get('plan_version','')))
 
     @read_page('/overview')
     def overview(request:Request):

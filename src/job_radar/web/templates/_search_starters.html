@@ -1,5 +1,4 @@
-<details class="panel spacing-top search-starters" id="search-starters" {{ 'open' if not search_initialized or starter_selected else '' }}>
-<summary>Choose starter presets</summary>
+<section class="search-starters" id="search-starters" aria-label="Starter presets">
 <p class="small muted">Select one or more role groups. No AI key or generation charge is needed. Your saved locations, posting age and search preferences apply.</p>
 <form action="/searches#search-starters" method="post">
   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="action" value="starter">
@@ -10,17 +9,4 @@
   </div>
   <button class="button spacing-top">Preview selected presets</button>
 </form>
-{% if starter_preview %}
-<div class="search-starter-preview spacing-top" role="region" aria-labelledby="starter-preview-heading">
-  <h3 id="starter-preview-heading">Preview your search</h3>
-  <p class="small muted">Title queries only. Review the wording below; presets are starting points and may miss other titles. Nothing has been activated.</p>
-  {% for entry in entries %}<div class="spacing-top"><strong>{{ entry.name }}</strong><p class="small suggestion-terms">{{ entry.query }}</p></div>{% endfor %}
-  <form action="/searches" method="post" class="actions spacing-top">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="plan_version" value="{{ plan_version }}"><input type="hidden" name="starter_version" value="{{ starter_version }}">
-    {% for id in starter_selected %}<input type="hidden" name="starter" value="{{ id }}">{% endfor %}
-    <button class="button primary" name="action" value="use_starters" {% if search_initialized %}data-confirm="Replace your active search with these presets?"{% endif %}>Use this search</button>
-    <button class="button" name="action" value="edit_starters">Adjust in Advanced</button>
-  </form>
-</div>
-{% endif %}
-</details>
+</section>

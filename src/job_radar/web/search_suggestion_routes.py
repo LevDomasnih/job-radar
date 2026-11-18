@@ -20,7 +20,7 @@ def install(app, forms, db_path, auth, search_page):
                     entries=settings.searches, errors={'form': str(exc)})
                 response.status_code = 409
                 return response
-        return RedirectResponse('/searches?suggestion='+ident+'#search-suggestions', 303)
+        return RedirectResponse('/searches/from-profile?suggestion='+ident+'#search-suggestions', 303)
 
     @app.post('/searches/suggestions/{ident}')
     def change_suggestion(request: Request, ident: str, data=Depends(forms.authenticated)):
@@ -30,7 +30,8 @@ def install(app, forms, db_path, auth, search_page):
             if not row:
                 raise HTTPException(404, 'Suggestions not found')
             if data.get('action') == 'edit' and row['result_json'] and row['status'] not in {'queued', 'running', 'cancel_requested'}:
-                return search_page(request, store, user['id'], entries=search_suggestions.entries(row), preview=True)
+                return search_page(request, store, user['id'], entries=search_suggestions.entries(row), preview=True,
+                    search_view='advanced')
             if data.get('action') != 'apply':
                 raise HTTPException(400, 'Choose a valid suggestion action')
             try:

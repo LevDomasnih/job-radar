@@ -100,7 +100,7 @@ def test_query_editor_uses_shared_languages_and_keeps_native_legacy_multichoice(
     db,key,alice,_=platform
     with TestClient(create_app(db,key)) as web:
         csrf=sign_in(web)
-        page=web.get('/searches')
+        page=web.get('/searches/advanced')
         assert 'Posting languages follow' in page.text and 'Posting language codes' not in page.text
         form=search_form(csrf,**{'0_languages_present':'1','0_posting_languages':['en','de']})
         assert web.post('/searches',data=form).status_code==200

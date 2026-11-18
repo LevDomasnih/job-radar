@@ -1,10 +1,7 @@
-<section class="panel current-search" id="current-search" aria-labelledby="current-search-heading">
-<div class="section-bar"><h2 id="current-search-heading">Current search</h2><span class="tag">{{ ('Active' if current_search.roles else 'Paused') if search_initialized else 'Not selected' }}</span></div>
+<section class="{{ 'panel' if search_initialized else 'notice notice-info' }} current-search" id="current-search" aria-labelledby="current-search-heading">
+<div class="section-bar"><h2 id="current-search-heading">{{ 'Current search' if search_initialized else 'No search selected' }}</h2><span class="tag">{{ ('Active' if current_search.roles else 'Paused') if search_initialized else 'Not selected' }}</span></div>
 {% if not search_initialized %}
-<h3 id="search-start">Choose your search</h3>
-<p class="muted">Start with presets or generate a search from your profile. Nothing is active until you choose to use it.</p>
-<div class="actions spacing-top"><a class="button" href="#search-starters">Choose presets</a><a class="button" href="#search-customization">Generate from profile</a></div>
-<p class="small muted"><a href="/searches?advanced=1#search-advanced">Or write a query in Advanced →</a></p>
+<p>Nothing is active until you review a search and choose to use it.</p>
 {% else %}
 {% if current_search.roles %}<ul class="current-search-roles">{% for role in current_search.roles[:3] %}<li><strong>{{ role.name }}</strong><p class="small muted">{{ role.details }}</p></li>{% endfor %}</ul>
 {% if current_search.roles|length>3 %}<details><summary>Show {{ current_search.roles|length-3 }} more searches</summary><ul class="current-search-roles">{% for role in current_search.roles[3:] %}<li><strong>{{ role.name }}</strong><p class="small muted">{{ role.details }}</p></li>{% endfor %}</ul></details>{% endif %}
@@ -12,5 +9,6 @@
 {% if current_search.locations %}<dl class="current-search-locations">{% for place in current_search.locations %}<div><dt>{{ place.name }}</dt><dd>{{ place.value }}</dd></div>{% endfor %}</dl>{% endif %}
 {% if current_search.paused %}<details><summary>Paused searches · {{ current_search.paused|length }}</summary><ul class="current-search-roles">{% for role in current_search.paused %}<li>{{ role.name }}</li>{% endfor %}</ul></details>{% endif %}
 <p class="small muted">Used for future runs. AI-generated drafts become active only when you use them.</p>
+<div class="actions spacing-top"><a class="button" href="/searches/advanced#search-advanced">Edit search</a><a class="button" href="/searches?choose=1#search-start">Change search</a></div>
 {% endif %}
 </section>

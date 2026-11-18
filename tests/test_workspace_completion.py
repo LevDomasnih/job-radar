@@ -45,7 +45,7 @@ def test_search_presets_preview_customization_validation_snapshot_and_tenant_bou
         csrf=sign_in(client)
         assert client.get('/searches').status_code==200
         page=client.post('/searches',data={'csrf':csrf,'action':'preset','preset':'frontend'})
-        assert 'Frontend engineering' in page.text and 'Preview — save setup' in page.text
+        assert 'Frontend engineering' in page.text and 'Preview — review this draft' in page.text
         with Store(db) as store:assert store.settings(alice).searches == saved_searches()
         result=client.post('/searches',data=search_form(csrf))
         assert result.status_code==200 and 'Changes saved' in result.text

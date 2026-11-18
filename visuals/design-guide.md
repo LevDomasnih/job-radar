@@ -36,6 +36,8 @@ Workspace links and view filters keep the sidebar and loaded assets in place. Re
 
 ## Layout and components
 
+- Search setup uses a small saved-plan landing page and three creation subpages. Starter presets has a neutral Quick start badge; From your profile has a neutral Tailored for you badge. Keep required linked readiness visible, optional context collapsed, and final review separate from the preset catalog. Use sage readiness, ochre changes, peach review and coral errors through existing tokens; retain neutral controls with wrapping gaps. See [0074](../docs/0074-focused-search-setup-subpages.md).
+
 - Use the shared `--control-*` tokens for buttons/links, text actions, inputs, selects and filter disclosures: 16px regular JetBrains Mono, 24px line height, 48px minimum single-line height, 11px/14px padding, 4px corners and 12px gaps at the default root. Primary/danger/disabled states change colors, not geometry or font weight. Keep buttons tall enough for wrapped text; avoid per-view compact sizes. Native checkboxes and multiline textareas retain their appropriate shapes. See [0033](../docs/0033-uniform-interface-controls.md).
 - Use standard controls for clickable company-label filters; reserve smaller tags for descriptive badges.
 - Align labeled field/action rows at the bottom of the field. Give sorting enough room for its text and arrow; let controls wrap/stack without clipping. Inbox search occupies a full row, with matching Filter/More controls below. Tabs share the control typography and wrap instead of hiding labels in a horizontal strip.

@@ -29,7 +29,7 @@ def test_accounts_have_no_assigned_queries_and_get_never_chooses(empty_platform)
             page = web.get(path)
             assert page.status_code == 200
         current = summary(web.get('/searches').text)
-        assert 'Not selected' in current and 'Choose your search' in current
+        assert 'Not selected' in current and 'No search selected' in current
         assert 'Backend engineering' not in current and 'Default queries' not in current
     with Store(db) as store:
         assert store.settings(alice).model_dump_json() == before
@@ -50,12 +50,12 @@ def test_multi_preset_preview_and_use_are_separate_owner_actions_without_ai(empt
         preview = web.post('/searches', data=fields)
         assert preview.status_code == 200 and 'Preview your search' in preview.text
         assert 'backend engineer' in preview.text and 'UX designer' in preview.text
-        assert 'Not selected' in summary(preview.text)
+        assert 'Not selected' in summary(web.get('/searches').text)
         with Store(db) as store:
             assert store.settings(alice).searches == [] and not store.search_initialized(alice)
         edited = web.post('/searches', data=fields | {'action': 'edit_starters'})
-        assert edited.status_code == 200 and 'Preview — save setup' in edited.text
-        assert 'id="search-advanced" open' in edited.text
+        assert edited.status_code == 200 and 'Preview — review this draft' in edited.text
+        assert 'data-search-view="advanced"' in edited.text
         applied = web.post('/searches', data=fields | {'action': 'use_starters', 'plan_version': version,
             'starter_version': search_presets.starter_version(['backend', 'design'])})
         assert applied.status_code == 200 and '>Active</span>' in summary(applied.text)

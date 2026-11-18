@@ -1,0 +1,31 @@
+{% macro draft_fields(entries) %}
+<input type="hidden" name="count" value="{{ entries|length }}">
+{% for entry in entries %}{% set i=loop.index0 %}
+  {% for key in ['name','query','fields','geography','country','region'] %}<input type="hidden" name="{{ i }}_{{ key }}" value="{{ entry[key] }}">{% endfor %}
+  <input type="hidden" name="{{ i }}_enabled_present" value="1">
+  {% if entry.enabled %}<input type="hidden" name="{{ i }}_enabled" value="on">{% endif %}
+  {% if entry.include_unspecified %}<input type="hidden" name="{{ i }}_include_unspecified" value="on">{% endif %}
+  {% for key in ['seniority','employment_types','work_mode'] %}{% for value in entry[key] %}<input type="hidden" name="{{ i }}_{{ key }}" value="{{ value }}">{% endfor %}{% endfor %}
+  {% for key in ['categories','countries','cities'] %}<input type="hidden" name="{{ i }}_{{ key }}" value="{{ entry[key]|join(', ') }}">{% endfor %}
+{% endfor %}
+{% endmacro %}
+<section class="search-review {{ 'search-starter-preview' if review_kind=='starters' else '' }}" aria-labelledby="search-review-heading">
+  <h2 id="search-review-heading">{{ 'Preview your search' if review_kind=='starters' else 'Your queries' }}</h2>
+  <p class="notice notice-warning" role="status">Draft · awaiting your review. Nothing changes until you use this search.</p>
+  {% if review_kind=='starters' %}<p class="small muted">Title queries only. Presets are starting points and may miss other titles.</p>{% endif %}
+  {% for entry in entries %}<article class="search-review-query"><div class="section-bar"><h3>{{ entry.name }}</h3>{% if not entry.enabled %}<span class="tag">Paused</span>{% endif %}</div><p class="suggestion-terms">{{ entry.query }}</p>
+    {% if review_kind=='manual' %}<p class="small muted">{{ {'title':'Job titles','title,description':'Titles and descriptions','title,company,description,location':'All searchable text'}[entry.fields] }}{% if entry.seniority %} · Career tags: {{ entry.seniority|join(', ') }}{% endif %}{% if entry.employment_types %} · {{ entry.employment_types|join(', ') }}{% endif %}{% if entry.categories %} · Categories: {{ entry.categories|join(', ') }}{% endif %}</p>{% endif %}
+  </article>{% endfor %}
+  <details class="spacing-top"><summary>Shared collection preferences</summary>
+    <dl class="current-search-locations">{% for place in current_search.locations %}<div><dt>{{ place.name }}</dt><dd>{{ place.value }}</dd></div>{% endfor %}</dl>
+    <p class="small muted">Your saved <a href="/preferences/search">employment, posting languages and posting age preferences</a> apply to collection.</p>
+  </details>
+  <form action="/searches" method="post" class="actions spacing-top">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="plan_version" value="{{ plan_version }}">
+    {% if review_kind=='starters' %}
+      <input type="hidden" name="starter_version" value="{{ starter_version }}">{% for id in starter_selected %}<input type="hidden" name="starter" value="{{ id }}">{% endfor %}
+    {% else %}{{ draft_fields(entries) }}{% endif %}
+    <button class="button primary" name="action" value="{{ 'use_starters' if review_kind=='starters' else 'save' }}" {% if search_initialized %}data-confirm="Replace your active search with these queries?"{% endif %}>Use this search</button>
+    <button class="button" name="action" value="{{ 'edit_starters' if review_kind=='starters' else 'edit_review' }}">Adjust in Advanced</button>
+  </form>
+</section>

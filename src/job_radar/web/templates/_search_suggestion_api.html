@@ -1,4 +1,4 @@
-<section data-live="search-api">
+<section data-live="search-api" id="search-api">
 {% if suggestion and suggestion.draft and not suggestion.pending %}
 <h2 class="spacing-top">Generated search details</h2>
 <p class="small muted">{{ 'Active search' if suggestion.current else 'Draft only' }} · {{ suggestion.created_at[:16]|replace('T',' ') }} UTC</p>
