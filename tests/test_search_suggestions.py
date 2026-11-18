@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from job_radar.api.client import FreehireClient
 from job_radar.platform import account_deletion, search_presets, search_suggestions as suggestions
 from job_radar.platform.models import Settings
-from job_radar.platform.providers import OPENROUTER_MODELS
+from job_radar.platform.evaluation import MAX_OUTPUT, evaluation_key, screening_key
 from job_radar.platform.security import Vault
 from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
@@ -67,6 +67,9 @@ def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, pa
         ai.append(request)
         value = json.loads(request.content)
         assert value['model'] == suggestions.MODEL and value['provider']['require_parameters']
+        assert value['reasoning'] == {'effort': 'medium', 'exclude': True}
+        assert value['max_tokens'] == MAX_OUTPUT
+        assert value['provider']['max_price'] == {'prompt': 2.0, 'completion': 10.0, 'request': 0}
         assert 'synthetic-openrouter-credential' not in request.content.decode()
         context = json.loads(value['messages'][1]['content'])
         assert set(context['profile']) == set(suggestions.PROFILE_FIELDS)|{'cv_experience'}
@@ -75,11 +78,14 @@ def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, pa
     monkeypatch.setattr(suggestions, 'FreehireClient', source_factory(payload, source))
     with Store(db) as store:
         settings = prepare(store, key, alice)
-        settings = settings.model_copy(update={'openrouter_model': next(m for m in OPENROUTER_MODELS if m != suggestions.MODEL)})
+        settings = settings.model_copy(update={'openrouter_model': 'deepseek/deepseek-v4-flash-0731'})
         store.save_settings(alice, settings)
         before = store.db.execute('SELECT count(*) FROM jobs').fetchone()[0]
         token = secrets.token_urlsafe(24)
         ident = enqueue(store, alice, token)
+        frozen = Settings.model_validate_json(suggestions.get(store, alice, ident)['settings_json'])
+        assert frozen.search_generation_model == suggestions.MODEL
+        assert frozen.openrouter_model == settings.openrouter_model
         assert enqueue(store, alice, token) == ident
         with httpx.Client(transport=httpx.MockTransport(model)) as client:
             assert execute_run(store, Vault(key), store.claim(), client=client) == 'complete'
@@ -108,9 +114,56 @@ def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, pa
         assert len(applied.searches) == 2 and applied.searches[0].query == '"backend engineer" OR "backend developer"'
         assert applied.product_anti_interests == settings.product_anti_interests and applied.equity_expected
         assert applied.openrouter_model == settings.openrouter_model
+        assert applied.search_generation_model is None
         assert all(s.seniority == [] and s.include_unspecified for s in applied.searches)
         assert store.settings(bob).searches == Settings().searches
         assert not store.db.execute('PRAGMA foreign_key_check').fetchone()
+
+
+def test_generation_schema_examples_and_multilingual_compilation():
+    settings = Settings(search_generation_model=suggestions.MODEL)
+    request = suggestions.payload(settings)
+    role = request['response_format']['json_schema']['schema']['$defs']['RoleQuery']
+    term = role['properties']['terms']['items']
+    assert (term['minLength'], term['maxLength'], term['pattern']) == (2, 80, suggestions.TERM_PATTERN)
+    assert set(role['properties']['categories']['items']['enum']) == suggestions.CATEGORIES
+    for example in suggestions.EXAMPLES:
+        draft = suggestions.compile_plan(example['output'], settings)
+        assert all(query.search(settings.country).fields == 'title' for query in draft.searches)
+        assert json.dumps(example, ensure_ascii=False) in request['messages'][0]['content']
+    multilingual = plan()
+    multilingual['roles'][0]['terms'] = ['Développeur backend', '软件工程师', 'C++ developer', '.NET Entwickler']
+    draft = suggestions.compile_plan(multilingual, settings)
+    assert '"Développeur backend" OR 软件工程师 OR "C++ developer" OR ".NET Entwickler"' == draft.searches[0].search('DE').query
+    assert not {'tools', 'plugins', 'web_search_options'} & request.keys()
+    with pytest.raises(ValueError):
+        Settings(openrouter_model=suggestions.MODEL)  # Sol is search-only.
+
+
+def test_search_route_preserves_vacancy_keys_and_historical_luna_snapshots():
+    original = Settings()
+    frozen = original.model_copy(update={'search_generation_model': suggestions.MODEL})
+    job = {'content_hash': 'synthetic-hash'}
+    assert evaluation_key(job, original) == evaluation_key(job, frozen)
+    assert screening_key(job, original) == screening_key(job, frozen)
+    old_json = original.model_dump(exclude={'search_generation_model'})
+    historical = Settings.model_validate_json(json.dumps(old_json))
+    old_request = suggestions.payload(historical)
+    assert old_request['model'] == 'openai/gpt-6-luna'
+    assert old_request['reasoning'] == {'enabled': False}
+
+
+def test_sol_reservation_uses_search_prices_before_any_paid_request(platform):
+    db, key, alice, _ = platform
+    def never(_):
+        raise AssertionError('The run allowance cannot cover the Sol reservation')
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(never)) as client:
+        settings = prepare(store, key, alice).model_copy(update={'run_budget': .01})
+        store.save_settings(alice, settings)
+        ident = enqueue(store, alice)
+        assert suggestions.execute(store, Vault(key), store.claim(), client=client) == 'failed'
+        assert not store.db.execute('SELECT 1 FROM usage_ledger WHERE run_id=?', (ident,)).fetchone()
+        assert not suggestions.get(store, alice, ident)['result_json']
 
 
 @pytest.mark.parametrize('change', ['profile', 'searches'])

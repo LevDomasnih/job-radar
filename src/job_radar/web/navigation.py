@@ -28,7 +28,7 @@ def destination(value, default='/'):
         return default
     if any(k=='from' and not list_destination(v, '') for k,v in pairs):
         return default
-    if url.fragment and not re.fullmatch(r'job-[0-9]{1,10}|application|marks|position-notes|company-notes|evaluation-queue|weights|search-suggestions|search-advanced',url.fragment):
+    if url.fragment and not re.fullmatch(r'job-[0-9]{1,10}|application|marks|position-notes|company-notes|evaluation-queue|weights|search-suggestions|search-advanced|search-customization|posting-age',url.fragment):
         return default
     result=path+('?' + urlencode(pairs) if pairs else '')
     fragment=url.fragment

@@ -6,6 +6,11 @@
 {{ language_picker(posting_languages, collection.selected_languages) }}
 <p class="small muted">Collect postings in these languages and use them in AI review alongside your CV. Unclear mandatory languages need human review. None selected means no posting-language filter.</p>
 <p class="small muted">Source language and employment filters may omit postings with missing tags.</p>
+<div class="form-grid" id="posting-age">
+<label>Posting age limit, days<input type="number" name="queue_max_age_days" min="1" max="365" required value="{{ settings.queue_max_age_days }}"></label>
+<label>Fresh posting window, days<input type="number" name="queue_fresh_days" min="1" max="365" required value="{{ settings.queue_fresh_days }}"></label>
+</div>
+<p class="small muted">Age limits apply to collection and automatic evaluation. Want to apply can bypass evaluation age limits. The fresh window prioritizes newer postings and must fit within the age limit.</p>
 <label>Search breadth<select name="breadth" aria-label="Search breadth">{% for value,label in [('focused','Focused · target roles'),('balanced','Balanced · closely related roles'),('exploratory','Exploratory · adjacent work')] %}<option value="{{ value }}" {{ 'selected' if collection.breadth==value else '' }}>{{ label }}</option>{% endfor %}</select></label>
 <label>Search notes (optional)<textarea name="search_notes" rows="3" maxlength="2000" placeholder="Additional guidance for query generation">{{ settings.search_notes }}</textarea></label>
 <p class="small muted">Search notes guide the generator. Add job-review guidance as Filtering notes in Your profile.</p>

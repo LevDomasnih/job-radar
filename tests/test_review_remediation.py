@@ -93,11 +93,11 @@ def test_connection_save_preserves_a_cv_committed_after_the_initial_settings_rea
                     cv.replace(other, Vault(key), alice, cv.metadata(other,alice)['revision'], 'cv.docx', b'private-original', 'Private CV text with Python experience.')
             return result
         monkeypatch.setattr(Store, 'settings', interleaved)
-        assert client.post('/connections/queue', data={'csrf':csrf, 'queue_fresh_days':'10'}).status_code == 200
+        assert client.post('/connections/queue', data={'csrf':csrf, 'queue_backlog_percent':'10'}).status_code == 200
     with Store(db) as store:
         settings = store.settings(alice)
         assert uploaded and settings.cv_context and settings.snapshot_version == 1
-        assert settings.queue_fresh_days == 10
+        assert settings.queue_backlog_percent == 10
         assert cv.metadata(store, alice)
 
 

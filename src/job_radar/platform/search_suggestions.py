@@ -4,7 +4,7 @@ import re
 import time
 import uuid
 from types import SimpleNamespace
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import urlencode
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -12,16 +12,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from job_radar.api.client import APIError, CollectionCancelled, FreehireClient
 from job_radar.platform import discovery, search_presets, search_preferences
 from job_radar.platform.cv_contract import CVError
-from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError
+from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, MAX_OUTPUT, ProviderError
 from job_radar.platform.models import Settings, fingerprint
 from job_radar.platform.provider_protocol import object_json
-from job_radar.platform.providers import OPENROUTER_MODELS, strict_schema
+from job_radar.platform.providers import OPENROUTER_SEARCH_MODELS, strict_schema
 from job_radar.platform.security import digest
 from job_radar.platform.telegram import http_url
 from job_radar.storage.repository import now
 
 MODE = 'suggest_searches'
-MODEL = 'openai/gpt-6-luna'
+MODEL = 'openai/gpt-6.2-sol'
 ENDPOINT = 'https://freehire.me/api/v1/agent/jobs/search'
 PROFILE_FIELDS = ('background', 'additional_skills', 'target_roles', 'education', 'search_notes')
 # Reviewed source vocabulary. Unknown categories must never silently widen collection.
@@ -33,14 +33,46 @@ CATEGORIES = frozenset(('software_engineering backend frontend fullstack mobile 
     'logistics education personal_services administration social_services science manufacturing '
     'public_safety marketing sales support business_analysis solutions_engineering developer_relations '
     'technical_writing recruiting hr finance legal operations customer_success other').split())
+TERM_PATTERN = r'^[\w+#.]+(?:[ -][\w+#.]+)*$'
+RoleTerm = Annotated[str, Field(min_length=2, max_length=80, pattern=TERM_PATTERN)]
+SourceCategory = Literal[*sorted(CATEGORIES)]
+
+# Synthetic examples cover different domains without supplying hidden preferences.
+EXAMPLES = [
+    {
+        'input': {'cv_experience': 'Teacher who designs online courses and LMS learning modules.',
+                  'target_roles': 'Move into learning design; no classroom teaching.', 'breadth': 'focused'},
+        'output': {'summary': 'Learning-design titles for the requested career transition.', 'roles': [
+            {'name': 'Learning design', 'purpose': 'Use course-design experience for the desired next role.',
+             'terms': ['instructional designer', 'learning designer', 'e-learning designer'], 'categories': []}]},
+        'explanation': 'Prioritize the desired transition; do not add teacher queries simply because teaching dominates the CV.',
+    },
+    {
+        'input': {'cv_experience': 'Mechanical engineer designing machine components with CAD.',
+                  'target_roles': 'Mechanical design work.', 'posting_languages': ['en', 'de'], 'breadth': 'focused'},
+        'output': {'summary': 'English and German mechanical-design title variants.', 'roles': [
+            {'name': 'Mechanical design', 'purpose': 'Cover common titles in the requested posting languages.',
+             'terms': ['mechanical design engineer', 'Konstrukteur', 'Konstruktionsingenieur'], 'categories': []}]},
+        'explanation': 'Translate useful title variants; do not add countries, assume language proficiency or require a degree.',
+    },
+    {
+        'input': {'cv_experience': 'Interface prototyping and usability testing for digital products.',
+                  'target_roles': 'UX/UI design, individual contributor.', 'breadth': 'balanced'},
+        'output': {'summary': 'Interface and experience-design titles.', 'roles': [
+            {'name': 'Experience and interface design', 'purpose': 'Cover related hands-on design titles.',
+             'terms': ['UX designer', 'UI designer', 'product designer'], 'categories': []}]},
+        'explanation': 'Split slash-separated titles into alternatives. Do not emit UX/UI Designer, title:designer, '
+                       'designer OR researcher, manager or an inferred seniority grade.',
+    },
+]
 
 
 class RoleQuery(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
-    name: str = Field(min_length=1, max_length=80)
-    purpose: str = Field(min_length=1, max_length=350)
-    terms: list[str] = Field(min_length=1, max_length=5)
-    categories: list[str] = Field(max_length=3)
+    name: str = Field(min_length=1, max_length=80, pattern=r'^[^\x00-\x1f]*\S[^\x00-\x1f]*$')
+    purpose: str = Field(min_length=1, max_length=350, pattern=r'\S')
+    terms: list[RoleTerm] = Field(min_length=1, max_length=5)
+    categories: list[SourceCategory] = Field(max_length=3)
 
     @model_validator(mode='after')
     def valid(self):
@@ -94,7 +126,7 @@ class Suggestion(BaseModel):
 
 class RolePlan(BaseModel):
     model_config = ConfigDict(extra='forbid', strict=True)
-    summary: str = Field(min_length=1, max_length=600)
+    summary: str = Field(min_length=1, max_length=600, pattern=r'\S')
     roles: list[RoleQuery] = Field(min_length=1, max_length=10)
 
     @model_validator(mode='after')
@@ -161,14 +193,16 @@ def enqueue(store, user_id, token, expected_profile, expected_plan):
             raise ValueError('Daily suggestion limit reached. Try again tomorrow.')
         ident = str(uuid.uuid4())
         store.db.execute('INSERT INTO app_runs (id,user_id,mode,settings_json,created_at) VALUES (?,?,?,?,?)',
-            (ident, user_id, MODE, settings.model_copy(update={'openrouter_model': MODEL}).model_dump_json(), now()))
+            (ident, user_id, MODE, settings.model_copy(update={'search_generation_model': MODEL}).model_dump_json(), now()))
         store.db.execute('INSERT INTO search_suggestions (run_id,user_id,request_key,profile_hash,plan_version) VALUES (?,?,?,?,?)',
             (ident, user_id, digest(token), expected_profile, expected_plan))
     return ident
 
 
-def get(store, user_id, ident=None):
+def get(store, user_id, ident=None, *, generated=False):
     clause, args = (' AND s.run_id=?', (user_id, ident)) if ident else ('', (user_id,))
+    if generated:
+        clause += " AND s.result_json IS NOT NULL AND r.status IN ('complete','partial')"
     row = store.db.execute('''SELECT s.*,r.status,r.error,r.created_at,r.progress_json,
         r.settings_json,(SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0)
         FROM usage_ledger WHERE run_id=r.id AND user_id=r.user_id) AS cost
@@ -205,34 +239,36 @@ def apply(store, user_id, ident):
             raise LookupError('Suggestions not found.')
         if not row['result_json'] or row['status'] not in {'complete', 'partial'}:
             raise ValueError('Suggestions are not ready to apply.')
+        if invalid_filters(row):
+            raise ValueError('Freehire rejected a query filter. Edit the draft before saving it.')
         current = store.settings(user_id)
         proposed = entries(row)
         if row['profile_hash'] == profile_hash(current) and current.searches == proposed:
+            store.initialize_search(user_id)
             return  # Lost Apply responses are safe to resubmit, too.
         if stale(row, current):
             raise ValueError('Your profile or active searches changed. Generate new suggestions or edit this draft before saving.')
-        if invalid_filters(row):
-            raise ValueError('Freehire rejected a query filter. Edit the draft before saving it.')
         updated = Settings.model_validate(current.model_dump() | {'searches': proposed})
         store.save_settings(user_id, updated)
+        store.initialize_search(user_id)
 
 
 def invalid_filters(row):
     return any(p.get('code') in {'ignored_filter', 'pagination_mismatch'} for p in json.loads(row['preview_json']))
 
 
-def present(row, settings):
+def present(row, settings, *, initialized=True):
     if not row:
         return None
     frozen = Settings.model_validate_json(row['settings_json'])
     result = row | {'stale': stale(row, settings), 'pending': row['status'] in {'queued', 'running', 'cancel_requested'},
-                    'draft': None, 'previews': [], 'applied': False, 'invalid_filters': invalid_filters(row), 'model': OPENROUTER_MODELS[frozen.openrouter_model][0]}
+                    'draft': None, 'previews': [], 'applied': False, 'invalid_filters': invalid_filters(row), 'model': OPENROUTER_SEARCH_MODELS[frozen.search_generation_model or frozen.openrouter_model][0]}
     if row['result_json']:
         draft = Suggestion.model_validate_json(row['result_json'])
         searches = entries(row)
         previews = preview_searches(frozen,searches)
-        result.update(draft=draft, previews=json.loads(row['preview_json']), applied=settings.searches == searches and row['profile_hash'] == profile_hash(settings),
-            current=settings.searches == searches,profile_changed=row['profile_hash'] != profile_hash(settings),
+        result.update(draft=draft, previews=json.loads(row['preview_json']), applied=initialized and settings.searches == searches and row['profile_hash'] == profile_hash(settings),
+            current=initialized and settings.searches == searches,profile_changed=row['profile_hash'] != profile_hash(settings),
             shared_locations=True,
             plan_json=json.dumps({'searches': [s.model_dump() for s in searches]}, ensure_ascii=False, indent=2),
             queries=[{'name': s.name, 'query': s.query, 'purpose': q.purpose,
@@ -248,8 +284,8 @@ def present(row, settings):
 
 
 def payload(settings, *, cv_text=''):
-    model = settings.openrouter_model
-    _, inp, out = OPENROUTER_MODELS[model]
+    model = settings.search_generation_model or settings.openrouter_model
+    _, inp, out = OPENROUTER_SEARCH_MODELS[model]
     prefs = settings.search_preferences
     limit = 10
     schema = RolePlan.model_json_schema()
@@ -278,7 +314,10 @@ def payload(settings, *, cv_text=''):
         'Focused breadth stays close to the target work; balanced adds closely related titles; exploratory may cover '
         'plausible adjacent work supported by experience. Include title variants in requested posting languages when useful, '
         'without confusing posting language with the candidate working_languages. '
-        'Each query has 1 to 5 plain alternative role/title terms, without operators, quotes or field prefixes. '
+        'Each query has 1 to 5 distinct plain alternative role/title terms, each 2 to 80 characters. '
+        'Use only letters, numbers, underscores, +, # and dots within words, with single spaces or hyphens between words. '
+        'Do not use slashes, parentheses, commas, quotes, field prefixes or the standalone words AND, OR or NOT. '
+        'For example, express UX/UI Designer as separate alternatives UX designer and UI designer. '
         'The application searches titles and ORs alternatives; multiword terms require all their words. '
         'Use commonly used job titles, not entire profile sentences or a long list of required technologies. '
         'Prefer a few complementary searches over near duplicates. Avoid vague single terms like software or engineer alone. '
@@ -286,9 +325,13 @@ def payload(settings, *, cv_text=''):
         'Use only provided category values if necessary. Do not generate geography, work modes or extra filters: '
         'the application applies the supplied location, employment-type and posting-language choices exactly. '
         'Preserve broad discovery: do not filter on compensation, equity, education, company reputation or product preferences. '
-        'summary and purpose briefly explain the intended coverage in English without claiming proven quality or counts.')
+        'summary and purpose briefly explain the intended coverage in English without claiming proven quality or counts. '
+        'The following worked examples illustrate the contract, not additional candidate evidence. '
+        'Generate titles only for the actual supplied profile; never copy an example role unless it fits that profile.\n'
+        + json.dumps(EXAMPLES, ensure_ascii=False))
     return {'model': model, 'messages': [{'role': 'system', 'content': instructions}, {'role': 'user', 'content': json.dumps(prompt, ensure_ascii=False)}],
-        'max_tokens': 4000, 'reasoning': {'enabled': False},
+        'max_tokens': MAX_OUTPUT if model == MODEL else 4000,
+        'reasoning': {'effort': 'medium', 'exclude': True} if model == MODEL else {'enabled': False},
         'response_format': {'type': 'json_schema', 'json_schema': {'name': 'search_role_plan', 'strict': True, 'schema': strict_schema(schema)}},
         'provider': {'require_parameters': True, 'allow_fallbacks': False, 'max_price': {'prompt': inp, 'completion': out, 'request': 0}}}
 

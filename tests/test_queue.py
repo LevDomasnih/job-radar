@@ -297,9 +297,10 @@ def test_dashboard_config_validation_and_tenant_ownership(queue_store, payload, 
         csrf = sign_in(client)
         data = {'csrf': csrf, 'screening': 'rules', 'queue_fresh_days': '7', 'queue_max_age_days': '90', 'queue_backlog_percent': '30'}
         assert client.post('/connections', data=data).status_code == 200
+        assert client.post('/preferences/search', data=data).status_code == 200
         assert store.settings(alice).queue_max_age_days == 90
         assert store.settings(bob).queue_max_age_days == 60
-        assert client.post('/connections', data=data | {'queue_fresh_days': '100'}).status_code == 400
+        assert client.post('/preferences/search', data=data | {'queue_fresh_days': '100'}).status_code == 400
         assert store.settings(alice).queue_fresh_days == 7
         assert '1 deferred' in client.get('/runs').text
         assert 'Beyond your automatic age limit' in client.get('/jobs/1').text

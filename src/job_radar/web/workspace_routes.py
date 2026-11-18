@@ -13,7 +13,7 @@ from job_radar.platform import search_preferences
 from job_radar.platform.security import password_hash
 from job_radar.platform.inbox import inbox
 from job_radar.platform.store import Store
-from job_radar.web.search_setup import current_search
+from job_radar.web.search_setup import current_search, customization_checklist
 
 
 def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
@@ -24,12 +24,18 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
         ident=request.query_params.get('suggestion')
         suggestion=search_suggestions.get(store,user_id,ident)
         if ident and not suggestion:raise HTTPException(404,'Suggestions not found')
+        setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user_id,)).fetchone()
+        checklist=customization_checklist(settings,search_suggestions.get(store,user_id,generated=True),
+            has_key='openrouter' in store.secret_status(user_id),
+            budget_available=settings.run_budget>0 and store.spending(user_id)<settings.monthly_budget,
+            setup_complete=not setup or bool(setup[0]))
+        initialized=store.search_initialized(user_id)
         return render(request,'searches.html',library=search_presets.listing(store,user_id),
+            search_initialized=initialized,customization=checklist,
             current_search=current_search(settings),advanced_open=request.query_params.get('advanced')=='1' or request.method=='POST' and (request.url.path=='/searches' or request.url.path.startswith('/searches/presets/')),
             plan_version=search_presets.plan_version(settings),
-            suggestion=search_suggestions.present(suggestion,settings),suggestion_token=secrets.token_urlsafe(24),
-            suggestion_profile=search_suggestions.profile_hash(settings),suggestion_ready=search_suggestions.ready(settings),
-            suggestion_key='openrouter' in store.secret_status(user_id),
+            suggestion=search_suggestions.present(suggestion,settings,initialized=initialized),suggestion_token=secrets.token_urlsafe(24),
+            suggestion_profile=search_suggestions.profile_hash(settings),
             employment_types=search_preferences.EMPLOYMENT,posting_languages=search_preferences.LANGUAGES,
             presets=discovery.PRESETS,levels=discovery.LEVELS,**context)
 
@@ -110,6 +116,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                                     raise ValueError('Active searches changed. Reload before saving.')
                                 updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
                                 store.save_settings(user['id'],updated)
+                                store.initialize_search(user['id'])
                         if action=='save':return RedirectResponse('/searches?saved=1&advanced=1#search-advanced',303)
                         return search_page(request,store,user['id'],entries=entries,preview=True,preset_saved=True)
                     else:raise ValueError('Choose a valid action.')
@@ -138,6 +145,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
         application_day=applications.today()
         with Store(db_path) as store:
             settings=store.settings(user['id'])
+            search_initialized=store.search_initialized(user['id'])
             jobs=inbox(store,user['id'],settings,baselines=app.state.baselines,full=False)
             matches=[j for j in jobs if j['state']=='new' and not j['pending'] and j['ranking']['status']=='match' and not j['queue']['deferred']]
             matches.sort(key=lambda j:(j['ranking']['match'] or 0,j['first_seen_at']),reverse=True)
@@ -151,6 +159,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             schedule=scheduling.get(store,user['id'])
             heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
         return render(request,'overview.html',today=today,matches=matches[:5],match_count=len(matches),
+            search_initialized=search_initialized,
             active_count=len(active),followups=followups[:5],followup_count=len(followups),
             shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,settings=settings,
             today_runs=day,schedule=schedule,schedule_reasons=scheduling.REASONS,

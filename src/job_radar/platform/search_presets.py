@@ -62,6 +62,7 @@ def mutate(store,user_id,ident,revision,action,*,name='',version=''):
         entries=role_searches(entries)
         updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
         store.save_settings(user_id,updated)
+        store.initialize_search(user_id)
     else:raise ValueError('Choose a valid preset action.')
     return ident
 

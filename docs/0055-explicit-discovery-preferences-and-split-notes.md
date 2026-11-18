@@ -1,6 +1,8 @@
 # 0055: Explicit discovery preferences and separate search/filtering notes
 
 - Status: Accepted
+
+Generator model choice superseded by [0072](0072-sol-search-generation.md).
 - Date: 2026-11-16
 - Supersedes: location inference and three-query limit in [0054](0054-profile-based-search-suggestions.md); attendance ownership in [0052](0052-focused-preferences-and-education.md); additional profile context naming in [0045](0045-profile-experience-and-expectations.md).
 

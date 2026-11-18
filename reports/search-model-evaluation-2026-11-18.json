@@ -1,0 +1,196 @@
+{
+  "date": "2026-11-18",
+  "method": "Two prespecified synthetic runs per profile and model; all attempts retained.",
+  "runs": [
+    "reports/search-model-pilot-2026-11-18.json",
+    "reports/search-model-pilot-2026-11-18-repeat.json"
+  ],
+  "catalog": {
+    "retrieved_at": "2026-11-18T12:27:48.688420+00:00",
+    "endpoint": "https://openrouter.ai/api/v1/models",
+    "models": [
+      {
+        "id": "openai/gpt-6.2-sol",
+        "name": "OpenAI: GPT-6.2 Sol",
+        "pricing": {
+          "prompt": "0.000002",
+          "completion": "0.00001",
+          "web_search": "0.01",
+          "input_cache_read": "0.0000001",
+          "input_cache_write": "0.0000025",
+          "overrides": [
+            {
+              "min_prompt_tokens": 272000,
+              "prompt": "0.000004",
+              "completion": "0.000015",
+              "input_cache_read": "0.0000002",
+              "input_cache_write": "0.000005"
+            }
+          ]
+        },
+        "context_length": 1050000,
+        "supported_parameters": [
+          "include_reasoning",
+          "max_completion_tokens",
+          "max_tokens",
+          "reasoning",
+          "reasoning_effort",
+          "response_format",
+          "seed",
+          "structured_outputs",
+          "tool_choice",
+          "tools",
+          "verbosity"
+        ],
+        "top_provider": {
+          "context_length": 1050000,
+          "max_completion_tokens": 128000,
+          "is_moderated": true
+        }
+      },
+      {
+        "id": "openai/gpt-6-luna",
+        "name": "OpenAI: GPT-6 Luna",
+        "pricing": {
+          "prompt": "0.0000001",
+          "completion": "0.0000005",
+          "web_search": "0.01",
+          "input_cache_read": "0.00000001",
+          "input_cache_write": "0.000000125",
+          "overrides": [
+            {
+              "min_prompt_tokens": 272000,
+              "prompt": "0.0000002",
+              "completion": "0.00000075",
+              "input_cache_read": "0.00000002",
+              "input_cache_write": "0.00000025"
+            }
+          ]
+        },
+        "context_length": 1050000,
+        "supported_parameters": [
+          "include_reasoning",
+          "max_completion_tokens",
+          "max_tokens",
+          "reasoning",
+          "reasoning_effort",
+          "response_format",
+          "seed",
+          "structured_outputs",
+          "tool_choice",
+          "tools",
+          "verbosity"
+        ],
+        "top_provider": {
+          "context_length": 1050000,
+          "max_completion_tokens": 128000,
+          "is_moderated": true
+        }
+      }
+    ]
+  },
+  "generation_metadata_checks": [
+    {
+      "requested_model": "openai/gpt-6-luna",
+      "case": "backend-platform",
+      "generation": {
+        "id": "gen-1795005287-JnYdykYCb6lUg4Aq7zkW",
+        "model": "openai/gpt-6-luna-20260922",
+        "provider_name": "OpenAI",
+        "total_cost": 0.0001634,
+        "tokens_prompt": 1074,
+        "tokens_completion": 184,
+        "native_tokens_reasoning": 0,
+        "finish_reason": "stop"
+      }
+    },
+    {
+      "requested_model": "openai/gpt-6.2-sol",
+      "case": "backend-platform",
+      "generation": {
+        "id": "gen-1795005290-oGYGNkRjMKX1GnmzFOKf",
+        "model": "openai/gpt-6.2-sol-20261117",
+        "provider_name": "OpenAI",
+        "total_cost": 0.0051035,
+        "tokens_prompt": 1074,
+        "tokens_completion": 297,
+        "native_tokens_reasoning": 0,
+        "finish_reason": "stop"
+      }
+    },
+    {
+      "requested_model": "openai/gpt-6.2-sol",
+      "case": "product-design-research",
+      "generation": {
+        "id": "gen-1795005403-P91JNiuuQBsbhavbIAt2",
+        "model": "openai/gpt-6.2-sol-20261117",
+        "provider_name": "OpenAI",
+        "total_cost": 0.0026808,
+        "tokens_prompt": 1059,
+        "tokens_completion": 308,
+        "native_tokens_reasoning": 0,
+        "finish_reason": "stop"
+      }
+    }
+  ],
+  "models": {
+    "openai/gpt-6-luna": {
+      "requests": 12,
+      "accepted": 12,
+      "unusable": 0,
+      "positive_title_hits": 61,
+      "positive_title_opportunities": 72,
+      "usable_title_coverage": 0.8472222222222222,
+      "conditional_title_coverage": 0.8472222222222222,
+      "negative_title_hits": 0,
+      "negative_title_opportunities": 48,
+      "cost_usd": 0.0020392,
+      "held_usd": 0,
+      "all_costs_provider_verified": true,
+      "mean_seconds": 2.6687499999999997,
+      "mean_query_groups": 2.25,
+      "query_groups_total": 27,
+      "guard_failure_count": 0,
+      "failed_cases": [],
+      "negative_title_opportunities_usable": 48
+    },
+    "openai/gpt-6.2-sol": {
+      "requests": 12,
+      "accepted": 11,
+      "unusable": 1,
+      "positive_title_hits": 60,
+      "positive_title_opportunities": 72,
+      "usable_title_coverage": 0.8333333333333334,
+      "conditional_title_coverage": 0.9090909090909091,
+      "negative_title_hits": 0,
+      "negative_title_opportunities": 48,
+      "cost_usd": 0.0466036,
+      "held_usd": 0,
+      "all_costs_provider_verified": true,
+      "mean_seconds": 4.2277499999999995,
+      "mean_query_groups": 2.909090909090909,
+      "query_groups_total": 32,
+      "guard_failure_count": 0,
+      "failed_cases": [
+        {
+          "case": "product-design-research",
+          "status": "invalid_plan",
+          "error": "Failed the application JSON/role-plan/compiler contract.",
+          "response_id": "gen-1795005403-P91JNiuuQBsbhavbIAt2"
+        }
+      ],
+      "negative_title_opportunities_usable": 44
+    }
+  },
+  "budget_usd": 0.5,
+  "total_cost_usd": 0.0486428,
+  "total_held_usd": 0,
+  "paired_usable_comparison": {
+    "profiles_with_both_usable": 11,
+    "title_opportunities": 66,
+    "hits": {
+      "openai/gpt-6-luna": 55,
+      "openai/gpt-6.2-sol": 60
+    }
+  }
+}

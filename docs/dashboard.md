@@ -34,7 +34,7 @@ uv run job-radar worker
 
 Use [Search setup, Overview and complete history](personal-workspace.md) for a personal collection plan and daily navigation. Existing accounts keep legacy searches until saving a plan; new signups start with editable backend searches.
 
-**Search setup** shows the active plan, then **Generate/Regenerate from profile → Preview → Use this search**. Manual queries, private presets and generated JSON/API requests are under **Advanced**. Generating a draft does not change the active search or start collection.
+**Search setup** shows the active plan, then **Generate/Regenerate from profile → Preview → Use this search**. Manual queries, private presets and generated JSON/API requests are under **Advanced**. Generation uses GPT-6.2 Sol at medium reasoning with your OpenRouter key and budget, independently of the vacancy-review model. Generating a draft does not change the active search or start collection. See [0072](0072-sol-search-generation.md).
 
 After administrator approval, sign in to complete a short profile setup. Confirm your background and target roles before starting work. AI and Telegram are optional next steps. Choose **Keep me signed in** on a trusted device for a 30-day inactivity limit and 90-day maximum. Leave it unchecked on shared computers. **Account → Signed-in devices** lists and revokes sessions. Sensitive changes ask for password or connected-Google confirmation after 15 minutes; ordinary use stays signed in.
 
@@ -89,7 +89,7 @@ Manual run controls, dashboard, run-triggered digests and optional private bot c
 
 ### Queue priorities
 
-Under **Connections & budget → Job queue**, the defaults are a 14-day fresh window, a 60-day automatic age limit and a 20% older/want-to-apply share. Fresh slots process newest postings first; older slots favor roles you want to apply to and promising existing findings, with priority falling as postings age. Empty lanes lend their capacity, and the older share carries across small runs. This changes processing order, never your match rating, and makes no extra AI calls.
+Under **Search customization → Search preferences**, set the posting age limit and fresh window; defaults are 60 and 14 days respectively. The fresh window must fit within the age limit. **Connections & budget → Job queue** controls the older/want-to-apply share, initially 20%. Fresh slots process newest postings first; older slots favor roles you want to apply to and promising existing findings, with priority falling as postings age. Empty lanes lend their capacity, and the older share carries across small runs. This changes processing order, never your match rating, and makes no extra AI calls.
 
 Older jobs stay in your inbox with a deferral explanation. Mark a role Want to apply to bypass its age limit, or use **Evaluate this job** for a direct assessment within your normal budgets. Applied, ignored and source-closed vacancies stay out of automatic processing and new digests. The age limit also controls the collection window. Use 30 days for a tighter search or 90 for a wider one. When posting date is missing, the interface labels age as time since first discovery. Age alone never marks a job closed.
 

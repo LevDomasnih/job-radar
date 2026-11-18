@@ -155,7 +155,7 @@ def test_only_explicit_email_opt_in_clears_unsubscribe_suppression(platform):
         unsubscribe.confirm(store,Vault(key),token)
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
-        client.post('/connections/queue',data={'csrf':csrf,'queue_fresh_days':14,'queue_max_age_days':60,'queue_backlog_percent':20})
+        client.post('/connections/queue',data={'csrf':csrf,'queue_backlog_percent':20})
         with Store(db) as store:assert store.db.execute('SELECT 1 FROM email_opt_outs WHERE user_id=?',(alice,)).fetchone()
         response=client.post('/connections/notifications',data={'csrf':csrf,'email_enabled':'on','notification_min':7,'notification_limit':5})
         assert response.status_code==200

@@ -1,5 +1,6 @@
 <section class="panel current-search" id="current-search" aria-labelledby="current-search-heading">
-<div class="section-bar"><h2 id="current-search-heading">Current search</h2><span class="tag">{{ 'Active' if current_search.roles else 'Paused' }}</span></div>
+<div class="section-bar"><h2 id="current-search-heading">Current search</h2><span class="tag">{{ ('Active' if current_search.roles else 'Paused') if search_initialized else 'Default' }}</span></div>
+{% if not search_initialized %}<p class="small muted">Default queries are available. <a href="#search-customization">Complete your checklist</a>, then generate and use your own search.</p>{% endif %}
 {% if current_search.roles %}<ul class="current-search-roles">{% for role in current_search.roles[:3] %}<li><strong>{{ role.name }}</strong><p class="small muted">{{ role.details }}</p></li>{% endfor %}</ul>
 {% if current_search.roles|length>3 %}<details><summary>Show {{ current_search.roles|length-3 }} more searches</summary><ul class="current-search-roles">{% for role in current_search.roles[3:] %}<li><strong>{{ role.name }}</strong><p class="small muted">{{ role.details }}</p></li>{% endfor %}</ul></details>{% endif %}
 {% else %}<p class="muted">All queries are paused. Runs can still evaluate previously discovered positions.</p>{% endif %}

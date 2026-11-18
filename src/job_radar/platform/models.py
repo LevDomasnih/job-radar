@@ -89,6 +89,9 @@ class Settings(BaseModel):
     screening: Literal["rules", "jev", "llm"] = "rules"
     summaries: bool = True
     openrouter_model: str = "openai/gpt-6-luna"
+    # Frozen generation intents only; ordinary account forms never set this.
+    # None preserves historical suggestion snapshots using openrouter_model.
+    search_generation_model: Literal["openai/gpt-6-luna", "openai/gpt-6.2-sol"] | None = None
     openrouter_jev_model: str = "typesafe/jev-1.14"
     run_budget: float = Field(default=.5, ge=0, le=100)
     monthly_budget: float = Field(default=5, ge=0, le=1000)

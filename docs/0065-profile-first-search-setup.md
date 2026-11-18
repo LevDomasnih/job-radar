@@ -1,5 +1,7 @@
 # 0065: Profile-first search setup
 
+The generation readiness link and initial-plan presentation are extended by [0071: Automatic search setup checklist](0071-automatic-search-setup-checklist.md).
+
 Status: Accepted
 
 Date: 2026-11-16

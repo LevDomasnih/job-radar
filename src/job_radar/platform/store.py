@@ -20,6 +20,15 @@ class Store(Repository):
         row = self.db.execute('SELECT revision FROM user_settings WHERE user_id=?', (user_id,)).fetchone()
         return row[0] if row else 0
 
+    def search_initialized(self, user_id: str) -> bool:
+        row = self.db.execute('SELECT search_initialized FROM workspace_state WHERE user_id=?', (user_id,)).fetchone()
+        return bool(row and row[0])
+
+    def initialize_search(self, user_id: str):
+        """Record an explicit active-plan save inside its caller's transaction."""
+        self.db.execute('''INSERT INTO workspace_state(user_id,search_initialized) VALUES (?,1)
+            ON CONFLICT(user_id) DO UPDATE SET search_initialized=1''', (user_id,))
+
     def save_settings(self, user_id: str, settings: Settings, *, expected_revision=None):
         """Section edits merge live settings under the outer write transaction.
 

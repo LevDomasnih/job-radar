@@ -92,12 +92,16 @@ def test_dashboard_browser_flow(platform,parser):
             glm_option = page.locator('select[name="openrouter_model"] option[value="z-ai/glm-5.3-flash"]')
             expect(glm_option).to_have_attribute("disabled", "")
             assert page.get_by_label("Text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
-            page.goto(origin + '/connections?section=queue')
+            page.goto(origin + '/preferences/search')
             page.get_by_label("Fresh posting window, days", exact=True).fill("7")
-            page.get_by_label("Automatic age limit, days", exact=True).fill("90")
+            page.get_by_label("Posting age limit, days", exact=True).fill("90")
+            page.get_by_role('button', name='Save preferences', exact=True).click()
+            expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
+            assert page.get_by_label("Posting age limit, days", exact=True).input_value() == "90"
+            page.goto(origin + '/connections?section=queue')
             page.get_by_label("Older / want-to-apply jobs share, %", exact=True).fill("30")
             page.get_by_role('button', name='Save queue priorities', exact=True).click()
-            assert page.get_by_label("Automatic age limit, days", exact=True).input_value() == "90"
+            expect(page.get_by_text('Posting age limit: 90 days', exact=False)).to_be_visible()
             page.goto(origin + '/connections?section=telegram')
             page.get_by_label("Enable /run, /links, /history and /help", exact=True).check()
             page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()

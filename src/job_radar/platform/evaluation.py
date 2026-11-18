@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from job_radar.filtering.attendance import work_mode
 from job_radar.platform.models import Assessment, BenefitFlag, Finding, Settings, fingerprint, neutral_requirement
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS, target_with_evidence
-from job_radar.platform.providers import OPENROUTER_MODELS, strict_schema
+from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_SEARCH_MODELS, strict_schema
 from job_radar.platform.provider_protocol import bounded_response, metadata, object_json, schema_metadata, ResponseTooLarge, ResponseEncodingError
 
 EVALUATOR_VERSION = "4.1.0"
@@ -251,8 +251,14 @@ class Evaluator:
             raise JobAssessmentError("Evaluation context is too large; shorten criteria or company notes.")
         # A byte-count upper estimate is deliberately conservative; retain reservations on ambiguous failures.
         upper_input = len(encoded) + 4000
-        model = self.settings.openrouter_model
-        input_price, output_price = OPENROUTER_MODELS[model][1:] if stage in {"text", "search"} else (JEV_INPUT_PRICE, 0)
+        if stage == 'search':
+            model = self.settings.search_generation_model or self.settings.openrouter_model
+            if payload.get('model') != model or model not in OPENROUTER_SEARCH_MODELS:
+                raise ValueError('Choose the frozen search generation route.')
+            input_price, output_price = OPENROUTER_SEARCH_MODELS[model][1:]
+        else:
+            model = self.settings.openrouter_model
+            input_price, output_price = OPENROUTER_MODELS[model][1:] if stage == "text" else (JEV_INPUT_PRICE, 0)
         reserved = (upper_input * input_price + MAX_OUTPUT * output_price) / 1_000_000
         provider = f"openrouter:{payload['model']}"
         from job_radar.platform.attempts import RetryBlocked

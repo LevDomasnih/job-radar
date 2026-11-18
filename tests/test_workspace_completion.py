@@ -292,6 +292,7 @@ def test_overview_counts_are_owner_scoped_schedule_and_costs_are_explicit(platfo
     with Store(db) as store:
         bid=seed_history(store,bob,1)[0]
         with store.db:
+            store.initialize_search(alice)
             store.db.execute('INSERT INTO user_jobs(user_id,job_id,state,updated_at) VALUES (?,?,?,?)',(alice,1,'applied',now()))
             applications.sync_state(store,alice,1,'applied')
             store.db.execute('UPDATE applications SET follow_up_on=?,next_action=? WHERE user_id=?',(applications.today(),'Write recruiter',alice))

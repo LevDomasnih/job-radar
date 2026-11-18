@@ -6,6 +6,11 @@ OPENROUTER_MODELS = {
     "qwen/qwen3.8-flash": ("Qwen3.8 Flash", .20, .60),
 }
 OPENROUTER_JEV_MODELS = ("typesafe/jev-1.14", "typesafe/jev-1.13")
+# Search generation has its own reviewed route, independent of vacancy review.
+OPENROUTER_SEARCH_MODELS = {
+    "openai/gpt-6-luna": OPENROUTER_MODELS["openai/gpt-6-luna"],
+    "openai/gpt-6.2-sol": ("GPT-6.2 Sol", 2.0, 10.0),
+}
 # Preserve saved configurations, but do not offer a route that failed the live
 # schema pilot for new UI selections. Revalidate before making it selectable.
 UNAVAILABLE_TEXT_MODELS = {"z-ai/glm-5.3-flash"}

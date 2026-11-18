@@ -1,5 +1,12 @@
 # Documentation
 
+- [0072: Sol search generation](0072-sol-search-generation.md): search-only GPT-6.2 Sol at medium reasoning, schema-aligned title constraints and varied examples.
+
+- [Search-generation model evaluation](../reports/search-model-evaluation-2026-11-18.md): 24 live Luna/Sol generations, application validity, synthetic title coverage, cost and latency.
+
+- [0071: Automatic search setup checklist](0071-automatic-search-setup-checklist.md): required/optional readiness, section changes since generation and first-search guidance in Overview.
+- [Search checklist verification](../reports/search-checklist-verification-2026-11-18.md): first-time completion, generation comparisons, activation guards, migration and responsive/native browser checks.
+
 - [0070: Restrained semantic color accents](0070-restrained-semantic-color-accents.md): Emotional Damage palette, context-specific status tones and monochrome controls.
 
 - [0069: Current results and recoverable briefs](0069-current-results-and-recoverable-briefs.md): live corrections, semantic caches, generic attendance and atomic key publication.
@@ -87,6 +94,7 @@
 
 | ID | Decision | Status |
 | --- | --- | --- |
+| 0071 | [Automatic search setup checklist](0071-automatic-search-setup-checklist.md) | Accepted |
 | 0065 | [Profile-first search setup](0065-profile-first-search-setup.md) | Accepted |
 | 0064 | [Direct CV upload and in-place criterion switches](0064-direct-cv-upload-and-in-place-switches.md) | Accepted |
 | 0056 | [Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md) | Accepted |

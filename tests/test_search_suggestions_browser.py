@@ -13,7 +13,8 @@ from job_radar.platform.run_execution import execute_run
 from job_radar.platform import discovery
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
-from test_dashboard import PASSWORD, platform
+from test_dashboard import PASSWORD, empty_platform, platform
+from test_cv_profiles import parser
 from test_search_suggestions import prepare, response, source_factory
 
 
@@ -195,5 +196,88 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
             assert settings.search_notes=='Include infrastructure titles.'
             assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
             assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
+        assert not errors
+        browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
+@pytest.mark.parametrize('width,javascript', [(320, False), (1440, True)])
+def test_initial_search_checklist_links_completion_and_read_only_states(empty_platform, parser, width, javascript):
+    from playwright.sync_api import expect, sync_playwright
+    from test_cv_profiles import docx_bytes
+    db, key, alice, _ = empty_platform
+    captures = Path('/tmp/job-radar-search-checklist-browser'); captures.mkdir(exist_ok=True)
+    with dashboard_server(empty_platform) as origin, sync_playwright() as pw:
+        browser = pw.chromium.launch()
+        context = browser.new_context(viewport={'width': width, 'height': 1000}, java_script_enabled=javascript)
+        context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
+        page = context.new_page(); errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
+        page.goto(origin+'/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password', exact=True).fill(PASSWORD)
+        page.get_by_role('button', name='Sign in', exact=True).click()
+        page.goto(origin+'/overview')
+        expect(page.get_by_role('heading', name='Complete your profile to initialize your search')).to_be_visible()
+        page.locator('.overview-setup').screenshot(path=str(captures/f'overview-{width}.png'))
+        page.get_by_role('link', name='Complete search setup').click()
+        expect(page).to_have_url(origin+'/searches#search-customization')
+        expect(page.get_by_text('2/5 required ready', exact=True)).to_be_visible()
+        button = page.get_by_role('button', name='Generate from profile', exact=True)
+        expect(button).to_be_disabled()
+        checks = page.locator('#search-customization input[type=checkbox]')
+        assert checks.count() == 16 and checks.evaluate_all('items=>items.every(i=>i.disabled && !i.name)')
+        page.locator('[data-setup-part="target-role"] a').click()
+        page.get_by_label('Roles & work you want', exact=True).fill('Backend and platform engineering')
+        page.get_by_role('button', name='Save profile', exact=True).click()
+        expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
+        page.goto(origin+'/searches#search-customization')
+        expect(page.locator('[data-setup-part="target-role"] input')).to_be_checked()
+        page.locator('[data-setup-part="cv"] a').click()
+        page.locator('[name=cv_file]').set_input_files({'name': 'profile.docx', 'mimeType': 'application/octet-stream', 'buffer': docx_bytes()})
+        if not javascript: page.get_by_role('button', name='Upload CV', exact=True).click()
+        expect(page.get_by_text('profile.docx', exact=True)).to_be_visible()
+        page.goto(origin+'/searches#search-customization')
+        expect(page.get_by_text('4/5 required ready', exact=True)).to_be_visible()
+        expect(button).to_be_disabled()
+        page.locator('[data-setup-part="connection"] a').click()
+        card = page.locator('.connection-card').filter(has=page.get_by_role('heading', name='OpenRouter', exact=True))
+        card.get_by_label('API key', exact=True).fill('synthetic-credential-only')
+        card.get_by_role('button', name='Save securely', exact=True).click()
+        expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
+        page.goto(origin+'/searches#search-customization')
+        expect(page.get_by_text('5/5 required ready', exact=True)).to_be_visible()
+        expect(button).to_be_enabled()
+        expect(page.locator('[data-setup-part="experience"] input')).not_to_be_checked()
+        expect(page.get_by_text('Optional items can stay empty.', exact=False)).to_be_visible()
+        page.locator('[data-setup-part="posting-age"] a').click()
+        expect(page).to_have_url(origin+'/preferences/search#posting-age')
+        page.get_by_label('Posting age limit, days', exact=True).fill('90')
+        page.get_by_label('Fresh posting window, days', exact=True).fill('7')
+        for size in ('100%', '200%'):
+            page.evaluate('v=>document.documentElement.style.fontSize=v', size)
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), ('age preferences', width, size)
+        page.evaluate('document.documentElement.style.fontSize="100%"')
+        page.get_by_role('button', name='Save preferences', exact=True).click()
+        expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
+        expect(page.get_by_label('Posting age limit, days', exact=True)).to_have_value('90')
+        page.locator('main').screenshot(path=str(captures/f'age-preferences-{width}.png'))
+        page.goto(origin+'/searches#search-customization')
+        expect(page.locator('[data-setup-part="posting-age"] input')).to_be_checked()
+        expect(page.locator('[data-setup-part="posting-age"]')).to_contain_text('90 days old')
+        expect(page.locator('#search-advanced')).not_to_have_attribute('open', '')
+        page.locator('.setup-matching > summary').click()
+        expect(page.locator('[data-setup-part="compensation"] a')).to_be_visible()
+        for size in ('100%', '200%'):
+            page.evaluate('v=>document.documentElement.style.fontSize=v', size)
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), (width, size)
+        page.evaluate('document.documentElement.style.fontSize="100%"')
+        page.locator('.setup-matching > summary').click()
+        page.locator('#search-suggestions').screenshot(path=str(captures/f'ready-{width}.png'))
+        with Store(db) as store:
+            assert store.settings(alice).queue_max_age_days == 90 and store.settings(alice).queue_fresh_days == 7
+            assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+            assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+            assert not store.search_initialized(alice)
         assert not errors
         browser.close()

@@ -153,7 +153,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
     @app.post('/connections/{section}')
     def save_connections(request: Request,section:str='all', data=Depends(forms.authenticated_password)):
         user = auth(request)
-        groups={'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','reject_threshold'},'queue':{'queue_fresh_days','queue_max_age_days','queue_backlog_percent'},'telegram':{'telegram_chat','telegram_command_user','telegram_commands_enabled'},'notifications':{'email_enabled','telegram_enabled','notification_min','notification_limit','notify_review','notify_quiet'}}
+        groups={'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','reject_threshold'},'queue':{'queue_backlog_percent'},'telegram':{'telegram_chat','telegram_command_user','telegram_commands_enabled'},'notifications':{'email_enabled','telegram_enabled','notification_min','notification_limit','notify_review','notify_quiet'}}
         if section not in {*groups,'all'}:
             raise HTTPException(404,'Settings section not found')
         allowed=set().union(*groups.values()) if section=='all' else groups[section].copy()

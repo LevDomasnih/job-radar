@@ -52,13 +52,15 @@ def test_safe_inline_validation_and_section_saves_preserve_other_settings(platfo
         assert 'name="salary_min"' in response.text
         with Store(db) as store:
             before=store.settings(alice)
-        response=client.post('/connections/queue',data={'csrf':csrf,'queue_fresh_days':'7','queue_max_age_days':'90','queue_backlog_percent':'30'})
+        response=client.post('/preferences/search',data={'csrf':csrf,'queue_fresh_days':'7','queue_max_age_days':'90'})
+        assert response.status_code==200
+        response=client.post('/connections/queue',data={'csrf':csrf,'queue_backlog_percent':'30'})
         assert response.status_code==200
         with Store(db) as store:
             after=store.settings(alice)
             assert after.queue_max_age_days==90
             assert after.model_dump(exclude={'queue_fresh_days','queue_max_age_days','queue_backlog_percent'})==before.model_dump(exclude={'queue_fresh_days','queue_max_age_days','queue_backlog_percent'})
-        response=client.post('/connections/queue',data={'csrf':csrf,'queue_fresh_days':'90','queue_max_age_days':'7','queue_backlog_percent':'30'})
+        response=client.post('/preferences/search',data={'csrf':csrf,'queue_fresh_days':'90','queue_max_age_days':'7'})
         assert response.status_code==400 and 'Fresh window must not exceed' in response.text and 'value="90"' in response.text
 
 
