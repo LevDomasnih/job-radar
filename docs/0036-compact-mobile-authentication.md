@@ -1,6 +1,6 @@
 # 0036: Compact mobile authentication
 
-Status: Accepted
+Status: Accepted; sign-in action order superseded by [0076](0076-clear-sign-in-action-group.md).
 
 Date: 2026-11-13
 
