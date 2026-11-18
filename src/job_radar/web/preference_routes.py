@@ -115,6 +115,11 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
     install_locations(app,auth)
 
     @read_page('/setup')
+    def legacy_setup_page(request:Request):
+        auth(request)
+        return RedirectResponse('/how-it-works',303)
+
+    @read_page('/how-it-works')
     def setup_page(request:Request):
         auth(request)
         return render(request,'setup.html')

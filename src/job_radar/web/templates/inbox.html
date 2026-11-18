@@ -42,7 +42,7 @@
     {{ status_actions(job,csrf,return_to,'matches' if shortlist else 'inbox') }}
   </article>
 {% else %}
-  <div class="panel empty-state"><span class="empty-icon">{{ icon('search') }}</span><h2>No positions in this view.</h2>{% if counts.total %}<a class="button" href="{{ '/matches' if shortlist else '/?reset=1' }}">Clear filters</a>{% else %}<a class="button" href="/setup">Set up your profile {{ icon('arrow') }}</a>{% endif %}</div>
+  <div class="panel empty-state"><span class="empty-icon">{{ icon('search') }}</span><h2>No positions in this view.</h2>{% if counts.total %}<a class="button" href="{{ '/matches' if shortlist else '/?reset=1' }}">Clear filters</a>{% else %}<a class="button" href="/how-it-works">Set up your profile {{ icon('arrow') }}</a>{% endif %}</div>
 {% endfor %}
 </div>
 <div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page > 1 %}<a class="button" href="{{ request.url.include_query_params(page=page-1).path }}?{{ request.url.include_query_params(page=page-1).query }}">← Previous</a>{% endif %}{% if page < pages %}<a class="button" href="{{ request.url.include_query_params(page=page+1).path }}?{{ request.url.include_query_params(page=page+1).query }}">Next →</a>{% endif %}</div>

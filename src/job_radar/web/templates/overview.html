@@ -5,7 +5,7 @@
 {% if not configuration.ready %}<section class="notice notice-warning overview-configuration" aria-labelledby="overview-configuration-heading">
   <div class="section-bar"><h2 id="overview-configuration-heading">Finish setting up Job Radar</h2><span class="tag tone-notice">{{ configuration.total - configuration.complete }} to finish</span></div>
   <p>Follow these links to finish the missing settings. Checkboxes update automatically when you save.</p>
-  <a class="text-button" href="/setup">How it works →</a>
+  <a class="text-button" href="/how-it-works">How it works →</a>
   <div class="configuration-grid configuration-missing">
     {% for group in configuration.groups %}{% set missing = group.rows|rejectattr('complete')|list %}{% if missing %}<section aria-labelledby="configuration-{{ group.id }}"><h3 id="configuration-{{ group.id }}">{{ group.title }}</h3>{{ checklist_rows(missing, 'Configuration') }}</section>{% endif %}{% endfor %}
   </div>

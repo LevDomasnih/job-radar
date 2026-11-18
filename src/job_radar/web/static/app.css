@@ -642,7 +642,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .configuration-grid h3 { margin: 0; padding-bottom: .75rem; border-bottom: 1px solid var(--line); }
 .how-it-works { max-width: 76rem; line-height: 1.75; overflow-wrap: anywhere; }
 .how-it-works p a { text-decoration: underline; text-underline-offset: .2em; }
-.how-it-works-steps { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.5rem; padding: 0; margin-block: 2rem; list-style: none; }
+.how-it-works-steps { display: grid; grid-template-columns: minmax(0,1fr); gap: 1.5rem; padding: 0; margin-block: 2rem; list-style: none; }
 .how-it-works-steps > li { min-width: 0; margin: 0; }
 .how-it-works-steps h2 { font-size: 1.25rem; margin: 0; }
 @media(max-width:60rem) { .configuration-grid { grid-template-columns: minmax(0,1fr); } }
@@ -660,4 +660,3 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .configuration-ready > summary { cursor: pointer; }
 .configuration-ready > summary .small { white-space: normal; }
 .configuration-missing { grid-template-columns: repeat(auto-fit,minmax(min(100%,24rem),1fr)); }
-@media(max-width:60rem) { .how-it-works-steps { grid-template-columns: minmax(0,1fr); } }

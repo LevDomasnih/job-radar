@@ -19,7 +19,8 @@ def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overvie
     db, key, alice, _ = empty_platform
     app = create_app(db, key)
     with TestClient(app) as client:
-        assert client.get('/setup', follow_redirects=False).status_code == 303
+        for path in ('/setup', '/how-it-works'):
+            assert client.get(path, follow_redirects=False).status_code == 303
         client.get('/login')
         response = client.post('/login', data={'csrf': client.cookies['jr_login_csrf'],
             'email': 'alice@example.test', 'password': PASSWORD})
@@ -27,7 +28,9 @@ def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overvie
         with Store(db) as store:
             before = store.settings(alice).model_dump_json()
         for _ in range(2):
-            page = client.get('/setup')
+            legacy = client.get('/setup', follow_redirects=False)
+            assert legacy.status_code == 303 and legacy.headers['location'] == '/how-it-works'
+            page = client.get('/how-it-works')
             assert page.status_code == 200 and page.headers['cache-control'] == 'no-store'
             assert 'How it works.' in page.text and 'Go to Overview' in page.text
             assert 'name="cv_file"' not in page.text
@@ -36,7 +39,8 @@ def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overvie
             guide = page.text.index('guide-navigation')
             settings = page.text.index('data-navigation-group="settings"')
             assert notes < guide < settings
-            assert 'href="/setup" class="selected" aria-current=page' in page.text
+            assert '<svg' not in page.text[guide:settings]
+            assert 'href="/how-it-works" class="selected" aria-current=page' in page.text
         with Store(db) as store:
             assert store.settings(alice).model_dump_json() == before
             assert not store.search_initialized(alice)

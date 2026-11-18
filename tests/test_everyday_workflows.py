@@ -135,7 +135,7 @@ def test_invitation_finishes_signup_and_bootstrap_is_single_use(tmp_path):
         page=client.get('/join/'+token)
         csrf=re.search(r'name="csrf" value="([^"]+)"',page.text)[1]
         response=client.post('/join/'+token,data={'csrf':csrf,'password':PASSWORD,'remember':'on'})
-        assert response.status_code==200 and response.url.path=='/setup'
+        assert response.status_code==200 and response.url.path=='/how-it-works'
         assert 'How it works.' in response.text and client.cookies.get('jr_session')
         assert 'Go to Overview' in response.text
         from job_radar.platform import cv

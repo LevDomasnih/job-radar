@@ -28,7 +28,7 @@
   <button class="button menu-toggle" type="button" data-menu aria-controls="secondary-navigation" aria-expanded="false">More</button>
   {% macro navigation_link(path, name, symbol, section) -%}
     {% set selected = active == section or section == 'inbox' and active == 'detail' or section == 'companies' and active == 'company' %}
-    <a href="{{ path }}" class="{{ 'selected' if selected else '' }}" {{ 'aria-current=page' if selected else '' }}>{{ icon(symbol) }}<span>{{ name }}</span></a>
+    <a href="{{ path }}" class="{{ 'selected' if selected else '' }}" {{ 'aria-current=page' if selected else '' }}>{% if symbol %}{{ icon(symbol) }}{% endif %}<span>{{ name }}</span></a>
   {%- endmacro %}
   <nav aria-label="Main navigation" id="main-navigation">
     <section class="primary-navigation" aria-labelledby="job-search-heading">
@@ -47,7 +47,7 @@
         ('notes', 'Notes', ['companies', 'company', 'position_notes'], [('/companies', 'Company notes', 'companies', 'companies'), ('/position-notes', 'Position notes', 'notes', 'position_notes')]),
         ('settings', 'Settings', ['account', 'exports', 'admin'], [('/account', 'Account', 'user', 'account'), ('/exports', 'Export', 'download', 'exports')])
       ] %}
-      {% if group == 'settings' %}<div class="navigation-links guide-navigation">{{ navigation_link('/setup', 'How it works', 'guide', 'setup') }}</div>{% endif %}
+      {% if group == 'settings' %}<div class="navigation-links guide-navigation">{{ navigation_link('/how-it-works', 'How it works', none, 'setup') }}</div>{% endif %}
       <details class="navigation-group" data-navigation-group="{{ group }}" {{ 'open' if active in sections else '' }}>
         <summary>{{ name }}</summary>
         <div class="navigation-links">

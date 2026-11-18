@@ -66,7 +66,7 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/web/workspace_routes.py` | Personal searches, compact daily overview, anonymous password recovery and confirmed account deletion. |
 | `src/job_radar/web/application_routes.py` | Private Tracking outcome/Insights workspace, legacy application alias, cohort filters and transactional manual progress. |
 | `src/job_radar/web/criterion_cards.py` | Presentation-only exact-built-in/private-rule purpose previews; no scoring or settings changes. |
-| `src/job_radar/web/setup.py` | Read-only owner configuration checklist for Overview; `/setup` is the reusable How it works guide. |
+| `src/job_radar/web/setup.py` | Read-only owner configuration checklist for Overview; `/how-it-works` is the reusable How it works guide. |
 | `src/job_radar/web/search_setup.py` | Read-only saved-plan descriptions and automatic customization readiness/change checklist against the latest successful generation. |
 | `src/job_radar/web/opportunities.py` | Owner-only position-activity batches, presentation state/result labels, one private shortlist and legacy destinations. |
 | `src/job_radar/web/navigation.py` | Validated local login/POST destinations and account-owned inbox context. |

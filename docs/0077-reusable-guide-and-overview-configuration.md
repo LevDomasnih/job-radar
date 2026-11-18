@@ -4,6 +4,8 @@
 - Date: 2026-11-18
 - Extends [0071](0071-automatic-search-setup-checklist.md) and [0074](0074-focused-search-setup-subpages.md).
 
+Guide address, menu icon and card layout superseded by [0079](0079-how-it-works-address-and-single-column.md).
+
 ## Context
 
 The one-time setup form did not explain vacancy collection versus evaluation and had no permanent navigation entry. Overview flagged an unchosen search, while the generic profile reminder did not show the actual missing inputs or other configuration.

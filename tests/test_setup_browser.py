@@ -37,21 +37,29 @@ def test_guide_configuration_navigation_and_reflow(platform, width, engine, java
         assert warning.evaluate('e => getComputedStyle(e).borderInlineStartColor') == 'rgb(224, 188, 112)'
         page.evaluate('window.guideNavigationMarker = 1')
         warning.get_by_role('link', name='How it works', exact=False).click()
-        expect(page).to_have_url(origin+'/setup')
+        expect(page).to_have_url(origin+'/how-it-works')
         expect(page.get_by_role('heading', name='How it works.')).to_be_visible()
         if javascript: assert page.evaluate('window.guideNavigationMarker') == 1
-        for path, name in [('/setup', 'guide'), ('/overview', 'overview')]:
+        for path, name in [('/how-it-works', 'guide'), ('/overview', 'overview')]:
             page.goto(origin+path)
             for scale in ('100%', '200%'):
                 page.evaluate('value => document.documentElement.style.fontSize = value', scale)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, name, scale)
+                if name == 'guide':
+                    boxes = page.locator('.how-it-works-steps > li').evaluate_all('items => items.map(i => { const r = i.getBoundingClientRect(); return {left:r.left, width:r.width, top:r.top, bottom:r.bottom}; })')
+                    assert len(boxes) == 6
+                    assert all(abs(b['left']-boxes[0]['left']) < 1 and abs(b['width']-boxes[0]['width']) < 1 for b in boxes)
+                    assert all(a['bottom'] < b['top'] for a, b in zip(boxes, boxes[1:]))
             page.evaluate('document.documentElement.style.fontSize = "100%"')
             page.screenshot(path=str(captures/f'{name}-{width}.png'), full_page=True)
         menu = page.locator('[data-menu]')
         if menu.is_visible(): menu.click()
-        page.locator('#main-navigation a[href="/setup"]').click()
-        expect(page).to_have_url(origin+'/setup')
-        expect(page.locator('nav a[aria-current="page"]')).to_have_attribute('href', '/setup')
+        page.locator('#main-navigation a[href="/how-it-works"]').click()
+        expect(page).to_have_url(origin+'/how-it-works')
+        expect(page.locator('nav a[aria-current="page"]')).to_have_attribute('href', '/how-it-works')
+        expect(page.locator('.guide-navigation svg')).to_have_count(0)
+        page.goto(origin+'/setup')
+        expect(page).to_have_url(origin+'/how-it-works')
         page.get_by_role('link', name='Go to Overview', exact=False).click()
         expect(page).to_have_url(origin+'/overview')
         warning.locator('.configuration-ready > summary').click()

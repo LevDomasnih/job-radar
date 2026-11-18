@@ -14,7 +14,7 @@ After saving locations, **Search setup** manages role queries and private role p
 
 Searches collect; **Your profile**, other preference pages and **Ranking weights** and **Evaluation criteria** judge the result. Customize the engineering-scope criterion when targeting another discipline or level. Presets never rewrite your profile/rubric. Existing custom searches are preserved. Accounts on the historical automatically supplied backend query must explicitly choose a plan again; new signups have no assigned queries. Rule-only screening cannot confirm a custom scope. Saving a personal plan for the first time changes that rules baseline; later query changes preserve AI caches.
 
-**How it works**, between Notes and Settings, explains configuration, collection, evaluation and manual tracking and stays available at `/setup`.
+**How it works**, between Notes and Settings, explains configuration, collection, evaluation and manual tracking and stays available at `/how-it-works`.
 
 **Overview** is the default sign-in destination. A yellow linked checkbox warning shows required missing configuration and disappears when it is ready. Saved defaults and manual execution count as configured; disabled notifications remain optional. It also shows new matching opportunities, Want to apply, active applications, due follow-ups, schedule state, spending and recent runs. New means untouched status, not unread. Follow-ups use the existing application calendar and remain manual. Run dates/history use UTC. Click the brand to return here; Opportunity inbox stays separate.
 

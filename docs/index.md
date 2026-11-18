@@ -1,5 +1,7 @@
 # Documentation
 
+- [0079: How it works address and single-column guide](0079-how-it-works-address-and-single-column.md): matching page address, text-only menu link and six broad cards.
+
 - [0078: Settings exports without the top bar](0078-settings-exports-without-top-bar.md): separate jobs, notes and execution-history downloads, native attachments and simpler page chrome.
 
 - [0077: Reusable guide and Overview configuration checklist](0077-reusable-guide-and-overview-configuration.md): permanent How it works page, default Overview and automatic linked setup readiness.
