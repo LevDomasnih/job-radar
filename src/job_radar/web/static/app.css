@@ -5,6 +5,9 @@ button, input, textarea, select { font: inherit; }
 code, kbd, pre { font-family: var(--mono); font-size: 1em; }
 button, a, input, select, textarea, summary { touch-action: manipulation; }
 a, button, input, textarea, select, summary { -webkit-tap-highlight-color: transparent; }
+/* Repeated control clicks should activate controls without selecting their labels. */
+nav a, .tabs a, button, .button, .text-button, summary,
+label:has(input[type="checkbox"], input[type="radio"]) { -webkit-user-select: none; user-select: none; }
 :where(a, button, input, textarea, select, summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 ::selection { background: #eee; color: #111; }
 .icon { display: inline-block; width: 19px; height: 19px; flex: 0 0 auto; vertical-align: middle; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
