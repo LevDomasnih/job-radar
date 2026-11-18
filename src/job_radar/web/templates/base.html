@@ -45,8 +45,9 @@
         ('customization', 'Search customization', ['preferences', 'preferences_location', 'preferences_search', 'preferences_compensation', 'preferences_products', 'preferences_weights', 'criteria', 'searches'], [('/preferences', 'Your profile', 'profile', 'preferences'), ('/preferences/location', 'Location preferences', 'location', 'preferences_location'), ('/preferences/search', 'Search preferences', 'filters', 'preferences_search'), ('/preferences/compensation', 'Compensation', 'compensation', 'preferences_compensation'), ('/preferences/products', 'Product preferences', 'product', 'preferences_products'), ('/weights', 'Ranking weights', 'sliders', 'preferences_weights'), ('/criteria', 'Evaluation criteria', 'criteria', 'criteria'), ('/searches', 'Search setup', 'search', 'searches')]),
         ('execution', 'Execution', ['runs', 'connections'], [('/runs', 'Runs', 'runs', 'runs'), ('/connections', 'Connections & budget', 'key', 'connections')]),
         ('notes', 'Notes', ['companies', 'company', 'position_notes'], [('/companies', 'Company notes', 'companies', 'companies'), ('/position-notes', 'Position notes', 'notes', 'position_notes')]),
-        ('settings', 'Settings', ['account', 'admin'], [('/account', 'Account', 'user', 'account')])
+        ('settings', 'Settings', ['account', 'exports', 'admin'], [('/account', 'Account', 'user', 'account'), ('/exports', 'Export', 'download', 'exports')])
       ] %}
+      {% if group == 'settings' %}<div class="navigation-links guide-navigation">{{ navigation_link('/setup', 'How it works', 'guide', 'setup') }}</div>{% endif %}
       <details class="navigation-group" data-navigation-group="{{ group }}" {{ 'open' if active in sections else '' }}>
         <summary>{{ name }}</summary>
         <div class="navigation-links">
@@ -66,14 +67,10 @@
 </aside>
 {% endif %}
 <div class="{{ 'workspace' if user else 'auth-workspace' }}">
-  {% if user %}<header class="window-bar">
-    <a class="window-brand" href="https://valeriizhyla.com" aria-label="vz — Valerii Zhyla home">vz</a>
-    <span>/job-radar</span><span class="slash">/</span><span class="breadcrumb">{% block breadcrumb %}Opportunity inbox{% endblock %}</span><a href="/export" class="export-link">Export workspace {{ icon('external') }}</a>
-  </header>{% else %}<header class="auth-header"><a class="auth-brand" href="/login">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a></header>{% endif %}
+  {% if not user %}<header class="auth-header"><a class="auth-brand" href="/login">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a></header>{% endif %}
   <main id="main-content" tabindex="-1" class="main-content">
     {% if request.query_params.get('saved') %}<div role="status" class="notice notice-success">Changes saved.</div>{% endif %}
     {{ problems(errors) }}
-    {% if user and workspace_state.get('setup_complete',1)==0 and active not in ['setup','searches'] and (active!='overview' or workspace_state.get('search_initialized',0)) %}<div class="notice"><a href="/setup">Finish setting up your personal profile →</a></div>{% endif %}
     {% if user and notice %}<div class="notice notice-success undo-notice" role="status"><span>Status updated: {{ job_states[notice.after] }}.</span><form method="post" action="/jobs/{{ notice.job }}/state"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="state" value="{{ notice.before }}"><input type="hidden" name="expected" value="{{ notice.after }}">{% if notice.application_revision is not none %}<input type="hidden" name="application_revision" value="{{ notice.application_revision }}">{% endif %}<input type="hidden" name="return_to" value="{{ notice.return_to }}"><button class="text-button">Undo</button></form></div>{% endif %}
     {% block content %}{% endblock %}
   </main>

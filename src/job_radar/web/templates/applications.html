@@ -1,5 +1,5 @@
 {% extends 'base.html' %}{% from '_application_components.html' import application_card %}{% from '_components.html' import outcome_class %}
-{% block title %}Tracking · Job Radar{% endblock %}{% block breadcrumb %}Tracking{% endblock %}
+{% block title %}Tracking · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading application-heading"><h1>Tracking<span class="heading-dot">.</span></h1><a class="button" href="/matches?view=want_to_apply">Want to apply →</a></div>
 <nav class="tabs" aria-label="Tracking views">{% for key,label in tracking_views.items() %}<a href="{{ view_links[key] }}" class="{{ 'active' if view==key else '' }}" {{ 'aria-current=page' if view==key else '' }}>{{ label }}{% if key=='applied' %} · {{ stats.total }}{% elif key=='active' %} · {{ progress_count }}{% elif key=='offer' %} · {{ offer_count }}{% elif key in ['rejected','ghosted'] %} · {{ stats.outcomes[key] }}{% endif %}</a>{% endfor %}</nav>

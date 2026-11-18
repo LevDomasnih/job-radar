@@ -1,0 +1,11 @@
+{% extends 'base.html' %}{% from '_components.html' import icon %}
+{% block title %}Export · Job Radar{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Export.</h1></div>
+<div class="notice notice-info"><strong>Your data, ready to download.</strong> Choose a JSON export for your records or analysis. Downloads contain private information; saved keys and CV files are excluded.</div>
+<div class="export-options">
+  <section class="panel"><h2>Jobs</h2><p>Saved postings, current assessments, match scores, personal statuses, labels, corrections and complete application history.</p><a class="button" href="/exports/jobs" download>Download jobs (JSON) {{ icon('download') }}</a></section>
+  <section class="panel"><h2>Notes</h2><p>All your position and company notes, including company notes without linked positions.</p><a class="button" href="/exports/notes" download>Download notes (JSON) {{ icon('download') }}</a></section>
+  <section class="panel"><h2>Pipeline executions</h2><p>Complete run history: task types, statuses, dates, progress, errors, reported costs and unconfirmed cost reservations. Includes collection, evaluation, pipeline, notification and search-generation runs.</p><a class="button" href="/exports/executions" download>Download executions (JSON) {{ icon('download') }}</a></section>
+</div>
+{% endblock %}

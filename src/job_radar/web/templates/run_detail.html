@@ -1,6 +1,6 @@
 {% extends "base.html" %}{% from "_components.html" import status_class, score_class, benefit_tags, benefit_evidence, product_caution, icon %}
 {% block title %}Run results · Job Radar{% endblock %}
-{% block breadcrumb %}Run results{% endblock %}
+
 {% block content %}
 <div class="page-heading"><div><h1>Run results<span class="heading-dot">.</span></h1><p class="muted">{{ run.mode|capitalize }} · {{ run.created_at[:16]|replace('T',' ') }} UTC · {{ total }} positions</p></div><a class="button" href="/runs">All runs {{ icon('arrow') }}</a></div>
 {% include "_posting_notice.html" %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block breadcrumb %}Evaluation criteria{% endblock %}
+{% block title %}Evaluation criteria · Job Radar{% endblock %}
 {% macro fields(c=none, key='new', state_control=true) %}
 <label>Name<input name="name" value="{{ c.name if c else '' }}" maxlength="80" required></label>
 <label>Type<select name="kind" data-criterion-kind aria-label="Type" aria-describedby="{{ key }}-type-help">{% for kind, title in [('requirement','Must-have check'),('rating','Match rating (0–10)'),('label','Position label')] %}<option value="{{ kind }}" {{ 'selected' if c and c.kind==kind else '' }}>{{ title }}</option>{% endfor %}</select></label>

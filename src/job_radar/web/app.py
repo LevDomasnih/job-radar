@@ -324,7 +324,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     from job_radar.web.run_routes import install as install_run_routes
     install_run_routes(app, auth, db_path, forms, read_page, render)
     from job_radar.web.account_routes import install as install_account_routes
-    account = install_account_routes(app, auth, db_path, forms, read_page, recent_auth, render, workspace_inbox)
+    account = install_account_routes(app, auth, db_path, forms, read_page, recent_auth, render)
+    from job_radar.web.export_routes import install as install_exports
+    install_exports(auth, db_path, read_page, render, workspace_inbox)
 
     from job_radar.web.workspace_routes import install as install_workspace
     install_workspace(app,forms,db_path,vault,render,auth,recent_auth,read_page)

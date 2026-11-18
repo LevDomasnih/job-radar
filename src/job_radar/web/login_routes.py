@@ -13,7 +13,7 @@ from job_radar.web.navigation import destination
 def install(app, auth, db_path, forms, read_page, render, secure_cookies, session_response, vault):
     @read_page("/login")
     def login_page(request: Request):
-        next_url = destination(request.query_params.get("next"))
+        next_url = destination(request.query_params.get("next"), "/overview")
         if request.state.user:
             return RedirectResponse(next_url, 303)
         existing=request.cookies.get('jr_login_csrf','')
@@ -75,10 +75,7 @@ def install(app, auth, db_path, forms, read_page, render, secure_cookies, sessio
             with store.transaction():
                 store.db.execute("DELETE FROM login_attempts WHERE key=?", (key,))
                 store.db.execute("DELETE FROM sessions WHERE expires_at<?", (time.time(),))
-            state=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(row['id'],)).fetchone()
-            next_url=destination(data.get('next'))
-            if state and not state[0] and next_url=='/':
-                next_url='/setup'
+            next_url=destination(data.get('next'), '/overview')
             return session_response(request,store,row['id'],data.get('remember')=='on',next_url)
 
     @app.post("/logout")

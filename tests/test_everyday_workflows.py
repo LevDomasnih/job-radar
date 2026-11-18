@@ -136,7 +136,8 @@ def test_invitation_finishes_signup_and_bootstrap_is_single_use(tmp_path):
         csrf=re.search(r'name="csrf" value="([^"]+)"',page.text)[1]
         response=client.post('/join/'+token,data={'csrf':csrf,'password':PASSWORD,'remember':'on'})
         assert response.status_code==200 and response.url.path=='/setup'
-        assert 'name="cv_file"' in response.text and client.cookies.get('jr_session')
+        assert 'How it works.' in response.text and client.cookies.get('jr_session')
+        assert 'Go to Overview' in response.text
         from job_radar.platform import cv
         from test_cv_profiles import docx_bytes, CV_TEXT
         with Store(db) as store:

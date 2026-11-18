@@ -45,7 +45,7 @@ def install(app, auth, db_path, forms, read_page, render):
         with Store(db_path) as store:
             setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
             if setup and not setup[0]:
-                return RedirectResponse('/setup',303)
+                return RedirectResponse('/overview',303)
             if target and not store.db.execute("SELECT 1 FROM jobs WHERE id=?", (target,)).fetchone():
                 raise HTTPException(404, "Vacancy not found")
             try:

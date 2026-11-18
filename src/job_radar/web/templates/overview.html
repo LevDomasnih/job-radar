@@ -1,10 +1,19 @@
-{% extends 'base.html' %}{% from '_components.html' import status_class %}
-{% block breadcrumb %}Overview{% endblock %}
+{% extends 'base.html' %}{% from '_components.html' import status_class %}{% from '_setup_checklist.html' import checklist_rows %}
+{% block title %}Overview · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading"><div><h1>Your overview.</h1><p class="muted">{{ today }} · {{ today_runs }} run{{ '' if today_runs==1 else 's' }} today (UTC)</p></div>{% if active_run %}<a class="button primary" href="/runs/{{ active_run }}">View active run →</a>{% elif search_initialized %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">Run pipeline</button></form>{% endif %}</div>
-{% if not search_initialized %}<section class="notice notice-warning overview-setup" aria-labelledby="overview-setup-heading">
-  <div><h2 id="overview-setup-heading">Choose your search</h2><p>No search is active yet. Choose starter presets or generate a search from your profile.</p></div>
-  <a class="button" href="/searches#search-start">Choose a search →</a>
+{% if not configuration.ready %}<section class="notice notice-warning overview-configuration" aria-labelledby="overview-configuration-heading">
+  <div class="section-bar"><h2 id="overview-configuration-heading">Finish setting up Job Radar</h2><span class="tag tone-notice">{{ configuration.total - configuration.complete }} to finish</span></div>
+  <p>Follow these links to finish the missing settings. Checkboxes update automatically when you save.</p>
+  <a class="text-button" href="/setup">How it works →</a>
+  <div class="configuration-grid configuration-missing">
+    {% for group in configuration.groups %}{% set missing = group.rows|rejectattr('complete')|list %}{% if missing %}<section aria-labelledby="configuration-{{ group.id }}"><h3 id="configuration-{{ group.id }}">{{ group.title }}</h3>{{ checklist_rows(missing, 'Configuration') }}</section>{% endif %}{% endfor %}
+  </div>
+  <details class="configuration-ready"><summary>Ready settings <span class="small muted">· {{ configuration.complete }} · defaults and optional choices included</span></summary>
+    <div class="configuration-grid">
+      {% for group in configuration.groups %}{% set ready = group.rows|selectattr('complete')|list %}{% if ready %}<section aria-labelledby="configuration-ready-{{ group.id }}"><h3 id="configuration-ready-{{ group.id }}">{{ group.title }}</h3>{{ checklist_rows(ready, 'Configuration') }}</section>{% endif %}{% endfor %}
+    </div>
+  </details>
 </section>{% endif %}
 {% if failure_alert %}<section class="notice notice-error overview-setup" aria-labelledby="run-failure-heading">
   <div><h2 id="run-failure-heading">Your last run needs attention</h2><p>{{ failure_alert.message }}</p></div>

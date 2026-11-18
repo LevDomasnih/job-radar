@@ -30,7 +30,9 @@ def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,en
         page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test');page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click();expect(page).to_have_url(origin+'/setup')
+        page.get_by_role('button',name='Sign in',exact=True).click();expect(page).to_have_url(origin+'/overview')
+        page.locator('[data-setup-part="cv"] a').click()
+        expect(page).to_have_url(origin+'/preferences/cv')
         if javascript:expect(page.locator('[data-cv-submit]')).to_be_hidden()
         page.locator('.cv-panel').screenshot(path=str(captures/f'upload-empty-{width}.png'))
         if width==1440:

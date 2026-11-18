@@ -3,7 +3,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse
 from job_radar.platform.models import Criterion, Settings
-from job_radar.platform.profile import PROFILE_FIELDS, PROFILE_SECTIONS, PREFERENCE_FIELDS, PREFERENCE_PATHS, update_profile
+from job_radar.platform.profile import PROFILE_SECTIONS, PREFERENCE_FIELDS, PREFERENCE_PATHS, update_profile
 from job_radar.platform import cv
 from job_radar.platform.store import Store
 
@@ -116,14 +116,8 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
 
     @read_page('/setup')
     def setup_page(request:Request):
-        user=auth(request)
-        with Store(db_path) as store:
-            settings=store.settings(user['id']).model_dump()
-            credentials=store.secret_status(user['id'])
-        settings.update({k:v for k,v in getattr(request.state,'safe_form',{}).items() if k in PROFILE_FIELDS})
-        from job_radar.platform import cv
-        with Store(db_path) as store: document=cv.metadata(store,user['id'])
-        return render(request,'setup.html',settings=settings,credentials=credentials,document=document)
+        auth(request)
+        return render(request,'setup.html')
 
     @app.post('/setup')
     def finish_setup(request:Request, data=Depends(forms.authenticated)):

@@ -60,7 +60,9 @@ def test_dashboard_browser_flow(platform,parser):
             page.get_by_role("button", name="Sign in").click()
             page.wait_for_load_state("networkidle")
             page.screenshot(path=str(directory / "after-login.png"), full_page=True)
-            assert "Inbox" in page.locator("h1").inner_text(), page.locator(".error-panel").inner_text() if page.locator(".error-panel").count() else page.locator("h1").inner_text()
+            expect(page).to_have_url(origin + "/overview")
+            expect(page.get_by_role("heading", name="Your overview.", exact=True)).to_be_visible()
+            reveal_navigation(page, "/").click()
             page.get_by_role("heading", name="Inbox").wait_for()
             page.screenshot(path=str(directory / "inbox-desktop.png"), full_page=True)
             reveal_navigation(page, "/preferences").click()
@@ -197,7 +199,9 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
         page.get_by_label("Password", exact=True).fill("a-long-test-password-only")
         page.get_by_role("button", name="Sign in").click()
         page.wait_for_load_state("networkidle")
-        assert page.locator(".job-card").count() == 6
+        expect(page).to_have_url(origin + "/overview")
+        reveal_navigation(page, "/").click()
+        expect(page.locator(".job-card")).to_have_count(6)
         for tone in ("positive", "notice", "negative", "neutral"):
             assert page.locator(f".match-number.score.tone-{tone}").count() > 0
         assert page.locator(".icon").first.evaluate("e => getComputedStyle(e).stroke") != "none"
@@ -211,7 +215,7 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
             assert not overflow, (width, path, page.evaluate("Array.from(document.querySelectorAll('main *')).filter(e => e.getBoundingClientRect().right > innerWidth + 1).map(e => ({tag:e.tagName, cls:e.className, width:e.getBoundingClientRect().width})).slice(0,20)"))
             open_navigation_group(page, 'settings')
             assert page.get_by_role("button", name="Sign out", exact=True).is_visible()
-            assert page.locator(".window-bar table").count() == 0
+            assert page.locator(".window-bar").count() == 0
             if path == "/runs":
                 assert page.get_by_role("heading", name="AI usage history", exact=True).count() == 1
             if path in ("/jobs/1", "/connections", "/runs"):

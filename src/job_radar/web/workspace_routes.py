@@ -15,6 +15,7 @@ from job_radar.platform.security import password_hash
 from job_radar.platform.inbox import inbox
 from job_radar.platform.store import Store
 from job_radar.web.search_setup import current_search, customization_checklist
+from job_radar.web.setup import configuration_checklist
 
 
 def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
@@ -220,8 +221,9 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             day=store.db.execute('SELECT count(*) FROM app_runs WHERE user_id=? AND substr(created_at,1,10)=?',(user['id'],today)).fetchone()[0]
             schedule=scheduling.get(store,user['id'])
             heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
+            configuration=configuration_checklist(store,user['id'],settings)
         return render(request,'overview.html',today=today,matches=matches[:5],match_count=len(matches),
-            search_initialized=search_initialized,failure_alert=failure_alert,
+            search_initialized=search_initialized,failure_alert=failure_alert,configuration=configuration,
             active_count=len(active),followups=followups[:5],followup_count=len(followups),
             shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,settings=settings,
             today_runs=day,schedule=schedule,schedule_reasons=scheduling.REASONS,

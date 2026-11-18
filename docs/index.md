@@ -1,5 +1,9 @@
 # Documentation
 
+- [0078: Settings exports without the top bar](0078-settings-exports-without-top-bar.md): separate jobs, notes and execution-history downloads, native attachments and simpler page chrome.
+
+- [0077: Reusable guide and Overview configuration checklist](0077-reusable-guide-and-overview-configuration.md): permanent How it works page, default Overview and automatic linked setup readiness.
+
 - [0075: Actionable run failure alerts](0075-actionable-run-failure-alerts.md): credential guidance, per-run website/Telegram actions, weekly email alerts and encryption limits.
 
 - [0074: Focused search setup subpages](0074-focused-search-setup-subpages.md): separate presets, profile generation and Advanced, explicit review, semantic states and spacious controls.

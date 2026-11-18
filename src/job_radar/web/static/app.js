@@ -207,7 +207,7 @@ function prefetch(event) {
   if (!link?.hasAttribute('href') || !link.matches('#main-navigation a, .tabs a') || link.contains(event.relatedTarget) || dirtyForms.size || criterionSaves.size || document.hidden || navigator.connection?.saveData) return;
   const url = workspaceURL(link.href);
   // Security/account screens and live run state are fetched fresh on selection.
-  if (!url || !['/', '/matches', '/overview', '/searches', '/searches/presets', '/searches/from-profile', '/searches/advanced', '/position-notes', '/companies', '/preferences', '/preferences/location', '/preferences/search', '/preferences/compensation', '/preferences/products', '/weights', '/criteria', '/connections'].includes(url.pathname) || route(url) === route(renderedURL)) return;
+  if (!url || !['/', '/matches', '/overview', '/setup', '/exports', '/searches', '/searches/presets', '/searches/from-profile', '/searches/advanced', '/position-notes', '/companies', '/preferences', '/preferences/location', '/preferences/search', '/preferences/compensation', '/preferences/products', '/weights', '/criteria', '/connections'].includes(url.pathname) || route(url) === route(renderedURL)) return;
   const key = route(url), existing = prefetches.get(key);
   if (existing && performance.now() - existing.created < 5000) return;
   clearPrefetches();
@@ -285,8 +285,6 @@ async function navigate(value, options = {}) {
     const target = new URL(result.url); target.hash = url.hash || target.hash;
     main.replaceChildren(...nextMain.childNodes);
     document.title = next.title;
-    const breadcrumb = document.querySelector('.breadcrumb');
-    if (breadcrumb) breadcrumb.textContent = next.querySelector('.breadcrumb')?.textContent || '';
     document.querySelectorAll('#main-navigation a').forEach(link => {
       const selected = [...next.querySelectorAll('#main-navigation a')].find(item => item.getAttribute('href') === link.getAttribute('href'))?.hasAttribute('aria-current');
       link.classList.toggle('selected', Boolean(selected));

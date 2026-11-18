@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% set titles = {'profile':'Your profile', 'cv':'Your profile', 'experience':'Additional experience', 'skills':'Additional skills', 'target-role':'Target role', 'education':'Additional education', 'filtering':'Filtering notes', 'location':'Location preferences', 'search':'Search preferences', 'compensation':'Compensation', 'products':'Product preferences', 'weights':'Ranking weights'} %}
-{% block breadcrumb %}{{ titles[section] }}{% endblock %}
+{% block title %}{{ titles[section] }} · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>{{ titles[section] }}.</h1></div>
 {% if section in profile_sections %}{% include '_profile_tabs.html' %}{% endif %}

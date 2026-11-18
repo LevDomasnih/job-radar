@@ -23,6 +23,8 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
         page.get_by_label('Keep me signed in',exact=True).check()
         page.get_by_role('button',name='Sign in',exact=True).click()
         page.wait_for_load_state('networkidle')
+        expect(page).to_have_url(origin+'/overview')
+        reveal_navigation(page, '/').click()
         page.locator('.job-title').scroll_into_view_if_needed()
         assert page.locator('.job-title').is_visible()
         page.locator('.job-card').get_by_role('button',name='Want to apply',exact=True).click()

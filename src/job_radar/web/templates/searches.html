@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block breadcrumb %}Search setup{% if search_view!='home' %} / {{ {'presets':'Starter presets','profile':'From your profile','advanced':'Advanced','review':'Review'}[search_view] }}{% endif %}{% endblock %}
+{% block title %}Search setup{% if search_view!='home' %} / {{ {'presets':'Starter presets','profile':'From your profile','advanced':'Advanced','review':'Review'}[search_view] }}{% endif %} · Job Radar{% endblock %}
 {% block content %}
 <div class="search-workspace" data-search-view="{{ search_view }}">
 {% if search_view!='home' %}<a class="search-back" href="/searches">← Search setup</a>{% endif %}

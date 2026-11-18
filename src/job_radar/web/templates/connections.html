@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% from '_forms.html' import password_confirmation with context %}{% from '_components.html' import status_class %}
-{% block breadcrumb %}Connections & budget{% endblock %}
+{% block title %}Connections & budget · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading"><div><h1>Connections & budget.</h1></div></div>
 <nav class="tabs settings-tabs" aria-label="Connection settings">{% for key,name in [('keys','Connections'),('ai','AI & spending'),('schedule','Schedule'),('queue','Job queue'),('notifications','Notifications'),('telegram','Telegram')] %}<a href="/connections?section={{ key }}" class="{{ 'active' if section==key else '' }}" {{ 'aria-current=page' if section==key else '' }}>{{ name }}</a>{% endfor %}</nav>

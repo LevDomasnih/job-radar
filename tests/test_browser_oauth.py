@@ -135,11 +135,11 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             page.get_by_role('button',name='Sign out',exact=True).click()
             page.get_by_role('button',name='Continue with Google',exact=True).click()
             try:
-                page.wait_for_url('**/setup',timeout=7000)
+                page.wait_for_url('**/overview',timeout=7000)
             except Exception:
                 (output/f'flow-error-{width}.json').write_text(json.dumps({'url':page.url,'console':console,'text':page.locator('body').inner_text()}))
                 raise
-            assert page.get_by_role('heading',name='Set up your profile.',exact=True).is_visible()
+            assert page.get_by_role('heading',name='Your overview.',exact=True).is_visible()
             page.goto(origin+'/account')
             assert page.get_by_role('heading',name='Add a password',exact=True).is_visible()
             assert page.get_by_text('Your Google account is connected to this workspace.',exact=True).is_visible()
@@ -150,7 +150,7 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             page.get_by_role('button',name='Sign out',exact=True).click()
             flow.update(email='password-user@gmail.com',sub='existing-password-user')
             page.get_by_role('button',name='Continue with Google',exact=True).click()
-            page.wait_for_url(origin+'/',timeout=7000)
+            page.wait_for_url(origin+'/overview',timeout=7000)
             page.goto(origin+'/account')
             expect(page.get_by_role('heading',name='Change password',exact=True)).to_be_visible()
             expect(page.get_by_text('Your Google account is connected to this workspace.',exact=True)).to_be_visible()

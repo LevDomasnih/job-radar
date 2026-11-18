@@ -1,5 +1,7 @@
 # 0026: Direct everyday actions and guided connections
 
+Global export placement superseded by [0078](0078-settings-exports-without-top-bar.md).
+
 - Status: Accepted
 - Date: 2026-11-12
 - Extends [0009](0009-monochrome-console-interface.md), [0014](0014-private-telegram-commands.md) and [0023](0023-application-statuses.md).

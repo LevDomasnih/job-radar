@@ -274,7 +274,7 @@ def test_explicit_manual_save_and_preset_application_initialize_only_the_owner(p
         saved = client.post('/searches', data={'csrf': csrf, 'action': 'save', 'count': '1',
             '0_name': 'Backend engineering', '0_query': 'backend OR software'})
         assert saved.status_code == 200
-        assert 'id="overview-setup-heading"' not in client.get('/overview').text
+        assert 'data-setup-part="search-plan" data-complete="true"' in client.get('/overview').text
         assert 'Run pipeline' in client.get('/overview').text
         assert '>Active</span>' in summary(client.get('/searches').text)
     with Store(db) as store, store.transaction():
@@ -318,5 +318,5 @@ def test_identical_generated_plan_still_needs_explicit_first_use(platform, paylo
             return
         assert client.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'apply'}).status_code == 200
         assert 'Your search is active.' in client.get('/searches/from-profile').text
-        assert 'id="overview-setup-heading"' not in client.get('/overview').text
+        assert 'id="overview-configuration-heading"' not in client.get('/overview').text
     with Store(db) as store: assert store.search_initialized(alice)

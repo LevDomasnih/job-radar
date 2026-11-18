@@ -1,5 +1,5 @@
 {% extends "base.html" %}{% from '_history_pager.html' import pager %}{% from "_components.html" import status_class %}
-{% block breadcrumb %}Runs & delivery{% endblock %}
+{% block title %}Runs & delivery · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading"><div><h1>Runs & delivery<span class="heading-dot">.</span></h1></div><span class="tag {{ status_class('online' if worker_online else 'offline', 'connection') }}">Worker {{ 'online' if worker_online else 'offline' }}</span></div>
 <div class="notice">Estimate: {{ estimate.planned_jobs }} of {{ estimate.pending }} pending jobs · {{ estimate.deferred }} deferred · about ${{ estimate.estimated_usd }} / ${{ estimate.run_limit }} run limit · ${{ estimate.monthly_remaining }} left this month. May change after collection. <a href="/connections?section=queue#evaluation-queue">Queue priorities ↗</a></div>

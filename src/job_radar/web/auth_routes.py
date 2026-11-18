@@ -150,7 +150,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
             if action=='link':recent_auth(request,data)
         elif user:
             raise HTTPException(400,'Sign out before signing into another account')
-        next_url=destination(data.get('next'),'/account' if action!='signin' else '/')
+        next_url=destination(data.get('next'),'/account' if action!='signin' else '/overview')
         invite_hash=digest(str(data['invite_token'])) if data.get('invite_token') else None
         with Store(db_path) as store:
             admission_limit(request,store,'google')
@@ -221,9 +221,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
                             elif not active:
                                 response=render(request,'auth_result.html',heading='Waiting for approval',message='We’ll email you when your account is approved.')
                             else:
-                                setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(uid,)).fetchone()
-                                target='/setup' if setup and not setup[0] else transaction['next_url']
-                                response=session_response(request,store,uid,transaction['trusted'],target)
+                                response=session_response(request,store,uid,transaction['trusted'],transaction['next_url'])
                 return response
             response=await run_in_threadpool(finish)
         except (google_auth.GoogleError,ValueError,sqlite3.IntegrityError) as error:

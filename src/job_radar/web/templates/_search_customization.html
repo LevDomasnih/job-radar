@@ -1,18 +1,4 @@
-{% from '_components.html' import icon %}
-{% macro checklist_rows(rows, requirement) %}
-<ul class="setup-checklist">
-{% for item in rows %}
-  <li class="setup-checklist-row" data-setup-part="{{ item.id }}" data-complete="{{ 'true' if item.complete else 'false' }}">
-    <input type="checkbox" disabled {{ 'checked' if item.complete else '' }} aria-label="{{ item.title }} · {{ requirement }} · {{ item.state }}">
-    <div class="setup-checklist-body">
-      <a href="{{ item.url }}">{{ item.title }} {{ icon('arrow') }}</a>
-      {% if item.detail %}<p class="small muted">{{ item.detail }}</p>{% endif %}
-      <div class="setup-checklist-state small"><span class="{{ 'signal-text tone-review' if requirement=='Required' and not item.complete else 'signal-text tone-positive' if requirement=='Required' and item.complete else '' }}">{{ item.state }}</span>{% if item.change %}<span class="setup-change {{ 'setup-changed' if item.change=='Changed' else 'muted' }}">{{ item.change }}</span>{% endif %}</div>
-    </div>
-  </li>
-{% endfor %}
-</ul>
-{% endmacro %}
+{% from '_setup_checklist.html' import checklist_rows %}
 <div id="search-customization" class="search-customization" aria-labelledby="search-customization-heading">
   <div class="section-bar"><h2 id="search-customization-heading">Your search checklist</h2><span class="tag {{ 'tone-positive' if customization.ready else 'tone-review' }}">{{ customization.complete }}/{{ customization.required|length }} required ready</span></div>
   <p class="small muted setup-checklist-caption">Checked automatically from your saved settings. Follow a link to make changes.</p>

@@ -1,26 +1,11 @@
 from fastapi import Depends, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import RedirectResponse
 from job_radar.platform.security import password_hash, password_matches
-from job_radar.platform import notes
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
-from job_radar.platform import applications
 
 
-def install(app, auth, db_path, forms, read_page, recent_auth, render, workspace_inbox):
-    @read_page("/export")
-    def export(request: Request):
-        user = auth(request)
-        with Store(db_path) as store:
-            jobs = workspace_inbox(store, user["id"], full=True)
-            for job in jobs:
-                if job['application']:
-                    job['application']=applications.get(store,user['id'],job['id'],history=True,history_limit=None)
-        with Store(db_path) as store:
-            entries=notes.company_notes(store,user['id'])
-        return JSONResponse([{k: j[k] for k in ["id", "public_slug", "title", "company", "url", "state", "notes", "labels", "overrides", "effective_overrides", "assessment", "ranking", "stale", "application"]} |
-            {'company_notes':[n for n in entries if j['company_record'] and n['company_id']==j['company_record']['id']]} for j in jobs], headers={"Content-Disposition": 'attachment; filename="job-radar.json"'})
-
+def install(app, auth, db_path, forms, read_page, recent_auth, render):
     @read_page("/account")
     def account(request: Request):
         user = auth(request)
