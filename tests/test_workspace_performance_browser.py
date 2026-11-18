@@ -66,7 +66,7 @@ def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platfor
                 expect(page.locator('[data-navigation-status]')).to_be_hidden()
         timings=page.evaluate('workspaceTimings')
         assert not page.evaluate('openingLabels')
-        assert all(t['ms']<500 for t in timings),timings  # Catch multi-second regressions; record the tighter target below.
+        assert all(t['ms']<500 for t in timings),[t for t in timings if not t['ms']<500]  # Catch multi-second regressions; record the tighter target below.
         # Traversing items faster than intentional hover must not start requests.
         before=len(calls)
         page.evaluate('''async () => {
@@ -80,21 +80,22 @@ def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platfor
         page.wait_for_timeout(160)
         assert len(calls)==before
         target=reveal_navigation(page, '/preferences')
-        with page.expect_response(lambda response:response.url==origin+'/preferences' and response.request.headers.get('x-job-radar-prefetch')=='1'):
+        with page.expect_response(lambda response:response.url==origin+'/preferences' and response.request.headers.get('x-job-radar-prefetch')=='1') as preload:
             target.hover()
+        preload.value.finished()
         target.click()
         expect(page).to_have_url(origin+'/preferences')
         prefetched=[]
         for path in ['/overview','/companies','/criteria','/searches','/connections','/','/preferences']:
             target=reveal_navigation(page, path)
-            with page.expect_response(lambda response:response.request.headers.get('x-job-radar-prefetch')=='1' and response.request.url==origin+path):
+            with page.expect_response(lambda response:response.request.headers.get('x-job-radar-prefetch')=='1' and response.request.url==origin+path) as preload:
                 target.hover()
-            page.wait_for_timeout(25)  # Let the complete unused response become available.
+            preload.value.finished()  # Measure a completed preload, not a fixed-delay guess.
             before=page.evaluate('workspaceTimings.length')
             target.evaluate('a=>a.click()')
             page.wait_for_function('count=>workspaceTimings.length>count',arg=before)
             prefetched.append(page.evaluate('workspaceTimings.at(-1)'))
-        assert all(t['ms']<250 for t in prefetched),prefetched
+        assert all(t['ms']<250 for t in prefetched),[t for t in prefetched if not t['ms']<250]
         report={'jobs':232,'simulated_request_latency_ms':45,'click_to_paint_ms':timings,
                 'intent_prefetched_click_to_paint_ms':prefetched,'requests':len(calls)}
         Path('/tmp/job-radar-fast-navigation-browser.json').write_text(json.dumps(report,indent=2))
