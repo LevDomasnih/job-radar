@@ -13,6 +13,11 @@ def plan_version(settings):
     return fingerprint([s.model_dump() for s in settings.searches])
 
 
+def starter_version(selected):
+    from .discovery import STARTERS
+    return fingerprint([(key, STARTERS[key]) for key in selected])
+
+
 def listing(store, user_id):
     return [dict(r) for r in store.db.execute('SELECT id,name,revision,created_at,updated_at FROM search_presets WHERE user_id=? ORDER BY name,id',(user_id,))]
 
@@ -25,6 +30,7 @@ def valid_name(value):
 
 
 def insert(store,user_id,name,entries):
+    if not entries:raise ValueError('Keep between 1 and 10 searches.')
     name=valid_name(name)
     if store.db.execute('SELECT count(*) FROM search_presets WHERE user_id=?',(user_id,)).fetchone()[0]>=MAX_PRESETS:
         raise ValueError('Keep at most 50 presets.')
@@ -58,6 +64,7 @@ def mutate(store,user_id,ident,revision,action,*,name='',version=''):
         current=store.settings(user_id)
         if version!=plan_version(current):raise ValueError('Active searches changed. Reload before applying a preset.')
         entries=[DiscoverySearch.model_validate(e) for e in json.loads(row['searches_json'])]
+        if not entries:raise ValueError('Keep between 1 and 10 searches.')
         from .discovery import role_searches
         entries=role_searches(entries)
         updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
@@ -68,6 +75,7 @@ def mutate(store,user_id,ident,revision,action,*,name='',version=''):
 
 
 def replace(store,user_id,target,entries):
+    if not entries:raise ValueError('Keep between 1 and 10 searches.')
     ident,separator,revision=target.partition(':')
     row=store.db.execute('SELECT revision FROM search_presets WHERE id=? AND user_id=?',(ident,user_id)).fetchone()
     if not row or not separator:raise ValueError('Choose one of your presets.')

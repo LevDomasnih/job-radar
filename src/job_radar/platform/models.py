@@ -97,7 +97,7 @@ class Settings(BaseModel):
     monthly_budget: float = Field(default=5, ge=0, le=1000)
     max_jobs: int = Field(default=30, ge=1, le=500)
     collection_limit: int = Field(default=10, ge=1, le=100)
-    searches: list[DiscoverySearch] = Field(default_factory=lambda: [DiscoverySearch(name='Backend engineering',query='backend OR software',geography='anywhere')], min_length=1, max_length=10)
+    searches: list[DiscoverySearch] = Field(default_factory=list, max_length=10)
     queue_fresh_days: int = Field(default=14, ge=1, le=365)
     queue_max_age_days: int = Field(default=60, ge=1, le=365)
     queue_backlog_percent: int = Field(default=20, ge=0, le=100)

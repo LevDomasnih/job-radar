@@ -35,7 +35,7 @@ def test_invalid_destinations_are_bounded_and_unambiguous(changes):
 
 
 def test_collection_compiles_destinations_without_widening_qualified_cities():
-    settings=Settings(location_setup=editor.from_form(posted()))
+    settings=Settings(searches=discovery.preset('backend'), location_setup=editor.from_form(posted()))
     searches=discovery.effective_searches(settings)
     assert len(searches)==3 and searches[0].geography=='anywhere'
     assert searches[0].work_mode==['remote']

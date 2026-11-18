@@ -5,7 +5,7 @@ from fastapi.responses import RedirectResponse
 from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES as PROVIDER_SCOPES
 from job_radar.platform.run_execution import estimate_work
 from job_radar.platform.store import Store
-from job_radar.platform import accounts, email_digests
+from job_radar.platform import accounts, email_digests, discovery
 from job_radar.storage.repository import now
 
 
@@ -20,9 +20,11 @@ def install(app, auth, db_path, forms, read_page, render):
         page=int(page_value) if page_value.isascii() and page_value.isdigit() and len(page_value)<10 else 1
         with Store(db_path) as store:
             histories={kind:history.browse(store,user['id'],kind,selection,page) for kind in ('runs','email','telegram','usage') if selection['view'] in {'all',kind}}
+            search_initialized=store.search_initialized(user['id'])
             heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
             estimate=estimate_work(store,user['id'],store.settings(user['id']),baselines=app.state.baselines)
         return render(request,'runs.html',runs=histories.get('runs',{}).get('rows',[]),
+            search_initialized=search_initialized,
             deliveries=histories.get('telegram',{}).get('rows',[]),email_deliveries=histories.get('email',{}).get('rows',[]),
             usage=histories.get('usage',{}).get('rows',[]),histories=histories,selection=selection,
             history_views=history.VIEWS,history_statuses=history.STATUSES.get(selection['view'],()),
@@ -49,6 +51,8 @@ def install(app, auth, db_path, forms, read_page, render):
             try:
                 run_id=store.enqueue(user["id"], str(data.get("mode", "evaluate")), target, retry_ai=data.get("retry_ai")=="on")
             except ValueError as exc:
+                if str(exc)==discovery.SEARCH_REQUIRED:
+                    return RedirectResponse('/searches#search-start',303)
                 if str(exc)!='An active run is already queued for your account':
                     raise
                 active=store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1",(user['id'],)).fetchone()

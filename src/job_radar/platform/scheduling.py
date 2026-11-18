@@ -9,6 +9,7 @@ from job_radar.storage.repository import now
 REASONS = {
     'account': 'Account access is inactive.',
     'setup': 'Finish your profile to resume scheduled runs.',
+    'search': 'Choose a search in Search setup to resume scheduled runs.',
     'credential': 'Save an OpenRouter key to resume scheduled runs.',
     'settings': 'Check your AI settings to resume scheduled runs.',
     'active_run': 'Waiting for your current run to finish.',
@@ -59,6 +60,7 @@ def tick(store,clock=None):
             except ValidationError:reason='settings'
             from .profile import needs_cv
             if settings and needs_cv(settings): reason='setup'
+            if settings and not reason and not store.search_initialized(uid): reason='search'
             if settings and not reason and (settings.screening!='rules' or settings.summaries) and not store.db.execute("SELECT 1 FROM user_secrets WHERE user_id=? AND kind='openrouter'",(uid,)).fetchone():
                 reason='credential'
         if not reason and store.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested')",(uid,)).fetchone():reason='active_run'

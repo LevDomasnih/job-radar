@@ -1,4 +1,5 @@
 """Offline contracts for paid drafts, read-only samples and explicit application."""
+from settings_helpers import saved_searches
 import json
 import re
 import secrets
@@ -116,7 +117,7 @@ def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, pa
         assert applied.openrouter_model == settings.openrouter_model
         assert applied.search_generation_model is None
         assert all(s.seniority == [] and s.include_unspecified for s in applied.searches)
-        assert store.settings(bob).searches == Settings().searches
+        assert store.settings(bob).searches == saved_searches()
         assert not store.db.execute('PRAGMA foreign_key_check').fetchone()
 
 
@@ -195,7 +196,7 @@ def test_empty_or_unavailable_sources_preserve_valid_draft(platform, payload, fa
         view = suggestions.present(suggestions.get(store, alice, ident), store.settings(alice))
         assert view['draft'] and len(view['previews']) == 2
         assert view['previews'][0]['status'] == ('ready' if failure == 'empty' else 'unavailable')
-        assert store.settings(alice).searches == Settings().searches and store.spending(alice) == .0004
+        assert store.settings(alice).searches == saved_searches() and store.spending(alice) == .0004
         if failure == 'ignored':
             with pytest.raises(ValueError, match='rejected'): suggestions.apply(store, alice, ident)
 
@@ -223,7 +224,7 @@ def test_invalid_model_response_or_uncertain_charge_never_retried(platform, fail
         row = suggestions.get(store, alice, ident)
         assert row['result_json'] is None and 'private body' not in row['error']
         assert len(calls) == 1 and store.spending(alice) > 0
-        assert store.settings(alice).searches == Settings().searches
+        assert store.settings(alice).searches == saved_searches()
         assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
 
 
@@ -286,7 +287,7 @@ def test_web_flow_csrf_owner_isolation_edit_and_apply(platform, payload, monkeyp
         assert web.get('/runs/'+ident, follow_redirects=False).headers['location'] == '/searches?suggestion='+ident
         edited = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
         assert 'Preview — save setup' in edited.text and 'backend engineer' in edited.text
-        with Store(db) as store: assert store.settings(alice).searches == Settings().searches
+        with Store(db) as store: assert store.settings(alice).searches == saved_searches()
         applied = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'apply'})
         assert applied.status_code == 200 and 'Changes saved' in applied.text
         sign_in(web, 'bob@example.test')
@@ -321,7 +322,7 @@ def test_restart_keeps_saved_draft_editable_without_replaying_generation(platfor
         result = web.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'edit'})
         assert result.status_code == 200 and 'Preview — save setup' in result.text
     with Store(db) as store:
-        assert store.settings(alice).searches == Settings().searches
+        assert store.settings(alice).searches == saved_searches()
         assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
 
 

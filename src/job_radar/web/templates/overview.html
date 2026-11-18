@@ -3,8 +3,8 @@
 {% block content %}
 <div class="page-heading"><div><h1>Your overview.</h1><p class="muted">{{ today }} · {{ today_runs }} run{{ '' if today_runs==1 else 's' }} today (UTC)</p></div>{% if active_run %}<a class="button primary" href="/runs/{{ active_run }}">View active run →</a>{% elif search_initialized %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">Run pipeline</button></form>{% endif %}</div>
 {% if not search_initialized %}<section class="notice notice-warning overview-setup" aria-labelledby="overview-setup-heading">
-  <div><h2 id="overview-setup-heading">Complete your profile to initialize your search</h2><p>No personal search is active yet. Complete the required items, generate a draft, then use your search.</p></div>
-  <a class="button" href="/searches#search-customization">Complete search setup →</a>
+  <div><h2 id="overview-setup-heading">Choose your search</h2><p>No search is active yet. Choose starter presets or generate a search from your profile.</p></div>
+  <a class="button" href="/searches#search-start">Choose a search →</a>
 </section>{% endif %}
 <div class="overview-metrics">
 {% for value,label,url in [(match_count,'Selected for you by AI','/?view=match'),(shortlist_count,'Want to apply','/matches'),(active_count,'Active applications','/tracking'),(followup_count,'Follow-ups due','/tracking')] %}<a class="panel overview-metric" href="{{ url }}"><strong>{{ value }}</strong><span>{{ label }}</span></a>{% endfor %}

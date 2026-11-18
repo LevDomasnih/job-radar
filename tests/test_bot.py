@@ -46,6 +46,21 @@ def commands(store):
     return store.db.execute("SELECT * FROM telegram_command_updates ORDER BY update_id").fetchall()
 
 
+def test_run_without_explicit_search_choice_returns_setup_link(platform):
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        vault = Vault(key)
+        enable(store, vault, alice)
+        with store.transaction():
+            store.db.execute('UPDATE workspace_state SET search_initialized=0 WHERE user_id=?', (alice,))
+        sync(store, vault)
+        bot.accept_update(store, vault, KEY, update(), ORIGIN, CLOCK)
+        assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+        reply = json.loads(commands(store)[0]['reply_json'])
+        assert 'Choose your search first' in reply['text']
+        assert reply['reply_markup']['inline_keyboard'][0][0]['url'] == ORIGIN+'/searches'
+
+
 def test_run_is_atomic_durable_idempotent_and_preserves_preferences(platform):
     db, key, alice, _ = platform
     vault = Vault(key)

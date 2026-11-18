@@ -4,6 +4,7 @@ import pytest
 
 from fastapi.testclient import TestClient
 
+from settings_helpers import saved_searches
 from job_radar.platform import discovery
 from job_radar.platform.locations import WorkLocations
 from job_radar.platform.models import Settings
@@ -107,13 +108,13 @@ def test_initialization_migration_retains_existing_custom_and_used_plans(tmp_pat
     from pathlib import Path
     path = tmp_path / 'upgrade.sqlite3'
     baseline = Path(__file__).resolve().parents[1] / 'src/job_radar/storage/migrations/001_prelaunch.sql'
-    custom = Settings()
+    custom = Settings(searches=saved_searches())
     custom.searches[0].query = 'designer'
     with sqlite3.connect(path) as db:
         db.executescript(baseline.read_text())
         db.execute('CREATE TABLE schema_migrations(version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
         db.execute("INSERT INTO schema_migrations VALUES ('001_prelaunch.sql','before')")
-        for owner, settings in [('new', Settings()), ('custom', custom), ('used', Settings())]:
+        for owner, settings in [('new', Settings(searches=saved_searches())), ('custom', custom), ('used', Settings(searches=saved_searches()))]:
             db.execute('INSERT INTO users(id,email,password_hash,created_at) VALUES (?,?,?,?)',
                 (owner, owner+'@example.test', 'synthetic-hash', 'before'))
             db.execute('INSERT INTO user_settings(user_id,settings_json,updated_at) VALUES (?,?,?)',
@@ -123,7 +124,7 @@ def test_initialization_migration_retains_existing_custom_and_used_plans(tmp_pat
             (Settings().model_dump_json(),))
     with Store(path) as store:
         assert not store.search_initialized('new')
-        assert store.search_initialized('custom') and store.search_initialized('used')
+        assert store.search_initialized('custom') and not store.search_initialized('used')
         assert store.settings('custom') == custom
         for owner in ('new', 'custom', 'used'):
             state = store.db.execute('SELECT * FROM workspace_state WHERE user_id=?', (owner,)).fetchone()
@@ -131,6 +132,9 @@ def test_initialization_migration_retains_existing_custom_and_used_plans(tmp_pat
         assert store.db.execute('SELECT id FROM app_runs').fetchone()[0] == 'old-run'
         assert not store.db.execute('PRAGMA foreign_key_check').fetchall()
     with Store(path) as store: assert store.search_initialized('custom')
+    with Store(path) as store, store.transaction():
+        store.initialize_search('used')  # A subsequent explicit confirmation survives reopening.
+    with Store(path) as store: assert store.search_initialized('used')
 
 
 def checklist_row(html, ident):
@@ -148,8 +152,8 @@ def test_initial_checklist_is_automatic_required_optional_and_read_only(empty_pl
     with TestClient(create_app(db, key)) as client:
         sign_in(client)
         overview = client.get('/overview').text
-        assert 'Complete your profile to initialize your search' in overview
-        assert 'href="/searches#search-customization"' in overview
+        assert 'Choose your search' in overview
+        assert 'href="/searches#search-start"' in overview
         assert destination('/searches#search-customization') == '/searches#search-customization'
         page = client.get('/searches').text
         assert '2/5 required ready' in page  # Valid default destination and available budget.
@@ -163,7 +167,7 @@ def test_initial_checklist_is_automatic_required_optional_and_read_only(empty_pl
         assert 'checked' not in re.search(r'<input[^>]*>', checklist_row(page, 'cv'))[0]
         assert 'checked' in re.search(r'<input[^>]*>', checklist_row(page, 'location'))[0]
         assert 'Not generated yet' in page
-        assert '>Default</span>' in summary(page)
+        assert '>Not selected</span>' in summary(page)
     with Store(db) as store:
         assert store.settings(alice).model_dump_json() == before
         assert not store.search_initialized(alice)
@@ -210,6 +214,8 @@ def test_checklist_compares_last_success_not_failed_or_selected_generation(platf
     from job_radar.platform.run_execution import execute_run
     from test_search_suggestions import prepare, enqueue, response, source_factory
     db, key, alice, bob = platform
+    with Store(db) as store, store.transaction():
+        store.db.execute('UPDATE workspace_state SET search_initialized=0')
     monkeypatch.setattr(suggestions, 'FreehireClient', source_factory(payload, []))
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as transport:
         prepare(store, key, alice)
@@ -242,7 +248,7 @@ def test_checklist_compares_last_success_not_failed_or_selected_generation(platf
             assert '<b>New private target</b>' not in page
             assert 'text_ciphertext' not in page and 'synthetic-other-container' not in page
         # A usable preview is not yet an active search.
-        assert 'Complete your profile to initialize your search' in client.get('/overview').text
+        assert 'Choose your search' in client.get('/overview').text
         sign_in(client, 'bob@example.test')
         page = client.get('/searches').text
         assert 'Not generated yet' in page and 'Changes since last generation' not in page
@@ -255,16 +261,18 @@ def test_checklist_compares_last_success_not_failed_or_selected_generation(platf
 def test_explicit_manual_save_and_preset_application_initialize_only_the_owner(platform):
     from job_radar.platform import search_presets
     db, key, alice, bob = platform
+    with Store(db) as store, store.transaction():
+        store.db.execute('UPDATE workspace_state SET search_initialized=0')
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
-        assert 'Complete your profile to initialize your search' in client.get('/overview').text
+        assert 'Choose your search' in client.get('/overview').text
         preview = client.post('/searches', data={'csrf': csrf, 'action': 'preset', 'preset': 'frontend'})
         assert preview.status_code == 200
         with Store(db) as store: assert not store.search_initialized(alice)
         saved = client.post('/searches', data={'csrf': csrf, 'action': 'save', 'count': '1',
             '0_name': 'Backend engineering', '0_query': 'backend OR software'})
         assert saved.status_code == 200
-        assert 'Complete your profile to initialize your search' not in client.get('/overview').text
+        assert 'id="overview-setup-heading"' not in client.get('/overview').text
         assert 'Run pipeline' in client.get('/overview').text
         assert '>Active</span>' in summary(client.get('/searches').text)
     with Store(db) as store, store.transaction():
@@ -283,6 +291,8 @@ def test_identical_generated_plan_still_needs_explicit_first_use(platform, paylo
     from job_radar.platform.run_execution import execute_run
     from test_search_suggestions import prepare, enqueue, response, source_factory, plan
     db, key, alice, _ = platform
+    with Store(db) as store, store.transaction():
+        store.db.execute('UPDATE workspace_state SET search_initialized=0')
     monkeypatch.setattr(suggestions, 'FreehireClient', source_factory(payload, [], ignored=ignored))
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as transport:
         settings = prepare(store, key, alice)
@@ -306,5 +316,5 @@ def test_identical_generated_plan_still_needs_explicit_first_use(platform, paylo
             return
         assert client.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'apply'}).status_code == 200
         assert 'Your search is active.' in client.get('/searches').text
-        assert 'Complete your profile to initialize your search' not in client.get('/overview').text
+        assert 'id="overview-setup-heading"' not in client.get('/overview').text
     with Store(db) as store: assert store.search_initialized(alice)

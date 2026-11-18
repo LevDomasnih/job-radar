@@ -3,8 +3,9 @@
 {% block content %}
 <div class="page-heading search-heading"><h1>Search setup.</h1></div>
 {% include '_current_search.html' %}
+{% include '_search_starters.html' %}
 {% include '_search_suggestions.html' %}
-<details class="panel spacing-top search-advanced" id="search-advanced" {{ 'open' if advanced_open or preview|default(false) else '' }}><summary>Advanced</summary>
+<details class="panel spacing-top search-advanced" id="search-advanced" {{ 'open' if advanced_open and not starter_preview or preview|default(false) else '' }}><summary>Advanced</summary>
 {% include '_search_suggestion_api.html' %}
 <h2 class="spacing-top">Manual search</h2>
 

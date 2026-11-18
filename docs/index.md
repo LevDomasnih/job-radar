@@ -1,5 +1,8 @@
 # Documentation
 
+- [0073: Explicit search choice](0073-explicit-search-choice.md): no assigned queries, ten free starter groups, explicit activation and collection guards.
+- [Explicit search-choice verification](../reports/explicit-search-choice-verification-2026-11-18.md): activation, migration, guarded entry points and responsive/native checks.
+
 - [0072: Sol search generation](0072-sol-search-generation.md): search-only GPT-6.2 Sol at medium reasoning, schema-aligned title constraints and varied examples.
 
 - [Search-generation model evaluation](../reports/search-model-evaluation-2026-11-18.md): 24 live Luna/Sol generations, application validity, synthetic title coverage, cost and latency.

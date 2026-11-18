@@ -2,6 +2,8 @@
 
 Status: Accepted
 
+Default-query presentation and presentation-only initialization superseded by [0073](0073-explicit-search-choice.md).
+
 Date: 2026-11-18
 
 ## Context

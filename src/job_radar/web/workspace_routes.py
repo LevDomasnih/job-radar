@@ -30,8 +30,16 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             budget_available=settings.run_budget>0 and store.spending(user_id)<settings.monthly_budget,
             setup_complete=not setup or bool(setup[0]))
         initialized=store.search_initialized(user_id)
+        if not initialized and request.method=='GET':
+            context['entries']=[]
+        if not context.get('entries'):
+            context['entries']=[discovery.preset('custom',settings.country)[0].model_dump() | {'query':''}]
+        selected=context.pop('starter_selected',[])
         return render(request,'searches.html',library=search_presets.listing(store,user_id),
             search_initialized=initialized,customization=checklist,
+            starters=discovery.STARTERS,starter_selected=selected,
+            starter_version=search_presets.starter_version(selected),
+            starter_preview=context.pop('starter_preview',False),
             current_search=current_search(settings),advanced_open=request.query_params.get('advanced')=='1' or request.method=='POST' and (request.url.path=='/searches' or request.url.path.startswith('/searches/presets/')),
             plan_version=search_presets.plan_version(settings),
             suggestion=search_suggestions.present(suggestion,settings,initialized=initialized),suggestion_token=secrets.token_urlsafe(24),
@@ -76,7 +84,26 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             entries=settings.searches
             count=0
             try:
-                if action=='preset':
+                if action in {'starter','use_starters','edit_starters'}:
+                    selected=[str(value) for value in data.getlist('starter')]
+                    entries=discovery.starter_searches(selected,settings.country)
+                    if action=='use_starters':
+                        if str(data.get('starter_version',''))!=search_presets.starter_version(selected):
+                            raise ValueError('Starter presets changed. Preview your selection again before using it.')
+                        with store.transaction():
+                            current=store.settings(user['id'])
+                            if str(data.get('plan_version',''))!=search_presets.plan_version(current):
+                                raise ValueError('Active searches changed. Preview your selection again before using it.')
+                            entries=discovery.starter_searches(selected,current.country)
+                            updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
+                            store.save_settings(user['id'],updated)
+                            store.initialize_search(user['id'])
+                        return RedirectResponse('/searches?saved=1',303)
+                    if action=='edit_starters':
+                        return search_page(request,store,user['id'],entries=entries,preview=True)
+                    return search_page(request,store,user['id'],entries=entries,
+                        starter_preview=True,starter_selected=selected)
+                elif action=='preset':
                     entries=discovery.preset(str(data.get('preset','')),settings.country)
                     # Preview only: the explicit Save searches commits the replacement.
                 else:
@@ -121,6 +148,12 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                         return search_page(request,store,user['id'],entries=entries,preview=True,preset_saved=True)
                     else:raise ValueError('Choose a valid action.')
             except (ValueError,ValidationError) as exc:
+                if action in {'starter','use_starters','edit_starters'}:
+                    response=search_page(request,store,user['id'],entries=[],
+                        starter_selected=[value for value in data.getlist('starter') if value in discovery.STARTERS],
+                        errors={'form':str(exc)})
+                    response.status_code=409 if action=='use_starters' else 400
+                    return response
                 # Re-render raw drafts so one invalid field cannot discard other edits.
                 drafts=[]
                 for i in range(min(10,max(1,count))):

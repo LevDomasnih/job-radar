@@ -279,8 +279,11 @@ def test_extreme_shares_and_saved_priority(queue_store, payload, share, expected
 
 def test_collection_uses_snapshotted_personal_age_window(queue_store, tmp_path, monkeypatch):
     from job_radar.platform import run_execution as service
+    from job_radar.platform.discovery import preset
     store, alice, _ = queue_store
-    store.save_settings(alice, settings(store, alice, queue_max_age_days=90))
+    with store.transaction():
+        store.save_settings(alice, settings(store, alice, searches=preset('backend'), queue_max_age_days=90))
+        store.initialize_search(alice)
     observed = []
     monkeypatch.setattr(service.discovery, 'collect', lambda store, source, frozen, *a, **kw: observed.append(frozen.queue_max_age_days) or [])
     store.enqueue(alice, 'collect')

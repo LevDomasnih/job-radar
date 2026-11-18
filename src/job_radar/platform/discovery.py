@@ -9,8 +9,30 @@ from job_radar.platform.search_preferences import country_codes, city_names, lan
 
 LEVELS = ('intern', 'junior', 'middle', 'senior', 'lead', 'staff', 'principal', 'c_level')
 REGIONS = ('global', 'north_america', 'latam', 'eu', 'uk', 'mena', 'africa', 'apac', 'cis', 'none')
-PRESETS = {'backend': 'Backend engineering', 'platform': 'Platform & reliability',
-           'frontend': 'Frontend engineering', 'data': 'Data engineering', 'custom': 'Start from scratch'}
+SEARCH_REQUIRED = 'Choose a search in Search setup before collecting positions.'
+STARTERS = {
+    'backend': ('Backend engineering', 'Server-side applications and services.',
+                ('backend engineer', 'backend developer', 'Backendentwickler', 'Softwareentwickler Backend')),
+    'frontend': ('Frontend engineering', 'Web interfaces and frontend applications.',
+                 ('frontend engineer', 'frontend developer', 'front-end developer', 'Frontendentwickler')),
+    'platform': ('Platform & reliability', 'Infrastructure, cloud platforms and reliability.',
+                 ('platform engineer', 'site reliability engineer', 'DevOps engineer', 'cloud engineer')),
+    'data': ('Data & AI', 'Data engineering, analytics and applied machine learning.',
+             ('data engineer', 'data analyst', 'data scientist', 'machine learning engineer', 'analytics engineer')),
+    'security': ('Security', 'Security engineering, analysis and operations.',
+                 ('security engineer', 'security analyst', 'IT security specialist', 'cybersecurity analyst')),
+    'design': ('Design & research', 'Product interfaces and user research.',
+               ('UX designer', 'UI designer', 'product designer', 'user researcher')),
+    'product': ('Product & projects', 'Product ownership and project delivery.',
+                ('product manager', 'product owner', 'project manager', 'Projektmanager')),
+    'clinical': ('Clinical research', 'Study coordination and clinical research support.',
+                 ('study coordinator', 'clinical research coordinator', 'study nurse', 'Studienassistent', 'Studienkoordinator')),
+    'operations': ('Business & operations', 'Business, supply-chain and operational analysis.',
+                   ('business analyst', 'operations analyst', 'supply chain analyst', 'inventory analyst')),
+    'commercial': ('Sales & customer success', 'Sales, account development and customer success.',
+                   ('account executive', 'sales engineer', 'customer success manager', 'business development manager')),
+}
+PRESETS = {key: value[0] for key, value in STARTERS.items()} | {'custom': 'Start from scratch'}
 
 
 class DiscoverySearch(BaseModel):
@@ -64,12 +86,17 @@ class DiscoverySearch(BaseModel):
 
 
 def preset(name, country='DE'):
-    terms = {'backend': 'backend OR software', 'platform': 'platform OR infrastructure OR sre',
-             'frontend': 'frontend OR front-end', 'data': 'data engineer OR analytics engineer'}
     if name not in PRESETS:raise ValueError('Choose an available preset.')
     if name=='custom':return [DiscoverySearch(name='My search',query='engineer',country=country)]
-    base=dict(name=PRESETS[name],query=terms[name],country=country,geography='anywhere')
+    query = ' OR '.join('"'+term+'"' if ' ' in term else term for term in STARTERS[name][2])
+    base=dict(name=PRESETS[name],query=query,country=country,geography='anywhere')
     return [DiscoverySearch(**base)]
+
+
+def starter_searches(values, country='DE'):
+    if not 1 <= len(values) <= 10 or len(set(values)) != len(values) or not set(values) <= STARTERS.keys():
+        raise ValueError('Choose between 1 and 10 different starter presets.')
+    return [search for key in values for search in preset(key, country)]
 
 
 def params(search, config):

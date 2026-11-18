@@ -21,6 +21,63 @@ from test_search_suggestions import prepare, response, source_factory
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
+def test_explicit_starter_choice_preview_and_activation(empty_platform, width, engine, javascript):
+    from playwright.sync_api import expect, sync_playwright
+    db, key, alice, bob = empty_platform
+    captures = Path('/tmp/job-radar-explicit-search-browser'); captures.mkdir(exist_ok=True)
+    with dashboard_server(empty_platform) as origin, sync_playwright() as pw:
+        browser = getattr(pw, engine).launch()
+        context = browser.new_context(viewport={'width': width, 'height': 1000}, java_script_enabled=javascript)
+        context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
+        page = context.new_page()
+        page.goto(origin+'/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password', exact=True).fill(PASSWORD)
+        page.get_by_role('button', name='Sign in', exact=True).click()
+        page.goto(origin+'/overview')
+        page.get_by_role('link', name='Choose a search').click()
+        expect(page.locator('#current-search')).to_contain_text('Not selected')
+        expect(page.locator('#current-search')).not_to_contain_text('Backend engineering')
+        starters = page.locator('#search-starters input[type=checkbox]')
+        expect(starters).to_have_count(10)
+        assert starters.evaluate_all('items=>items.every(i=>!i.checked)')
+        for size in ('100%', '200%'):
+            page.evaluate('value=>document.documentElement.style.fontSize=value', size)
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), (width, size)
+        page.evaluate('document.documentElement.style.fontSize="100%"')
+        page.locator('#search-starters').screenshot(path=str(captures/f'choices-{width}.png'))
+        page.locator('#search-starters').get_by_role('checkbox', name='Backend engineering', exact=False).check()
+        page.locator('#search-starters').get_by_role('checkbox', name='Design & research', exact=False).check()
+        page.get_by_role('button', name='Preview selected presets', exact=True).click()
+        expect(page.get_by_role('heading', name='Preview your search')).to_be_visible()
+        expect(page.locator('#current-search')).to_contain_text('Not selected')
+        with Store(db) as store:
+            assert not store.search_initialized(alice) and store.settings(alice).searches == []
+        page.locator('.search-starter-preview').screenshot(path=str(captures/f'preview-{width}.png'))
+        page.get_by_role('button', name='Adjust in Advanced', exact=True).click()
+        expect(page.locator('#search-advanced')).to_have_attribute('open', '')
+        expect(page.locator('input[name="count"]')).to_have_value('2')
+        with Store(db) as store: assert not store.search_initialized(alice)
+        page.goto(origin+'/searches')
+        assert page.locator('#search-starters input:checked').count() == 0
+        page.locator('#search-starters').get_by_role('checkbox', name='Backend engineering', exact=False).check()
+        page.locator('#search-starters').get_by_role('checkbox', name='Design & research', exact=False).check()
+        page.get_by_role('button', name='Preview selected presets', exact=True).click()
+        page.locator('.search-starter-preview').get_by_role('button', name='Use this search', exact=True).click()
+        expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
+        expect(page.locator('#current-search .tag')).to_have_text('Active')
+        with Store(db) as store:
+            assert store.search_initialized(alice) and not store.search_initialized(bob)
+            assert len(store.settings(alice).searches) == 2
+            assert not store.settings(bob).searches
+            assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+            assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+        browser.close()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
+@pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
 def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypatch, width, engine, javascript):
     from playwright.sync_api import expect, sync_playwright
     db, key, alice, _ = platform
@@ -218,10 +275,10 @@ def test_initial_search_checklist_links_completion_and_read_only_states(empty_pl
         page.get_by_label('Password', exact=True).fill(PASSWORD)
         page.get_by_role('button', name='Sign in', exact=True).click()
         page.goto(origin+'/overview')
-        expect(page.get_by_role('heading', name='Complete your profile to initialize your search')).to_be_visible()
+        expect(page.get_by_role('heading', name='Choose your search')).to_be_visible()
         page.locator('.overview-setup').screenshot(path=str(captures/f'overview-{width}.png'))
-        page.get_by_role('link', name='Complete search setup').click()
-        expect(page).to_have_url(origin+'/searches#search-customization')
+        page.get_by_role('link', name='Choose a search').click()
+        expect(page).to_have_url(origin+'/searches#search-start')
         expect(page.get_by_text('2/5 required ready', exact=True)).to_be_visible()
         button = page.get_by_role('button', name='Generate from profile', exact=True)
         expect(button).to_be_disabled()

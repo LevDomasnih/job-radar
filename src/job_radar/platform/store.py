@@ -99,6 +99,9 @@ class Store(Repository):
             from .profile import needs_cv
             if mode != 'notify' and needs_cv(self.settings(user_id)):
                 raise ValueError('Upload a CV and describe the roles you want before starting a run.')
+            if mode in {'collect', 'pipeline'} and not self.search_initialized(user_id):
+                from .discovery import SEARCH_REQUIRED
+                raise ValueError(SEARCH_REQUIRED)
             if retry_delivery_id is not None:
                 delivery = self.db.execute("SELECT d.status,r.status AS run_status FROM deliveries d JOIN app_runs r ON r.id=d.run_id WHERE d.id=? AND d.user_id=?", (retry_delivery_id, user_id)).fetchone()
                 allowed = {"failed", "queued", "uncertain"} if accept_duplicate else {"failed", "queued"}

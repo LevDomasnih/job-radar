@@ -30,7 +30,8 @@ def ready(store,uid):
     settings=store.settings(uid)
     settings.screening,settings.summaries='rules',False
     store.save_settings(uid,settings)
-    with store.db:store.db.execute('INSERT OR REPLACE INTO workspace_state (user_id,setup_complete) VALUES (?,1)',(uid,))
+    with store.transaction():
+        store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,1) ON CONFLICT(user_id) DO UPDATE SET setup_complete=1',(uid,))
     return settings
 
 

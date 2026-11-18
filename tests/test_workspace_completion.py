@@ -1,3 +1,4 @@
+from settings_helpers import saved_searches
 from settings_helpers import configured as settings_for
 import json
 import time
@@ -45,7 +46,7 @@ def test_search_presets_preview_customization_validation_snapshot_and_tenant_bou
         assert client.get('/searches').status_code==200
         page=client.post('/searches',data={'csrf':csrf,'action':'preset','preset':'frontend'})
         assert 'Frontend engineering' in page.text and 'Preview — save setup' in page.text
-        with Store(db) as store:assert store.settings(alice).searches == Settings().searches
+        with Store(db) as store:assert store.settings(alice).searches == saved_searches()
         result=client.post('/searches',data=search_form(csrf))
         assert result.status_code==200 and 'Changes saved' in result.text
         result=client.post('/searches',data=search_form(csrf,**{'0_query':' OR '.join(['private']*6)}))
@@ -53,7 +54,7 @@ def test_search_presets_preview_customization_validation_snapshot_and_tenant_bou
         with Store(db) as store:
             saved=store.settings(alice)
             assert saved.searches[0].country=='DE' and saved.searches[0].seniority==['junior']
-            assert store.settings(bob).searches == Settings().searches
+            assert store.settings(bob).searches == saved_searches()
             assert store.db.execute('SELECT count(*) FROM user_discoveries WHERE user_id=?',(alice,)).fetchone()[0]==1
             run_id=store.enqueue(alice,'collect')
             updated=Settings.model_validate(saved.model_dump()|{'searches':[discovery.DiscoverySearch(name='Changed',query='staff platform').model_dump()]})

@@ -60,6 +60,8 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
     try:
         if cancelled():raise CollectionCancelled
         if run["mode"] in {"collect", "pipeline"}:
+            if not store.search_initialized(user_id):
+                raise ProviderError(discovery.SEARCH_REQUIRED)
             token = store.secret(user_id, "freehire", vault)
             with FreehireClient(interval=1.0, token=token, use_environment_token=False,cancelled=cancelled,deadline=deadline,
                                 checkpoint=lambda: store.progress(run_id, progress)) as source:

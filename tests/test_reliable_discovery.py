@@ -1,4 +1,5 @@
 """Offline resilience, durable retry gates, coverage and private preset CRUD."""
+from settings_helpers import saved_searches
 import gzip
 import json
 import signal
@@ -192,7 +193,7 @@ def test_private_preset_crud_apply_update_stale_and_no_side_effects(platform):
         assert response.status_code==200 and 'Private &lt;plan&gt;' in response.text
         with Store(db) as store:
             item=search_presets.listing(store,alice)[0]
-            assert store.settings(alice).searches == Settings().searches
+            assert store.settings(alice).searches == saved_searches()
             assert not search_presets.listing(store,bob)
             version=search_presets.plan_version(store.settings(alice))
         url='/searches/presets/'+item['id']

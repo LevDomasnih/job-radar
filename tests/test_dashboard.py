@@ -18,6 +18,7 @@ from job_radar.platform.notifications import notify, send_delivery
 from job_radar.platform.results import save_evaluation
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
+from settings_helpers import saved_searches
 
 PASSWORD = "a-long-test-password-only"
 
@@ -50,10 +51,12 @@ def platform(tmp_path, row):
         for owner in (alice, bob):
             settings = store.settings(owner)
             settings.target_roles = 'Backend and platform engineering'
+            settings.searches = saved_searches()
             store.save_settings(owner, settings)
             cv.replace(store, vault, owner, 'none', 'fixture.pdf', b'synthetic-private-file',
                        'Built Python services and distributed PostgreSQL systems.')
             with store.transaction():
+                store.initialize_search(owner)
                 store.db.execute("INSERT OR IGNORE INTO user_discoveries VALUES (?,1,'fixture')", (owner,))
     return result
 
