@@ -21,13 +21,14 @@
   <a class="{{ 'active' if view == value else '' }}" {{ 'aria-current=page' if view == value else '' }} href="{{ view_links[value] }}">{{ name }}</a>
 {% endfor %}
 </nav>{% endif %}
+{% if decision %}<p class="small muted">Awaiting your decision. <a href="{{ clear_decision }}">Show all decisions →</a></p>{% endif %}
 <form class="filters opportunity-filters" method="get" action="{{ '/matches' if shortlist else '/' }}">
   <input type="hidden" name="view" value="{{ view }}">
   <label class="search-field"><span class="sr-only">Search role or company</span>{{ icon('search') }}<input name="q" value="{{ q }}" placeholder="Search role, company or notes"></label>
   <label><span class="sr-only">Label</span><input name="label" value="{{ label }}" placeholder="Filter by label"></label>
   <label class="sort-field"><span class="sr-only">Sort</span><select name="sort"><option value="match">Best match first</option><option value="newest" {{ 'selected' if sort == 'newest' else '' }}>Newest first</option>{% for c in settings.criteria if c.kind == 'rating' and c.enabled %}<option value="{{ c.id }}" {{ 'selected' if sort == c.id else '' }}>{{ c.name }}</option>{% endfor %}</select></label>
   <button class="button">Filter</button>
-  <details class="filter-more" {{ 'open' if segment or after else '' }}><summary class="button">More</summary><div class="filter-options"><label>Discovery search<select name="segment"><option value="">All searches</option>{% for s in segments %}<option value="{{ s.id }}" {{ 'selected' if segment==s.id else '' }}>{{ s.name }}</option>{% endfor %}</select></label><label>First seen from<input type="date" name="after" value="{{ after }}"></label></div></details>
+  <details class="filter-more" {{ 'open' if segment or after else '' }}><summary class="button">More</summary><div class="filter-options"><label>Discovery search<select name="segment"><option value="">All searches</option>{% for s in segments %}<option value="{{ s.id }}" {{ 'selected' if segment==s.id else '' }}>{{ s.name }}</option>{% endfor %}</select></label><label>First seen from<input type="date" name="after" value="{{ after }}"></label>{% if not shortlist %}<label class="checkbox"><input type="checkbox" name="decision" value="waiting" {{ 'checked' if decision else '' }}>Awaiting my decision</label>{% endif %}</div></details>
 </form>
 <div class="job-grid">
 {% for job in jobs %}

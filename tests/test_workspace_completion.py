@@ -300,10 +300,11 @@ def test_overview_counts_are_owner_scoped_schedule_and_costs_are_explicit(platfo
     with TestClient(create_app(db,key)) as client:
         sign_in(client)
         page=client.get('/overview')
-        assert page.status_code==200 and 'Write recruiter' in page.text and 'Manual runs only.' in page.text
+        assert page.status_code==200 and 'Manual runs only.' in page.text
         assert bid not in page.text and '$0.0000 held / uncertain' in page.text
-        assert '1</strong><span>Active applications' in page.text
-        assert '1</strong><span>Follow-ups due' in page.text
+        assert page.context['active_count']==1 and page.context['followup_count']==1
+        assert '1 open application →' in page.text and '1 today' in page.text
+        assert 'Write recruiter' in client.get('/tracking?view=followups').text
         assert 'Run pipeline' in page.text
 
 

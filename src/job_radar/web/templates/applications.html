@@ -11,6 +11,7 @@
   <label>Applied through<input type="date" name="before" value="{{ before }}"></label>
   <button class="button">Filter</button>{% if q or after or before or stage %}<a class="button" href="/tracking?view={{ view }}">Clear filters</a>{% endif %}
 </form>
+{% if selection_label %}<p class="small muted">{{ 'Recorded follow-ups due today or overdue. Closed applications excluded.' if view=='followups' else 'Current stages. Closed applications excluded.' }} <a href="/tracking?view=applied">All applications →</a></p>{% endif %}
 {% if unknown_dates and (after or before) %}<p class="small muted">{{ unknown_dates }} application{{ 's' if unknown_dates!=1 else '' }} with unknown dates excluded from this period.</p>{% endif %}
 {% if view=='insights' %}
 <section class="metrics application-totals" aria-label="Application totals">
@@ -37,7 +38,7 @@
 {% if progress_count %}<div class="application-board">{% for column in board %}<section class="application-column" aria-label="{{ column.label }} applications"><div class="section-bar"><h2>{{ column.label }}</h2><span class="tag">{{ column.count }}</span></div>{% for item in column['items'] %}{{ application_card(item,return_to) }}{% else %}<p class="small muted">No active applications</p>{% endfor %}{% if column.count>12 %}<a class="button" href="{{ column.url }}">View all {{ column.count }} →</a>{% endif %}</section>{% endfor %}</div>
 {% else %}<div class="panel empty-state"><h2>No active applications.</h2><a class="button" href="/">Browse opportunities →</a></div>{% endif %}
 {% else %}
-<div class="section-bar"><h2>{{ application_stages[stage] if stage else tracking_views.get(view,'All closed') }} · {{ filtered }}</h2>{% if stage %}<a class="button" href="{{ clear_stage }}">All stages</a>{% endif %}</div>
+<div class="section-bar"><h2>{{ application_stages[stage] if stage else selection_label or tracking_views.get(view,'All closed') }} · {{ filtered }}</h2>{% if stage %}<a class="button" href="{{ clear_stage }}">All stages</a>{% endif %}</div>
 <div class="job-grid">{% for item in items %}{{ application_card(item,return_to) }}{% else %}<div class="panel empty-state"><h2>No applications in this view.</h2></div>{% endfor %}</div>
 <div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="{{ previous }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="{{ following }}">Next →</a>{% endif %}</div>
 {% endif %}

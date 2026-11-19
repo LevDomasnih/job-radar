@@ -9,7 +9,7 @@ from job_radar.platform import notes
 from job_radar.platform.store import Store
 from job_radar.platform import applications
 from job_radar.web.navigation import destination, inbox_url, opportunities_url, list_destination, job_url, detail_destination
-from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, processing_result, legacy_shortlist, activity_ids, position_state
+from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, processing_result, legacy_shortlist, activity_ids, position_state, awaiting_decision
 from job_radar.storage.repository import now
 
 
@@ -36,6 +36,8 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
                     return RedirectResponse(canonical,303)
                 query_string = canonical.partition('?')[2]
                 params = QueryParams(query_string)
+            if params.get('decision', '') not in {'', 'waiting'}:
+                raise HTTPException(400, 'Choose a valid decision filter.')
             current_query=inbox_url(query_string).partition('?')[2]
             if not shortlist and not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
                 with store.transaction():
@@ -53,6 +55,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         if not shortlist and view in {"new","hybrid"}:
             view="all"
         order = params.get("sort", "match")
+        decision = not shortlist and params.get('decision') == 'waiting'
         label = params.get("label", "").lower()[:100]
         segment = params.get("segment", "")[:80]
         with Store(db_path) as store:
@@ -74,6 +77,8 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             items=[j for j in items if (j['pending'] or j['stale']) and not j['queue']['deferred']]
         elif view in {'match','review','excluded'}:
             items=[j for j in items if processing_result(j)==view]
+        if decision:
+            items=[j for j in items if awaiting_decision(j)]
         items=[dict(j, processing=processing_result(j),position_state=position_state(j)) for j in items]
         def sort_key(job):
             if order == "newest":
@@ -85,7 +90,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         total = len(items)
         page=min(page,max(1,(total+23)//24))
         response = render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
-                      segments=segments,return_to=opportunities_url(path,query_string,view=view if shortlist else None),view_links={v:opportunities_url(path,query_string,view=v,page='') for v in views},views=views,shortlist=shortlist,active='matches' if shortlist else 'inbox')
+                      decision=decision,clear_decision=opportunities_url(path,query_string,decision='',page=''),segments=segments,return_to=opportunities_url(path,query_string,view=view if shortlist else None),view_links={v:opportunities_url(path,query_string,view=v,page='') for v in views},views=views,shortlist=shortlist,active='matches' if shortlist else 'inbox')
         if canonical:
             response.headers['X-Job-Radar-URL'] = canonical
         return response

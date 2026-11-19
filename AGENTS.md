@@ -133,6 +133,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 
 ## Account and side-effect invariants
 
+- Follow [0080](docs/0080-overview-workflow-sections.md): Overview has Inbox decision queues, Want to Apply and current open Tracking stages. Counts and owner-scoped destinations must agree; keep existing AI views/history, explicit manual decisions, recorded-date follow-ups, private navigation and paid-work guards. Preserve the setup checklist and bottom operational panels; stages remain neutral and zeros muted.
+
 - Follow [0075](docs/0075-actionable-run-failure-alerts.md): credential-free actionable run failures, revision-bound key status, once-per-run Telegram and owner-global rolling seven-day failure emails through the existing opt-in outbox. Reserve pending mail and persist transport-attempt time before SMTP; keep uncertainty, unsubscribe, live admission and owner erasure guards. Expected app limits/cancellation do not alert; no implicit work or paid retry. Database encryption does not protect a full VM/key compromise.
 
 - Follow [0074](docs/0074-focused-search-setup-subpages.md): Search setup is a saved-plan landing page with Presets (Quick start), From your profile (Tailored for you) and Advanced subpages. Keep required automatic checklist entries visible and optional context collapsed. Native manual review preserves every query field and original plan revision; only explicit Use/Save/Apply activates. Preserve owner/CSRF, generation/cost guards, private libraries, old query URLs and workspace navigation. Use semantic status accents and shared control spacing; no GET writes, migrations or paid-key changes.

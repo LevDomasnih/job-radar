@@ -2,7 +2,7 @@
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-INBOX_KEYS = {'q','label','view','sort','segment','after','page'}
+INBOX_KEYS = {'q','label','view','sort','segment','after','page','decision'}
 
 
 def destination(value, default='/'):
@@ -25,6 +25,8 @@ def destination(value, default='/'):
     if len({k for k,v in pairs})!=len(pairs):
         return default
     if any(k=='suggestion' and not re.fullmatch(uuid,v) or path=='/searches' and k in {'advanced','choose'} and v!='1' for k,v in pairs):
+        return default
+    if any(k=='decision' and v!='waiting' for k,v in pairs):
         return default
     if any(k=='from' and not list_destination(v, '') for k,v in pairs):
         return default

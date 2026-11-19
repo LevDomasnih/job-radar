@@ -17,8 +17,9 @@ def install(app, db_path, render, form, auth, detail, read_page):
     def application_page(request: Request):
         user = auth(request)
         query = request.query_params
+        application_day = applications.today()
         view = query.get('view', 'applied')
-        if view not in {'applied', 'active', 'rejected', 'ghosted', 'offer', 'closed', 'insights'}:
+        if view not in {'applied', 'active', 'rejected', 'ghosted', 'offer', 'closed', 'insights', 'open', 'followups'}:
             view = 'applied'
         stage = query.get('stage', '')
         if stage and stage not in applications.STAGES:
@@ -39,7 +40,8 @@ def install(app, db_path, render, form, auth, detail, read_page):
         active.sort(key=lambda r: (r['follow_up_on'] or '9999-12-31', r['updated_at'], r['job_id']))
         in_progress=[r for r in active if r['stage']!='offer']
         offers=[r for r in cohort if r['stage']=='offer' and r['outcome'] in {None,'offer_accepted','offer_declined'}]
-        selected=(cohort if view=='applied' else [r for r in cohort if r['outcome']] if view=='closed' else
+        selected=(active if view=='open' else applications.followups_due(active, application_day) if view=='followups' else
+                  cohort if view=='applied' else [r for r in cohort if r['outcome']] if view=='closed' else
                   [r for r in cohort if r['outcome']==view] if view in {'rejected','ghosted'} else
                   offers if view=='offer' else in_progress)
         if stage:
@@ -53,8 +55,9 @@ def install(app, db_path, render, form, auth, detail, read_page):
                  for key, label in applications.STAGES.items() if key!='offer']
         return render(request, 'applications.html', view=view, stage=stage, q=q, after=after or '', before=before or '',
                       active='tracking',progress_count=len(in_progress),offer_count=len(offers),return_to=destination(str(request.url.path)+('?' + request.url.query if request.url.query else '')),tracking_views={'applied':'Applied','active':'In progress','rejected':'Rejected','ghosted':'Ghosted','offer':'Offer','insights':'Insights'},stats=stats, board=board, items=selected[(page-1)*24:page*24], filtered=len(selected), page=page, pages=pages,
-                      unknown_dates=sum(not r['applied_on'] for r in all_records), today=applications.today(),
+                      unknown_dates=sum(not r['applied_on'] for r in all_records), today=application_day,
                       view_links={key: link(key, **filters) for key in ['applied', 'active', 'rejected', 'ghosted', 'offer', 'closed', 'insights']},
+                      selection_label={'open':'Open applications', 'followups':'Follow-ups due'}.get(view),
                       clear_stage=link(view, **filters), previous=link(view, stage=stage, page=page-1, **filters),
                       following=link(view, stage=stage, page=page+1, **filters))
 

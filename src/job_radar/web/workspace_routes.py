@@ -16,6 +16,7 @@ from job_radar.platform.inbox import inbox
 from job_radar.platform.store import Store
 from job_radar.web.search_setup import current_search, customization_checklist
 from job_radar.web.setup import configuration_checklist
+from job_radar.web.opportunities import awaiting_decision, processing_result
 
 
 def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
@@ -203,10 +204,13 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             settings=store.settings(user['id'])
             search_initialized=store.search_initialized(user['id'])
             jobs=inbox(store,user['id'],settings,baselines=app.state.baselines,full=False)
-            matches=[j for j in jobs if j['state']=='new' and not j['pending'] and j['ranking']['status']=='match' and not j['queue']['deferred']]
-            matches.sort(key=lambda j:(j['ranking']['match'] or 0,j['first_seen_at']),reverse=True)
+            waiting=[j for j in jobs if awaiting_decision(j)]
+            match_count=sum(processing_result(j)=='match' for j in waiting)
+            review_count=sum(processing_result(j)=='review' for j in waiting)
             active=[a for a in applications.records(store,user['id']) if not a['outcome']]
-            followups=sorted([a for a in active if a['follow_up_on'] and a['follow_up_on']<=application_day],key=lambda a:(a['follow_up_on'],a['job_id']))
+            followups=applications.followups_due(active,application_day)
+            stages=[{'id':ident, 'label':label, 'count':sum(a['stage']==ident for a in active)}
+                    for ident,label in applications.STAGES.items()]
             runs=[dict(r) for r in store.db.execute('SELECT id,mode,status,created_at,progress_json,error FROM app_runs WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 5',(user['id'],))]
             from job_radar.platform.run_alerts import message as failure_message
             latest = store.db.execute("SELECT id,progress_json FROM app_runs WHERE user_id=? AND mode IN ('pipeline','evaluate','collect') AND status IN ('complete','partial','failed') ORDER BY ended_at DESC,created_at DESC,id DESC LIMIT 1",(user['id'],)).fetchone()
@@ -222,9 +226,11 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             schedule=scheduling.get(store,user['id'])
             heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
             configuration=configuration_checklist(store,user['id'],settings)
-        return render(request,'overview.html',today=today,matches=matches[:5],match_count=len(matches),
+        return render(request,'overview.html',today=today,match_count=match_count,review_count=review_count,
             search_initialized=search_initialized,failure_alert=failure_alert,configuration=configuration,
-            active_count=len(active),followups=followups[:5],followup_count=len(followups),
+            active_count=len(active),application_stages_summary=stages,followup_count=len(followups),
+            overdue_count=sum(a['follow_up_on']<application_day for a in followups),
+            due_today_count=sum(a['follow_up_on']==application_day for a in followups),
             shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,settings=settings,
             today_runs=day,schedule=schedule,schedule_reasons=scheduling.REASONS,
             worker_online=bool(heartbeat and time.time()-heartbeat[0]<180))

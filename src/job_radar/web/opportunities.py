@@ -34,6 +34,11 @@ def processing_result(job):
     return job['ranking']['status']
 
 
+def awaiting_decision(job):
+    """A personal choice clears this queue; reading or evaluation does not."""
+    return job['state'] == 'new'
+
+
 def legacy_shortlist(query):
     view = LEGACY_VIEWS.get(dict(parse_qsl(query)).get('view'), dict(parse_qsl(query)).get('view'))
     if view=='applied':

@@ -29,6 +29,12 @@ def today():
     return datetime.now(ZoneInfo('Europe/Berlin')).date().isoformat()
 
 
+def followups_due(records, day):
+    """Only recorded dates on open applications create follow-ups."""
+    return sorted((r for r in records if not r['outcome'] and r['follow_up_on'] and r['follow_up_on'] <= day),
+                  key=lambda r: (r['follow_up_on'], r['job_id']))
+
+
 def calendar_date(value, *, future=False):
     value = str(value or '').strip()
     if not value:
