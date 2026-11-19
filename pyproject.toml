@@ -30,6 +30,8 @@ build-backend = "hatchling.build"
 dev = [
     "playwright>=1.50,<2",
     "pytest>=8,<10",
+    "pytest-split>=0.10,<1",
+    "pytest-xdist>=3.8,<4",
 ]
 
 [tool.pytest.ini_options]

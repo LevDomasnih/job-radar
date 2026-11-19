@@ -77,6 +77,7 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `compose.yaml`, `Dockerfile` | Unprivileged web/worker services, loopback binding, health checks and persistent data. |
 | `compose.public.yaml` | Production HTTPS origin/hosts/cookies and web-only `proxy` network alias; removes the host port. |
 | `compose.development.yaml`, `scripts/develop.sh` | Branch-specific Compose projects, images and data; loopback-only development. |
+| `scripts/check_browser_ci.py`, `.github/browser-durations.json` | Locked browser-image compatibility, complete actual shard coverage and measured browser balancing estimates. |
 | `.github/workflows/` | Offline PR checks and main-push request to the VM's restricted production release entrypoint. |
 | `src/job_radar/models.py` | External wire schemas and the internal `Classification` result. Unknown upstream fields are retained. |
 | `src/job_radar/api/client.py` | `FreehireClient`: fixed API origin, HTTP timeouts, pacing, retries, validation and pagination. |
@@ -250,7 +251,7 @@ uv run --offline --frozen pytest -q
 RUN_BROWSER=1 uv run pytest -q -m browser
 ```
 
-Browser CI separates functional cases (`-m 'browser and not benchmark'`) from the isolated timing check (`-m benchmark`). Run timing checks without competing test processes.
+Follow [0084](docs/0084-prepared-and-parallel-ci.md): prepared version/digest-pinned Playwright images, four measured functional browser shards, two offline pytest workers, isolated per-test state/artifacts and complete shard coverage/image checks. Preserve the `browsers` aggregate and isolated benchmark (`-m benchmark`); run timing checks without competing test processes. Refresh committed timing estimates after substantial browser changes, and update both image pins when Playwright changes.
 
 For relevant code changes, run the affected tests and required checks. Routine documentation edits need link/content checks, not live ingestion. AI and Telegram tests use mock transports; never consume real account credits or send messages as a routine test. Dashboard usage is in [docs/dashboard.md](docs/dashboard.md). Tests use mocks and temporary databases. A live smoke test is explicit: `RUN_LIVE_API=1 uv run pytest -q -m live`. Packaging check: `uv build`.
 

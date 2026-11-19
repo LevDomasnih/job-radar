@@ -1,10 +1,9 @@
 """Daily navigation remains direct while setup and session controls stay reachable."""
 import os
-from pathlib import Path
 
 import pytest
 
-from browser_helpers import open_navigation_group, reveal_navigation
+from browser_helpers import submit_native, open_navigation_group, reveal_navigation
 from job_radar.platform import sessions
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
@@ -15,13 +14,13 @@ from test_dashboard import PASSWORD, platform
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser flow')
 @pytest.mark.parametrize('width', [320, 375, 1440])
 @pytest.mark.parametrize('javascript', [True, False])
-def test_daily_views_disclosures_history_and_session_access(platform, width, javascript):
-    from playwright.sync_api import expect, sync_playwright
+def test_daily_views_disclosures_history_and_session_access(browser_factory, browser_artifacts, platform, width, javascript):
+    from playwright.sync_api import expect
 
     with Store(platform[0]) as store:
         token = sessions.issue(store, platform[2])
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser = (pw.webkit if width == 375 else pw.chromium).launch()
+    with dashboard_server(platform) as origin:
+        browser = browser_factory("webkit" if width == 375 else "chromium")
         context = browser.new_context(viewport={'width': width, 'height': 844}, java_script_enabled=javascript)
         context.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
         page = context.new_page()
@@ -82,7 +81,7 @@ def test_daily_views_disclosures_history_and_session_access(platform, width, jav
         page.evaluate('document.documentElement.style.fontSize = "100%"')
         if javascript:
             page.goto(origin + '/overview')
-            output = Path('/tmp/job-radar-grouped-navigation')
+            output = browser_artifacts
             output.mkdir(exist_ok=True)
             page.screenshot(path=str(output / f'overview-{width}.png'), full_page=True)
             open_navigation_group(page, 'settings')
@@ -90,8 +89,7 @@ def test_daily_views_disclosures_history_and_session_access(platform, width, jav
         expect(page).to_have_url(origin + '/login')
         page.get_by_label('Email address').fill('bob@example.test')
         page.get_by_label('Password', exact=True).fill(PASSWORD)
-        page.get_by_role('button', name='Sign in', exact=True).click()
+        submit_native(page, page.get_by_role('button', name='Sign in', exact=True))
         expect(page.locator('#main-navigation')).to_be_visible()
         assert page.locator('nav a[href="/admin"]').count() == 0
         assert not errors
-        browser.close()

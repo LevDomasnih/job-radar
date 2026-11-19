@@ -1,6 +1,5 @@
 """Offline native/enhanced preference editing and visible review evidence."""
 import os
-from pathlib import Path
 
 import pytest
 
@@ -11,28 +10,28 @@ from job_radar.platform.store import Store
 from test_browser import dashboard_server
 from test_dashboard import PASSWORD, platform
 from test_product_equity_preferences import settings_for_test
-from browser_helpers import reveal_navigation
+from browser_helpers import submit_native, reveal_navigation
 
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript',[(320,'chromium',False),(375,'webkit',True),(1440,'chromium',True)])
-def test_product_review_equity_preferences_and_search_setup(platform,width,engine,javascript):
-    from playwright.sync_api import expect,sync_playwright
+def test_product_review_equity_preferences_and_search_setup(browser_factory, browser_artifacts, platform,width,engine,javascript):
+    from playwright.sync_api import expect
     db,key,alice,_=platform
     with Store(db) as store:
         current=store.settings(alice)
         store.save_settings(alice,settings_for_test(cv_context=current.cv_context,target_roles=current.target_roles))
-    captures=Path('/tmp/job-radar-product-equity-browser');captures.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=getattr(pw,engine).launch()
+    captures=browser_artifacts;captures.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin:
+        browser=browser_factory(engine)
         context=browser.new_context(viewport={'width':width,'height':900},java_script_enabled=javascript)
         context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page=context.new_page();errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         reveal_navigation(page,'/preferences/products').click()
         page.get_by_label('Product anti-interests',exact=True).fill('Adtech')
         page.get_by_role('button',name='Save preferences',exact=True).click()
@@ -85,4 +84,3 @@ def test_product_review_equity_preferences_and_search_setup(platform,width,engin
             assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
         assert not errors
-        browser.close()

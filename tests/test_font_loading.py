@@ -72,9 +72,7 @@ def test_only_versioned_public_fonts_are_cacheable(platform):
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in paint-time browser check')
 @pytest.mark.parametrize('mode', ['normal', 'slow', 'unavailable'])
-def test_fonts_do_not_change_after_text_is_visible_or_refetch_on_navigation(platform, mode):
-    from playwright.sync_api import sync_playwright
-
+def test_fonts_do_not_change_after_text_is_visible_or_refetch_on_navigation(browser_factory, platform, mode):
     db, key, alice, *_ = platform
     with Store(db) as store:
         token = sessions.issue(store, alice)
@@ -91,8 +89,8 @@ def test_fonts_do_not_change_after_text_is_visible_or_refetch_on_navigation(plat
                 return Response(status_code=503)
         return await call_next(request)
 
-    with dashboard_server(platform, app=app) as origin, sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+    with dashboard_server(platform, app=app) as origin:
+        browser = browser_factory("chromium")
         context = browser.new_context(viewport={'width': 1440, 'height': 900})
         context.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
         page = context.new_page()
@@ -137,4 +135,3 @@ def test_fonts_do_not_change_after_text_is_visible_or_refetch_on_navigation(plat
             page.wait_for_timeout(160)
             assert all(custom for _, custom in rendered_fonts())
             assert len(hits) == count
-        browser.close()

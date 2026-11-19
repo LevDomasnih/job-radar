@@ -45,10 +45,10 @@ def test_prefetch_is_read_only_and_context_requires_the_current_session_and_csrf
         assert client.post('/navigation/context', data={'csrf': csrf, 'destination': '/'}, follow_redirects=False).status_code == 303
 
 
-def browser_page(playwright, origin, platform, width=1440, javascript=True, engine='chromium'):
+def browser_page(browser_factory, origin, platform, width=1440, javascript=True, engine='chromium'):
     with Store(platform[0]) as store:
         token = sessions.issue(store, platform[2])
-    browser = getattr(playwright,engine).launch()
+    browser = browser_factory(engine)
     context = browser.new_context(viewport={'width': width, 'height': 900}, java_script_enabled=javascript)
     context.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
     page = context.new_page()
@@ -67,10 +67,10 @@ browser_check = pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-
 @pytest.mark.browser
 @browser_check
 @pytest.mark.parametrize('width', [390, 1440])
-def test_navigation_preserves_shell_history_forms_and_filter_context(platform, width):
-    from playwright.sync_api import expect, sync_playwright
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser, context, page = browser_page(pw, origin, platform, width)
+def test_navigation_preserves_shell_history_forms_and_filter_context(browser_factory, platform, width):
+    from playwright.sync_api import expect
+    with dashboard_server(platform) as origin:
+        browser, context, page = browser_page(browser_factory, origin, platform, width)
         errors, documents = [], []
         page.on('pageerror', lambda error: errors.append(str(error)))
         page.on('request', lambda request: documents.append(request.url) if request.is_navigation_request() else None)
@@ -122,13 +122,11 @@ def test_navigation_preserves_shell_history_forms_and_filter_context(platform, w
         assert page.evaluate('window.navigationMarker === 42 && window.originalSidebar === document.querySelector(".sidebar")')
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
         assert not documents and not errors, (documents, errors)
-        browser.close()
-
 
 @pytest.mark.browser
 @browser_check
-def test_intent_prefetch_avoids_slow_render_but_revalidates_identity_on_click(platform):
-    from playwright.sync_api import expect, sync_playwright
+def test_intent_prefetch_avoids_slow_render_but_revalidates_identity_on_click(browser_factory, platform):
+    from playwright.sync_api import expect
     app = create_app(platform[0], platform[1])
     calls = []
 
@@ -139,8 +137,8 @@ def test_intent_prefetch_avoids_slow_render_but_revalidates_identity_on_click(pl
             await asyncio.sleep(.6)
         return await call_next(request)
 
-    with dashboard_server(platform, app=app) as origin, sync_playwright() as pw:
-        browser, context, page = browser_page(pw, origin, platform)
+    with dashboard_server(platform, app=app) as origin:
+        browser, context, page = browser_page(browser_factory, origin, platform)
         page.evaluate('window.navigationMarker=42')
         link = reveal_navigation(page, '/preferences')
         with page.expect_response(lambda response: '/preferences' in response.url and response.request.headers.get('x-job-radar-prefetch') == '1'):
@@ -166,13 +164,11 @@ def test_intent_prefetch_avoids_slow_render_but_revalidates_identity_on_click(pl
         expect(page).to_have_url(origin + '/criteria')
         page.wait_for_function('expected => document.body.dataset.workspaceUser === expected', arg=platform[3])
         assert page.evaluate('window.navigationMarker') is None
-        browser.close()
-
 
 @pytest.mark.browser
 @browser_check
-def test_rapid_navigation_and_network_failure_keep_the_current_view_and_draft(platform):
-    from playwright.sync_api import expect, sync_playwright
+def test_rapid_navigation_and_network_failure_keep_the_current_view_and_draft(browser_factory, platform):
+    from playwright.sync_api import expect
     app = create_app(platform[0], platform[1])
 
     @app.middleware('http')
@@ -181,8 +177,8 @@ def test_rapid_navigation_and_network_failure_keep_the_current_view_and_draft(pl
             await asyncio.sleep(.6)
         return await call_next(request)
 
-    with dashboard_server(platform, app=app) as origin, sync_playwright() as pw:
-        browser, context, page = browser_page(pw, origin, platform)
+    with dashboard_server(platform, app=app) as origin:
+        browser, context, page = browser_page(browser_factory, origin, platform)
         page.evaluate('window.navigationMarker=42')
         page.locator('#main-navigation a[href="/criteria"]').evaluate('a => a.click()')
         page.locator('#main-navigation a[href="/companies"]').evaluate('a => a.click()')
@@ -213,16 +209,14 @@ def test_rapid_navigation_and_network_failure_keep_the_current_view_and_draft(pl
         expect(page).to_have_url(origin + '/criteria')
         expect(page.locator('[data-navigation-status]')).to_be_hidden()
         assert page.evaluate('window.navigationMarker') == 42
-        browser.close()
-
 
 @pytest.mark.browser
 @browser_check
 @pytest.mark.parametrize('case', ['expired', 'release', 'no-javascript'])
-def test_auth_release_and_no_javascript_fall_back_to_normal_navigation(platform, case):
-    from playwright.sync_api import expect, sync_playwright
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser, context, page = browser_page(pw, origin, platform, javascript=case != 'no-javascript')
+def test_auth_release_and_no_javascript_fall_back_to_normal_navigation(browser_factory, platform, case):
+    from playwright.sync_api import expect
+    with dashboard_server(platform) as origin:
+        browser, context, page = browser_page(browser_factory, origin, platform, javascript=case != 'no-javascript')
         if case != 'no-javascript':
             page.evaluate('window.navigationMarker=42')
         if case == 'expired':
@@ -243,15 +237,12 @@ def test_auth_release_and_no_javascript_fall_back_to_normal_navigation(platform,
             expect(page.get_by_role('heading', name='Your profile.', exact=True)).to_be_visible()
         if case != 'no-javascript':
             assert page.evaluate('window.navigationMarker') is None
-        browser.close()
-
 
 @pytest.mark.browser
 @browser_check
 @pytest.mark.parametrize('engine', ['chromium', 'webkit'])
 @pytest.mark.parametrize('mismatch', ['owner', 'ui'])
-def test_live_refresh_rejects_a_different_workspace_before_inserting_private_html(platform, engine, mismatch):
-    from playwright.sync_api import sync_playwright
+def test_live_refresh_rejects_a_different_workspace_before_inserting_private_html(browser_factory, platform, engine, mismatch):
     db, key, alice, _ = platform
     with Store(db) as store:
         store.enqueue(alice, 'evaluate')
@@ -261,8 +252,8 @@ def test_live_refresh_rejects_a_different_workspace_before_inserting_private_htm
         if mismatch == 'ui':
             html = re.sub(r'(name="job-radar-ui" content=")[^"]+', r'\g<1>different-deployment', html)
         html = html.replace('data-live="history"', 'data-private-canary="true" data-live="history"')
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser, context, page = browser_page(pw, origin, platform, engine=engine)
+    with dashboard_server(platform) as origin:
+        browser, context, page = browser_page(browser_factory, origin, platform, engine=engine)
         page.clock.install()
         page.goto(origin+'/runs')
         inserted, reloads = [], []
@@ -284,17 +275,17 @@ def test_live_refresh_rejects_a_different_workspace_before_inserting_private_htm
             if reloads:break
             page.wait_for_timeout(25)
         assert reloads and not inserted
-        context.close();browser.close()
+        context.close()
 
 
 @pytest.mark.browser
 @browser_check
-def test_stalled_live_refresh_times_out_and_can_refresh_again(platform):
-    from playwright.sync_api import sync_playwright, expect
+def test_stalled_live_refresh_times_out_and_can_refresh_again(browser_factory, platform):
+    from playwright.sync_api import expect
     with Store(platform[0]) as store:
         store.enqueue(platform[2], 'evaluate')
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser, context, page = browser_page(pw, origin, platform)
+    with dashboard_server(platform) as origin:
+        browser, context, page = browser_page(browser_factory, origin, platform)
         page.clock.install()
         page.goto(origin+'/runs')
         requests = []
@@ -314,25 +305,24 @@ def test_stalled_live_refresh_times_out_and_can_refresh_again(platform):
         with page.expect_response(lambda response: response.request.headers.get('x-job-radar-refresh')=='1'):
             page.clock.fast_forward(5000)
         assert len(requests) == 2
-        context.close();browser.close()
+        context.close()
 
 
 @pytest.mark.browser
 @browser_check
 @pytest.mark.parametrize('engine',['chromium','webkit'])
-def test_edits_before_modules_load_remain_unsaved_drafts(platform,engine):
-    from playwright.sync_api import sync_playwright,expect
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser,context,page=browser_page(pw,origin,platform,engine=engine)
+def test_edits_before_modules_load_remain_unsaved_drafts(browser_factory, platform,engine):
+    from playwright.sync_api import expect
+    with dashboard_server(platform) as origin:
+        browser,context,page=browser_page(browser_factory,origin,platform,engine=engine)
         pending=[];dialogs=[]
         def hold_module(route):
             pending.append(route)
-            page.evaluate('window.__moduleRequestHeld = true')
         page.route('**/workspace-document.js',hold_module)
-        page.goto(origin+'/preferences/experience',wait_until='commit')
+        with page.expect_request('**/workspace-document.js'):
+            page.goto(origin+'/preferences/experience',wait_until='commit')
         field=page.get_by_label('Additional experience',exact=True)
         field.fill('Private draft entered before enhancement loaded')
-        page.wait_for_function('window.__moduleRequestHeld === true')
         assert pending
         assert page.evaluate('!document.documentElement.classList.contains("enhanced")')
         pending.pop().continue_()
@@ -342,4 +332,4 @@ def test_edits_before_modules_load_remain_unsaved_drafts(platform,engine):
         expect(page).to_have_url(origin+'/preferences/experience')
         expect(field).to_have_value('Private draft entered before enhancement loaded')
         assert len(dialogs)==1
-        context.close();browser.close()
+        context.close()

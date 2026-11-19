@@ -1,7 +1,7 @@
+from browser_helpers import submit_native
 """Offline administrator flows, live updates and responsive layouts."""
 import os
 import time
-from pathlib import Path
 
 import pytest
 
@@ -15,18 +15,18 @@ from test_admin_operations import run
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width',[375,1440])
-def test_admin_statistics_pause_cancel_and_revoke_access(platform,width):
-    from playwright.sync_api import sync_playwright,expect
+def test_admin_statistics_pause_cancel_and_revoke_access(browser_factory, browser_artifacts, platform,width):
+    from playwright.sync_api import expect
     db,key,alice,bob=platform
-    output=Path('/tmp/job-radar-admin-operations-browser');output.mkdir(exist_ok=True)
+    output=browser_artifacts;output.mkdir(exist_ok=True)
     with Store(db) as store:
         with store.db:
             store.db.execute("UPDATE users SET email_verified_at='verified' WHERE id=?",(bob,))
             run(store,bob,evaluated=4)
         scheduling.save(store,bob,True,2)
         identity=store.enqueue(bob,'pipeline')
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=pw.chromium.launch()
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("chromium")
         context=browser.new_context(viewport={'width':width,'height':1000})
         context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page=context.new_page()
@@ -34,7 +34,7 @@ def test_admin_statistics_pause_cancel_and_revoke_access(platform,width):
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         page.goto(origin+'/admin')
         page.evaluate('window.__operationsMarker=1')
         page.get_by_role('link',name='Operations',exact=True).click()
@@ -74,7 +74,7 @@ def test_admin_statistics_pause_cancel_and_revoke_access(platform,width):
         user=user_context.new_page();user.goto(origin+'/login')
         user.get_by_label('Email address').fill('bob@example.test')
         user.get_by_label('Password',exact=True).fill(PASSWORD)
-        user.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(user, user.get_by_role('button',name='Sign in',exact=True))
         user.goto(origin+'/connections?section=schedule')
         expect(user.get_by_text('Scheduled runs are paused by an administrator.',exact=False)).to_be_visible()
         user.get_by_label('Run every',exact=True).fill('1')
@@ -87,4 +87,3 @@ def test_admin_statistics_pause_cancel_and_revoke_access(platform,width):
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
         user.goto(origin+'/runs')
         expect(user.get_by_role('button',name='Sign in',exact=True)).to_be_visible()
-        browser.close()

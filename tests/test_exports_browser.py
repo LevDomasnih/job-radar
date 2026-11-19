@@ -15,13 +15,13 @@ from test_dashboard import platform
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
-def test_export_menu_downloads_reflow_and_return(platform, width, engine, javascript):
-    from playwright.sync_api import expect, sync_playwright
+def test_export_menu_downloads_reflow_and_return(browser_factory, browser_artifacts, platform, width, engine, javascript):
+    from playwright.sync_api import expect
     with Store(platform[0]) as store:
         token = sessions.issue(store, platform[2])
-    captures = Path('/tmp/job-radar-exports'); captures.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser = getattr(pw, engine).launch()
+    captures = browser_artifacts; captures.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin:
+        browser = browser_factory(engine)
         context = browser.new_context(viewport={'width': width, 'height': 1000}, java_script_enabled=javascript, accept_downloads=True)
         context.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
         context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
@@ -59,4 +59,3 @@ def test_export_menu_downloads_reflow_and_return(platform, width, engine, javasc
         expect(page).to_have_url(origin+'/exports')
         expect(page.locator('nav a[aria-current="page"]')).to_have_attribute('href', '/exports')
         assert not errors
-        browser.close()

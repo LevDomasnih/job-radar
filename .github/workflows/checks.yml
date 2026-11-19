@@ -6,44 +6,107 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: checks-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   tests:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: '0.9.8'
-      - run: uv sync --frozen
-      - run: uv run --frozen pytest -q
-      - run: uv run --frozen python scripts/schema_inventory.py --check
-      - run: uv build
-      - name: Validate production and development Compose
-        run: |
-          JOB_RADAR_TRUSTED_PROXIES=172.24.0.0/16 docker compose -f compose.yaml -f compose.public.yaml config --quiet
-          JOB_RADAR_DEV_DATA=/tmp/job-radar-dev docker compose -f compose.yaml -f compose.development.yaml config --quiet
-  browsers:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: '0.9.8'
-      - run: uv sync --frozen
-      - run: uv run --frozen playwright install --with-deps chromium webkit
-      - name: Offline browser workflows and native fallbacks
-        run: RUN_BROWSER=1 uv run --frozen pytest -q -m 'browser and not benchmark'
-  browser-benchmark:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.9.8'
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
       - run: uv sync --frozen
-      - run: uv run --frozen playwright install --with-deps chromium
+      - run: uv run --frozen pytest -q -n 2 --dist worksteal -m 'not browser' --durations=20 --junitxml=test-results/offline.xml
+      - name: Check browser shard coverage and image compatibility
+        run: uv run --frozen python scripts/check_browser_ci.py
+      - run: uv run --frozen python scripts/schema_inventory.py --check
+      - run: uv build
+      - name: Validate production and development Compose
+        run: |
+          JOB_RADAR_TRUSTED_PROXIES=172.24.0.0/16 docker compose -f compose.yaml -f compose.public.yaml config --quiet
+          JOB_RADAR_DEV_DATA=/tmp/job-radar-dev docker compose -f compose.yaml -f compose.development.yaml config --quiet
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: offline-results-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: error
+  browser-workflows:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    container:
+      # Match uv.lock. No apt/browser installation on the per-commit path.
+      image: mcr.microsoft.com/playwright/python:v1.64.1-noble@sha256:7d030ac0638b279ecc72493f8b6706fecef80a893679a23b02f912905c4915c0
+      options: --init --ipc=host
+    env:
+      RUN_BROWSER: '1'
+      BROWSER_ARTIFACTS_DIR: test-results/screenshots
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.9.8'
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
+      - name: Offline browser workflows and native fallbacks
+        run: >-
+          uv run --frozen pytest -q -m 'browser and not benchmark'
+          --splits 4 --group ${{ matrix.shard }} --splitting-algorithm least_duration
+          --durations-path .github/browser-durations.json --durations=20
+          --junitxml=test-results/browser-${{ matrix.shard }}.xml
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: browser-results-${{ matrix.shard }}-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: error
+  browsers:
+    # Preserve the required check name; missing/failed/cancelled shards fail closed.
+    runs-on: ubuntu-24.04
+    needs: [browser-workflows]
+    if: ${{ always() }}
+    steps:
+      - name: Require all browser shards
+        env:
+          BROWSER_RESULT: ${{ needs.browser-workflows.result }}
+        run: test "$BROWSER_RESULT" = success
+  browser-benchmark:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    container:
+      image: mcr.microsoft.com/playwright/python:v1.64.1-noble@sha256:7d030ac0638b279ecc72493f8b6706fecef80a893679a23b02f912905c4915c0
+      options: --init --ipc=host
+    env:
+      RUN_BROWSER: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          version: '0.9.8'
+          python-version: '3.12'
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - run: uv sync --frozen
       - name: Isolated browser timing check
-        run: RUN_BROWSER=1 uv run --frozen pytest -q -m benchmark
+        run: uv run --frozen pytest -q -m benchmark --durations=20 --junitxml=test-results/benchmark.xml
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: benchmark-results-${{ github.run_attempt }}
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: error

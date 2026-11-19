@@ -2,7 +2,6 @@
 from browser_helpers import reveal_navigation, submit_native
 import os
 import re
-from pathlib import Path
 
 import pytest
 
@@ -15,12 +14,12 @@ from test_workspace_completion import seed_history
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width',[320,375,1440])
-def test_personal_search_overview_history_and_recovery_flows(platform,width):
-    from playwright.sync_api import sync_playwright,expect
+def test_personal_search_overview_history_and_recovery_flows(browser_factory, browser_artifacts, platform,width):
+    from playwright.sync_api import expect
     with Store(platform[0]) as store:identities=seed_history(store,platform[2],65)
-    captures=Path('/tmp/job-radar-workspace-browser');captures.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=(pw.webkit if width==375 else pw.chromium).launch()
+    captures=browser_artifacts;captures.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("webkit" if width == 375 else "chromium")
         context=browser.new_context(viewport={'width':width,'height':900})
         context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page=context.new_page();errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
@@ -129,15 +128,13 @@ def test_personal_search_overview_history_and_recovery_flows(platform,width):
         page.get_by_role('button',name='Send reset link',exact=True).click()
         expect(page.get_by_role('heading',name='Check your email.',exact=True)).to_be_visible()
         assert not errors
-        browser.close()
-
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
-def test_confirmed_ai_retry_and_coverage_on_phone(platform):
+def test_confirmed_ai_retry_and_coverage_on_phone(browser_factory, platform):
     import json
     import httpx
-    from playwright.sync_api import sync_playwright,expect
+    from playwright.sync_api import expect
     from test_reliable_discovery import prepare,evaluate
     db,key,alice,bob=platform
     with Store(db) as store:
@@ -146,15 +143,15 @@ def test_confirmed_ai_retry_and_coverage_on_phone(platform):
         with store.db:
             store.db.execute("INSERT INTO ingestion_runs(id,batch_id,search_id,config_json,started_at,status,app_run_id,coverage_json) VALUES ('synthetic-coverage','batch','S01',?,'now','complete',?,?)",
                 (json.dumps({'search':{'name':'Synthetic coverage'}}),run,json.dumps([{'query':1,'retrieved':5,'cap_reached':True,'next_offset':8,'query_bound_reached':False}])))
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=pw.webkit.launch()
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("webkit")
         context=browser.new_context(viewport={'width':375,'height':812})
         context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page=context.new_page()
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         for path in ['/runs/'+run,'/jobs/1']:
             page.goto(origin+path)
             for scale in ['100%','200%']:
@@ -174,4 +171,3 @@ def test_confirmed_ai_retry_and_coverage_on_phone(platform):
         with Store(db) as store:
             queued=store.db.execute("SELECT retry_ai,target_job_id FROM app_runs WHERE status='queued'").fetchone()
             assert queued['retry_ai']==1 and queued['target_job_id']==1
-        browser.close()

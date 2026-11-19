@@ -28,3 +28,44 @@ def repo(tmp_path):
             repository.search(Search(id=f"S0{i}", name="test", geography="germany", seniority="senior", category=["backend"], queries=['title:"senior backend"']))
         repository.db.commit()
         yield repository
+
+
+@pytest.fixture(scope="session")
+def browser_pool():
+    """One lazily launched process per engine and pytest worker."""
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browsers = {}
+
+        def launch(engine="chromium"):
+            if engine not in browsers:
+                browsers[engine] = getattr(playwright, engine).launch()
+            return browsers[engine]
+
+        yield launch, browsers
+        for browser in browsers.values():
+            browser.close()
+
+
+@pytest.fixture
+def browser_factory(browser_pool):
+    """Reuse processes; close every test's pages, cookies and routes on failure too."""
+    launch, browsers = browser_pool
+    assert all(not browser.contexts for browser in browsers.values()), "Previous test leaked a browser context"
+    yield launch
+    for browser in browsers.values():
+        for context in browser.contexts:
+            context.close()
+
+
+@pytest.fixture
+def browser_artifacts(tmp_path, request):
+    import hashlib
+    import os
+    from pathlib import Path
+
+    root = Path(os.getenv("BROWSER_ARTIFACTS_DIR", str(tmp_path)))
+    directory = root / hashlib.sha256(request.node.nodeid.encode()).hexdigest()[:16]
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory

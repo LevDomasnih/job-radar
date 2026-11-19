@@ -1,6 +1,6 @@
+from browser_helpers import submit_native
 """Offline browser surfaces for the advertised-fit rubric and optional company annotations."""
 import os
-from pathlib import Path
 
 import pytest
 
@@ -11,16 +11,15 @@ from test_dashboard import platform, PASSWORD
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width',[375,1440])
-def test_posting_fit_preferences_and_claim_notices_are_readable(platform,width):
-    from playwright.sync_api import sync_playwright
-    directory=Path('/tmp/job-radar-posting-ranking');directory.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin,sync_playwright() as playwright:
-        browser=playwright.chromium.launch()
+def test_posting_fit_preferences_and_claim_notices_are_readable(browser_factory, browser_artifacts, platform,width):
+    directory=browser_artifacts;directory.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("chromium")
         page=browser.new_page(viewport={'width':width,'height':1000})
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         for path,name in [('/weights','priorities'),('/criteria','criteria'),('/jobs/1','job'),('/companies/1','company')]:
             page.goto(origin+path)
             if name=='priorities':
@@ -34,4 +33,3 @@ def test_posting_fit_preferences_and_claim_notices_are_readable(platform,width):
                 assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(path,width,size)
             page.evaluate("document.documentElement.style.fontSize=''")
             page.screenshot(path=str(directory/f'{name}-{width}.png'),full_page=True)
-        browser.close()

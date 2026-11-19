@@ -12,11 +12,11 @@ from test_workspace_navigation import browser_page
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline criterion UI check')
 @pytest.mark.parametrize('width,javascript',[(375,True),(1440,True),(375,False)])
-def test_private_criteria_controls_and_type_explanations(platform,width,javascript):
-    from playwright.sync_api import expect,sync_playwright
+def test_private_criteria_controls_and_type_explanations(browser_factory, browser_artifacts, platform,width,javascript):
+    from playwright.sync_api import expect
     db,_,alice,_=platform
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser,context,page=browser_page(pw,origin,platform,width=width,javascript=javascript,
+    with dashboard_server(platform) as origin:
+        browser,context,page=browser_page(browser_factory,origin,platform,width=width,javascript=javascript,
             engine='webkit' if width==375 and javascript else 'chromium')
         page.goto(origin+'/criteria')
         expect(page.get_by_role('heading',name='Default criteria',exact=True)).to_be_visible()
@@ -65,18 +65,16 @@ def test_private_criteria_controls_and_type_explanations(platform,width,javascri
             page.evaluate("document.documentElement.style.fontSize='200%'")
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
             page.evaluate("document.documentElement.style.fontSize=''")
-            page.screenshot(path=f'/tmp/job-radar-private-criteria-{width}.png',full_page=True)
-        page.locator('main').screenshot(path=f'/tmp/job-radar-criterion-cards-{width}-{javascript}.png')
-        browser.close()
-
+            page.screenshot(path=str(browser_artifacts / f'private-criteria-{width}.png'),full_page=True)
+        page.locator('main').screenshot(path=str(browser_artifacts / f'criterion-cards-{width}-{javascript}.png'))
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline criterion save check')
 @pytest.mark.parametrize('engine',['chromium','webkit'])
-def test_switch_saves_without_navigation_and_keeps_drafts_focus_and_pending_reads(platform,engine):
-    from playwright.sync_api import expect,sync_playwright
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser,context,page=browser_page(pw,origin,platform,engine=engine)
+def test_switch_saves_without_navigation_and_keeps_drafts_focus_and_pending_reads(browser_factory, platform,engine):
+    from playwright.sync_api import expect
+    with dashboard_server(platform) as origin:
+        browser,context,page=browser_page(browser_factory,origin,platform,engine=engine)
         page.goto(origin+'/criteria')
         errors=[];documents=[];dialogs=[];held=[];reads=[]
         page.on('pageerror',lambda error:errors.append(str(error)))
@@ -130,16 +128,14 @@ def test_switch_saves_without_navigation_and_keeps_drafts_focus_and_pending_read
         expect(page).to_have_url(origin+'/criteria')
         expect(page.get_by_role('switch',name='Use Technical fit',exact=True)).not_to_be_checked()
         assert not errors
-        browser.close()
-
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline uncertain save check')
 @pytest.mark.parametrize('failure',['lost_response','wrong_workspace','forbidden'])
-def test_switch_unconfirmed_response_never_claims_success_or_replays(platform,failure):
-    from playwright.sync_api import expect,sync_playwright
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser,context,page=browser_page(pw,origin,platform)
+def test_switch_unconfirmed_response_never_claims_success_or_replays(browser_factory, platform,failure):
+    from playwright.sync_api import expect
+    with dashboard_server(platform) as origin:
+        browser,context,page=browser_page(browser_factory,origin,platform)
         page.goto(origin+'/criteria')
         card=page.locator('#criterion-technical_fit');toggle=card.get_by_role('switch')
         calls=[];documents=[]
@@ -162,4 +158,3 @@ def test_switch_unconfirmed_response_never_claims_success_or_replays(platform,fa
         card.get_by_role('link',name='Reload to check').click()
         expect(page.get_by_role('switch',name='Use Technical fit',exact=True)).to_have_attribute('aria-checked',str(failure=='forbidden').lower())
         assert page.get_by_role('switch',name='Use Technical fit',exact=True).get_attribute('aria-disabled') is None
-        browser.close()

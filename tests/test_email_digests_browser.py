@@ -1,5 +1,5 @@
 """Offline notification preferences, background delivery state and email layout."""
-from browser_helpers import reveal_navigation
+from browser_helpers import submit_native, reveal_navigation
 import os
 import time
 from pathlib import Path
@@ -18,21 +18,21 @@ from job_radar.platform import scheduling,unsubscribe
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width',[375,1440])
-def test_channels_and_live_delivery_status_with_formatted_email(platform,width):
-    from playwright.sync_api import sync_playwright,expect
+def test_channels_and_live_delivery_status_with_formatted_email(browser_factory, browser_artifacts, platform,width):
+    from playwright.sync_api import expect
     db,key,alice,bob=platform
-    output=Path('/tmp/job-radar-email-browser');output.mkdir(exist_ok=True)
+    output=browser_artifacts;output.mkdir(exist_ok=True)
     with Store(db) as store:
         enable(store,alice,email=False)
         with store.db:store.db.execute("INSERT INTO mail_state VALUES (1,'ready',?)",(time.time(),))
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=pw.chromium.launch()
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("chromium")
         page=browser.new_page(viewport={'width':width,'height':900})
         page.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         page.goto(origin+'/connections?section=notifications')
         for email,telegram in [(True,False),(True,True),(False,True),(False,False),(True,False)]:
             page.get_by_label('Email',exact=True).set_checked(email)
@@ -71,25 +71,23 @@ def test_channels_and_live_delivery_status_with_formatted_email(platform,width):
         assert email_page.get_by_role('link',name='Open run results',exact=False).count()==1
         assert email_page.locator('img,script,iframe').count()==0
         email_page.screenshot(path=str(output/f'email-{width}.png'),full_page=True)
-        browser.close()
-
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width',[375,1440])
-def test_schedule_and_anonymous_unsubscribe(platform,width):
-    from playwright.sync_api import sync_playwright,expect
+def test_schedule_and_anonymous_unsubscribe(browser_factory, browser_artifacts, platform,width):
+    from playwright.sync_api import expect
     db,key,alice,_=platform
-    output=Path('/tmp/job-radar-schedule-browser');output.mkdir(exist_ok=True)
+    output=browser_artifacts;output.mkdir(exist_ok=True)
     with Store(db) as store:enable(store,alice)
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=pw.chromium.launch()
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("chromium")
         page=browser.new_page(viewport={'width':width,'height':900})
         page.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         reveal_navigation(page, '/connections').click()
         page.get_by_role('link',name='Schedule',exact=True).click()
         page.get_by_label('Automatic',exact=True).check()
@@ -123,4 +121,3 @@ def test_schedule_and_anonymous_unsubscribe(platform,width):
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
         assert not any(cookie['name']=='jr_session' for cookie in anon.cookies())
-        browser.close()

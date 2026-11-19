@@ -1,10 +1,9 @@
-from browser_helpers import open_navigation_group, reveal_navigation
+from browser_helpers import submit_native, open_navigation_group, reveal_navigation
 import json
 import os
 import socket
 import threading
 import time
-from pathlib import Path
 from urllib.parse import parse_qs,urlsplit
 
 import httpx
@@ -22,8 +21,8 @@ from test_email_verification import link_token
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width',[390,1440])
-def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,monkeypatch,width):
-    from playwright.sync_api import expect, sync_playwright
+def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(browser_factory, browser_artifacts, platform,monkeypatch,width):
+    from playwright.sync_api import expect
     sock=socket.socket();sock.bind(('127.0.0.1',0))
     origin='http://127.0.0.1:'+str(sock.getsockname()[1])
     monkeypatch.setenv('GOOGLE_CLIENT_ID','browser-test.apps.googleusercontent.com')
@@ -58,109 +57,107 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(platform,
             if server.started:break
             time.sleep(.025)
         assert server.started
-        with sync_playwright() as playwright:
-            browser=(playwright.webkit if width==390 else playwright.chromium).launch()
-            page=browser.new_page(viewport={'width':width,'height':900})
-            page.set_default_timeout(7000)
-            output=Path('/tmp/job-radar-registration-browser');output.mkdir(exist_ok=True)
-            def layout(name):
-                for size in ['100%','200%']:
-                    page.evaluate('(size)=>document.documentElement.style.fontSize=size',size)
-                    if not page.evaluate('document.documentElement.scrollWidth<=innerWidth'):
-                        (output/f'overflow-{name}-{width}.json').write_text(json.dumps(page.locator('body *').evaluate_all("els=>els.map(e=>({tag:e.tagName,cls:e.className,w:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right,text:e.innerText?.slice(0,80)})).filter(e=>e.right>innerWidth)")))
-                    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),name+' '+size
-                page.evaluate("document.documentElement.style.fontSize=''")
-                page.screenshot(path=str(output/f'{name}-{width}.png'),full_page=True)
-            errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
-            console=[];page.on('console',lambda message:console.append(message.text) if message.type=='error' else None)
-            def offline_route(route):
-                if route.request.url=='http://mail.example.test/':
-                    route.fulfill(status=200,content_type='text/html',body='<a href="'+origin+'/verify-email?token='+flow['verification_token']+'">Verify email</a>')
-                elif route.request.url.startswith(origin+'/'):
-                    route.continue_()
-                else:
-                    route.abort()
-            # Mock the provider redirect at the server boundary; both browsers
-            # exercise real local redirects/cookies and make no external requests.
-            page.route('**/*',offline_route)
-            page.goto(origin+'/login')
-            buttons=[page.get_by_role('button',name='Sign in',exact=True),page.get_by_role('link',name='Sign up',exact=True),page.get_by_role('button',name='Continue with Google',exact=True)]
-            assert [item.bounding_box()['y'] for item in buttons]==sorted(item.bounding_box()['y'] for item in buttons)
-            page.get_by_role('link',name='Sign up',exact=True).click()
-            expect(page.get_by_role('button',name='Send verification link',exact=True)).to_be_visible()
-            page.get_by_label('Email address').fill('pending@example.test')
-            page.get_by_role('button',name='Send verification link',exact=True).click()
-            expect(page.get_by_role('heading',name='Check your email.',exact=True)).to_be_visible()
-            layout('check-email')
-            token=link_token(*platform[:2],'pending@example.test')
-            flow['verification_token']=token
-            page.goto('http://mail.example.test/')
-            page.get_by_role('link',name='Verify email',exact=True).click()
-            assert page.url==origin+'/register/complete'
-            expect(page.get_by_role('heading',name='Choose your password.',exact=True)).to_be_visible()
-            layout('password')
-            page.get_by_label('Password',exact=True).fill(PASSWORD)
-            page.get_by_label('Confirm password',exact=True).fill(PASSWORD)
-            page.get_by_role('button',name='Verify email & set password',exact=True).click()
-            expect(page.get_by_role('heading',name='Waiting for approval',exact=True)).to_be_visible()
-            page.get_by_role('link',name='Back to sign in',exact=False).click()
-            page.get_by_label('Email address').fill('alice@example.test')
-            page.get_by_label('Password',exact=True).fill(PASSWORD)
-            page.get_by_role('button',name='Sign in',exact=True).click()
-            page.wait_for_load_state('networkidle')
-            reveal_navigation(page, '/admin').click()
-            expect(page.get_by_text('pending@example.test',exact=True)).to_be_visible()
-            page.once('dialog',lambda dialog:dialog.accept())
-            page.get_by_role('button',name='Approve & email',exact=True).click()
-            page.get_by_role('link',name='Active accounts',exact=False).click()
-            expect(page.get_by_text('pending@example.test',exact=True)).to_be_visible()
-            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-            layout('admin')
-            assert page.get_by_text('Approval email: queued',exact=True).is_visible()
-            assert page.get_by_role('link',name='Invitations',exact=True).count()==0
-            open_navigation_group(page, 'settings')
-            page.get_by_role('button',name='Sign out',exact=True).click()
-            page.get_by_role('button',name='Continue with Google',exact=True).click()
-            expect(page.get_by_role('heading',name='Waiting for approval',exact=True)).to_be_visible()
-            page.get_by_role('link',name='Back to sign in',exact=False).click()
-            page.get_by_label('Email address').fill('alice@example.test')
-            page.get_by_label('Password',exact=True).fill(PASSWORD)
-            page.get_by_role('button',name='Sign in',exact=True).click()
-            expect(page.locator('#main-navigation')).to_be_visible()
-            page.goto(origin+'/admin')
-            assert page.get_by_text('new-user@gmail.com',exact=True).is_visible()
-            page.once('dialog',lambda dialog:dialog.accept())
-            page.get_by_role('button',name='Approve & email',exact=True).click()
-            open_navigation_group(page, 'settings')
-            page.get_by_role('button',name='Sign out',exact=True).click()
-            page.get_by_role('button',name='Continue with Google',exact=True).click()
-            try:
-                page.wait_for_url('**/overview',timeout=7000)
-            except Exception:
-                (output/f'flow-error-{width}.json').write_text(json.dumps({'url':page.url,'console':console,'text':page.locator('body').inner_text()}))
-                raise
-            assert page.get_by_role('heading',name='Your overview.',exact=True).is_visible()
-            page.goto(origin+'/account')
-            assert page.get_by_role('heading',name='Add a password',exact=True).is_visible()
-            assert page.get_by_text('Your Google account is connected to this workspace.',exact=True).is_visible()
-            assert page.get_by_role('link',name='Administration',exact=True).count()==0
-            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth') and not errors
-            page.screenshot(path=str(output/f'google-account-{width}.png'),full_page=True)
-            open_navigation_group(page, 'settings')
-            page.get_by_role('button',name='Sign out',exact=True).click()
-            flow.update(email='password-user@gmail.com',sub='existing-password-user')
-            page.get_by_role('button',name='Continue with Google',exact=True).click()
-            page.wait_for_url(origin+'/overview',timeout=7000)
-            page.goto(origin+'/account')
-            expect(page.get_by_role('heading',name='Change password',exact=True)).to_be_visible()
-            expect(page.get_by_text('Your Google account is connected to this workspace.',exact=True)).to_be_visible()
-            expect(page.locator('.page-heading').get_by_text('password-user@gmail.com',exact=True)).to_be_visible()
-            assert page.get_by_role('link',name='Administration',exact=True).count()==0
-            with Store(platform[0]) as store:
-                assert store.db.execute('SELECT user_id FROM google_identities WHERE subject=?',('existing-password-user',)).fetchone()[0]==platform[3]
-                assert store.db.execute('SELECT password_enabled FROM users WHERE id=?',(platform[3],)).fetchone()[0]==1
-            layout('existing-password-google-account')
-            assert not errors
-            browser.close()
+        browser=browser_factory("webkit" if width == 390 else "chromium")
+        page=browser.new_page(viewport={'width':width,'height':900})
+        page.set_default_timeout(7000)
+        output=browser_artifacts;output.mkdir(exist_ok=True)
+        def layout(name):
+            for size in ['100%','200%']:
+                page.evaluate('(size)=>document.documentElement.style.fontSize=size',size)
+                if not page.evaluate('document.documentElement.scrollWidth<=innerWidth'):
+                    (output/f'overflow-{name}-{width}.json').write_text(json.dumps(page.locator('body *').evaluate_all("els=>els.map(e=>({tag:e.tagName,cls:e.className,w:e.getBoundingClientRect().width,right:e.getBoundingClientRect().right,text:e.innerText?.slice(0,80)})).filter(e=>e.right>innerWidth)")))
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),name+' '+size
+            page.evaluate("document.documentElement.style.fontSize=''")
+            page.screenshot(path=str(output/f'{name}-{width}.png'),full_page=True)
+        errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+        console=[];page.on('console',lambda message:console.append(message.text) if message.type=='error' else None)
+        def offline_route(route):
+            if route.request.url=='http://mail.example.test/':
+                route.fulfill(status=200,content_type='text/html',body='<a href="'+origin+'/verify-email?token='+flow['verification_token']+'">Verify email</a>')
+            elif route.request.url.startswith(origin+'/'):
+                route.continue_()
+            else:
+                route.abort()
+        # Mock the provider redirect at the server boundary; both browsers
+        # exercise real local redirects/cookies and make no external requests.
+        page.route('**/*',offline_route)
+        page.goto(origin+'/login')
+        buttons=[page.get_by_role('button',name='Sign in',exact=True),page.get_by_role('link',name='Sign up',exact=True),page.get_by_role('button',name='Continue with Google',exact=True)]
+        assert [item.bounding_box()['y'] for item in buttons]==sorted(item.bounding_box()['y'] for item in buttons)
+        page.get_by_role('link',name='Sign up',exact=True).click()
+        expect(page.get_by_role('button',name='Send verification link',exact=True)).to_be_visible()
+        page.get_by_label('Email address').fill('pending@example.test')
+        page.get_by_role('button',name='Send verification link',exact=True).click()
+        expect(page.get_by_role('heading',name='Check your email.',exact=True)).to_be_visible()
+        layout('check-email')
+        token=link_token(*platform[:2],'pending@example.test')
+        flow['verification_token']=token
+        page.goto('http://mail.example.test/')
+        page.get_by_role('link',name='Verify email',exact=True).click()
+        assert page.url==origin+'/register/complete'
+        expect(page.get_by_role('heading',name='Choose your password.',exact=True)).to_be_visible()
+        layout('password')
+        page.get_by_label('Password',exact=True).fill(PASSWORD)
+        page.get_by_label('Confirm password',exact=True).fill(PASSWORD)
+        page.get_by_role('button',name='Verify email & set password',exact=True).click()
+        expect(page.get_by_role('heading',name='Waiting for approval',exact=True)).to_be_visible()
+        page.get_by_role('link',name='Back to sign in',exact=False).click()
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password',exact=True).fill(PASSWORD)
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
+        reveal_navigation(page, '/admin').click()
+        expect(page.get_by_text('pending@example.test',exact=True)).to_be_visible()
+        page.once('dialog',lambda dialog:dialog.accept())
+        page.get_by_role('button',name='Approve & email',exact=True).click()
+        page.get_by_role('link',name='Active accounts',exact=False).click()
+        expect(page.get_by_text('pending@example.test',exact=True)).to_be_visible()
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        layout('admin')
+        assert page.get_by_text('Approval email: queued',exact=True).is_visible()
+        assert page.get_by_role('link',name='Invitations',exact=True).count()==0
+        open_navigation_group(page, 'settings')
+        page.get_by_role('button',name='Sign out',exact=True).click()
+        page.get_by_role('button',name='Continue with Google',exact=True).click()
+        expect(page.get_by_role('heading',name='Waiting for approval',exact=True)).to_be_visible()
+        page.get_by_role('link',name='Back to sign in',exact=False).click()
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password',exact=True).fill(PASSWORD)
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
+        expect(page.locator('#main-navigation')).to_be_visible()
+        page.goto(origin+'/admin')
+        assert page.get_by_text('new-user@gmail.com',exact=True).is_visible()
+        page.once('dialog',lambda dialog:dialog.accept())
+        page.get_by_role('button',name='Approve & email',exact=True).click()
+        open_navigation_group(page, 'settings')
+        page.get_by_role('button',name='Sign out',exact=True).click()
+        page.get_by_role('button',name='Continue with Google',exact=True).click()
+        try:
+            page.wait_for_url('**/overview',timeout=7000)
+        except Exception:
+            (output/f'flow-error-{width}.json').write_text(json.dumps({'url':page.url,'console':console,'text':page.locator('body').inner_text()}))
+            raise
+        assert page.get_by_role('heading',name='Your overview.',exact=True).is_visible()
+        page.goto(origin+'/account')
+        assert page.get_by_role('heading',name='Add a password',exact=True).is_visible()
+        assert page.get_by_text('Your Google account is connected to this workspace.',exact=True).is_visible()
+        assert page.get_by_role('link',name='Administration',exact=True).count()==0
+        assert page.evaluate('document.documentElement.scrollWidth<=innerWidth') and not errors
+        page.screenshot(path=str(output/f'google-account-{width}.png'),full_page=True)
+        open_navigation_group(page, 'settings')
+        page.get_by_role('button',name='Sign out',exact=True).click()
+        flow.update(email='password-user@gmail.com',sub='existing-password-user')
+        page.get_by_role('button',name='Continue with Google',exact=True).click()
+        page.wait_for_url(origin+'/overview',timeout=7000)
+        page.goto(origin+'/account')
+        expect(page.get_by_role('heading',name='Change password',exact=True)).to_be_visible()
+        expect(page.get_by_text('Your Google account is connected to this workspace.',exact=True)).to_be_visible()
+        expect(page.locator('.page-heading').get_by_text('password-user@gmail.com',exact=True)).to_be_visible()
+        assert page.get_by_role('link',name='Administration',exact=True).count()==0
+        with Store(platform[0]) as store:
+            assert store.db.execute('SELECT user_id FROM google_identities WHERE subject=?',('existing-password-user',)).fetchone()[0]==platform[3]
+            assert store.db.execute('SELECT password_enabled FROM users WHERE id=?',(platform[3],)).fetchone()[0]==1
+        layout('existing-password-google-account')
+        assert not errors
+
     finally:
         server.should_exit=True;thread.join(timeout=10);sock.close()

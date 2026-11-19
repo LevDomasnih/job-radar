@@ -1,11 +1,10 @@
 """Opt-in browser check: RUN_BROWSER=1 uv run pytest -q -m browser."""
-from browser_helpers import open_navigation_group, reveal_navigation
+from browser_helpers import submit_native, open_navigation_group, reveal_navigation
 import os
 from contextlib import contextmanager
 import socket
 import threading
 import time
-from pathlib import Path
 
 import pytest
 import uvicorn
@@ -13,8 +12,6 @@ import uvicorn
 from job_radar.web.app import create_app
 from test_dashboard import platform
 from test_cv_profiles import docx_bytes, parser
-
-
 
 
 @contextmanager
@@ -42,107 +39,101 @@ def dashboard_server(platform, app=None):
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv("RUN_BROWSER") != "1", reason="Explicit browser smoke test")
-def test_dashboard_browser_flow(platform,parser):
-    from playwright.sync_api import expect, sync_playwright
+def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,parser):
+    from playwright.sync_api import expect
 
-    directory = Path("/tmp/job-radar-browser-check")
+    directory = browser_artifacts
     directory.mkdir(exist_ok=True)
     with dashboard_server(platform) as origin:
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch()
-            page = browser.new_page(viewport={"width": 1440, "height": 1000})
-            page.set_default_timeout(10000)
-            errors = []
-            page.on("pageerror", lambda error: errors.append(str(error)))
-            page.goto(origin)
-            page.get_by_label("Email address").fill("alice@example.test")
-            page.get_by_label("Password", exact=True).fill("a-long-test-password-only")
-            page.get_by_role("button", name="Sign in").click()
-            page.wait_for_load_state("networkidle")
-            page.screenshot(path=str(directory / "after-login.png"), full_page=True)
-            expect(page).to_have_url(origin + "/overview")
-            expect(page.get_by_role("heading", name="Your overview.", exact=True)).to_be_visible()
-            reveal_navigation(page, "/").click()
-            page.get_by_role("heading", name="Inbox").wait_for()
-            page.screenshot(path=str(directory / "inbox-desktop.png"), full_page=True)
-            reveal_navigation(page, "/preferences").click()
-            page.locator('[name="cv_file"]').set_input_files({'name':'cv.docx','mimeType':'application/octet-stream','buffer':docx_bytes()})
-            page.wait_for_url(origin+'/preferences/cv?saved=1')
-            page.locator('.profile-tabs a[href="/preferences/target-role"]').click()
-            page.get_by_label("Roles & work you want", exact=True).fill("Build backend and platform services")
-            page.get_by_role("button", name="Save profile", exact=True).click()
-            reveal_navigation(page, "/preferences/products").click()
-            page.get_by_label("Product interests", exact=True).fill("Developer tools, infrastructure and databases")
-            page.get_by_role("button", name="Save preferences", exact=True).click()
-            reveal_navigation(page, "/weights").click()
-            page.get_by_label("Weight for Technical fit").fill("3")
-            page.get_by_role("button", name="Save weights").click()
-            page.wait_for_load_state("networkidle")
-            expect(page.get_by_text("Changes saved.", exact=True)).to_be_visible()
-            assert not page.locator(".error-panel").count(), page.locator(".error-panel").inner_text()
-            reveal_navigation(page, "/preferences/products").click()
-            assert page.get_by_label("Product interests", exact=True).input_value() == "Developer tools, infrastructure and databases"
-            reveal_navigation(page, "/connections").click()
-            expect(page).to_have_url(origin + "/connections")
-            expect(page.get_by_role("heading", name="OpenRouter", exact=True)).to_be_visible()
-            page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_label("API key", exact=True).fill("browser-openrouter-fake-key")
-            page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_role("button", name="Save securely").click()
-            page.goto(origin + '/connections?section=ai')
-            expect(page.get_by_label('Run limit, USD')).to_be_visible()
-            expect(page.get_by_label('Text model', exact=True)).to_be_hidden()
-            page.get_by_text('Advanced settings', exact=True).click()
-            page.get_by_label("Text model", exact=True).select_option("deepseek/deepseek-v4-flash-0731")
-            page.locator('select[name="screening"]').select_option("llm")
-            page.get_by_role('button', name='Save AI & spending', exact=True).click()
-            glm_option = page.locator('select[name="openrouter_model"] option[value="z-ai/glm-5.3-flash"]')
-            expect(glm_option).to_have_attribute("disabled", "")
-            assert page.get_by_label("Text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
-            page.goto(origin + '/preferences/search')
-            page.get_by_label("Fresh posting window, days", exact=True).fill("7")
-            page.get_by_label("Posting age limit, days", exact=True).fill("90")
-            page.get_by_role('button', name='Save preferences', exact=True).click()
-            expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
-            assert page.get_by_label("Posting age limit, days", exact=True).input_value() == "90"
-            page.goto(origin + '/connections?section=queue')
-            page.get_by_label("Older / want-to-apply jobs share, %", exact=True).fill("30")
-            page.get_by_role('button', name='Save queue priorities', exact=True).click()
-            expect(page.get_by_text('Posting age limit: 90 days', exact=False)).to_be_visible()
-            page.goto(origin + '/connections?section=telegram')
-            page.get_by_label("Enable /run, /links, /history and /help", exact=True).check()
-            page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
-            page.get_by_label("Private controller ID (optional)", exact=True).fill("123456")
-            page.get_by_role('button', name='Save Telegram preferences', exact=True).click()
-            assert page.get_by_label("Enable /run, /links, /history and /help", exact=True).is_checked()
-            page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
-            assert page.get_by_label("Private controller ID (optional)", exact=True).input_value() == "123456"
-            page.set_viewport_size({"width": 390, "height": 844})
-            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-            page.set_viewport_size({"width": 1440, "height": 1000})
-            assert "browser-openrouter-fake-key" not in page.content()
-            reveal_navigation(page, "/").click()
-            page.get_by_role("link", name="Senior Backend Engineer", exact=True).click()
-            page.get_by_label("Private notes").fill("Ask about team ownership")
-            page.get_by_label("Status", exact=True).select_option("want_to_apply")
-            page.get_by_role("button", name="Save your notes").click()
-            assert page.get_by_label("Private notes").input_value() == "Ask about team ownership"
-            page.screenshot(path=str(directory / "job-desktop.png"), full_page=True)
-            page.set_viewport_size({"width": 390, "height": 844})
-            reveal_navigation(page, "/").click()
-            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
-            page.screenshot(path=str(directory / "inbox-mobile.png"), full_page=True)
-            assert not errors, errors
-            browser.close()
-
-
-
+        browser = browser_factory("chromium")
+        page = browser.new_page(viewport={"width": 1440, "height": 1000})
+        page.set_default_timeout(10000)
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.goto(origin)
+        page.get_by_label("Email address").fill("alice@example.test")
+        page.get_by_label("Password", exact=True).fill("a-long-test-password-only")
+        submit_native(page, page.get_by_role("button", name="Sign in"))
+        page.screenshot(path=str(directory / "after-login.png"), full_page=True)
+        expect(page).to_have_url(origin + "/overview")
+        expect(page.get_by_role("heading", name="Your overview.", exact=True)).to_be_visible()
+        reveal_navigation(page, "/").click()
+        page.get_by_role("heading", name="Inbox").wait_for()
+        page.screenshot(path=str(directory / "inbox-desktop.png"), full_page=True)
+        reveal_navigation(page, "/preferences").click()
+        page.locator('[name="cv_file"]').set_input_files({'name':'cv.docx','mimeType':'application/octet-stream','buffer':docx_bytes()})
+        page.wait_for_url(origin+'/preferences/cv?saved=1')
+        page.locator('.profile-tabs a[href="/preferences/target-role"]').click()
+        page.get_by_label("Roles & work you want", exact=True).fill("Build backend and platform services")
+        page.get_by_role("button", name="Save profile", exact=True).click()
+        reveal_navigation(page, "/preferences/products").click()
+        page.get_by_label("Product interests", exact=True).fill("Developer tools, infrastructure and databases")
+        page.get_by_role("button", name="Save preferences", exact=True).click()
+        reveal_navigation(page, "/weights").click()
+        page.get_by_label("Weight for Technical fit").fill("3")
+        page.get_by_role("button", name="Save weights").click()
+        page.wait_for_load_state("networkidle")
+        expect(page.get_by_text("Changes saved.", exact=True)).to_be_visible()
+        assert not page.locator(".error-panel").count(), page.locator(".error-panel").inner_text()
+        reveal_navigation(page, "/preferences/products").click()
+        assert page.get_by_label("Product interests", exact=True).input_value() == "Developer tools, infrastructure and databases"
+        reveal_navigation(page, "/connections").click()
+        expect(page).to_have_url(origin + "/connections")
+        expect(page.get_by_role("heading", name="OpenRouter", exact=True)).to_be_visible()
+        page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_label("API key", exact=True).fill("browser-openrouter-fake-key")
+        page.locator("section").filter(has=page.get_by_role("heading", name="OpenRouter", exact=True)).get_by_role("button", name="Save securely").click()
+        page.goto(origin + '/connections?section=ai')
+        expect(page.get_by_label('Run limit, USD')).to_be_visible()
+        expect(page.get_by_label('Text model', exact=True)).to_be_hidden()
+        page.get_by_text('Advanced settings', exact=True).click()
+        page.get_by_label("Text model", exact=True).select_option("deepseek/deepseek-v4-flash-0731")
+        page.locator('select[name="screening"]').select_option("llm")
+        page.get_by_role('button', name='Save AI & spending', exact=True).click()
+        glm_option = page.locator('select[name="openrouter_model"] option[value="z-ai/glm-5.3-flash"]')
+        expect(glm_option).to_have_attribute("disabled", "")
+        assert page.get_by_label("Text model", exact=True).input_value() == "deepseek/deepseek-v4-flash-0731"
+        page.goto(origin + '/preferences/search')
+        page.get_by_label("Fresh posting window, days", exact=True).fill("7")
+        page.get_by_label("Posting age limit, days", exact=True).fill("90")
+        page.get_by_role('button', name='Save preferences', exact=True).click()
+        expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
+        assert page.get_by_label("Posting age limit, days", exact=True).input_value() == "90"
+        page.goto(origin + '/connections?section=queue')
+        page.get_by_label("Older / want-to-apply jobs share, %", exact=True).fill("30")
+        page.get_by_role('button', name='Save queue priorities', exact=True).click()
+        expect(page.get_by_text('Posting age limit: 90 days', exact=False)).to_be_visible()
+        page.goto(origin + '/connections?section=telegram')
+        page.get_by_label("Enable /run, /links, /history and /help", exact=True).check()
+        page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
+        page.get_by_label("Private controller ID (optional)", exact=True).fill("123456")
+        page.get_by_role('button', name='Save Telegram preferences', exact=True).click()
+        assert page.get_by_label("Enable /run, /links, /history and /help", exact=True).is_checked()
+        page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
+        assert page.get_by_label("Private controller ID (optional)", exact=True).input_value() == "123456"
+        page.set_viewport_size({"width": 390, "height": 844})
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.set_viewport_size({"width": 1440, "height": 1000})
+        assert "browser-openrouter-fake-key" not in page.content()
+        reveal_navigation(page, "/").click()
+        page.get_by_role("link", name="Senior Backend Engineer", exact=True).click()
+        page.get_by_label("Private notes").fill("Ask about team ownership")
+        page.get_by_label("Status", exact=True).select_option("want_to_apply")
+        page.get_by_role("button", name="Save your notes").click()
+        assert page.get_by_label("Private notes").input_value() == "Ask about team ownership"
+        page.screenshot(path=str(directory / "job-desktop.png"), full_page=True)
+        page.set_viewport_size({"width": 390, "height": 844})
+        reveal_navigation(page, "/").click()
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        page.screenshot(path=str(directory / "inbox-mobile.png"), full_page=True)
+        assert not errors, errors
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv("RUN_BROWSER") != "1", reason="Explicit browser smoke test")
 @pytest.mark.parametrize("width", [375, 768, 1440])
-def test_dashboard_responsive_surfaces(platform, payload, width):
+def test_dashboard_responsive_surfaces(browser_factory, browser_artifacts, platform, payload, width):
     """Exercise real pages with mixed evidence states, local assets and mobile access."""
     from copy import deepcopy
-    from playwright.sync_api import expect, sync_playwright
+    from playwright.sync_api import expect
     from job_radar.ingestion.normalize import normalize
     from job_radar.models import WireJob
     from job_radar.platform.evaluation import evaluation_key
@@ -186,10 +177,10 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
             'response_id':'gen-12345-'+'A'*100,'finish':'stop','content_chars':47,'citation_count':3,'citation_content_count':0,
             'search_count':1})
 
-    directory = Path("/tmp/job-radar-browser-check")
+    directory = browser_artifacts
     directory.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin, sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+    with dashboard_server(platform) as origin:
+        browser = browser_factory("chromium")
         page = browser.new_page(viewport={"width": width, "height": 1000})
         errors, external = [], []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -200,8 +191,7 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
         page.screenshot(path=str(directory / f"login-{width}.png"), full_page=True)
         page.get_by_label("Email address").fill("alice@example.test")
         page.get_by_label("Password", exact=True).fill("a-long-test-password-only")
-        page.get_by_role("button", name="Sign in").click()
-        page.wait_for_load_state("networkidle")
+        submit_native(page, page.get_by_role("button", name="Sign in"))
         expect(page).to_have_url(origin + "/overview")
         reveal_navigation(page, "/").click()
         expect(page.locator(".job-card")).to_have_count(6)
@@ -247,21 +237,18 @@ def test_dashboard_responsive_surfaces(platform, payload, width):
         assert page.get_by_role("link", name="Skip to content").evaluate("e => e === document.activeElement")
         assert not errors, errors
         assert not external, external
-        browser.close()
-
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Opt-in local browser check')
 @pytest.mark.parametrize('width', [375, 1440])
-def test_application_status_tracking_and_private_feedback(platform, width):
-    from playwright.sync_api import sync_playwright
-    with dashboard_server(platform) as origin, sync_playwright() as playwright:
-        browser = playwright.chromium.launch()
+def test_application_status_tracking_and_private_feedback(browser_factory, browser_artifacts, platform, width):
+    with dashboard_server(platform) as origin:
+        browser = browser_factory("chromium")
         page = browser.new_page(viewport={'width': width, 'height': 1000})
         page.goto(origin)
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
-        page.get_by_role('button', name='Sign in').click()
+        submit_native(page, page.get_by_role('button', name='Sign in'))
         page.goto(origin + '/jobs/1')
         assert page.get_by_label('Status', exact=True).locator('option').all_text_contents() == ['New', 'Want to apply', 'Applied', 'Ignore']
         assert page.get_by_label('Snooze until', exact=True).count() == 0
@@ -277,7 +264,7 @@ def test_application_status_tracking_and_private_feedback(platform, width):
             assert page.locator('.application-tags' if state=='applied' else '.job-card .job-tags').get_by_text('Ignored' if label=='Ignore' else label, exact=True).is_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.goto(origin + '/jobs/1')
-        page.screenshot(path=f'/tmp/job-radar-browser-check/application-status-{width}.png', full_page=True)
+        page.screenshot(path=str(browser_artifacts / f'application-status-{width}.png'), full_page=True)
         page.goto(origin + '/?view=all')
         assert page.locator('.job-card').count() == 1
         reveal_navigation(page, '/').click()
@@ -291,8 +278,7 @@ def test_application_status_tracking_and_private_feedback(platform, width):
         page.get_by_role('button', name='Sign out', exact=True).click()
         page.get_by_label('Email address').fill('bob@example.test')
         page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
-        page.get_by_role('button', name='Sign in').click()
+        submit_native(page, page.get_by_role('button', name='Sign in'))
         page.goto(origin + '/jobs/1')
         assert page.get_by_label('Status', exact=True).input_value() == 'new'
         assert page.get_by_label('Private notes', exact=True).input_value() == ''
-        browser.close()

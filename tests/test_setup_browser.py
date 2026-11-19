@@ -1,6 +1,5 @@
 """Guide and checklist with native links, enhanced navigation and narrow reflow."""
 import os
-from pathlib import Path
 
 import pytest
 
@@ -14,14 +13,14 @@ from test_dashboard import platform
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
-def test_guide_configuration_navigation_and_reflow(platform, width, engine, javascript):
-    from playwright.sync_api import expect, sync_playwright
+def test_guide_configuration_navigation_and_reflow(browser_factory, browser_artifacts, platform, width, engine, javascript):
+    from playwright.sync_api import expect
     db, key, alice, _ = platform
     with Store(db) as store:
         token = sessions.issue(store, alice)
-    captures = Path('/tmp/job-radar-how-it-works'); captures.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser = getattr(pw, engine).launch()
+    captures = browser_artifacts; captures.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin:
+        browser = browser_factory(engine)
         context = browser.new_context(viewport={'width': width, 'height': 1000}, java_script_enabled=javascript)
         context.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
         context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
@@ -77,4 +76,3 @@ def test_guide_configuration_navigation_and_reflow(platform, width, engine, java
         with Store(db) as store:
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
         assert not errors
-        browser.close()

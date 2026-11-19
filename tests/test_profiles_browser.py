@@ -1,6 +1,6 @@
+from browser_helpers import submit_native
 """CV-first setup and independent enrichment on phones, desktop and native forms."""
 import os
-from pathlib import Path
 
 import pytest
 
@@ -16,21 +16,21 @@ from test_cv_profiles import CV_TEXT, docx_bytes, parser
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript',[(320,'chromium',False),(375,'webkit',True),(1440,'chromium',True)])
-def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,engine,javascript):
-    from playwright.sync_api import expect,sync_playwright
+def test_cv_setup_enrichment_private_replace_and_reflow(browser_factory, browser_artifacts, platform,parser,width,engine,javascript):
+    from playwright.sync_api import expect
     db,key,alice,_=platform
     with Store(db) as store:
         store.save_settings(alice,Settings(background='',target_roles='',salary_min=0))
         with store.db:store.db.execute('INSERT OR REPLACE INTO workspace_state(user_id,setup_complete) VALUES (?,0)',(alice,))
-    captures=Path('/tmp/job-radar-simple-profile-browser');captures.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=getattr(pw,engine).launch()
+    captures=browser_artifacts;captures.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin:
+        browser=browser_factory(engine)
         context=browser.new_context(viewport={'width':width,'height':900},java_script_enabled=javascript)
         context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page=context.new_page();errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test');page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click();expect(page).to_have_url(origin+'/overview')
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True));expect(page).to_have_url(origin+'/overview')
         page.locator('[data-setup-part="cv"] a').click()
         expect(page).to_have_url(origin+'/preferences/cv')
         if javascript:expect(page.locator('[data-cv-submit]')).to_be_hidden()
@@ -102,4 +102,3 @@ def test_cv_setup_enrichment_private_replace_and_reflow(platform,parser,width,en
             assert cv.metadata(store,alice)['revision']!=before['revision']
             assert 'Added synthetic experience.' in cv.text(store.settings(alice),Vault(key),alice)
         assert not errors
-        browser.close()

@@ -92,8 +92,8 @@ def test_manual_outcome_has_one_tone_across_tracking_position_and_insights(platf
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Offline palette and accessibility check')
 @pytest.mark.parametrize('engine', ['chromium', 'webkit'])
-def test_rendered_accents_reflow_contrast_and_monochrome_switches(platform, evaluated_pool, engine):
-    from playwright.sync_api import expect, sync_playwright
+def test_rendered_accents_reflow_contrast_and_monochrome_switches(browser_factory, browser_artifacts, platform, evaluated_pool, engine):
+    from playwright.sync_api import expect
     from test_browser import dashboard_server
     from test_workspace_navigation import browser_page
 
@@ -105,9 +105,9 @@ def test_rendered_accents_reflow_contrast_and_monochrome_switches(platform, eval
             state(store, alice, job)
             change(store, alice, 'close', job, stage='offer' if outcome == 'offer_accepted' else 'applied', outcome=outcome)
 
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser, context, page = browser_page(pw, origin, platform, engine=engine)
-        output = Path('/tmp/job-radar-color-accents')
+    with dashboard_server(platform) as origin:
+        browser, context, page = browser_page(browser_factory, origin, platform, engine=engine)
+        output = browser_artifacts
         output.mkdir(exist_ok=True)
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
@@ -159,4 +159,3 @@ def test_rendered_accents_reflow_contrast_and_monochrome_switches(platform, eval
             expect(page.locator('.application-tags .tag').filter(has_text=re.compile('^' + label + '$'))).to_be_visible()
         assert not errors, errors
         context.close()
-        browser.close()

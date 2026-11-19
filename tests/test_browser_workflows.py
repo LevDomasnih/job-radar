@@ -1,7 +1,6 @@
-from browser_helpers import reveal_navigation
+from browser_helpers import submit_native, reveal_navigation
 import os
 import re
-from pathlib import Path
 
 import pytest
 
@@ -12,17 +11,16 @@ from test_browser import dashboard_server
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
 @pytest.mark.parametrize('width',[390,1440])
-def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
-    from playwright.sync_api import expect, sync_playwright
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=pw.chromium.launch()
+def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, browser_artifacts, platform,width):
+    from playwright.sync_api import expect
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("chromium")
         page=browser.new_page(viewport={'width':width,'height':900})
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
         page.get_by_label('Keep me signed in',exact=True).check()
-        page.get_by_role('button',name='Sign in',exact=True).click()
-        page.wait_for_load_state('networkidle')
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         expect(page).to_have_url(origin+'/overview')
         reveal_navigation(page, '/').click()
         page.locator('.job-title').scroll_into_view_if_needed()
@@ -50,22 +48,19 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(platform,width):
         expect(page.get_by_role('heading',name='Signed-in devices',exact=True)).to_be_visible()
         assert page.get_by_text('Trusted',exact=True).count()==1
         assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        Path('/tmp/job-radar-browser-workflows').mkdir(exist_ok=True)
-        page.screenshot(path=f'/tmp/job-radar-browser-workflows/account-{width}.png',full_page=True)
-        browser.close()
-
+        browser_artifacts.mkdir(exist_ok=True)
+        page.screenshot(path=str(browser_artifacts / f'account-{width}.png'),full_page=True)
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
-def test_settings_unsaved_guard_inline_errors_and_direct_active_run(platform):
-    from playwright.sync_api import sync_playwright
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=pw.chromium.launch()
+def test_settings_unsaved_guard_inline_errors_and_direct_active_run(browser_factory, browser_artifacts, platform):
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("chromium")
         page=browser.new_page(viewport={'width':390,'height':844})
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         page.goto(origin+'/connections')
         cards=page.locator('.connection-card')
         cards.nth(0).locator('[name=token]').fill('fake-browser-key')
@@ -74,31 +69,25 @@ def test_settings_unsaved_guard_inline_errors_and_direct_active_run(platform):
         cards.nth(0).get_by_role('button',name='Save securely',exact=True).click()
         assert cards.nth(1).locator('[name=token]').input_value()=='another-unsaved-fake-key'
         cards.nth(1).locator('[name=token]').fill('')
-        cards.nth(0).get_by_role('button',name='Save securely',exact=True).click()
-        page.wait_for_load_state('networkidle')
+        submit_native(page, cards.nth(0).get_by_role('button',name='Save securely',exact=True))
         assert 'fake-browser-key' not in page.content()
         assert page.get_by_text('Saved · not verified',exact=True).count()==1
         page.goto(origin+'/preferences/compensation')
         page.locator('form[action="/preferences/compensation"]').evaluate('form => form.noValidate = true')
         page.locator('[name=salary_min]').fill('-1')
-        page.get_by_role('button',name='Save compensation',exact=False).click()
-        page.wait_for_load_state('networkidle')
+        submit_native(page, page.get_by_role('button',name='Save compensation',exact=False))
         assert page.get_by_role('alert').is_visible()
         assert page.locator('[name=salary_min]').input_value()=='-1'
         page.goto(origin+'/runs')
-        page.get_by_role('button',name='Evaluate stored jobs',exact=True).click()
-        page.wait_for_load_state('networkidle')
+        submit_native(page, page.get_by_role('button',name='Evaluate stored jobs',exact=True))
         assert '/runs/' in page.url
         assert page.get_by_role('button',name='Cancel run',exact=True).is_visible()
-        Path('/tmp/job-radar-browser-workflows').mkdir(exist_ok=True)
-        page.screenshot(path='/tmp/job-radar-browser-workflows/active-run-mobile.png',full_page=True)
-        browser.close()
-
+        browser_artifacts.mkdir(exist_ok=True)
+        page.screenshot(path=str(browser_artifacts / f'active-run-mobile.png'),full_page=True)
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
-def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evidence(platform):
-    from playwright.sync_api import sync_playwright
+def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evidence(browser_factory, platform):
     from job_radar.platform.store import Store
     from job_radar.platform.models import Assessment
     from job_radar.platform.results import record_result
@@ -106,13 +95,13 @@ def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evid
         run=store.enqueue(platform[2],'evaluate')
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone())
         record_result(store,platform[2],run,job,Assessment(summary='Synthetic progress summary.'),store.settings(platform[2]))
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=pw.chromium.launch()
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("chromium")
         page=browser.new_page(viewport={'width':390,'height':844})
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
-        page.get_by_role('button',name='Sign in',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         page.goto(origin+'/runs/'+run)
         page.get_by_text('Ratings and evidence',exact=True).click()
         page.evaluate("window.reviewMarker=1; window.reviewHidden=true; Object.defineProperty(document,'hidden',{get:()=>window.reviewHidden}); document.dispatchEvent(new Event('visibilitychange'))")
@@ -129,4 +118,3 @@ def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evid
         assert abs(page.evaluate('scrollY')-scroll)<5
         with Store(platform[0]) as store:
             assert store.db.execute('SELECT last_seen_at FROM session_devices ORDER BY created_at DESC').fetchone()[0]==before
-        browser.close()

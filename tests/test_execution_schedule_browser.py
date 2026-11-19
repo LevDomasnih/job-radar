@@ -1,7 +1,6 @@
 """Native/enhanced execution choice, setup completion and first-run progress."""
 import os
 import time
-from pathlib import Path
 
 import pytest
 
@@ -15,8 +14,8 @@ from test_dashboard import platform
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript',[(320,'chromium',False),(375,'webkit',True),(1440,'chromium',True)])
-def test_execution_choice_and_setup_ready_first_run(platform,width,engine,javascript):
-    from playwright.sync_api import sync_playwright,expect
+def test_execution_choice_and_setup_ready_first_run(browser_factory, browser_artifacts, platform,width,engine,javascript):
+    from playwright.sync_api import expect
     db,key,alice,_=platform
     with Store(db) as store:
         settings=store.settings(alice)
@@ -25,9 +24,9 @@ def test_execution_choice_and_setup_ready_first_run(platform,width,engine,javasc
         store.save_settings(alice,settings)
         with store.transaction():store.db.execute('UPDATE workspace_state SET setup_complete=0 WHERE user_id=?',(alice,))
         token=sessions.issue(store,alice)
-    captures=Path('/tmp/job-radar-execution-choice');captures.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=getattr(pw,engine).launch()
+    captures=browser_artifacts;captures.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin:
+        browser=browser_factory(engine)
         context=browser.new_context(viewport={'width':width,'height':1000},java_script_enabled=javascript)
         context.add_cookies([{'name':'jr_session','value':token,'url':origin}])
         context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
@@ -89,4 +88,3 @@ def test_execution_choice_and_setup_ready_first_run(platform,width,engine,javasc
             assert store.db.execute('SELECT status FROM app_runs WHERE id=?',(manual,)).fetchone()[0]=='queued'
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
         assert not errors
-        browser.close()

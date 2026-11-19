@@ -1,6 +1,5 @@
 """Sectioned overview, exact count destinations and native/mobile interactions."""
 import os
-from pathlib import Path
 
 import pytest
 
@@ -16,16 +15,16 @@ from test_overview_sections import overview_pool
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
-def test_overview_sections_counts_destinations_and_reflow(platform, overview_pool, width, engine, javascript):
-    from playwright.sync_api import expect, sync_playwright
+def test_overview_sections_counts_destinations_and_reflow(browser_factory, browser_artifacts, platform, overview_pool, width, engine, javascript):
+    from playwright.sync_api import expect
 
     db, _, alice, _ = platform
     with Store(db) as store:
         token = sessions.issue(store, alice)
-    captures = Path('/tmp/job-radar-overview-sections')
+    captures = browser_artifacts
     captures.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser = getattr(pw, engine).launch()
+    with dashboard_server(platform) as origin:
+        browser = browser_factory(engine)
         context = browser.new_context(viewport={'width': width, 'height': 1000}, java_script_enabled=javascript)
         context.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
         context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin + '/') else route.abort())
@@ -79,4 +78,3 @@ def test_overview_sections_counts_destinations_and_reflow(platform, overview_poo
         expect(summary.get_by_text('No selections or reviews waiting.', exact=True)).to_be_visible()
         page.screenshot(path=str(captures / f'empty-inbox-{width}.png'), full_page=True)
         assert not errors
-        browser.close()

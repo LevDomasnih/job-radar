@@ -1,6 +1,5 @@
 """The user explicitly selects, applies and tracks a job across distinct workspaces."""
 import os
-from pathlib import Path
 
 import pytest
 
@@ -23,13 +22,13 @@ def choose(page, name, label, width, javascript):
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline workspace flow')
 @pytest.mark.parametrize('width',[375,1440])
 @pytest.mark.parametrize('javascript',[True,False])
-def test_select_apply_track_and_ignore_without_changing_ai_results(platform,evaluated_pool,width,javascript):
-    from playwright.sync_api import sync_playwright,expect
+def test_select_apply_track_and_ignore_without_changing_ai_results(browser_factory, browser_artifacts, platform,evaluated_pool,width,javascript):
+    from playwright.sync_api import expect
     db,_,alice,_=platform
     with Store(db) as store:token=sessions.issue(store,alice)
-    output=Path('/tmp/job-radar-workspace-split');output.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin,sync_playwright() as pw:
-        browser=(pw.webkit if width==375 else pw.chromium).launch()
+    output=browser_artifacts;output.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin:
+        browser=browser_factory("webkit" if width == 375 else "chromium")
         context=browser.new_context(viewport={'width':width,'height':900},java_script_enabled=javascript)
         context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         context.add_cookies([{'name':'jr_session','value':token,'url':origin}])
@@ -104,4 +103,3 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(platform,eval
         with Store(db) as store:
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
-        browser.close()

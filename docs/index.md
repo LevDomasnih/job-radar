@@ -1,5 +1,7 @@
 # Documentation
 
+- [0084: Prepared and parallel CI](0084-prepared-and-parallel-ci.md): prepared browser images, balanced browser shards, process isolation and complete coverage checks.
+
 - [0083: Explicit execution choice and setup-ready start](0083-explicit-execution-choice-and-setup-ready-start.md): required manual/automatic choice, hours/days and a first automatic run when setup is ready.
 - [0082: Simple AI spending and advanced settings](0082-simple-ai-spending-and-advanced-settings.md): prominent spending limits and review summary, with technical controls in a native disclosure.
 - [0081: Single-column connections and status colors](0081-single-column-connections-and-status-colors.md): vertically stacked connections and fields, with explicit missing and unchecked credential accents.

@@ -1,8 +1,7 @@
 """Offline mobile/native and enhanced suggestion preview, editing and application."""
-from browser_helpers import reveal_navigation
+from browser_helpers import submit_native, reveal_navigation
 import os
 import re
-from pathlib import Path
 
 import httpx
 import pytest
@@ -21,19 +20,19 @@ from test_search_suggestions import prepare, response, source_factory
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
-def test_explicit_starter_choice_preview_and_activation(empty_platform, width, engine, javascript):
-    from playwright.sync_api import expect, sync_playwright
+def test_explicit_starter_choice_preview_and_activation(browser_factory, browser_artifacts, empty_platform, width, engine, javascript):
+    from playwright.sync_api import expect
     db, key, alice, bob = empty_platform
-    captures = Path('/tmp/job-radar-explicit-search-browser'); captures.mkdir(exist_ok=True)
-    with dashboard_server(empty_platform) as origin, sync_playwright() as pw:
-        browser = getattr(pw, engine).launch()
+    captures = browser_artifacts; captures.mkdir(exist_ok=True)
+    with dashboard_server(empty_platform) as origin:
+        browser = browser_factory(engine)
         context = browser.new_context(viewport={'width': width, 'height': 1000}, java_script_enabled=javascript)
         context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page = context.new_page()
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password', exact=True).fill(PASSWORD)
-        page.get_by_role('button', name='Sign in', exact=True).click()
+        submit_native(page, page.get_by_role('button', name='Sign in', exact=True))
         page.goto(origin+'/overview')
         page.locator('[data-setup-part="search-plan"] a').click()
         expect(page.locator('#current-search')).to_contain_text('Not selected')
@@ -73,30 +72,28 @@ def test_explicit_starter_choice_preview_and_activation(empty_platform, width, e
             assert not store.settings(bob).searches
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
-        browser.close()
-
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
-def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypatch, width, engine, javascript):
-    from playwright.sync_api import expect, sync_playwright
+def test_suggestion_generate_preview_edit_and_apply(browser_factory, browser_artifacts, platform, payload, monkeypatch, width, engine, javascript):
+    from playwright.sync_api import expect
     db, key, alice, _ = platform
     with Store(db) as store: prepare(store, key, alice)
     monkeypatch.setattr(suggestions, 'FreehireClient', source_factory(payload, []))
     import job_radar.web.location_routes as routes
     original_async=httpx.AsyncClient
     monkeypatch.setattr(routes.httpx,'AsyncClient',lambda **kw:original_async(transport=httpx.MockTransport(lambda request:httpx.Response(200,json={'data':[{'value':'Berlin','country':'de'}] if request.url.params.get('q','').lower().startswith('ber') else []})),**kw))
-    captures = Path('/tmp/job-radar-search-suggestions-browser'); captures.mkdir(exist_ok=True)
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser = getattr(pw, engine).launch()
+    captures = browser_artifacts; captures.mkdir(exist_ok=True)
+    with dashboard_server(platform) as origin:
+        browser = browser_factory(engine)
         context = browser.new_context(viewport={'width': width, 'height': 900}, java_script_enabled=javascript)
         context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page = context.new_page(); errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password', exact=True).fill(PASSWORD)
-        page.get_by_role('button', name='Sign in', exact=True).click()
+        submit_native(page, page.get_by_role('button', name='Sign in', exact=True))
         expect(page.locator('.sidebar')).to_be_visible()
         page.goto(origin+'/preferences/location')
         page.get_by_label('Country',exact=True).fill('Germany')
@@ -265,26 +262,24 @@ def test_suggestion_generate_preview_edit_and_apply(platform, payload, monkeypat
             assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
             assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
         assert not errors
-        browser.close()
-
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,javascript', [(320, False), (1440, True)])
-def test_initial_search_checklist_links_completion_and_read_only_states(empty_platform, parser, width, javascript):
-    from playwright.sync_api import expect, sync_playwright
+def test_initial_search_checklist_links_completion_and_read_only_states(browser_factory, browser_artifacts, empty_platform, parser, width, javascript):
+    from playwright.sync_api import expect
     from test_cv_profiles import docx_bytes
     db, key, alice, _ = empty_platform
-    captures = Path('/tmp/job-radar-search-checklist-browser'); captures.mkdir(exist_ok=True)
-    with dashboard_server(empty_platform) as origin, sync_playwright() as pw:
-        browser = pw.chromium.launch()
+    captures = browser_artifacts; captures.mkdir(exist_ok=True)
+    with dashboard_server(empty_platform) as origin:
+        browser = browser_factory("chromium")
         context = browser.new_context(viewport={'width': width, 'height': 1000}, java_script_enabled=javascript)
         context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page = context.new_page(); errors = []; page.on('pageerror', lambda e: errors.append(str(e)))
         page.goto(origin+'/login')
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password', exact=True).fill(PASSWORD)
-        page.get_by_role('button', name='Sign in', exact=True).click()
+        submit_native(page, page.get_by_role('button', name='Sign in', exact=True))
         page.goto(origin+'/overview')
         expect(page.get_by_role('heading', name='Finish setting up Job Radar')).to_be_visible()
         page.locator('.overview-configuration').screenshot(path=str(captures/f'overview-{width}.png'))
@@ -350,4 +345,3 @@ def test_initial_search_checklist_links_completion_and_read_only_states(empty_pl
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
             assert not store.search_initialized(alice)
         assert not errors
-        browser.close()

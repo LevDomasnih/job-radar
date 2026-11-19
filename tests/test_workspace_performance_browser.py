@@ -40,7 +40,7 @@ def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platfor
             await asyncio.sleep(.045)
         return await call_next(request)
     with dashboard_server(platform,app=app) as origin,sync_playwright() as pw:
-        browser,context,page=browser_page(pw,origin,platform)
+        browser,context,page=browser_page(lambda engine: getattr(pw,engine).launch(),origin,platform)
         page.evaluate('''() => {
           window.workspaceTimings = []; window.openingLabels = [];
           document.addEventListener('click', event => {

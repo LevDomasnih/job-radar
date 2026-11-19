@@ -1,6 +1,5 @@
 """Offline application updates and responsive cumulative/outcome charts."""
 import os
-from pathlib import Path
 
 import pytest
 from browser_helpers import reveal_navigation, submit_native
@@ -15,10 +14,10 @@ from test_dashboard import platform, PASSWORD
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width', [320, 375, 1440])
-def test_application_tracking_funnel_and_outcomes(platform, row, width):
-    from playwright.sync_api import sync_playwright, expect
+def test_application_tracking_funnel_and_outcomes(browser_factory, browser_artifacts, platform, row, width):
+    from playwright.sync_api import expect
     path, key, alice, bob = platform
-    output = Path('/tmp/job-radar-application-browser'); output.mkdir(exist_ok=True)
+    output = browser_artifacts; output.mkdir(exist_ok=True)
     with Store(path) as store:
         for index in range(2, 8):
             store.upsert(row | {'public_slug': f'long-application-{index}', 'title': 'Senior platform engineer — distributed infrastructure, observability and developer experience ' + str(index)}, 'S01')
@@ -32,8 +31,8 @@ def test_application_tracking_funnel_and_outcomes(platform, row, width):
         change(store, alice, 'progress', 5, stage='interviewing', stage_on=past(4))
         change(store, alice, 'close', 6, stage='offer', outcome='offer_declined', closed_on=past(2))
         change(store, alice, 'close', 7, stage='screening', outcome='withdrawn', closed_on=past(2))
-    with dashboard_server(platform) as origin, sync_playwright() as pw:
-        browser = (pw.webkit if width==375 else pw.chromium).launch()
+    with dashboard_server(platform) as origin:
+        browser = browser_factory("webkit" if width == 375 else "chromium")
         context = browser.new_context(viewport={'width': width, 'height': 1000})
         context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         page = context.new_page()
@@ -95,4 +94,3 @@ def test_application_tracking_funnel_and_outcomes(platform, row, width):
             assert tracker.get(store,alice,1)['outcome']=='offer_accepted'
             assert tracker.get(store,bob,1) is None
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
-        browser.close()
