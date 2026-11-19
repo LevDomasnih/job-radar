@@ -96,6 +96,10 @@ class Store(Repository):
             owner=self.db.execute('SELECT active,approval_status FROM users WHERE id=?',(user_id,)).fetchone()
             if not owner or not owner['active'] or owner['approval_status']!='approved':
                 raise ValueError('Account access is inactive.')
+            if target_job_id is not None and mode in {'evaluate','pipeline'} and self.db.execute(
+                    "SELECT 1 FROM user_jobs WHERE user_id=? AND job_id=? AND state='want_to_apply'",(user_id,target_job_id)).fetchone():
+                from .job_states import DECIDED_JOB_MESSAGE
+                raise ValueError(DECIDED_JOB_MESSAGE)
             from .profile import needs_cv
             if mode != 'notify' and needs_cv(self.settings(user_id)):
                 raise ValueError('Upload a CV and describe the roles you want before starting a run.')

@@ -116,8 +116,17 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                         if not screened:
                             save_evaluation(store, user_id, job, stage_key, result, settings, run_id, config=screening_config(settings))
                         save_evaluation(store, user_id, job, key, result, settings, run_id)
-                    row = store.db.execute('SELECT overrides_json FROM user_jobs WHERE user_id=? AND job_id=?', (user_id, job['id'])).fetchone()
-                    overrides = json.loads(row[0]) if row else {}
+                    row = store.db.execute('SELECT state,overrides_json FROM user_jobs WHERE user_id=? AND job_id=?', (user_id, job['id'])).fetchone()
+                    # A decision made during screening stops the separate paid brief.
+                    # Keep the accepted screening result and its reported charges.
+                    if row and row['state']=='want_to_apply':
+                        item.queue=queue_metadata(job|{'state':row['state']},settings)|{'selected':True}
+                        record_result(store,user_id,run_id,job,result,settings,pending=True,queue=item.queue)
+                        progress['pending']-=1
+                        progress['deferred']+=1
+                        store.progress(run_id,progress)
+                        continue
+                    overrides = json.loads(row['overrides_json']) if row else {}
                     if settings.screening == "llm":
                         result = evaluator.text(state)
                     elif brief_required(result.model_dump(), settings, overrides):

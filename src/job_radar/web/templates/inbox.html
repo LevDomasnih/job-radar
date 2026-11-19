@@ -33,7 +33,7 @@
 <div class="job-grid">
 {% for job in jobs %}
   <article class="job-card">
-    <div class="card-top"><span class="company-avatar" aria-hidden="true">{{ job.company[:1]|upper }}</span><span class="company-name">{{ job.company }}</span><span class="tag {{ status_class(job.processing, 'assessment') if job.processing else 'tone-review' if job.stale else 'tone-neutral' }}">{{ result_labels[job.processing] if job.processing else 'Needs refresh' if job.stale else 'Pending AI' }}</span></div>
+    <div class="card-top"><span class="company-avatar" aria-hidden="true">{{ job.company[:1]|upper }}</span><span class="company-name">{{ job.company }}</span>{% if job.state!='want_to_apply' or job.processing %}<span class="tag {{ status_class(job.processing, 'assessment') if job.processing else 'tone-review' if job.stale else 'tone-neutral' }}">{{ result_labels[job.processing] if job.processing else 'Needs refresh' if job.stale else 'Pending AI' }}</span>{% endif %}</div>
     <a class="job-title" href="{{ job_url(job.id,return_to) }}">{{ job.title }}</a>
     <div class="job-location">{{ job.location or 'Location needs confirmation' }}</div>
     <p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} days {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since discovery · posting date unknown' }}{% endif %}{% if job.queue.deferred %} · {{ queue_reasons[job.queue.deferred] }}{% endif %}</p>

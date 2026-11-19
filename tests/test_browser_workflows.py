@@ -30,6 +30,13 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, b
         expect(page.locator('.job-card').get_by_role('button',name='Want to apply',exact=True)).to_be_enabled()
         page.locator('.job-card').get_by_role('button',name='Want to apply',exact=True).click()
         reveal_navigation(page, '/matches').click()
+        assert page.get_by_text('Pending AI',exact=True).count()==0
+        page.locator('.job-title').click()
+        assert page.get_by_role('button',name='Evaluate this job',exact=False).count()==0
+        assert page.get_by_role('button',name='Retry evaluation',exact=True).count()==0
+        assert page.get_by_text('Evaluation pending',exact=True).count()==0
+        expect(page.get_by_role('link',name='Original posting',exact=False)).to_be_visible()
+        reveal_navigation(page,'/matches').click()
         page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True).click()
         page.goto(origin+'/tracking?view=applied&q=backend')
         page.get_by_role('link',name='Senior Backend Engineer',exact=True).click()

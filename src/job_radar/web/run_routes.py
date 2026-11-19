@@ -5,6 +5,7 @@ from fastapi.responses import RedirectResponse
 from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES as PROVIDER_SCOPES
 from job_radar.platform.run_execution import estimate_work
 from job_radar.platform.store import Store
+from job_radar.platform.job_states import DECIDED_JOB_MESSAGE
 from job_radar.platform import accounts, email_digests, discovery
 from job_radar.storage.repository import now
 
@@ -51,6 +52,8 @@ def install(app, auth, db_path, forms, read_page, render):
             try:
                 run_id=store.enqueue(user["id"], str(data.get("mode", "evaluate")), target, retry_ai=data.get("retry_ai")=="on")
             except ValueError as exc:
+                if str(exc)==DECIDED_JOB_MESSAGE:
+                    raise HTTPException(400,DECIDED_JOB_MESSAGE) from None
                 if str(exc)==discovery.SEARCH_REQUIRED:
                     return RedirectResponse('/searches#search-start',303)
                 if str(exc)!='An active run is already queued for your account':

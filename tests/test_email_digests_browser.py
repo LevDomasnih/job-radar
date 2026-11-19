@@ -92,7 +92,7 @@ def test_schedule_and_anonymous_unsubscribe(browser_factory, browser_artifacts, 
         page.get_by_role('link',name='Schedule',exact=True).click()
         page.get_by_label('Automatic',exact=True).check()
         page.get_by_label('Run every',exact=True).fill('3')
-        page.get_by_role('button',name='Save schedule',exact=True).click()
+        submit_native(page,page.get_by_role('button',name='Save schedule',exact=True))
         expect(page.get_by_text('First run starts when setup is ready.',exact=True)).to_be_visible()
         with Store(db) as store:
             assert scheduling.get(store,alice)['interval_days']==3
@@ -103,7 +103,7 @@ def test_schedule_and_anonymous_unsubscribe(browser_factory, browser_artifacts, 
         page.evaluate('document.documentElement.style.fontSize="100%"')
         page.screenshot(path=str(output/f'schedule-{width}.png'),full_page=True)
         page.get_by_label('Manual only',exact=True).check()
-        page.get_by_role('button',name='Save schedule',exact=True).click()
+        submit_native(page,page.get_by_role('button',name='Save schedule',exact=True))
         with Store(db) as store:assert not scheduling.get(store,alice)['enabled']
         anon=browser.new_context(viewport={'width':width,'height':900})
         anon.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())

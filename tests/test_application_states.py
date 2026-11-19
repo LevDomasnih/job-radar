@@ -40,7 +40,7 @@ def test_status_form_transitions_filters_export_and_tenant_boundaries(platform):
             assert exported['labels'] == ['my-label'] and exported['overrides']['technical_fit'] == 0
             assert client.get('/?view=' + state).text.count('class="application-title"' if state=='applied' else 'class="job-card"') == 1
             assert client.get('/?view=all').text.count('class="job-card"') == 1
-            assert client.get('/?view=pending').text.count('class="job-card"') == (state in {'new', 'want_to_apply'})
+            assert client.get('/?view=pending').text.count('class="job-card"') == (state == 'new')
         for state in ['saved', 'dismissed', 'snoozed', 'invalid']:
             assert client.post('/jobs/1', data={'csrf': csrf, 'state': state}).status_code == 400
         assert client.get('/?view=dismissed').text.count('class="job-card"') == 1
@@ -55,7 +55,7 @@ def test_status_form_transitions_filters_export_and_tenant_boundaries(platform):
         assert store.db.execute('SELECT snoozed_until FROM user_jobs WHERE user_id=?', (alice,)).fetchone()[0] is None
 
 
-@pytest.mark.parametrize('state', ['applied', 'ignore'])
+@pytest.mark.parametrize('state', ['want_to_apply', 'applied', 'ignore'])
 def test_handled_positions_have_no_automatic_work_or_digest_job_cards(platform, state):
     path, key, alice, _ = platform
     with Store(path) as store:

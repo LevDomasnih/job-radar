@@ -11,6 +11,8 @@ Users need to distinguish opportunities they want to apply to from those they ha
 
 ## Decision
 
+Further review of Want to Apply jobs is superseded by [0087](0087-want-to-apply-ends-ai-review.md): the owner's decision ends AI review, including targeted actions. Existing records and personal status remain intact.
+
 Use four account-owned statuses: New (`new`), Want to apply (`want_to_apply`), Applied (`applied`) and Ignore (`ignore`). Every vacancy can be moved freely between these states in its detail page. Status changes record the user's tracking choice; they do not submit an application, change fit scores, invalidate AI caches, create work or send messages.
 
 Migration 015 maps current Saved to Want to apply, Dismissed to Ignore and Snoozed to New. Preserve notes, labels, overrides, timestamps and historical run/delivery snapshots. Keep the old `snoozed_until` column as inert historical data; no current form, query or queue behavior uses it. Retired status values cannot be submitted by an old form. Old bookmarked filters resolve to their new counterparts; a Snoozed bookmark opens New.

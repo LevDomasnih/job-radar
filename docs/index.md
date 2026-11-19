@@ -1,5 +1,6 @@
 # Documentation
 
+- [0087: Want to Apply ends AI review](0087-want-to-apply-ends-ai-review.md): preserve the owner's decision, stop further review and reserve backlog slots for unreviewed Inbox jobs.
 - [0086: Preserve sidebar menu expansion](0086-preserved-sidebar-menu-state.md): keep disclosures across navigation/reloads with owner-bound tab preferences and safe storage fallback.
 - [0085: Single-column setup and account pipeline status](0085-overview-pipeline-readiness.md): vertical readiness groups and accurate account status instead of a shared worker badge.
 

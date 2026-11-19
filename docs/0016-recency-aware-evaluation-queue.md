@@ -12,6 +12,8 @@ Posting age is a useful prioritization signal, not proof of availability. [Indee
 
 ## Decision
 
+Want to Apply inclusion, age overrides and direct-review exceptions below are superseded by [0087](0087-want-to-apply-ends-ai-review.md). The backlog percentage now applies only to older, unreviewed Inbox jobs.
+
 - A shared offline planner feeds both the estimate and worker. It uses only the current user's matching final/screening caches, deterministic findings and manual corrections. No AI call is made to rank the queue.
 - Default fresh window: 14 days. Default automatic age limit: 60 days. Newest postings take 80% of evaluation slots; older/saved jobs receive 20%. Empty lanes lend their capacity to the other lane. Fresh means age at most 14 whole days; automatic deferral begins above 60 whole days.
 - Carry the weighted share using the sum of completed evaluations in ended non-targeted evaluation/pipeline runs for that account. With one evaluation per run and both lanes available, the fifth slot goes to older work. Budget-limited runs advance by actual completed evaluations; manual targets and other accounts do not advance this account's share. Failures and cache hits do not advance it.

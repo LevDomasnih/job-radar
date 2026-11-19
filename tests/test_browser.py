@@ -99,7 +99,8 @@ def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,par
         expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
         assert page.get_by_label("Posting age limit, days", exact=True).input_value() == "90"
         page.goto(origin + '/connections?section=queue')
-        page.get_by_label("Older / want-to-apply jobs share, %", exact=True).fill("30")
+        page.get_by_label("Evaluation share for older Inbox jobs, %", exact=True).fill("30")
+        expect(page.get_by_text('Reserves this share of evaluation slots',exact=False)).to_be_visible()
         page.get_by_role('button', name='Save queue priorities', exact=True).click()
         expect(page.get_by_text('Posting age limit: 90 days', exact=False)).to_be_visible()
         page.goto(origin + '/connections?section=telegram')

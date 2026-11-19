@@ -114,22 +114,23 @@ def test_backlog_uses_owned_current_screening_and_age_decay(queue_store, payload
     assert ids(plan_queue(store, alice, options, at=AT)) == ['weak-newer']
 
 
-def test_age_limit_saved_override_and_explicit_escape_hatch(queue_store, payload):
+def test_age_limit_and_decided_jobs_remain_separate_from_explicit_old_job_review(queue_store, payload):
     store, alice, bob = queue_store
     edge = vacancy(store, payload, 'sixty', 60)
     old = vacancy(store, payload, 'sixty-one', 61)
     ancient = vacancy(store, payload, 'saved-old', 100)
     state(store, alice, ancient, 'want_to_apply')
     plan = plan_queue(store, alice, settings(store, alice), at=AT)
-    assert set(ids(plan)) == {edge['public_slug'], ancient['public_slug']}
-    assert plan.pending == 2 and plan.deferred == 1
+    assert set(ids(plan)) == {edge['public_slug']}
+    assert plan.pending == 1 and plan.deferred == 2
     assert plan_queue(store, bob, settings(store, alice), at=AT).deferred == 2
     assert ids(plan_queue(store, alice, settings(store, alice), old['id'], at=AT)) == ['sixty-one']
-    assert len(plan_queue(store, alice, settings(store, alice, queue_max_age_days=90), at=AT).selected) == 3
+    assert len(plan_queue(store, alice, settings(store, alice, queue_max_age_days=90), at=AT).selected) == 2
+    assert not plan_queue(store,alice,settings(store,alice),ancient['id'],at=AT).selected
     assert store.db.execute('SELECT closed_at FROM jobs WHERE id=?', (old['id'],)).fetchone()[0] is None
 
 
-@pytest.mark.parametrize('value,until,reason', [('ignore', None, 'ignore'), ('applied', None, 'applied'), ('new', '2999-01-01', None), ('want_to_apply', '2999-01-01', None)])
+@pytest.mark.parametrize('value,until,reason', [('ignore', None, 'ignore'), ('applied', None, 'applied'), ('new', '2999-01-01', None), ('want_to_apply', '2999-01-01', 'want_to_apply')])
 def test_private_shortlist_controls_automatic_work(queue_store, payload, value, until, reason):
     store, alice, bob = queue_store
     job = vacancy(store, payload, 'job', 1)
@@ -138,7 +139,7 @@ def test_private_shortlist_controls_automatic_work(queue_store, payload, value, 
     assert plan.items[0].queue['deferred'] == reason
     assert len(plan.selected) == (not reason)
     assert len(plan_queue(store, bob, settings(store, alice), at=AT).selected) == 1
-    assert len(plan_queue(store, alice, settings(store, alice), job['id'], at=AT).selected) == 1
+    assert len(plan_queue(store, alice, settings(store, alice), job['id'], at=AT).selected) == (value!='want_to_apply')
 
 
 def test_closed_source_deferred_even_if_saved(queue_store, payload):
@@ -225,7 +226,7 @@ def test_only_deferred_work_completes_without_spending_and_manual_run_works(queu
     assert store.run_results(alice, run_id)[0]['pending'] is False
 
 
-def test_age_deferred_cached_jobs_are_not_announced_unless_saved(queue_store, payload, tmp_path, monkeypatch):
+def test_age_deferred_cached_jobs_remain_unannounced_after_a_personal_decision(queue_store, payload, tmp_path, monkeypatch):
     from job_radar.platform import run_execution as service
     store, alice, _ = queue_store
     job = vacancy(store, payload, 'old-match', 100)
@@ -243,10 +244,10 @@ def test_age_deferred_cached_jobs_are_not_announced_unless_saved(queue_store, pa
     state(store, alice, job, 'want_to_apply')
     run_id=store.enqueue(alice,'notify')
     result=notifications.notify(store,vault,alice,run_id,options,{},'complete')
-    assert result['status']=='queued' and json.loads(result['payload_json'])['jobs'][0]['id']==job['id']
+    assert result['status']=='queued' and not json.loads(result['payload_json'])['jobs']
 
 
-@pytest.mark.parametrize('new_state', ['ignore', 'applied'])
+@pytest.mark.parametrize('new_state', ['ignore', 'applied', 'want_to_apply'])
 def test_status_change_during_run_prevents_later_processing(queue_store, payload, tmp_path, monkeypatch, new_state):
     from job_radar.platform import run_execution as service
     store, alice, _ = queue_store
@@ -267,8 +268,8 @@ def test_status_change_during_run_prevents_later_processing(queue_store, payload
     assert result['queue']['deferred'] == new_state and result['pending']
 
 
-@pytest.mark.parametrize('share,expected', [(0, 'fresh'), (100, 'old')])
-def test_extreme_shares_and_saved_priority(queue_store, payload, share, expected):
+@pytest.mark.parametrize('share,expected', [(0, 'fresh'), (100, 'older-lane-newer')])
+def test_extreme_shares_only_select_unreviewed_inbox_jobs(queue_store, payload, share, expected):
     store, alice, _ = queue_store
     vacancy(store, payload, 'fresh', 1)
     saved = vacancy(store, payload, 'old', 50)

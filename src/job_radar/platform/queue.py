@@ -9,7 +9,7 @@ from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
 from job_radar.platform import discovery, attempts
 
 QUEUE_REASONS = {"billing_uncertain": "AI cost unconfirmed · confirm retry on the vacancy", "attempt_limit": "AI attempt limit reached · confirm retry on the vacancy", "retry_cooldown": "AI retry cooldown · up to 24 hours", "age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
-                 "ignore": "Ignored by you", "applied": "Already applied",
+                 "ignore": "Ignored by you", "applied": "Already applied", "want_to_apply": "Want to Apply · your decision is saved",
                  "dismissed": "Dismissed by you", "snoozed": "Snoozed by you"}  # Old run snapshots only.
 
 
@@ -32,15 +32,17 @@ def queue_metadata(job, settings, at=None, explicit=False):
     state = job.get("state") or "new"
     closed = timestamp(job.get("closed_at"))
     reason = None
-    if not explicit:
+    if state == 'want_to_apply':
+        reason = 'source_closed' if closed and closed <= at else state
+    elif not explicit:
         if closed and closed <= at:
             reason = "source_closed"
         elif state in AUTOMATICALLY_DEFERRED_STATES:
             reason = state
-        elif state != "want_to_apply" and age is not None and age > settings.queue_max_age_days:
+        elif age is not None and age > settings.queue_max_age_days:
             reason = "age_limit"
     return {"age_days": age, "age_basis": basis if dated else "unknown", "deferred": reason,
-            "lane": "want_to_apply" if state == "want_to_apply" else "fresh" if age is not None and age <= settings.queue_fresh_days else "backlog"}
+            "lane": "fresh" if age is not None and age <= settings.queue_fresh_days else "backlog"}
 
 
 @dataclass
@@ -118,7 +120,7 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
     available = [item for item in items if not item.complete and not item.queue["deferred"]]
     fresh = sorted((item for item in available if item.queue["lane"] == "fresh"), key=newest, reverse=True)
     backlog = sorted((item for item in available if item.queue["lane"] != "fresh"),
-                     key=lambda item: (item.queue["lane"] == "want_to_apply", item.priority, newest(item)), reverse=True)
+                     key=lambda item: (item.priority, newest(item)), reverse=True)
     # Carry the share across small/budget-limited runs using completed automatic
     # evaluations, rather than rounding a 20% slot down forever for max_jobs=1.
     offset = store.db.execute("""SELECT COALESCE(SUM(CAST(json_extract(progress_json,'$.evaluated') AS INTEGER)),0)
