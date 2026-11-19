@@ -96,9 +96,8 @@ class Store(Repository):
             owner=self.db.execute('SELECT active,approval_status FROM users WHERE id=?',(user_id,)).fetchone()
             if not owner or not owner['active'] or owner['approval_status']!='approved':
                 raise ValueError('Account access is inactive.')
-            if target_job_id is not None and mode in {'evaluate','pipeline'} and self.db.execute(
-                    "SELECT 1 FROM user_jobs WHERE user_id=? AND job_id=? AND state='want_to_apply'",(user_id,target_job_id)).fetchone():
-                from .job_states import DECIDED_JOB_MESSAGE
+            from .job_states import DECIDED_JOB_MESSAGE, review_stop_reason
+            if target_job_id is not None and mode in {'evaluate','pipeline'} and review_stop_reason(self.job_review_state(user_id,target_job_id)):
                 raise ValueError(DECIDED_JOB_MESSAGE)
             from .profile import needs_cv
             if mode != 'notify' and needs_cv(self.settings(user_id)):
@@ -123,6 +122,13 @@ class Store(Repository):
             if retry_ai:
                 self.db.execute('UPDATE app_runs SET retry_ai=1 WHERE id=? AND user_id=?',(run_id,user_id))
         return run_id
+
+    def job_review_state(self,user_id,job_id):
+        row=self.db.execute("""SELECT COALESCE(u.state,'new') AS state,
+            COALESCE(u.overrides_json,'{}') AS overrides_json,COALESCE(a.tracked,0) AS application_tracked
+            FROM jobs j LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
+            LEFT JOIN applications a ON a.job_id=j.id AND a.user_id=? WHERE j.id=?""",(user_id,user_id,job_id)).fetchone()
+        return dict(row) if row else {}
 
     def save_run_result(self, user_id, run_id, job_id, snapshot, replace=True):
         with self.transaction():
@@ -160,6 +166,10 @@ class Store(Repository):
             active = self.db.execute("SELECT u.active,r.status,u.approval_status FROM users u JOIN app_runs r ON r.user_id=u.id WHERE u.id=? AND r.id=?", (user_id, run_id)).fetchone()
             if not active or not active[0] or active[2]!='approved' or active[1] not in {"queued", "running"}:
                 return None
+            if attempt:
+                from .job_states import review_stop_reason, ReviewStopped
+                decision=review_stop_reason(self.job_review_state(user_id,attempt[0]))
+                if decision:raise ReviewStopped(decision)
             spent = self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND run_id=?", (user_id, run_id)).fetchone()[0]
             # Respect reductions made after this run was queued, too.
             current = self.settings(user_id)

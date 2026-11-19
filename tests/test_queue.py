@@ -139,7 +139,7 @@ def test_private_shortlist_controls_automatic_work(queue_store, payload, value, 
     assert plan.items[0].queue['deferred'] == reason
     assert len(plan.selected) == (not reason)
     assert len(plan_queue(store, bob, settings(store, alice), at=AT).selected) == 1
-    assert len(plan_queue(store, alice, settings(store, alice), job['id'], at=AT).selected) == (value!='want_to_apply')
+    assert len(plan_queue(store, alice, settings(store, alice), job['id'], at=AT).selected) == (value=='new')
 
 
 def test_closed_source_deferred_even_if_saved(queue_store, payload):

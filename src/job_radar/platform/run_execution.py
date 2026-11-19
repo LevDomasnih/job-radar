@@ -6,6 +6,7 @@ from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmen
 from job_radar.platform.models import Assessment, Settings, brief_required, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
+from job_radar.platform.job_states import review_stop_reason, ReviewStopped
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.cv_contract import CVError
 from job_radar.platform import email_digests, discovery, run_alerts
@@ -97,8 +98,8 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     break
                 # Shortlist edits made while a run is active must still stop
                 # new paid work. Keep the run's settings and source snapshot.
-                live = store.db.execute("SELECT state FROM user_jobs WHERE user_id=? AND job_id=?", (user_id, job["id"])).fetchone()
-                item.queue = queue_metadata(job | (dict(live) if live else {}), settings, explicit=run["target_job_id"] is not None) | {"selected": True}
+                live = store.job_review_state(user_id,job['id'])
+                item.queue = queue_metadata(job | live, settings, explicit=run["target_job_id"] is not None) | {"selected": True}
                 if item.queue["deferred"]:
                     record_result(store, user_id, run_id, job, result, settings, pending=True, queue=item.queue)
                     progress["pending"] -= 1
@@ -116,11 +117,11 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                         if not screened:
                             save_evaluation(store, user_id, job, stage_key, result, settings, run_id, config=screening_config(settings))
                         save_evaluation(store, user_id, job, key, result, settings, run_id)
-                    row = store.db.execute('SELECT state,overrides_json FROM user_jobs WHERE user_id=? AND job_id=?', (user_id, job['id'])).fetchone()
+                    row = store.job_review_state(user_id,job['id'])
                     # A decision made during screening stops the separate paid brief.
                     # Keep the accepted screening result and its reported charges.
-                    if row and row['state']=='want_to_apply':
-                        item.queue=queue_metadata(job|{'state':row['state']},settings)|{'selected':True}
+                    if review_stop_reason(row):
+                        item.queue=queue_metadata(job|row,settings)|{'selected':True}
                         record_result(store,user_id,run_id,job,result,settings,pending=True,queue=item.queue)
                         progress['pending']-=1
                         progress['deferred']+=1
@@ -143,6 +144,11 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                     progress["pending"] -= 1
                     progress["excluded"] += snapshot['ranking']['status'] == 'excluded'
                     consecutive_job_errors = 0
+                except ReviewStopped as exc:
+                    item.queue=queue_metadata(job|store.job_review_state(user_id,job['id']),settings)|{'selected':True,'deferred':exc.reason}
+                    record_result(store,user_id,run_id,job,result,settings,pending=True,queue=item.queue)
+                    progress['pending']-=1
+                    progress['deferred']+=1
                 except BudgetReached as exc:
                     record_result(store, user_id, run_id, job, result, settings, pending=True, queue=item.queue)
                     status, error = "partial", str(exc)

@@ -9,6 +9,8 @@ The evaluation queue reserved a share for both older jobs and Want to Apply jobs
 
 ## Decision
 
+The stop rule extends to Ignored and all current Tracking stages/outcomes under [0088](0088-all-personal-decisions-stop-review.md), including direct retries and paid-reservation checks.
+
 Want to Apply is the owner's decision to pursue a job. Exclude those positions from routine review, pending-review estimates and new match digests. Remove Evaluate/Retry actions and pending/refresh prompts for them. Reject new targeted evaluation/retry submissions for that owner's decided job. Recheck live state for previously queued work and before a separate paid brief following screening. A request already in flight can finish; retain its result and charges and skip subsequent review stages. These skips are ordinary deferrals, not run failures or paid retries.
 
 The percentage reserves evaluation slots for older, unreviewed Inbox jobs only. Preserve the saved percentage, default 20%, freshness/age bounds, carried shares across completed reviews and borrowing unused capacity. Remove saved-job age overrides and backlog priority. Ordinary direct review for other states retains existing rules and limits. An owner can explicitly change their personal decision back to New; no state is changed implicitly.

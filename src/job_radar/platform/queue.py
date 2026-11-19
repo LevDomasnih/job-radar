@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from job_radar.platform.evaluation import rule_assessment, key_builder
 from job_radar.platform.models import Assessment, assessment_complete, score
-from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
+from job_radar.platform.job_states import review_stop_reason
 from job_radar.platform import discovery, attempts
 
 QUEUE_REASONS = {"billing_uncertain": "AI cost unconfirmed · confirm retry on the vacancy", "attempt_limit": "AI attempt limit reached · confirm retry on the vacancy", "retry_cooldown": "AI retry cooldown · up to 24 hours", "age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
@@ -29,16 +29,14 @@ def queue_metadata(job, settings, at=None, explicit=False):
     basis = "posted_at" if posted and posted <= at else "first_seen_at"
     dated = posted if basis == "posted_at" else observed
     age = max(0, (at - dated).days) if dated else None
-    state = job.get("state") or "new"
     closed = timestamp(job.get("closed_at"))
     reason = None
-    if state == 'want_to_apply':
-        reason = 'source_closed' if closed and closed <= at else state
+    decision=review_stop_reason(job)
+    if decision:
+        reason = 'source_closed' if closed and closed <= at else decision
     elif not explicit:
         if closed and closed <= at:
             reason = "source_closed"
-        elif state in AUTOMATICALLY_DEFERRED_STATES:
-            reason = state
         elif age is not None and age > settings.queue_max_age_days:
             reason = "age_limit"
     return {"age_days": age, "age_basis": basis if dated else "unknown", "deferred": reason,
@@ -79,11 +77,12 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
     baseline = baselines.bind(user_id, settings) if baselines is not None else lambda job: rule_assessment(job, settings)
     final_key, screen_key = key_builder(settings), key_builder(settings, screening=True)
     personal = target_job_id is None
-    rows = store.db.execute("""SELECT j.*,u.state,u.overrides_json FROM jobs j
+    rows = store.db.execute("""SELECT j.*,u.state,u.overrides_json,a.tracked AS application_tracked FROM jobs j
         LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
+        LEFT JOIN applications a ON a.job_id=j.id AND a.user_id=?
         WHERE (? IS NULL OR j.id=?) """ + ('AND '+discovery.scope() if personal else '')+
         ' ORDER BY j.first_seen_at DESC,j.id DESC',
-        (user_id,target_job_id,target_job_id,*((user_id,)*6 if personal else ())))
+        (user_id,user_id,target_job_id,target_job_id,*((user_id,)*6 if personal else ())))
     for row in rows:
         job = dict(row)
         key = final_key(job)

@@ -2,6 +2,7 @@ import json
 from job_radar.platform.evaluation import rule_assessment, key_builder
 from job_radar.platform.models import assessment_complete, score
 from job_radar.platform.queue import queue_metadata
+from job_radar.platform.job_states import review_stop_reason
 from job_radar.platform import applications, discovery, attempts
 from job_radar.platform.results import safe_url
 
@@ -61,6 +62,7 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
         job = dict(raw)
         job["state"] = job["state"] or "new"
         job['application'] = application_records.get(job['id'])
+        job['review_stopped'] = bool(review_stop_reason(job))
         job["notes"] = job["notes"] or ""
         job["labels"] = json.loads(job["labels_json"] or "[]")
         job["overrides"] = json.loads(job["overrides_json"] or "{}")
