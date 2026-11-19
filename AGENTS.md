@@ -134,6 +134,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 
 ## Account and side-effect invariants
 
+- Follow [0086](docs/0086-preserved-sidebar-menu-state.md): preserve expanded sidebar groups and mobile More across enhanced/native navigation and saves in the same tab. Open the active group without closing others. Only fixed disclosure IDs/booleans and owner binding enter bounded sessionStorage; clear on sign-out, ignore another owner's state and tolerate blocked/malformed storage. Never store private content/drafts or weaken navigation identity checks.
+
 - Follow [0085](docs/0085-overview-pipeline-readiness.md): Overview setup groups always stack vertically. Pipeline & budget describes owner readiness/choice, holds, pending runs and failures; no shared worker badge. Preserve automatic checklist authority, revision-bound key-check wording, neutral routine states and all existing admission/paid-work guards.
 
 - Follow [0083](docs/0083-explicit-execution-choice-and-setup-ready-start.md): require an explicit manual-only/automatic choice in Overview setup. Suggest Automatic every 1 day without GET writes; an owner save authorizes setup-ready first-run startup and integer hourly/daily recurrence. Preserve existing enabled cadence, admin holds, exact-unit recent-auth checks, atomic enqueue, live spending limits and no catch-up or paid retries.

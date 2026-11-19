@@ -30,7 +30,7 @@ uv run job-radar worker
 
 **Job search** keeps Overview, Inbox, Want to Apply and Tracking visible. Inbox offers Selected for you by AI, Needs human review, Processed, Ignored and All positions. Processed includes positions with your AI or personal activity, showing current application state alongside AI results; untouched collection stays in All positions. Want to Apply is one view of your explicit selections, with no submenu. After submitting an application yourself, mark Applied and use Tracking for Applied, In progress, Rejected, Ghosted, Offer and Insights. Other closed outcomes remain under All closed.
 
-**Search customization** holds preferences, criteria and discovery searches; **Execution** holds Runs and Connections & budget; **Notes** holds Company notes and Position notes; **Settings** holds Account, Sign out and admin-only Administration. Use **More** on phones for these secondary groups.
+**Search customization** holds preferences, criteria and discovery searches; **Execution** holds Runs and Connections & budget; **Notes** holds Company notes and Position notes; **Settings** holds Account, Sign out and admin-only Administration. Use **More** on phones for these secondary groups. Expanded groups and More stay open across page navigation, reload and saves in the same browser tab. Selecting a new section opens its group without closing others. Signing out clears this preference.
 
 Use [Search setup, Overview and complete history](personal-workspace.md) for a personal collection plan and daily navigation. Existing accounts keep legacy searches until saving a plan; new signups start with no assigned queries and must explicitly choose presets, use a generated draft, or save a manual plan.
 

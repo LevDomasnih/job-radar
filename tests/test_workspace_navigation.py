@@ -157,6 +157,8 @@ def test_intent_prefetch_avoids_slow_render_but_revalidates_identity_on_click(br
         # A ready prefetch from Alice must never be rendered under Bob's cookie.
         with page.expect_response(lambda response: '/criteria' in response.url and response.request.headers.get('x-job-radar-prefetch') == '1'):
             page.locator('#main-navigation a[href="/criteria"]').hover()
+        page.locator('[data-navigation-group="notes"]').evaluate('group => group.open = true')
+        page.locator('[data-navigation-group="execution"]').evaluate('group => group.open = true')
         with Store(platform[0]) as store:
             other = sessions.issue(store, platform[3])
         context.add_cookies([{'name': 'jr_session', 'value': other, 'url': origin}])
@@ -164,6 +166,8 @@ def test_intent_prefetch_avoids_slow_render_but_revalidates_identity_on_click(br
         expect(page).to_have_url(origin + '/criteria')
         page.wait_for_function('expected => document.body.dataset.workspaceUser === expected', arg=platform[3])
         assert page.evaluate('window.navigationMarker') is None
+        assert not page.locator('[data-navigation-group="notes"]').evaluate('group => group.open')
+        assert not page.locator('[data-navigation-group="execution"]').evaluate('group => group.open')
 
 @pytest.mark.browser
 @browser_check

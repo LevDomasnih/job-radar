@@ -5,10 +5,40 @@ import {updateLiveRegions} from './live-regions.js';
 
 document.documentElement.classList.add('enhanced');
 const menu = document.querySelector('[data-menu]');
+const navigationGroups = [...document.querySelectorAll('#main-navigation [data-navigation-group]')];
+const navigationStorageKey = 'jr-navigation-v1';
+function setMenuOpen(open) {
+  menu?.setAttribute('aria-expanded', String(open));
+  document.getElementById(menu?.getAttribute('aria-controls'))?.classList.toggle('open', open);
+}
+function saveNavigationState() {
+  try {
+    if (!owner) { sessionStorage.removeItem(navigationStorageKey); return; }
+    // Only fixed menu IDs and disclosure state; never page content or drafts.
+    sessionStorage.setItem(navigationStorageKey, JSON.stringify({owner,
+      open: navigationGroups.filter(group => group.open).map(group => group.dataset.navigationGroup),
+      more: menu?.getAttribute('aria-expanded') === 'true'}));
+  } catch (_) { /* Navigation still works when browser storage is unavailable. */ }
+}
+if (owner) {
+  try {
+    const raw = sessionStorage.getItem(navigationStorageKey);
+    const saved = raw && raw.length < 1024 ? JSON.parse(raw) : null;
+    const known = navigationGroups.map(group => group.dataset.navigationGroup);
+    if (saved?.owner === owner && Array.isArray(saved.open) && saved.open.length <= known.length &&
+        saved.open.every(id => known.includes(id)) && typeof saved.more === 'boolean') {
+      navigationGroups.forEach(group => { group.open ||= saved.open.includes(group.dataset.navigationGroup); });
+      setMenuOpen(saved.more);
+    }
+  } catch (_) { /* Invalid or blocked storage falls back to the server defaults. */ }
+  navigationGroups.forEach(group => group.addEventListener('toggle', saveNavigationState));
+  window.addEventListener('pagehide', saveNavigationState);
+}
+saveNavigationState();
 menu?.addEventListener('click', () => {
   const open = menu.getAttribute('aria-expanded') !== 'true';
-  menu.setAttribute('aria-expanded', String(open));
-  document.getElementById(menu.getAttribute('aria-controls')).classList.toggle('open', open);
+  setMenuOpen(open);
+  saveNavigationState();
 });
 
 const dirtyForms = new Set();
@@ -305,13 +335,13 @@ async function navigate(value, options = {}) {
       link.classList.toggle('selected', Boolean(selected));
       if (selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
     });
-    document.querySelectorAll('[data-navigation-group]').forEach(group => {
-      group.open = Boolean(next.querySelector(`[data-navigation-group="${group.dataset.navigationGroup}"]`)?.open);
+    navigationGroups.forEach(group => {
+      if (next.querySelector(`[data-navigation-group="${group.dataset.navigationGroup}"]`)?.open) group.open = true;
     });
+    saveNavigationState();
     if (options.pop) historyIndex = options.index;
     else history.pushState({jrIndex: ++historyIndex, scroll: [0, 0]}, '', target.href);
     renderedURL = target; viewEpoch++; dirtyForms.clear(); submitting = false;
-    menu?.setAttribute('aria-expanded', 'false'); document.getElementById(menu?.getAttribute('aria-controls'))?.classList.remove('open');
     main.focus({preventScroll: true}); initializeView(); scrollView(target, options.scroll);
   } catch (error) {
     if (sequence !== navigationSequence || controller.signal.aborted && error.name === 'AbortError' && navigationController !== controller) return true;

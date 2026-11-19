@@ -18,6 +18,8 @@ Sidebar links, opportunity views and filters previously replaced the entire docu
 
 ## Consequences
 
+Sidebar expansion across navigation and full document loads is specified in [0086](0086-preserved-sidebar-menu-state.md). Only fixed disclosure preferences use owner-bound tab storage; private content remains excluded.
+
 View changes reuse the loaded interface/assets. Prefetched views still require a small authenticated round trip; fresh views retain their server/network time. This does not promise zero latency or offline operation. Mutations may reload the document. Optional fonts retain their first document's choice across enhanced views; a slow cold visit can keep fallback typography until the next normal document load. Private responses stay `no-store`; navigation introduces no provider calls, processing runs or migrations.
 
 Browser coverage includes phone/desktop navigation, filters/history/unsaved forms, delayed-render prefetch, account changes, expired sessions, rapid clicks, network failure, revision changes and disabled JavaScript. Existing session, workflow, polling and font checks remain relevant. [Measured comparison](../reports/navigation-verification-2026-11-12.md).

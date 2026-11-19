@@ -58,7 +58,7 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
         assert page.locator('[data-navigation-group="customization"]').evaluate('element => element.open')
         reveal_navigation(page, '/overview').click()
         expect(page).to_have_url(origin + '/overview')
-        assert not page.locator('[data-navigation-group="customization"]').evaluate('element => element.open')
+        assert page.locator('[data-navigation-group="customization"]').evaluate('element => element.open') == javascript
         page.go_back()
         expect(page).to_have_url(origin + '/preferences')
         expect(page.get_by_role('heading', name='Your profile.', exact=True)).to_be_visible()
@@ -74,6 +74,40 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
         # Enlarged text and all expanded groups must remain usable without clipping.
         for group in ['customization', 'execution', 'notes']:
             open_navigation_group(page, group)
+        if javascript:
+            for path in ['/connections', '/position-notes', '/overview']:
+                reveal_navigation(page, path).click()
+                expect(page).to_have_url(origin+path)
+                assert page.locator('[data-navigation-group]').evaluate_all('groups => groups.every(group => group.open)')
+                if width < 800:
+                    expect(menu).to_have_attribute('aria-expanded', 'true')
+            # Explicitly closing a group survives navigation and a full reload.
+            page.locator('[data-navigation-group="execution"] > summary').click()
+            reveal_navigation(page, '/account').click()
+            expect(page).to_have_url(origin+'/account')
+            page.reload()
+            expect(page.locator('[data-navigation-group="execution"]')).not_to_have_attribute('open','')
+            saved=page.evaluate("JSON.parse(sessionStorage.getItem('jr-navigation-v1'))")
+            assert set(saved)=={'owner','open','more'}
+            assert saved['owner']==platform[2] and set(saved['open'])=={'customization','notes','settings'}
+            if width < 800:
+                menu.click()
+                expect(menu).to_have_attribute('aria-expanded','false')
+                page.reload()
+                expect(menu).to_have_attribute('aria-expanded','false')
+                menu.click()
+            for group in ['customization','notes','settings']:
+                expect(page.locator(f'[data-navigation-group="{group}"]')).to_have_attribute('open','')
+            if width < 800:
+                expect(menu).to_have_attribute('aria-expanded', 'true')
+            # A native mutation also reloads the document without losing menus.
+            page.goto(origin+'/searches/advanced')
+            page.get_by_label('Postings fetched per query per run',exact=True).fill('11')
+            submit_native(page,page.get_by_role('button',name='Save collection limit',exact=True))
+            expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
+            for group in ['customization','notes','settings']:
+                expect(page.locator(f'[data-navigation-group="{group}"]')).to_have_attribute('open','')
+            expect(page.locator('[data-navigation-group="execution"]')).not_to_have_attribute('open','')
         for scale in ['100%', '200%']:
             page.evaluate('value => document.documentElement.style.fontSize = value', scale)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, javascript, scale)
@@ -92,4 +126,36 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
         submit_native(page, page.get_by_role('button', name='Sign in', exact=True))
         expect(page.locator('#main-navigation')).to_be_visible()
         assert page.locator('nav a[href="/admin"]').count() == 0
+        if javascript:
+            assert page.locator('[data-navigation-group]').evaluate_all('groups => groups.every(group => !group.open)')
+            expect(menu).to_have_attribute('aria-expanded','false')
+        assert not errors
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser flow')
+@pytest.mark.parametrize('case',['blocked','invalid','other-owner'])
+def test_menu_storage_failure_or_untrusted_state_keeps_navigation_usable(browser_factory,platform,case):
+    from playwright.sync_api import expect
+    with Store(platform[0]) as store:
+        token=sessions.issue(store,platform[2])
+    with dashboard_server(platform) as origin:
+        context=browser_factory('chromium').new_context()
+        context.add_cookies([{'name':'jr_session','value':token,'url':origin}])
+        if case=='blocked':
+            context.add_init_script("Object.defineProperty(window, 'sessionStorage', {get() {throw new Error('Storage blocked');}})")
+        elif case=='invalid':
+            context.add_init_script("sessionStorage.setItem('jr-navigation-v1', '{invalid')")
+        else:
+            context.add_init_script("sessionStorage.setItem('jr-navigation-v1', JSON.stringify({owner:'another-owner',open:['customization','execution','notes','settings'],more:true}))")
+        page=context.new_page()
+        errors=[]
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        page.goto(origin+'/overview')
+        assert page.locator('[data-navigation-group]').evaluate_all('groups => groups.every(group => !group.open)')
+        open_navigation_group(page,'notes')
+        open_navigation_group(page,'execution')
+        reveal_navigation(page,'/companies').click()
+        expect(page).to_have_url(origin+'/companies')
+        expect(page.locator('[data-navigation-group="execution"]')).to_have_attribute('open','')
         assert not errors
