@@ -2,6 +2,8 @@
 import html
 import re
 
+import pytest
+
 from fastapi.testclient import TestClient
 
 from job_radar.platform import discovery, search_presets
@@ -116,3 +118,69 @@ def test_manual_review_cannot_rebase_or_apply_over_a_newer_plan(empty_platform):
     with Store(db) as store:
         assert store.settings(alice).searches == discovery.preset('design')
         assert not store.search_initialized(alice)
+
+
+def test_collection_limit_is_advanced_and_saves_only_owner_limit(empty_platform):
+    db, key, alice, bob = empty_platform
+    with Store(db) as store:
+        original=store.settings(alice).model_dump()
+        other=store.settings(bob).model_dump_json()
+    with TestClient(create_app(db,key)) as web:
+        assert web.post('/searches/collection',data={'collection_limit':'20'},follow_redirects=False).status_code==303
+        csrf=sign_in(web)
+        assert 'name="collection_limit"' not in web.get('/connections?section=ai').text
+        assert 'name="collection_limit"' not in web.get('/searches').text
+        advanced=web.get('/searches/advanced').text
+        assert 'Postings fetched per query per run' in advanced
+        assert 'Includes previously seen postings. AI review is limited separately.' in advanced
+        assert 'name="collection_limit" min="1" max="100" step="1" required value="10"' in advanced
+        data={'csrf':csrf,'collection_previous':'10','collection_limit':'24','run_budget':'99','action':'save','0_query':'unrequested query'}
+        assert web.post('/searches/collection',data=data|{'csrf':'wrong'}).status_code==403
+        assert web.post('/searches/collection',data=data,headers={'origin':'https://other.test'}).status_code==403
+        with Store(db) as store:
+            assert store.settings(alice).model_dump()==original
+        saved=web.post('/searches/collection',data=data,follow_redirects=False)
+        assert saved.status_code==303 and saved.headers['location']=='/searches/advanced?saved=1#collection-limit'
+        with Store(db) as store:
+            assert store.settings(alice).model_dump()==original|{'collection_limit':24}
+        # The existing AI form no longer sends this field and must retain it.
+        assert web.post('/connections/ai',data={'csrf':csrf}).status_code==200
+    with Store(db) as store:
+        assert store.settings(alice).collection_limit==24
+        assert store.settings(bob).model_dump_json()==other
+        assert not store.search_initialized(alice)
+        assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+
+
+@pytest.mark.parametrize('value',['0','101','1.5',''])
+def test_invalid_collection_limit_redisplays_without_saving(empty_platform,value):
+    db,key,alice,_=empty_platform
+    with TestClient(create_app(db,key)) as web:
+        csrf=sign_in(web)
+        response=web.post('/searches/collection',data={'csrf':csrf,'collection_previous':'10','collection_limit':value})
+        assert response.status_code==400
+        assert 'Enter a whole number from 1 to 100.' in response.text
+        assert 'data-search-view="advanced"' in response.text
+    with Store(db) as store:
+        assert store.settings(alice).collection_limit==10
+        assert not store.search_initialized(alice)
+
+
+def test_collection_limit_rejects_a_stale_form_and_preserves_other_edits(empty_platform):
+    db,key,alice,_=empty_platform
+    with TestClient(create_app(db,key)) as web:
+        csrf=sign_in(web)
+        with Store(db) as store:
+            current=store.settings(alice)
+            current.collection_limit=15
+            current.target_roles='A newer saved role'
+            store.save_settings(alice,current)
+        response=web.post('/searches/collection',data={'csrf':csrf,'collection_previous':'10','collection_limit':'20'})
+        assert response.status_code==409 and 'The fetch limit changed to 15.' in response.text
+        assert 'name="collection_previous" value="15"' in response.text
+        response=web.post('/searches/collection',data={'csrf':csrf,'collection_previous':'15','collection_limit':'20'})
+        assert response.status_code==200
+    with Store(db) as store:
+        assert store.settings(alice).collection_limit==20
+        assert store.settings(alice).target_roles=='A newer saved role'

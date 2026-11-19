@@ -50,6 +50,8 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             starter_version=search_presets.starter_version(selected),
             starter_preview=context.pop('starter_preview',False),
             current_search=current_search(settings),search_view=view,
+            collection_limit=context.pop('collection_limit',settings.collection_limit),
+            collection_previous=settings.collection_limit,
             choose_search=request.query_params.get('choose')=='1',
             plan_version=context.pop('draft_version',None) or search_presets.plan_version(settings),
             suggestion=search_suggestions.present(suggestion,settings,initialized=initialized),suggestion_token=secrets.token_urlsafe(24),
@@ -69,6 +71,31 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
 
     from job_radar.web.search_suggestion_routes import install as install_suggestions
     install_suggestions(app,forms,db_path,auth,search_page)
+
+    @app.post('/searches/collection')
+    def save_collection_limit(request:Request, data=Depends(forms.authenticated)):
+        user=auth(request)
+        raw=str(data.get('collection_limit',''))
+        with Store(db_path) as store:
+            error=None
+            status=400
+            if not raw.isascii() or not raw.isdigit() or len(raw)>3 or not 1<=int(raw)<=100:
+                error='Enter a whole number from 1 to 100.'
+            else:
+                with store.transaction():
+                    current=store.settings(user['id'])
+                    if str(data.get('collection_previous',''))!=str(current.collection_limit):
+                        error=f'The fetch limit changed to {current.collection_limit}. Review and save again.'
+                        status=409
+                    else:
+                        updated=Settings.model_validate(current.model_dump()|{'collection_limit':int(raw)})
+                        store.save_settings(user['id'],updated)
+            if error:
+                response=search_page(request,store,user['id'],entries=store.settings(user['id']).searches,
+                    search_view='advanced',collection_limit=raw,errors={'collection_limit':error})
+                response.status_code=status
+                return response
+        return RedirectResponse('/searches/advanced?saved=1#collection-limit',303)
 
     @app.post('/searches/presets/{ident}')
     def change_preset(request:Request,ident:str, data=Depends(forms.authenticated)):

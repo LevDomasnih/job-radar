@@ -59,7 +59,7 @@ def configuration_checklist(store, user_id, settings):
         row('execution', 'Pipeline evaluation & limits', '/connections?section=ai',
             state={'rules': 'Rules screening', 'jev': 'Jev screening', 'llm': 'Text model review'}[settings.screening] +
                 (' · AI briefs' if settings.summaries or settings.screening == 'llm' else ' · no AI briefs'),
-            detail=f'{settings.max_jobs} evaluations per run · {settings.collection_limit} postings per segment.'),
+            detail=f'{settings.max_jobs} evaluations per run.'),
         row('schedule', 'Choose how to run', '/connections?section=schedule', complete['schedule'],
             state=schedule['interval_label'] if schedule['enabled'] else 'Manual runs only',
             missing='Choose manual or automatic',

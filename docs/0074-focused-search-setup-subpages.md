@@ -22,4 +22,6 @@ Use the shared 48px controls with wrapping action gaps and stacked mobile action
 
 ## Consequences
 
+The collection fetch limit also lives on Advanced with an independent save; see [0082](0082-simple-ai-spending-and-advanced-settings.md). Saving it does not save a query draft or initialize the search plan.
+
 Each ordinary visit has one task. Every creation path requires an explicit final choice, and generated/preset searches stay editable in Advanced. Optional settings remain visible on demand without competing with required setup. Existing customizations, credentials and active work retain their behavior.

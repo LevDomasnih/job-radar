@@ -13,6 +13,16 @@
   {% include '_search_suggestions.html' %}
 {% elif search_view=='advanced' %}
   <section class="search-advanced" id="search-advanced" aria-label="Advanced search editor">{% include '_search_advanced.html' %}</section>
+  <section class="panel spacing-top" id="collection-limit" aria-labelledby="collection-limit-heading">
+    <h2 id="collection-limit-heading">Collection limit</h2>
+    <form action="/searches/collection" method="post">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="collection_previous" value="{{ collection_previous }}">
+      <label>Postings fetched per query per run<input type="number" name="collection_limit" min="1" max="100" step="1" required value="{{ collection_limit }}" aria-describedby="collection-limit-help"></label>
+      <p class="small muted" id="collection-limit-help">Each query and location/work-arrangement variant has its own limit. Includes previously seen postings. AI review is limited separately.</p>
+      <button class="button">Save collection limit</button>
+    </form>
+  </section>
 {% elif search_view=='review' %}
   {% include '_search_review.html' %}
 {% endif %}

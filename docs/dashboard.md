@@ -139,7 +139,7 @@ Administrators can open **Administration → Operations** for per-user pipeline 
 
 **Equity expected:** under Compensation, enable a separate equity-availability rating in Match. Cited Yes scores 10, explicit No scores 0, and unknown equity stays missing evidence. Adjust its relative importance under Ranking weights. This recalculates locally from stored equity evidence and keeps annual base pay separate.
 
-**One search setup:** `/searches` holds the account’s one active collection setup, containing one or more queries. Private presets are alternatives; applying one replaces the active setup. Only one pipeline run may be queued/running per account.
+**One search setup:** `/searches` holds the account’s one active collection setup, containing one or more queries. Private presets are alternatives; applying one replaces the active setup. Only one pipeline run may be queued/running per account. Search setup → Advanced contains **Postings fetched per query per run** (default 10). Each query and location/work-arrangement variant gets that limit, including previously seen postings. **Save collection limit** changes only that limit; it does not activate queries or start a run. AI review has its own limit under AI & spending.
 
 Select several **Languages I can work in** in Search preferences. Saving applies those posting languages to all queries from your next run; AI review also checks the selection and explicit language skills in your CV. No proficiency field is required. Unconfirmed mandatory language requirements need human review. None selected leaves posting language unfiltered; source tags can be incomplete.
 

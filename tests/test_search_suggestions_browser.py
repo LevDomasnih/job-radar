@@ -20,6 +20,45 @@ from test_search_suggestions import prepare, response, source_factory
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
+def test_advanced_collection_limit_saves_independently(browser_factory, browser_artifacts, empty_platform, width, engine, javascript):
+    from playwright.sync_api import expect
+    db,key,alice,bob=empty_platform
+    with dashboard_server(empty_platform) as origin:
+        context=browser_factory(engine).new_context(viewport={'width':width,'height':1000},java_script_enabled=javascript)
+        context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
+        page=context.new_page()
+        errors=[]
+        page.on('pageerror',lambda error:errors.append(str(error)))
+        page.goto(origin+'/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password',exact=True).fill(PASSWORD)
+        submit_native(page,page.get_by_role('button',name='Sign in',exact=True))
+        page.goto(origin+'/connections?section=ai')
+        expect(page.locator('[name="collection_limit"]')).to_have_count(0)
+        page.goto(origin+'/searches/advanced')
+        field=page.get_by_label('Postings fetched per query per run',exact=True)
+        expect(field).to_have_value('10')
+        for size in ('100%','200%'):
+            page.evaluate('value=>document.documentElement.style.fontSize=value',size)
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,size)
+        page.evaluate('document.documentElement.style.fontSize="100%"')
+        field.fill('25')
+        submit_native(page,page.get_by_role('button',name='Save collection limit',exact=True))
+        expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
+        expect(field).to_have_value('25')
+        page.locator('#collection-limit').screenshot(path=str(browser_artifacts/f'collection-{width}.png'))
+        assert not errors
+    with Store(db) as store:
+        assert store.settings(alice).collection_limit==25
+        assert store.settings(bob).collection_limit==10
+        assert not store.search_initialized(alice) and not store.settings(alice).searches
+        assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
+@pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
 def test_explicit_starter_choice_preview_and_activation(browser_factory, browser_artifacts, empty_platform, width, engine, javascript):
     from playwright.sync_api import expect
     db, key, alice, bob = empty_platform
