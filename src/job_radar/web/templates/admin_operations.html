@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% from '_forms.html' import password_confirmation with context %}{% from '_components.html' import status_class %}
 {% block title %}Administration · Job Radar{% endblock %}
 {% block content %}
-<div class="page-heading"><h1>Operations.</h1></div>
+<div class="page-heading"><h1>Operations.</h1><span class="tag {{ status_class('online' if worker_online else 'offline', 'connection') }}">Worker {{ 'online' if worker_online else 'offline' }}</span></div>
 {% include '_admin_navigation.html' %}
 <form method="get" class="filters"><input type="hidden" name="view" value="operations"><label class="search-field">Find an email<input name="q" value="{{ q }}" maxlength="200" placeholder="Email address"></label><label>Period<select name="period" aria-label="Period">{% for value,label in [('7','Last 7 days'),('30','Last 30 days'),('90','Last 90 days'),('all','All time')] %}<option value="{{ value }}" {{ 'selected' if period==value else '' }}>{{ label }}</option>{% endfor %}</select></label><button class="button">Filter</button></form>
 <div data-live="admin-operations" {{ 'data-refresh=true' if running else '' }}>

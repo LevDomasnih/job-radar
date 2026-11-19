@@ -42,7 +42,7 @@ def test_unselected_mode_is_visible_and_get_never_activates_suggested_daily_defa
         assert result.status_code==200
         page=client.get('/overview')
         assert page.context['configuration']['ready'] and 'overview-configuration-heading' not in page.text
-        assert 'Run pipeline' in page.text and 'Manual runs only.' in page.text
+        assert 'Run pipeline' in page.text and 'data-pipeline-state="manual"' in page.text and 'Manual runs only' in page.text
     with Store(db) as store:
         assert scheduling.get(store,alice)['mode_selected']
         assert not scheduling.get(store,alice)['enabled']

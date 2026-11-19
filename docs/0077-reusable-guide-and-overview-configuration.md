@@ -8,6 +8,8 @@ Guide address, menu icon and card layout superseded by [0079](0079-how-it-works-
 
 Execution-mode readiness now requires an explicit manual-only or automatic choice under [0083](0083-explicit-execution-choice-and-setup-ready-start.md).
 
+Overview checklist columns and the Pipeline & budget status are superseded by [0085](0085-overview-pipeline-readiness.md).
+
 ## Context
 
 The one-time setup form did not explain vacancy collection versus evaluation and had no permanent navigation entry. Overview flagged an unchosen search, while the generic profile reminder did not show the actual missing inputs or other configuration.

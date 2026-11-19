@@ -40,7 +40,7 @@ def configuration_checklist(store, user_id, settings):
     connections = [
         row('openrouter', 'OpenRouter key', '/connections?section=keys',
             complete['openrouter'],
-            state='Saved' if paid else 'Not needed · rules only',
+            state=('Checked' if saved['checks'].get('openrouter') == 'valid' else 'Saved · not verified') if paid else 'Not needed · rules only',
             missing='Needs attention' if 'openrouter' in credentials else 'Missing',
             detail='Your key pays for enabled AI review. A saved key does not confirm provider credit.' if paid else ''),
         row('budget', 'AI budget', '/connections?section=ai',

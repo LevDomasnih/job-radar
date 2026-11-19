@@ -4,6 +4,8 @@
 - Date: 2026-11-19
 - Extends [0077](0077-reusable-guide-and-overview-configuration.md) and [0051](0051-position-activity-and-single-shortlist.md).
 
+Overview checklist columns and the Pipeline & budget status are superseded by [0085](0085-overview-pipeline-readiness.md).
+
 ## Context
 
 The Overview repeated AI selections and follow-ups as statistics and preview lists, omitted human reviews, and mixed personal decisions with application activity. The owner selected three stacked sections matching Inbox, Want to Apply and Tracking.

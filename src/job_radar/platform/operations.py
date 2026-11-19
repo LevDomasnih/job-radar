@@ -86,4 +86,6 @@ def report(store,query='',period='30',page=1):
     for row in users:
         row['active_runs']=active[row['id']]
         row['interval_label']=interval_label(row) if row['interval_value'] else ''
-    return {'users':users,'totals':totals,'count':count,'page':page,'pages':pages,'q':query,'period':period,'running':any(row['active_runs'] for row in users)}
+    heartbeat = store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
+    return {'users':users,'totals':totals,'count':count,'page':page,'pages':pages,'q':query,'period':period,'running':any(row['active_runs'] for row in users),
+        'worker_online': bool(heartbeat and time.time() - heartbeat[0] < 180)}

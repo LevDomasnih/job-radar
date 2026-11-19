@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-heading"><div><h1>Your overview.</h1><p class="muted">{{ today }} · {{ today_runs }} run{{ '' if today_runs==1 else 's' }} today (UTC)</p></div>{% if active_run %}<a class="button primary" href="/runs/{{ active_run }}">View active run →</a>{% elif configuration.ready %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">Run pipeline</button></form>{% endif %}</div>
 {% if not configuration.ready %}<section class="notice notice-warning overview-configuration" aria-labelledby="overview-configuration-heading">
-  <div class="section-bar"><h2 id="overview-configuration-heading">Finish setting up Job Radar</h2><span class="tag tone-notice">{{ configuration.total - configuration.complete }} to finish</span></div>
+  <div class="section-bar"><h2 id="overview-configuration-heading" tabindex="-1">Finish setting up Job Radar</h2><span class="tag tone-notice">{{ configuration.total - configuration.complete }} to finish</span></div>
   <p>Follow these links to finish the missing settings. Checkboxes update automatically when you save.</p>
   <a class="text-button" href="/how-it-works">How it works →</a>
   <div class="configuration-grid configuration-missing">
@@ -46,6 +46,38 @@
   </section>
 </div>
 <div class="overview-grid spacing-top">
-<section class="panel"><h2>Automation & budget</h2><p><span class="tag {{ status_class('online' if worker_online else 'offline', 'connection') }}">Worker {{ 'online' if worker_online else 'offline' }}</span></p><p>{% if schedule.admin_paused %}Scheduled runs paused by administrator.{% elif not schedule.mode_selected %}Choose manual or automatic execution.{% elif not schedule.enabled %}Manual runs only.{% elif schedule.blocked_reason %}{{ schedule_reasons.get(schedule.blocked_reason,'Scheduled runs need attention.') }}{% elif schedule.first_run_pending %}First run starts when setup is ready.{% else %}{{ schedule.interval_label }}{% if schedule.next_run_at %} · Next {{ schedule.next_run_at|int|datetime }}{% endif %}{% endif %}</p><p>${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.monthly_budget) }} limit</p><a class="text-button" href="/connections?section=schedule">Manage schedule →</a></section>
+<section class="panel" aria-labelledby="pipeline-budget-heading" data-pipeline-summary>
+  <h2 id="pipeline-budget-heading">Pipeline &amp; budget</h2>
+  {% set pipeline_state = 'automatic' %}{% set pipeline_label = schedule.interval_label %}
+  {% set pipeline_action = 'Manage schedule' %}{% set pipeline_url = '/connections?section=schedule' %}
+  {% if not configuration.ready %}
+    {% set pipeline_state = 'setup' %}{% set pipeline_label = 'Setup incomplete' %}
+    {% set pipeline_action = 'Finish setup' %}{% set pipeline_url = '#overview-configuration-heading' %}
+  {% elif schedule.enabled and schedule.admin_paused %}
+    {% set pipeline_state = 'paused' %}{% set pipeline_label = 'Automatic runs paused' %}
+  {% elif active_run %}
+    {% set pipeline_state = 'running' %}{% set pipeline_label = 'Run in progress' %}
+    {% set pipeline_action = 'View run' %}{% set pipeline_url = '/runs/' ~ active_run %}
+  {% elif failure_alert %}
+    {% set pipeline_state = 'attention' %}{% set pipeline_label = 'Needs attention' %}
+    {% set pipeline_action = 'Review run' %}{% set pipeline_url = '/runs/' ~ failure_alert.run_id %}
+  {% elif not schedule.enabled %}
+    {% set pipeline_state = 'manual' %}{% set pipeline_label = 'Manual runs only' %}
+  {% elif schedule.blocked_reason and schedule.blocked_reason != 'active_run' %}
+    {% set pipeline_state = 'waiting' %}{% set pipeline_label = 'Automatic runs waiting' %}
+  {% elif schedule.first_run_pending %}
+    {% set pipeline_state = 'first' %}{% set pipeline_label = 'First run pending' %}
+  {% endif %}
+  <p><span class="tag {{ status_class(pipeline_state, 'pipeline') }}" data-pipeline-state="{{ pipeline_state }}">{{ pipeline_label }}</span></p>
+  {% if pipeline_state == 'setup' %}
+    <p>{{ configuration.total - configuration.complete }} setting{{ '' if configuration.total - configuration.complete == 1 else 's' }} left.</p>
+    {% if schedule.enabled %}<p>{{ 'Automatic runs paused by administrator.' if schedule.admin_paused else 'Automatic · waiting for setup.' }}</p>{% endif %}
+  {% elif pipeline_state == 'paused' %}<p>Paused by administrator.</p>
+  {% elif pipeline_state == 'waiting' %}<p>{{ schedule_reasons.get(schedule.blocked_reason, 'Check your execution settings.') }}</p>
+  {% elif pipeline_state == 'first' %}<p>{{ schedule.interval_label }} after the first run.</p>
+  {% elif pipeline_state == 'automatic' and schedule.next_run_at %}<p>Next run {{ schedule.next_run_at|int|datetime }}.</p>{% endif %}
+  <p>${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.monthly_budget) }} limit</p>
+  <a class="text-button" href="{{ pipeline_url }}">{{ pipeline_action }} →</a>
+</section>
 <section class="panel"><h2>Latest runs</h2>{% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run.status|replace('_',' ') }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}<a class="text-button" href="/runs?view=runs">Complete history →</a></section></div>
 {% endblock %}

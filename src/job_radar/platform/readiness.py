@@ -24,4 +24,4 @@ def configuration(store, user_id, settings, schedule):
         'telegram-commands': not settings.telegram_commands_enabled or telegram_ok and bool(controller(settings)),
         'schedule': bool(schedule['mode_selected']),
     }
-    return {'credentials': credentials, 'paid': paid, 'complete': complete}
+    return {'credentials': credentials, 'checks': checks, 'paid': paid, 'complete': complete}

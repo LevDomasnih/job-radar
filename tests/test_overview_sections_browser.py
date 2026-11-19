@@ -8,7 +8,7 @@ from job_radar.platform import sessions
 from job_radar.platform.store import Store
 from test_application_tracker import state
 from test_browser import dashboard_server
-from test_dashboard import platform
+from test_dashboard import empty_platform, platform
 from test_overview_sections import overview_pool
 
 
@@ -77,4 +77,49 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         assert selected.locator('strong').evaluate('e => getComputedStyle(e).color') == 'rgb(153, 153, 153)'
         expect(summary.get_by_text('No selections or reviews waiting.', exact=True)).to_be_visible()
         page.screenshot(path=str(captures / f'empty-inbox-{width}.png'), full_page=True)
+        assert not errors
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER') != '1', reason='Explicit offline browser check')
+@pytest.mark.parametrize('width,engine,javascript', [(320, 'chromium', False), (375, 'webkit', True), (1440, 'chromium', True)])
+def test_incomplete_setup_stacks_groups_and_never_claims_worker_readiness(browser_factory, browser_artifacts, empty_platform, width, engine, javascript):
+    from playwright.sync_api import expect
+    import time
+
+    db, _, alice, _ = empty_platform
+    with Store(db) as store:
+        token = sessions.issue(store, alice)
+        with store.db:
+            store.db.execute('INSERT INTO worker_state VALUES (1,?)', (time.time(),))
+    with dashboard_server(empty_platform) as origin:
+        browser = browser_factory(engine)
+        context = browser.new_context(viewport={'width': width, 'height': 1000}, java_script_enabled=javascript)
+        context.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
+        context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin + '/') else route.abort())
+        page = context.new_page()
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.goto(origin + '/overview')
+        panel = page.locator('[data-pipeline-summary]')
+        expect(panel.locator('[data-pipeline-state="setup"]')).to_have_text('Setup incomplete')
+        expect(panel.get_by_text('5 settings left.', exact=True)).to_be_visible()
+        expect(page.get_by_text('Worker online', exact=True)).to_have_count(0)
+        expect(page.get_by_role('button', name='Run pipeline', exact=True)).to_have_count(0)
+        warning = page.locator('.overview-configuration')
+        expect(warning.locator('.configuration-missing > section')).to_have_count(3)
+        assert not warning.locator('.configuration-ready').evaluate('e => e.open')
+        panel.get_by_role('link', name='Finish setup', exact=False).click()
+        expect(page.locator('#overview-configuration-heading')).to_be_focused()
+        warning.locator('.configuration-ready > summary').click()
+        for scale in ('100%', '200%'):
+            page.evaluate('value => document.documentElement.style.fontSize = value', scale)
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, scale)
+            for grid in warning.locator('.configuration-grid').all():
+                boxes = grid.locator(':scope > section').evaluate_all('items => items.map(e => { const r = e.getBoundingClientRect(); return {left:r.left, width:r.width, top:r.top, bottom:r.bottom}; })')
+                assert len(boxes) >= 3
+                assert all(abs(box['left'] - boxes[0]['left']) < 1 and abs(box['width'] - boxes[0]['width']) < 1 for box in boxes)
+                assert all(a['bottom'] < b['top'] for a, b in zip(boxes, boxes[1:]))
+        page.evaluate('document.documentElement.style.fontSize = "100%"')
+        page.screenshot(path=str(browser_artifacts / f'setup-{width}.png'), full_page=True)
         assert not errors

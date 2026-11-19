@@ -224,7 +224,6 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                 FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?''',(user['id'],today[:7])).fetchone())
             day=store.db.execute('SELECT count(*) FROM app_runs WHERE user_id=? AND substr(created_at,1,10)=?',(user['id'],today)).fetchone()[0]
             schedule=scheduling.get(store,user['id'])
-            heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
             configuration=configuration_checklist(store,user['id'],settings)
         return render(request,'overview.html',today=today,match_count=match_count,review_count=review_count,
             search_initialized=search_initialized,failure_alert=failure_alert,configuration=configuration,
@@ -232,8 +231,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             overdue_count=sum(a['follow_up_on']<application_day for a in followups),
             due_today_count=sum(a['follow_up_on']==application_day for a in followups),
             shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,settings=settings,
-            today_runs=day,schedule=schedule,schedule_reasons=scheduling.REASONS,
-            worker_online=bool(heartbeat and time.time()-heartbeat[0]<180))
+            today_runs=day,schedule=schedule,schedule_reasons=scheduling.REASONS)
 
     def recovery_page(request,**context):
         token=request.cookies.get('jr_login_csrf','')

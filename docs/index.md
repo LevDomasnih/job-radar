@@ -1,5 +1,7 @@
 # Documentation
 
+- [0085: Single-column setup and account pipeline status](0085-overview-pipeline-readiness.md): vertical readiness groups and accurate account status instead of a shared worker badge.
+
 - [0084: Prepared and parallel CI](0084-prepared-and-parallel-ci.md): prepared browser images, balanced browser shards, process isolation and complete coverage checks.
 
 - [0083: Explicit execution choice and setup-ready start](0083-explicit-execution-choice-and-setup-ready-start.md): required manual/automatic choice, hours/days and a first automatic run when setup is ready.
