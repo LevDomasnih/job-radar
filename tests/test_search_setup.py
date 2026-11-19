@@ -275,7 +275,8 @@ def test_explicit_manual_save_and_preset_application_initialize_only_the_owner(p
             '0_name': 'Backend engineering', '0_query': 'backend OR software'})
         assert saved.status_code == 200
         assert 'data-setup-part="search-plan" data-complete="true"' in client.get('/overview').text
-        assert 'Run pipeline' in client.get('/overview').text
+        assert 'Choose manual or automatic' in client.get('/overview').text
+        assert not client.get('/overview').context['configuration']['ready']
         assert '>Active</span>' in summary(client.get('/searches').text)
     with Store(db) as store, store.transaction():
         assert store.search_initialized(alice) and not store.search_initialized(bob)
@@ -318,5 +319,10 @@ def test_identical_generated_plan_still_needs_explicit_first_use(platform, paylo
             return
         assert client.post('/searches/suggestions/'+ident, data={'csrf': csrf, 'action': 'apply'}).status_code == 200
         assert 'Your search is active.' in client.get('/searches/from-profile').text
-        assert 'id="overview-configuration-heading"' not in client.get('/overview').text
+        overview=client.get('/overview')
+        assert 'data-setup-part="search-plan" data-complete="true"' in overview.text
+        assert 'Choose manual or automatic' in overview.text
+        assert overview.context['configuration']['total']-overview.context['configuration']['complete']==1
+        assert client.post('/connections/schedule',data={'csrf':csrf,'schedule_editor':'2','mode':'manual'}).status_code==200
+        assert client.get('/overview').context['configuration']['ready']
     with Store(db) as store: assert store.search_initialized(alice)

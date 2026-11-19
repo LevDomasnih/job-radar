@@ -3,6 +3,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from job_radar.storage.repository import now
+from job_radar.platform.scheduling import interval_seconds, interval_label
 
 
 def event(store,actor,user_id,action,run_id=None):
@@ -19,7 +20,7 @@ def pause(store,actor,user_id,paused,expected=None):
     if not paused and (not owner['active'] or owner['approval_status']!='approved'):
         raise ValueError('Enable account access before resuming its schedule.')
     if row:
-        due=time.time()+row['interval_days']*86400 if not paused and row['enabled'] else None
+        due=time.time()+interval_seconds(row['interval_value'],row['interval_unit']) if not paused and row['enabled'] else None
         store.db.execute('UPDATE pipeline_schedules SET admin_paused=?,next_run_at=?,retry_after=0,blocked_reason=NULL,updated_at=? WHERE user_id=?',(int(paused),due,now(),user_id))
         if paused and row['last_run_id']:
             store.db.execute("UPDATE app_runs SET status='cancelled',ended_at=? WHERE id=? AND user_id=? AND status='queued'",(now(),row['last_run_id'],user_id))
@@ -69,7 +70,7 @@ def report(store,query='',period='30',page=1):
     columns=','.join('COALESCE('+('l' if name in {'reported_cost','unconfirmed','input_tokens','output_tokens'} else 'r')+'.'+name+',0) AS '+name for name in fields)
     selection='''SELECT u.id,u.email,u.active,u.approval_status,u.is_admin,r.last_run_at,
         COALESCE(s.enabled,0) AS schedule_enabled,COALESCE(s.admin_paused,0) AS admin_paused,
-        s.interval_days,s.next_run_at,s.blocked_reason,'''+columns+'''
+        s.interval_days,s.interval_value,s.interval_unit,s.mode_selected,s.next_run_at,s.blocked_reason,'''+columns+'''
         FROM users u LEFT JOIN r ON r.user_id=u.id LEFT JOIN l ON l.user_id=u.id
         LEFT JOIN pipeline_schedules s ON s.user_id=u.id WHERE instr(lower(u.email),?)>0'''
     count=store.db.execute('SELECT count(*) FROM users WHERE instr(lower(email),?)>0',(query.lower(),)).fetchone()[0]
@@ -82,5 +83,7 @@ def report(store,query='',period='30',page=1):
     if ids:
         for row in store.db.execute("SELECT id,user_id,mode,status,created_at FROM app_runs WHERE user_id IN ("+','.join('?' for _ in ids)+") AND status IN ('queued','running','cancel_requested') ORDER BY created_at",ids):
             active[row['user_id']].append(dict(row))
-    for row in users:row['active_runs']=active[row['id']]
+    for row in users:
+        row['active_runs']=active[row['id']]
+        row['interval_label']=interval_label(row) if row['interval_value'] else ''
     return {'users':users,'totals':totals,'count':count,'page':page,'pages':pages,'q':query,'period':period,'running':any(row['active_runs'] for row in users)}

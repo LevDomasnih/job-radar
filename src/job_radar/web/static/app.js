@@ -54,6 +54,21 @@ function initializeView() {
     };
     select.addEventListener('change', update); update();
   });
+  document.querySelectorAll('form[action="/connections/schedule"]').forEach(form => {
+    if (initialized.has(form)) return;
+    initialized.add(form);
+    const options = form.querySelector('[data-schedule-options]');
+    const interval = form.querySelector('[name="interval_value"]');
+    const unit = form.querySelector('[name="interval_unit"]');
+    const update = () => {
+      const automatic = form.querySelector('[name="mode"]:checked')?.value === 'automatic';
+      options.hidden = !automatic;
+      options.querySelectorAll('input, select').forEach(input => { input.disabled = !automatic; });
+      interval.max = unit.value === 'hours' ? '8760' : '365';
+    };
+    form.querySelectorAll('[name="mode"], [name="interval_unit"]').forEach(input => input.addEventListener('change', update));
+    update();
+  });
   document.querySelector('[role="alert"]')?.focus();
 }
 initializeView();

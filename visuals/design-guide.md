@@ -54,6 +54,8 @@ Workspace links and view filters keep the sidebar and loaded assets in place. Re
 - Use the local SVG sprite for icons. Decorative SVGs are hidden from assistive technology; buttons and links retain readable names.
 - Give different destinations within a menu distinct, recognizable icons, and keep each destination consistent across desktop/mobile navigation. Company notes uses a building, Evaluation criteria a checklist, Account a person and Administration a shield. Use the external-link icon for original postings and the horizontal arrow for internal navigation.
 
+Schedule uses one column with a native Manual only / Automatic radio group. Suggest Automatic every 1 day for unconfigured owners without saving on GET. Missing execution choices stay visible in Overview readiness; an explicit manual-only choice completes that row. Automatic supports integer hours or days, explains setup-ready startup and spending beside the selection, and keeps pause/block states visible. See [0083](../docs/0083-explicit-execution-choice-and-setup-ready-start.md).
+
 ## Interface copy
 
 Use task headings and clear control labels. Remove slogans, route captions, duplicate subtitles and prose that repeats a button or checkbox. Keep identity, real status, source context, errors and recovery actions. Put a short consequence beside actions that affect spending, privacy, other accounts or existing data; retain explicit duplicate-delivery consent and sign-out warnings. Offer longer policy details on demand rather than beside every control. See [0037](../docs/0037-concise-task-focused-interface-copy.md).

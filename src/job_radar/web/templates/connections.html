@@ -29,12 +29,20 @@
 <div class="form-footer sticky-save"><button class="button primary">Save AI & spending</button></div></section></form>
 {% elif section=='schedule' %}
 <form action="/connections/schedule" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><section class="panel" id="pipeline-schedule"><h2>Pipeline schedule</h2>
-<label class="checkbox"><input type="checkbox" name="enabled" {{ 'checked' if schedule.enabled else '' }}><span>Run automatically</span></label>
-<label>Run every, days<input type="number" name="interval_days" min="1" max="365" step="1" required value="{{ schedule.interval_days }}"></label>
-{% if schedule.admin_paused %}<p class="notice">Scheduled runs are paused by an administrator. Manual runs remain available.</p>{% elif schedule.enabled and schedule.next_run_at %}<p class="small">Next run: {{ schedule.next_run_at|datetime }}</p>{% endif %}
-{% if schedule.blocked_reason %}<p class="notice notice-warning">{{ schedule_reasons.get(schedule.blocked_reason,'Schedule is waiting.') }}</p>{% endif %}
+<input type="hidden" name="schedule_editor" value="2">
+{% set execution_mode = schedule.get('draft_mode', 'automatic' if schedule.enabled or not schedule.mode_selected else 'manual') %}
+<fieldset class="execution-choice"><legend>How should runs start?</legend>
+<label class="checkbox"><input type="radio" name="mode" value="automatic" required {{ 'checked' if execution_mode=='automatic' else '' }}><span>Automatic</span></label>
+<label class="checkbox"><input type="radio" name="mode" value="manual" required {{ 'checked' if execution_mode=='manual' else '' }}><span>Manual only</span></label>
+</fieldset>
+<div data-schedule-options>
+<label>Run every<input type="number" name="interval_value" min="1" max="8760" step="1" required value="{{ schedule.interval_value }}"></label>
+<label>Interval unit<select name="interval_unit"><option value="hours" {{ 'selected' if schedule.interval_unit=='hours' else '' }}>Hours</option><option value="days" {{ 'selected' if schedule.interval_unit=='days' else '' }}>Days</option></select></label>
+<p class="small muted">The first run starts when setup is ready, then repeats at this interval. Uses your saved job and spending limits and may spend AI credit. Missed runs are not replayed.</p>
+</div>
+{% if schedule.admin_paused %}<p class="notice">Scheduled runs are paused by an administrator. Manual runs remain available.</p>{% elif schedule.blocked_reason %}<p class="notice notice-warning">{{ schedule_reasons.get(schedule.blocked_reason,'Schedule is waiting.') }}</p>{% elif schedule.enabled and schedule.first_run_pending %}<p class="notice notice-info">First run starts when setup is ready.</p>{% elif schedule.enabled and schedule.next_run_at %}<p class="small">Next run: {{ schedule.next_run_at|datetime }}</p>{% endif %}
 {% if schedule.last_run_id %}<a class="button" href="/runs/{{ schedule.last_run_id }}">Last scheduled run →</a>{% endif %}
-<p class="small muted">Uses your current job and spending limits. Enabling or changing the interval starts the countdown from saving. Missed runs are not replayed.</p>
+<p class="small muted">You can also start a run from Overview in either mode.</p>
 {{ password_confirmation(recent_auth_needed,false) }}<button class="button primary">Save schedule</button></section></form>
 {% elif section=='queue' %}
 <form action="/connections/queue" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><section class="panel" id="evaluation-queue"><h2>Evaluation queue</h2><p class="small muted">Posting age limit: {{ settings.queue_max_age_days }} days · Fresh window: {{ settings.queue_fresh_days }} days. <a href="/preferences/search#posting-age">Edit in Search preferences →</a></p><div class="connection-fields"><label>Older / want-to-apply jobs share, %<input type="number" name="queue_backlog_percent" min="0" max="100" value="{{ settings.queue_backlog_percent }}"></label></div><p class="small muted">Want-to-apply jobs bypass the age limit. Applied, ignored and source-closed jobs are skipped.</p><details><summary>How job age works</summary><p class="small muted">Posting date takes precedence over discovery date. Priority declines with age; match scores stay unchanged. Older-job shares carry across small runs. Any job can still be evaluated from its page.</p></details><button class="button primary">Save queue priorities</button></section></form>

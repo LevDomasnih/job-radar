@@ -92,10 +92,10 @@ def test_schedule_and_anonymous_unsubscribe(platform,width):
         page.get_by_role('button',name='Sign in',exact=True).click()
         reveal_navigation(page, '/connections').click()
         page.get_by_role('link',name='Schedule',exact=True).click()
-        page.get_by_label('Run automatically',exact=True).check()
-        page.get_by_label('Run every, days',exact=True).fill('3')
+        page.get_by_label('Automatic',exact=True).check()
+        page.get_by_label('Run every',exact=True).fill('3')
         page.get_by_role('button',name='Save schedule',exact=True).click()
-        expect(page.get_by_text('Next run:',exact=False)).to_be_visible()
+        expect(page.get_by_text('First run starts when setup is ready.',exact=True)).to_be_visible()
         with Store(db) as store:
             assert scheduling.get(store,alice)['interval_days']==3
             assert scheduling.get(store,alice)['enabled']
@@ -104,7 +104,7 @@ def test_schedule_and_anonymous_unsubscribe(platform,width):
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         page.evaluate('document.documentElement.style.fontSize="100%"')
         page.screenshot(path=str(output/f'schedule-{width}.png'),full_page=True)
-        page.get_by_label('Run automatically',exact=True).uncheck()
+        page.get_by_label('Manual only',exact=True).check()
         page.get_by_role('button',name='Save schedule',exact=True).click()
         with Store(db) as store:assert not scheduling.get(store,alice)['enabled']
         anon=browser.new_context(viewport={'width':width,'height':900})

@@ -292,6 +292,8 @@ def test_overview_counts_are_owner_scoped_schedule_and_costs_are_explicit(platfo
     db,key,alice,bob=platform
     with Store(db) as store:
         bid=seed_history(store,bob,1)[0]
+        scheduling.save(store,alice,False,1)
+        store.save_secret(alice,'openrouter','synthetic-overview-key',Vault(key))
         with store.db:
             store.initialize_search(alice)
             store.db.execute('INSERT INTO user_jobs(user_id,job_id,state,updated_at) VALUES (?,?,?,?)',(alice,1,'applied',now()))

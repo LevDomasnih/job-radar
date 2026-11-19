@@ -66,7 +66,7 @@ def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platfor
                 expect(page.locator('[data-navigation-status]')).to_be_hidden()
         timings=page.evaluate('workspaceTimings')
         assert not page.evaluate('openingLabels')
-        assert all(t['ms']<500 for t in timings),timings  # Catch multi-second regressions; record the tighter target below.
+        assert all(t['ms']<500 for t in timings),[t for t in timings if t['ms']>=500]  # Catch multi-second regressions; record the tighter target below.
         # Traversing items faster than intentional hover must not start requests.
         before=len(calls)
         page.evaluate('''async () => {

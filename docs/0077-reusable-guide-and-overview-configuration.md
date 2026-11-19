@@ -6,6 +6,8 @@
 
 Guide address, menu icon and card layout superseded by [0079](0079-how-it-works-address-and-single-column.md).
 
+Execution-mode readiness now requires an explicit manual-only or automatic choice under [0083](0083-explicit-execution-choice-and-setup-ready-start.md).
+
 ## Context
 
 The one-time setup form did not explain vacancy collection versus evaluation and had no permanent navigation entry. Overview flagged an unchosen search, while the generic profile reminder did not show the actual missing inputs or other configuration.

@@ -113,6 +113,9 @@ class Store(Repository):
             if retry_delivery_id is not None:
                 self.db.execute("UPDATE deliveries SET status='queued',updated_at=? WHERE id=? AND user_id=?", (now(), retry_delivery_id, user_id))
             self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at,retry_delivery_id) VALUES (?,?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now(), retry_delivery_id))
+            if mode == 'pipeline':
+                from .scheduling import record_manual_pipeline
+                record_manual_pipeline(self, user_id)
             if retry_ai:
                 self.db.execute('UPDATE app_runs SET retry_ai=1 WHERE id=? AND user_id=?',(run_id,user_id))
         return run_id

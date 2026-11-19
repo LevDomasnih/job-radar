@@ -1,29 +1,23 @@
 """Owner-scoped configuration readiness for Overview; never mutates or checks providers."""
 from job_radar.platform import scheduling
-from job_radar.platform.bot import controller
+from job_radar.platform.readiness import configuration
 from job_radar.web.search_setup import current_search
 
 
 def configuration_checklist(store, user_id, settings):
-    credentials = store.secret_status(user_id)
-    checks = {r['kind']: r['status'] for r in store.db.execute(
-        'SELECT kind,status,secret_updated_at FROM connection_checks WHERE user_id=?', (user_id,))
-        if credentials.get(r['kind']) == r['secret_updated_at']}
-    unusable = {'invalid', 'expired', 'insufficient_funds', 'budget_exhausted', 'blocked'}
-    paid = settings.screening != 'rules' or settings.summaries
-    workspace = store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?', (user_id,)).fetchone()
-    profile_saved = not workspace or bool(workspace['setup_complete'])
-    search_chosen = store.search_initialized(user_id)
-    active_search = any(s.enabled for s in settings.searches)
     schedule = scheduling.get(store, user_id)
+    saved = configuration(store, user_id, settings, schedule)
+    credentials, paid, complete = saved['credentials'], saved['paid'], saved['complete']
+    search_chosen = complete['search-plan']
+    active_search = any(s.enabled for s in settings.searches)
 
     def row(ident, title, url, complete=True, state='Ready', missing='Missing', detail=''):
         return {'id': ident, 'title': title, 'url': url, 'complete': bool(complete),
                 'state': state if complete else missing, 'detail': detail}
 
     search = [
-        row('cv', 'Upload your CV', '/preferences/cv', settings.cv_context is not None),
-        row('target-role', 'Describe your target role', '/preferences/target-role', len(settings.target_roles.strip()) >= 3 and profile_saved,
+        row('cv', 'Upload your CV', '/preferences/cv', complete['cv']),
+        row('target-role', 'Describe your target role', '/preferences/target-role', complete['target-role'],
             missing='Save your target role' if len(settings.target_roles.strip()) >= 3 else 'Missing'),
         row('location', 'Location & attendance', '/preferences/location',
             detail='; '.join(p['name'] + ': ' + p['value'] for p in current_search(settings)['locations'])),
@@ -45,34 +39,31 @@ def configuration_checklist(store, user_id, settings):
     ]
     connections = [
         row('openrouter', 'OpenRouter key', '/connections?section=keys',
-            not paid or 'openrouter' in credentials and checks.get('openrouter') not in unusable,
+            complete['openrouter'],
             state='Saved' if paid else 'Not needed · rules only',
             missing='Needs attention' if 'openrouter' in credentials else 'Missing',
             detail='Your key pays for enabled AI review. A saved key does not confirm provider credit.' if paid else ''),
         row('budget', 'AI budget', '/connections?section=ai',
-            not paid or settings.run_budget > 0 and store.spending(user_id) < settings.monthly_budget,
+            complete['budget'],
             state=f'${settings.run_budget:.2f} per run · ${settings.monthly_budget:.2f} monthly' if paid else 'Not needed · rules only',
             missing='No available allowance'),
     ]
-    telegram_ok = 'telegram' in credentials and checks.get('telegram') not in unusable
-    email_owner = store.db.execute('SELECT email_verified_at FROM users WHERE id=?', (user_id,)).fetchone()
-    notifications_ok = (not settings.telegram_enabled or telegram_ok and bool(settings.telegram_chat.strip('-0'))) and (
-        not settings.email_enabled or bool(email_owner and email_owner['email_verified_at']))
     channels = [name for enabled, name in [(settings.email_enabled, 'Email'), (settings.telegram_enabled, 'Telegram')] if enabled]
-    connections.append(row('notifications', 'Notifications', '/connections?section=notifications', notifications_ok,
+    connections.append(row('notifications', 'Notifications', '/connections?section=notifications', complete['notifications'],
         state=', '.join(channels) if channels else 'Optional · website only', missing='Finish enabled channels'))
     if settings.telegram_commands_enabled:
         connections.append(row('telegram-commands', 'Telegram commands', '/connections?section=telegram',
-            telegram_ok and bool(controller(settings)),
+            complete['telegram-commands'],
             state='Configured', missing='Link a private controller'))
     execution = [
         row('execution', 'Pipeline evaluation & limits', '/connections?section=ai',
             state={'rules': 'Rules screening', 'jev': 'Jev screening', 'llm': 'Text model review'}[settings.screening] +
                 (' · AI briefs' if settings.summaries or settings.screening == 'llm' else ' · no AI briefs'),
             detail=f'{settings.max_jobs} evaluations per run · {settings.collection_limit} postings per segment.'),
-        row('schedule', 'Pipeline schedule', '/connections?section=schedule',
-            state=f'Every {schedule["interval_days"]} day(s)' if schedule['enabled'] else 'Manual runs only',
-            detail='Use Run pipeline on Overview, or enable an automatic interval. Scheduling is optional.'),
+        row('schedule', 'Choose how to run', '/connections?section=schedule', complete['schedule'],
+            state=schedule['interval_label'] if schedule['enabled'] else 'Manual runs only',
+            missing='Choose manual or automatic',
+            detail='Automatic starts when setup is ready. Manual-only runs start from Overview.'),
     ]
     groups = [{'id': ident, 'title': title, 'rows': rows} for ident, title, rows in [
         ('search', 'Profile & search', search), ('matching', 'Filtering & ranking', matching),

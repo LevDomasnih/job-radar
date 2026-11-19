@@ -117,6 +117,8 @@ def command_reply(store, user_id, command, origin, clock, sender):
         settings = store.settings(user_id).model_copy(update={"telegram_enabled": True, "notify_quiet": True, "telegram_chat": str(sender)})
         run_id = str(uuid.uuid4())
         store.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,created_at) VALUES (?,?,?,?,?)", (run_id, user_id, "pipeline", settings.model_dump_json(), now()))
+        from .scheduling import record_manual_pipeline
+        record_manual_pipeline(store, user_id)
         text = f"<b>Pipeline queued.</b>\nUp to {settings.max_jobs} new or changed vacancies · ${settings.run_budget:.2f} run limit.\n\nYou will receive a completion digest here, including when there are no new matches."
         return text, [[button("View run →", run_url(origin, run_id))]], run_id
     if command == "links":

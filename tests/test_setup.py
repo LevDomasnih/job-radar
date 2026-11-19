@@ -58,9 +58,9 @@ def test_checklist_follows_real_profile_search_key_and_budget_and_disappears(emp
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
         html = client.get('/overview').text
-        for ident in ('cv', 'target-role', 'search-plan', 'openrouter'):
+        for ident in ('cv', 'target-role', 'search-plan', 'openrouter', 'schedule'):
             assert not checked(html, ident)
-        for ident in ('location', 'criteria', 'weights', 'schedule', 'notifications'):
+        for ident in ('location', 'criteria', 'weights', 'notifications'):
             assert checked(html, ident)
         for check in re.findall(r'<input type="checkbox"[^>]*>', html):
             assert 'disabled' in check and 'name=' not in check
@@ -70,6 +70,7 @@ def test_checklist_follows_real_profile_search_key_and_budget_and_disappears(emp
         with Store(db) as store:
             cv.replace(store, Vault(key), alice, 'none', 'cv.pdf', b'private synthetic document', 'Python developer.')
             store.save_secret(alice, 'openrouter', 'synthetic-owner-key', Vault(key))
+        assert client.post('/connections/schedule', data={'csrf': csrf, 'schedule_editor':'2', 'mode':'manual'}).status_code == 200
         client.post('/searches', data={'csrf': csrf, 'action': 'save', 'count': '1',
             '0_name': 'Backend', '0_query': 'backend'})
         assert 'overview-configuration-heading' not in client.get('/overview').text
@@ -101,7 +102,8 @@ def test_only_enabled_integrations_need_configuration_and_paused_search_is_confi
         settings.telegram_commands_enabled = True
         store.save_settings(alice, settings)
     with TestClient(create_app(db, key)) as client:
-        sign_in(client)
+        csrf = sign_in(client)
+        client.post('/connections/schedule', data={'csrf':csrf, 'schedule_editor':'2', 'mode':'manual'})
         html = client.get('/overview').text
         assert checked(html, 'search-plan') and 'Saved · paused' in html
         assert not checked(html, 'notifications') and not checked(html, 'telegram-commands')
@@ -128,7 +130,8 @@ def test_key_failures_are_revision_bound_and_budget_counts_held_reservations(pla
         with store.db:
             store.db.execute("INSERT INTO connection_checks(user_id,kind,status,checked_at,secret_updated_at) VALUES (?,'openrouter','invalid','now',?)", (alice, revision))
     with TestClient(create_app(db, key)) as client:
-        sign_in(client)
+        csrf = sign_in(client)
+        client.post('/connections/schedule', data={'csrf':csrf, 'schedule_editor':'2', 'mode':'manual'})
         assert not checked(client.get('/overview').text, 'openrouter')
         with Store(db) as store:
             store.save_secret(alice, 'openrouter', 'synthetic-replacement-key', Vault(key))

@@ -4,6 +4,8 @@ Status: Accepted
 
 Date: 2026-11-13
 
+Schedule choice, interval units and the first automatic run are superseded by [0083](0083-explicit-execution-choice-and-setup-ready-start.md). Mail opt-out and delivery guarantees remain unchanged.
+
 ## Context
 
 Users need recurring collection/evaluation with their own budgets and job limits. Telegram should report a run even when it finds nothing; email should announce only new qualifying results. Every outgoing email needs a visible unsubscribe action. This supersedes the shared quiet-message preference described in [0038](0038-independent-email-and-telegram-digests.md).

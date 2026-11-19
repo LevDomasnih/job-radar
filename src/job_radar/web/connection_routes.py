@@ -61,7 +61,10 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 values[key]=draft[key]=='on' if isinstance(values[key],bool) else draft[key]
             elif draft and isinstance(values[key],bool) and (key in {'summaries','auto_reject'} and section=='ai' or key=='telegram_commands_enabled' and section=='telegram' or key in {'email_enabled','telegram_enabled','notify_review','notify_quiet'} and section=='notifications'):
                 values[key]=False
-        if draft and section=='schedule':schedule.update(enabled=draft.get('enabled')=='on',interval_days=draft.get('interval_days',schedule['interval_days']))
+        if draft and section=='schedule':
+            schedule['draft_mode']=draft.get('mode', 'automatic' if draft.get('enabled')=='on' else 'manual')
+            schedule['interval_value']=draft.get('interval_value',draft.get('interval_days',schedule['interval_value']))
+            schedule['interval_unit']=draft.get('interval_unit','days')
         return render(request, "connections.html", settings=values,schedule=schedule,schedule_reasons=scheduling.REASONS, credentials=credentials,checks=checks,pending_link=pending_link,section=section,command_status=command_status,email_verified=email_verified,email_available=email_available, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
 
     @app.post("/connections/credentials/{kind}")
@@ -139,14 +142,29 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
     @app.post('/connections/schedule')
     def save_schedule(request:Request, data=Depends(forms.authenticated_password)):
         user=auth(request)
-        enabled=data.get('enabled')=='on'
-        try:days=int(str(data.get('interval_days','')))
-        except ValueError:raise HTTPException(400,'Choose an interval from 1 to 365 days.')
-        if not 1<=days<=365:raise HTTPException(400,'Choose an interval from 1 to 365 days.')
+        legacy='mode' not in data and 'schedule_editor' not in data and 'interval_days' in data
+        mode=('automatic' if data.get('enabled')=='on' else 'manual') if legacy else data.get('mode')
+        if mode not in {'automatic','manual'}:
+            raise HTTPException(400,'Choose manual or automatic execution.')
+        enabled=mode=='automatic'
         with Store(db_path) as store:
             previous=scheduling.get(store,user['id'])
-            if enabled and (not previous['enabled'] or days<previous['interval_days']):recent_auth(request,data)
-            scheduling.save(store,user['id'],enabled,days)
+            unit='days' if legacy else str(data.get('interval_unit',previous['interval_unit']))
+            raw=str(data.get('interval_days' if legacy else 'interval_value',previous['interval_value']))
+            if not enabled and not legacy:
+                value,unit=previous['interval_value'],previous['interval_unit']
+            else:
+                if not raw.isascii() or not raw.isdigit() or len(raw)>4:
+                    raise HTTPException(400,'Choose a whole number of hours or days.')
+                value=int(raw)
+            scheduling.interval_seconds(value,unit)
+            if scheduling.accelerates(previous,enabled,value,unit):
+                recent_auth(request,data)
+            with store.transaction():
+                current=scheduling.get(store,user['id'])
+                if scheduling.accelerates(current,enabled,value,unit) and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH:
+                    raise HTTPException(428,'Schedule changed. Confirm your password and submit again.')
+                scheduling.save(store,user['id'],enabled,value,unit=unit,start_when_ready=not legacy)
         return RedirectResponse('/connections?section=schedule&saved=1',303)
 
     @app.post("/connections")

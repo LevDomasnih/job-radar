@@ -1,0 +1,27 @@
+"""Read-only saved configuration facts shared by setup and first automatic runs."""
+from job_radar.platform.bot import controller
+
+
+def configuration(store, user_id, settings, schedule):
+    credentials = store.secret_status(user_id)
+    checks = {r['kind']: r['status'] for r in store.db.execute(
+        'SELECT kind,status,secret_updated_at FROM connection_checks WHERE user_id=?', (user_id,))
+        if credentials.get(r['kind']) == r['secret_updated_at']}
+    unusable = {'invalid', 'expired', 'insufficient_funds', 'budget_exhausted', 'blocked'}
+    paid = settings.screening != 'rules' or settings.summaries
+    workspace = store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?', (user_id,)).fetchone()
+    profile_saved = not workspace or bool(workspace['setup_complete'])
+    telegram_ok = 'telegram' in credentials and checks.get('telegram') not in unusable
+    owner = store.db.execute('SELECT email_verified_at FROM users WHERE id=?', (user_id,)).fetchone()
+    complete = {
+        'cv': settings.cv_context is not None,
+        'target-role': len(settings.target_roles.strip()) >= 3 and profile_saved,
+        'search-plan': store.search_initialized(user_id),
+        'openrouter': not paid or 'openrouter' in credentials and checks.get('openrouter') not in unusable,
+        'budget': not paid or settings.run_budget > 0 and store.spending(user_id) < settings.monthly_budget,
+        'notifications': (not settings.telegram_enabled or telegram_ok and bool(settings.telegram_chat.strip('-0'))) and (
+            not settings.email_enabled or bool(owner and owner['email_verified_at'])),
+        'telegram-commands': not settings.telegram_commands_enabled or telegram_ok and bool(controller(settings)),
+        'schedule': bool(schedule['mode_selected']),
+    }
+    return {'credentials': credentials, 'paid': paid, 'complete': complete}

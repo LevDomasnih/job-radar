@@ -77,7 +77,7 @@ def test_admin_statistics_pause_cancel_and_revoke_access(platform,width):
         user.get_by_role('button',name='Sign in',exact=True).click()
         user.goto(origin+'/connections?section=schedule')
         expect(user.get_by_text('Scheduled runs are paused by an administrator.',exact=False)).to_be_visible()
-        user.get_by_label('Run every, days',exact=True).fill('1')
+        user.get_by_label('Run every',exact=True).fill('1')
         user.get_by_role('button',name='Save schedule',exact=True).click()
         with Store(db) as store:assert scheduling.get(store,bob)['admin_paused']
         page.locator(f'[data-account="{bob}"]').get_by_role('button',name='Disable account',exact=True).click()
