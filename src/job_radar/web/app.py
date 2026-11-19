@@ -26,7 +26,7 @@ from job_radar.platform import cv
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
 from job_radar.platform import applications, google_auth
-from job_radar.web.navigation import destination, inbox_url, list_destination, job_url
+from job_radar.web.navigation import destination, inbox_url, list_destination, job_url, application_url
 from job_radar.web.opportunities import RESULT_LABELS
 
 ROOT = Path(__file__).parent
@@ -92,7 +92,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     )).hexdigest()[:16]
     templates.env.filters['datetime']=lambda stamp:datetime.fromtimestamp(stamp,UTC).strftime('%d %b %Y %H:%M UTC')
     templates.env.globals["queue_reasons"] = QUEUE_REASONS
-    templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES, job_url=job_url, result_labels=RESULT_LABELS)
+    templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES, job_url=job_url, application_url=application_url, result_labels=RESULT_LABELS)
     templates.env.globals.update(application_stages=applications.STAGES, application_outcomes=applications.OUTCOMES, application_events=applications.EVENTS)
     from job_radar.web.criterion_cards import description as criterion_description
     templates.env.globals['criterion_description']=criterion_description

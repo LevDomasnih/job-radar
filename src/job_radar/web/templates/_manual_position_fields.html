@@ -1,0 +1,5 @@
+<div class="form-grid">
+  <label>Position<input name="title" maxlength="300" required value="{{ position_draft.get('title', '') }}"></label>
+  <label>Company<input name="company" maxlength="300" required value="{{ position_draft.get('company', '') }}"></label>
+</div>
+<label>Job link (optional)<input type="url" name="url" maxlength="2048" value="{{ position_draft.get('url', '') }}" placeholder="https://"></label>

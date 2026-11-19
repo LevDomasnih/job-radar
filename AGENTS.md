@@ -25,7 +25,8 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/platform/destination_locations.py` | Bounded current destination editor and native draft-only actions. |
 | `src/job_radar/web/static/location-editor.js` | Themed accessible country/city comboboxes, exclusion chips and local destination editing; no browser persistence. |
 | `src/job_radar/platform/job_states.py` | Personal application status labels, automatic deferrals and historical view/lane compatibility. |
-| `src/job_radar/platform/applications.py` | Private manual application milestones, outcomes, revision guards, frozen match snapshots and cohort insights. |
+| `src/job_radar/platform/applications.py` | Source-linked and private external applications, milestones, outcomes, revision guards, frozen match snapshots and cohort insights. |
+| `src/job_radar/platform/telegram_tracking.py` | Owner/bot/controller-bound expiring `/track` drafts, confirmation buttons and shared manual application creation. |
 | `src/job_radar/platform/security.py` | Argon2 passwords, token digests and tenant/purpose-bound Fernet credentials. |
 | `src/job_radar/platform/accounts.py` | Administrator admission, private first-admin setup and deliberate identity linking. |
 | `src/job_radar/platform/search_presets.py` | Owner-only bounded search-plan library, optimistic mutations and active-plan application. |
@@ -133,6 +134,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 | `company_notes` | Private plain company note entries with revisions/timestamps; independent from scores, AI inputs and application state. |
 
 ## Account and side-effect invariants
+
+- Follow [0089](docs/0089-manual-applications-and-telegram-track.md): external applications are owner-private and use independent application IDs with optional source links. Preserve source job URLs, revisions, milestones, history and score snapshots through forward migrations. Share Tracking/Overview/Insights and complete exports; never insert manual input into public jobs/companies or launch collection/AI/digests. `/track` drafts expire, bind to the live private controller and use nonce-checked confirmation; commit cursor, mutation and reply atomically and never replay uncertain replies.
 
 - Follow [0088](docs/0088-all-personal-decisions-stop-review.md): Want to Apply, Ignored and any current Tracking record (open or closed) stop vacancy review across routine/targeted/retry admission, worker checks and atomic paid reservation. Use owner-scoped tracking evidence and a shared stop rule; hide further evaluation prompts, preserve results/costs/holds and treat late decisions as deferrals. Separate profile-to-search generation keeps its explicit consent rules.
 

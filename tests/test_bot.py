@@ -171,7 +171,7 @@ def test_history_links_help_and_start_are_private_and_do_not_queue_work(platform
         assert all(run in history["text"] for run in own[2:])
         assert "UTC" in history["text"] and "6 evaluated" in history["text"]
         links = json.loads(commands(store)[1]["reply_json"])
-        assert {b["url"] for row in links["reply_markup"]["inline_keyboard"] for b in row} == {ORIGIN+path for path in ["/", "/runs", "/preferences", "/connections", "/companies"]}
+        assert {b["url"] for row in links["reply_markup"]["inline_keyboard"] for b in row} == {ORIGIN+path for path in ["/", "/runs", "/preferences", "/connections", "/companies", "/tracking"]}
         assert all("/run" in json.loads(r["reply_json"])["text"] for r in commands(store)[2:])
         assert all(r["run_id"] is None for r in commands(store))
 
@@ -267,7 +267,7 @@ def test_poll_initialization_menu_cursor_and_durable_reply(platform):
         assert len([c for c in calls if c[0] == "setMyCommands"]) == 1
         assert [c[1]["offset"] for c in calls if c[0] == "getUpdates"] == [0, 10]
         menu = next(c[1] for c in calls if c[0] == "setMyCommands")
-        assert [c["command"] for c in menu["commands"]] == ["run", "links", "history", "help"]
+        assert [c["command"] for c in menu["commands"]] == ["run", "track", "cancel", "links", "history", "help"]
         assert menu["scope"] == {"type": "all_private_chats"}
 
 

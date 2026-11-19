@@ -93,7 +93,7 @@ def test_manual_selection_applied_and_ignore_are_owner_scoped_and_preserve_track
         assert f'data-application-job="{job}"' not in client.get('/tracking').text
         with Store(db) as store:
             record=store.db.execute('SELECT * FROM applications WHERE user_id=? AND job_id=?',(alice,job)).fetchone()
-            assert not record['tracked'] and store.db.execute('SELECT 1 FROM application_events WHERE user_id=? AND job_id=?',(alice,job)).fetchone()
+            assert not record['tracked'] and store.db.execute('SELECT 1 FROM application_events WHERE user_id=? AND application_id=?',(alice,record['id'])).fetchone()
         assert cards(client.get('/?view=match'))==['approved-role']  # Manual decisions do not rewrite AI results.
         sign_in(client,'bob@example.test')
         for view in ['want_to_apply','applied','ignore']:

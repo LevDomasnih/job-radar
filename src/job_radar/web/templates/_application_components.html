@@ -2,14 +2,14 @@
 {% macro outcome_tag(outcome) %}<span class="tag {{ status_class(outcome, 'application') }}">{{ application_outcomes.get(outcome,'Active') }}</span>{% endmacro %}
 
 {% macro application_card(item, back_to='/tracking') %}
-<article class="application-card" data-application-job="{{ item.job_id }}">
-  <p class="small muted">{{ item.company }}</p>
-  <a class="application-title" href="{{ job_url(item.job_id,back_to) }}#application">{{ item.title }}</a>
+<article class="application-card" data-application-job="{{ item.job_id or '' }}" data-application-id="{{ item.id }}">
+  <p class="small muted">{{ item.company }}{% if item.job_id is none %} · Manually added{% endif %}</p>
+  <a class="application-title" href="{{ application_url(item,back_to) }}#application">{{ item.title }}</a>
   <div class="application-tags"><span class="tag">{{ application_stages[item.stage] }}</span>{% if item.outcome %}{{ outcome_tag(item.outcome) }}{% endif %}</div>
   <p class="small muted">Applied {{ item.applied_on or '· date unknown' }}{% if item.outcome %}<br>Closed {{ item.closed_on or '· date unknown' }}{% endif %}</p>
   {% if item.next_action and not item.outcome %}<p class="run-summary small">{{ item.next_action }}</p>{% endif %}
   {% if item.follow_up_on and not item.outcome %}<p class="small {{ 'signal-text tone-review' if item.overdue else 'muted' }}">Follow up {{ item.follow_up_on }}{{ ' · overdue' if item.overdue else '' }}</p>{% endif %}
   {% if item.closure_reason %}<p class="run-summary small">{{ item.closure_reason }}</p>{% endif %}
-  <a class="button" href="{{ job_url(item.job_id,back_to) }}#application">{{ 'View application' if item.outcome else 'Update application' }} →</a>
+  <a class="button" href="{{ application_url(item,back_to) }}#application">{{ 'View application' if item.outcome else 'Update application' }} →</a>
 </article>
 {% endmacro %}

@@ -16,9 +16,9 @@ def destination(value, default='/'):
         return default
     path=url.path
     uuid=r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
-    if path not in {'/','/matches','/tracking','/overview','/searches','/searches/presets','/searches/from-profile','/searches/advanced','/runs','/applications','/companies','/position-notes','/preferences','/preferences/location','/preferences/search','/preferences/compensation','/preferences/products','/weights','/criteria','/connections','/account','/exports','/setup','/how-it-works','/admin'} and not re.fullmatch(r'/preferences/(?:cv|experience|skills|target-role|education|filtering)|/jobs/[0-9]{1,10}(?:/evaluations/[0-9]{1,10}/view)?|/companies/[0-9]{1,10}|/runs/'+uuid,path):
+    if path not in {'/','/matches','/tracking','/tracking/new','/overview','/searches','/searches/presets','/searches/from-profile','/searches/advanced','/runs','/applications','/companies','/position-notes','/preferences','/preferences/location','/preferences/search','/preferences/compensation','/preferences/products','/weights','/criteria','/connections','/account','/exports','/setup','/how-it-works','/admin'} and not re.fullmatch(r'/tracking/[0-9]{1,10}|/preferences/(?:cv|experience|skills|target-role|education|filtering)|/jobs/[0-9]{1,10}(?:/evaluations/[0-9]{1,10}/view)?|/companies/[0-9]{1,10}|/runs/'+uuid,path):
         return default
-    allowed = INBOX_KEYS if path in {'/','/matches'} else {'view','stage','q','after','before','page'} if path in {'/applications','/tracking'} else {'view','q','page','period'} if path=='/admin' else {'q','page'} if path in {'/companies','/position-notes'} else {'view','status','mode','after','before','page'} if path=='/runs' else {'suggestion','advanced','choose'} if path=='/searches' else {'suggestion'} if path in {'/searches/from-profile','/searches/advanced'} else {'job','page'} if path.startswith('/runs/') else {'section'} if path=='/connections' else {'from'} if re.fullmatch(r'/jobs/[0-9]{1,10}',path) else set()
+    allowed = INBOX_KEYS if path in {'/','/matches'} else {'view','stage','q','after','before','page'} if path in {'/applications','/tracking'} else {'view','q','page','period'} if path=='/admin' else {'q','page'} if path in {'/companies','/position-notes'} else {'view','status','mode','after','before','page'} if path=='/runs' else {'suggestion','advanced','choose'} if path=='/searches' else {'suggestion'} if path in {'/searches/from-profile','/searches/advanced'} else {'job','page'} if path.startswith('/runs/') else {'section'} if path=='/connections' else {'from'} if re.fullmatch(r'/(?:jobs|tracking)/[0-9]{1,10}',path) else set()
     pairs=parse_qsl(url.query,keep_blank_values=False)
     if len(pairs)>10 or any(k not in allowed or len(v)>(1800 if k=='from' else 400) for k,v in pairs):
         return default
@@ -69,3 +69,9 @@ def job_url(job_id, back_to='/'):
 def detail_destination(value, job_id):
     target = destination(value, '')
     return target if urlsplit(target).path == '/jobs/'+str(job_id) else '/jobs/'+str(job_id)
+
+
+def application_url(record, back_to='/tracking'):
+    if record['job_id'] is not None:
+        return job_url(record['job_id'], back_to)
+    return '/tracking/'+str(record['id'])+'?'+urlencode({'from': list_destination(back_to, '/tracking')})

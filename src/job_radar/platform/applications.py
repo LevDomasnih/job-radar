@@ -4,6 +4,9 @@ Mutations run inside the caller's IMMEDIATE transaction. Nothing here queues
 work, calls providers, sends notifications or treats a source vacancy as truth.
 """
 import json
+import re
+import uuid
+from urllib.parse import urlsplit, urlunsplit
 from datetime import date, datetime
 from statistics import median
 from zoneinfo import ZoneInfo
@@ -15,7 +18,7 @@ OUTCOMES = {'rejected': 'Rejected', 'ghosted': 'Ghosted', 'withdrawn': 'Withdraw
             'offer_accepted': 'Offer accepted', 'offer_declined': 'Offer declined'}
 EVENTS = {'tracked': 'Marked applied', 'restored': 'Tracking restored', 'untracked': 'Removed from tracker',
           'progress': 'Stage updated', 'close': 'Application closed', 'reopen': 'Application reopened',
-          'details': 'Details updated', 'note': 'Note'}
+          'details': 'Details updated', 'note': 'Note', 'manual': 'Application added manually', 'position': 'Position details updated'}
 ORDER = tuple(STAGES)
 
 
@@ -25,6 +28,78 @@ class TrackerError(ValueError):
         self.status = status
 
 
+class SourcePositionExists(TrackerError):
+    def __init__(self, job_id):
+        super().__init__('This link belongs to a position already in your workspace. Open it to mark it applied.', 409)
+        self.job_id = job_id
+
+
+def position_fields(data):
+    title, company = (_text(data.get(key), 300) for key in ('title', 'company'))
+    if not title or not company:
+        raise TrackerError('Enter the position and company.')
+    if any(ord(c) < 32 or ord(c) == 127 for c in title + company):
+        raise TrackerError('Use a single line for the position and company.')
+    url = _text(data.get('url'), 2048)
+    from .telegram import http_url
+    if url and (not http_url(url) or '\\' in url):
+        raise TrackerError('Use a complete http:// or https:// job link without sign-in credentials, or leave it blank.')
+    return title, company, url
+
+
+def url_key(url):
+    """Conservative comparison: retain path/query, ignore fragment/host casing."""
+    if not url:
+        return ''
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme.lower(), parts.netloc.lower(), parts.path, parts.query, ''))
+
+
+def create_manual(store, user_id, data, *, creation_key=None):
+    """One transaction for validation, repeat admission, milestones and history.
+
+    Returns (application, created). A repeat never edits/restores existing work.
+    """
+    title, company, url = position_fields(data)
+    applied_on = calendar_date('' if data.get('date_unknown') == 'on' else data.get('applied_on'))
+    stage = str(data.get('stage', 'applied'))
+    if stage not in STAGES:
+        raise TrackerError('Choose a valid application stage.')
+    note = _text(data.get('note'), 2000)
+    creation_key = uuid.uuid4().hex if creation_key is None else creation_key
+    if not isinstance(creation_key, str) or not re.fullmatch(r'[a-f0-9]{32}', creation_key):
+        raise TrackerError('Reload the form before adding this application.')
+    key = url_key(url)
+    with store.transaction():
+        if not store.db.execute('SELECT 1 FROM users WHERE id=? AND active=1', (user_id,)).fetchone():
+            raise TrackerError('Account access is inactive.', 403)
+        prior = store.db.execute('SELECT id FROM applications WHERE user_id=? AND creation_key=?', (user_id, creation_key)).fetchone()
+        if not prior and key:
+            prior = store.db.execute('SELECT id FROM applications WHERE user_id=? AND job_id IS NULL AND url_key=?', (user_id, key)).fetchone()
+        if prior:
+            return get_by_id(store, user_id, prior['id']), False
+        if key:
+            from .discovery import scope
+            # Only compare source facts this owner can already see. Never reveal
+            # another owner's positions or search private metadata globally.
+            for source in store.db.execute('SELECT j.id,j.original_url FROM jobs j WHERE j.original_url IS NOT NULL AND '+scope(), (user_id,)*6):
+                from .telegram import http_url
+                if http_url(source['original_url']) and url_key(source['original_url']) == key:
+                    existing = get(store, user_id, source['id'])
+                    if existing and existing['tracked']:
+                        return get_by_id(store, user_id, existing['id']), False
+                    raise SourcePositionExists(source['id'])
+        stamp = now()
+        application_id = store.db.execute('''INSERT INTO applications
+            (user_id,manual_title,manual_company,manual_url,url_key,creation_key,stage,applied_on,created_at,updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)''', (user_id, title, company, url, key, creation_key, stage, applied_on, stamp, stamp)).lastrowid
+        store.db.execute("INSERT INTO application_milestones VALUES (?,?,'applied',?)", (user_id, application_id, applied_on))
+        if stage != 'applied':
+            store.db.execute('INSERT INTO application_milestones VALUES (?,?,?,NULL)', (user_id, application_id, stage))
+        _event(store, user_id, application_id, 'manual', stage, note=note)
+        return get_by_id(store, user_id, application_id), True
+
+
 def today():
     return datetime.now(ZoneInfo('Europe/Berlin')).date().isoformat()
 
@@ -32,7 +107,7 @@ def today():
 def followups_due(records, day):
     """Only recorded dates on open applications create follow-ups."""
     return sorted((r for r in records if not r['outcome'] and r['follow_up_on'] and r['follow_up_on'] <= day),
-                  key=lambda r: (r['follow_up_on'], r['job_id']))
+                  key=lambda r: (r['follow_up_on'], r['id']))
 
 
 def calendar_date(value, *, future=False):
@@ -57,9 +132,9 @@ def _text(value, limit):
     return value
 
 
-def _event(store, user_id, job_id, action, stage, outcome=None, occurred_on=None, note=''):
-    store.db.execute('INSERT INTO application_events(user_id,job_id,action,stage,outcome,occurred_on,note,recorded_at) VALUES (?,?,?,?,?,?,?,?)',
-                     (user_id, job_id, action, stage, outcome, occurred_on, note, now()))
+def _event(store, user_id, application_id, action, stage, outcome=None, occurred_on=None, note=''):
+    store.db.execute('INSERT INTO application_events(user_id,application_id,action,stage,outcome,occurred_on,note,recorded_at) VALUES (?,?,?,?,?,?,?,?)',
+                     (user_id, application_id, action, stage, outcome, occurred_on, note, now()))
 
 
 def _score_snapshot(store, user_id, job_id):
@@ -87,45 +162,63 @@ def sync_state(store, user_id, job_id, state):
     if state == 'applied' and not record:
         stamp, applied = now(), today()
         match, evaluation = _score_snapshot(store, user_id, job_id)
-        store.db.execute('INSERT INTO applications(user_id,job_id,applied_on,match_at_apply,evaluation_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
-                         (user_id, job_id, applied, match, evaluation, stamp, stamp))
-        store.db.execute("INSERT INTO application_milestones VALUES (?,?,'applied',?)", (user_id, job_id, applied))
-        _event(store, user_id, job_id, 'tracked', 'applied', occurred_on=applied)
+        application_id = store.db.execute('INSERT INTO applications(user_id,job_id,applied_on,match_at_apply,evaluation_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)',
+                         (user_id, job_id, applied, match, evaluation, stamp, stamp)).lastrowid
+        store.db.execute("INSERT INTO application_milestones VALUES (?,?,'applied',?)", (user_id, application_id, applied))
+        _event(store, user_id, application_id, 'tracked', 'applied', occurred_on=applied)
     elif record and bool(record['tracked']) != (state == 'applied'):
         tracked = int(state == 'applied')
         store.db.execute('UPDATE applications SET tracked=?,revision=revision+1,updated_at=? WHERE user_id=? AND job_id=?', (tracked, now(), user_id, job_id))
-        _event(store, user_id, job_id, 'restored' if tracked else 'untracked', record['stage'], record['outcome'], today())
+        _event(store, user_id, record['id'], 'restored' if tracked else 'untracked', record['stage'], record['outcome'], today())
 
 
-def get(store, user_id, job_id, *, history=False, history_limit=100):
-    raw = store.db.execute('SELECT * FROM applications WHERE user_id=? AND job_id=?', (user_id, job_id)).fetchone()
+def _read_record(store, user_id, raw, *, history=False, history_limit=100):
     if not raw:
         return None
     record = dict(raw)
-    record['milestones'] = {r['stage']: r['occurred_on'] for r in store.db.execute('SELECT stage,occurred_on FROM application_milestones WHERE user_id=? AND job_id=?', (user_id, job_id))}
+    application_id = record['id']
+    record['milestones'] = {r['stage']: r['occurred_on'] for r in store.db.execute('SELECT stage,occurred_on FROM application_milestones WHERE user_id=? AND application_id=?', (user_id, application_id))}
     if history:
-        sql = 'SELECT * FROM application_events WHERE user_id=? AND job_id=? ORDER BY id DESC'
-        params = (user_id, job_id)
+        sql = 'SELECT * FROM application_events WHERE user_id=? AND application_id=? ORDER BY id DESC'
+        params = (user_id, application_id)
         if history_limit is not None:
             sql += ' LIMIT ?'
             params += (history_limit,)
-        record['events'] = [dict(r) for r in store.db.execute(sql, params)]
-        record['event_count'] = store.db.execute('SELECT count(*) FROM application_events WHERE user_id=? AND job_id=?', (user_id, job_id)).fetchone()[0]
+        # Keep the historical source-job field in owner downloads even though
+        # child rows now use an independent application identity.
+        record['events'] = [dict(r) | {'job_id': record['job_id']} for r in store.db.execute(sql, params)]
+        record['event_count'] = store.db.execute('SELECT count(*) FROM application_events WHERE user_id=? AND application_id=?', (user_id, application_id)).fetchone()[0]
     return record
 
 
+def get(store, user_id, job_id, *, history=False, history_limit=100):
+    """Existing source-job interfaces keep their owner/job identity."""
+    raw = store.db.execute('SELECT * FROM applications WHERE user_id=? AND job_id=?', (user_id, job_id)).fetchone()
+    return _read_record(store, user_id, raw, history=history, history_limit=history_limit)
+
+
+POSITION_COLUMNS = "a.*,COALESCE(j.title,a.manual_title) AS title,COALESCE(j.company,a.manual_company) AS company,j.location,COALESCE(j.original_url,a.manual_url) AS url"
+
+
+def get_by_id(store, user_id, application_id, *, history=False, history_limit=100):
+    if type(application_id) is not int or not 0 < application_id < 2**63:
+        return None
+    raw = store.db.execute('SELECT '+POSITION_COLUMNS+' FROM applications a LEFT JOIN jobs j ON j.id=a.job_id WHERE a.user_id=? AND a.id=?', (user_id, application_id)).fetchone()
+    return _read_record(store, user_id, raw, history=history, history_limit=history_limit)
+
+
 def summaries(store, user_id):
-    return {r['job_id']: dict(r) for r in store.db.execute('SELECT * FROM applications WHERE user_id=?', (user_id,))}
+    return {r['job_id']: dict(r) for r in store.db.execute('SELECT * FROM applications WHERE user_id=? AND job_id IS NOT NULL', (user_id,))}
 
 
-def records(store, user_id):
+def records(store, user_id, *, include_untracked=False):
     milestones = {}
     for row in store.db.execute('SELECT * FROM application_milestones WHERE user_id=?', (user_id,)):
-        milestones.setdefault(row['job_id'], {})[row['stage']] = row['occurred_on']
+        milestones.setdefault(row['application_id'], {})[row['stage']] = row['occurred_on']
     result = []
-    for raw in store.db.execute('SELECT a.*,j.title,j.company,j.location FROM applications a JOIN jobs j ON j.id=a.job_id WHERE a.user_id=? AND a.tracked=1 ORDER BY a.updated_at DESC,a.job_id DESC', (user_id,)):
+    for raw in store.db.execute('SELECT '+POSITION_COLUMNS+' FROM applications a LEFT JOIN jobs j ON j.id=a.job_id WHERE a.user_id=?'+('' if include_untracked else ' AND a.tracked=1')+' ORDER BY a.updated_at DESC,a.id DESC', (user_id,)):
         record = dict(raw)
-        record['milestones'] = milestones.get(record['job_id'], {})
+        record['milestones'] = milestones.get(record['id'], {})
         record['overdue'] = bool(not record['outcome'] and record['follow_up_on'] and record['follow_up_on'] < today())
         result.append(record)
     return result
@@ -137,18 +230,25 @@ def _chronology(milestones, closed_on=None):
         raise TrackerError('Dates must follow the application stages; closing cannot precede a recorded milestone.')
 
 
-def _set_stage(store, user_id, job_id, stage, occurred_on, milestones):
+def update(store, user_id, job_id, revision, action, data):
+    record = get(store, user_id, job_id)
+    if not record:
+        raise TrackerError('Application not found.', 404)
+    return update_by_id(store, user_id, record['id'], revision, action, data)
+
+
+def _set_stage(store, user_id, application_id, stage, occurred_on, milestones):
     # Moving backwards is a correction, not a new application attempt. Keep
     # timeline history but remove later milestones from the corrected funnel.
     for later in ORDER[ORDER.index(stage)+1:]:
         milestones.pop(later, None)
-        store.db.execute('DELETE FROM application_milestones WHERE user_id=? AND job_id=? AND stage=?', (user_id, job_id, later))
+        store.db.execute('DELETE FROM application_milestones WHERE user_id=? AND application_id=? AND stage=?', (user_id, application_id, later))
     milestones[stage] = occurred_on
-    store.db.execute('INSERT INTO application_milestones VALUES (?,?,?,?) ON CONFLICT(user_id,job_id,stage) DO UPDATE SET occurred_on=excluded.occurred_on', (user_id, job_id, stage, occurred_on))
+    store.db.execute('INSERT INTO application_milestones VALUES (?,?,?,?) ON CONFLICT(user_id,application_id,stage) DO UPDATE SET occurred_on=excluded.occurred_on', (user_id, application_id, stage, occurred_on))
 
 
-def update(store, user_id, job_id, revision, action, data):
-    record = get(store, user_id, job_id)
+def update_by_id(store, user_id, application_id, revision, action, data):
+    record = get_by_id(store, user_id, application_id)
     if not record or not record['tracked']:
         raise TrackerError('Application not found.', 404)
     if str(revision) != str(record['revision']):
@@ -163,7 +263,7 @@ def update(store, user_id, job_id, revision, action, data):
         if stage not in STAGES:
             raise TrackerError('Choose a valid application stage.')
         occurred_on = calendar_date(data.get('stage_on'))
-        _set_stage(store, user_id, job_id, stage, occurred_on, milestones)
+        _set_stage(store, user_id, application_id, stage, occurred_on, milestones)
         if stage == 'applied':
             record['applied_on'] = occurred_on
         note = _text(data.get('note'), 2000)
@@ -177,7 +277,7 @@ def update(store, user_id, job_id, revision, action, data):
         note = record['closure_reason'] = _text(data.get('reason'), 500)
         if stage != record['stage']:
             # The close date is not the date of an unrecorded interview.
-            _set_stage(store, user_id, job_id, stage, milestones.get(stage), milestones)
+            _set_stage(store, user_id, application_id, stage, milestones.get(stage), milestones)
     elif action == 'reopen':
         if not outcome:
             raise TrackerError('This application is already active.', 409)
@@ -193,18 +293,27 @@ def update(store, user_id, job_id, revision, action, data):
         if outcome:
             closed_on = calendar_date(data.get('closed_on'))
         for key, value in milestones.items():
-            store.db.execute('UPDATE application_milestones SET occurred_on=? WHERE user_id=? AND job_id=? AND stage=?', (value, user_id, job_id, key))
+            store.db.execute('UPDATE application_milestones SET occurred_on=? WHERE user_id=? AND application_id=? AND stage=?', (value, user_id, application_id, key))
     elif action == 'note':
         note = _text(data.get('note'), 2000)
         if not note:
             raise TrackerError('Enter a note.')
         occurred_on = calendar_date(data.get('occurred_on'))
+    elif action == 'position':
+        if record['job_id'] is not None:
+            raise TrackerError('Source position details cannot be edited here.')
+        title, company, url = position_fields(data)
+        key = url_key(url)
+        if key and store.db.execute('SELECT 1 FROM applications WHERE user_id=? AND id!=? AND job_id IS NULL AND url_key=?', (user_id, application_id, key)).fetchone():
+            raise TrackerError('You already have a manual application with this link.', 409)
+        store.db.execute('UPDATE applications SET manual_title=?,manual_company=?,manual_url=?,url_key=? WHERE user_id=? AND id=?',
+                         (title, company, url, key, user_id, application_id))
     else:
         raise TrackerError('Choose a valid application action.')
     _chronology(milestones, closed_on)
-    store.db.execute('UPDATE applications SET stage=?,applied_on=?,outcome=?,closed_on=?,closure_reason=?,next_action=?,follow_up_on=?,revision=revision+1,updated_at=? WHERE user_id=? AND job_id=?',
-                     (stage, record['applied_on'], outcome, closed_on, record['closure_reason'], record['next_action'], record['follow_up_on'], now(), user_id, job_id))
-    _event(store, user_id, job_id, action, stage, outcome, occurred_on, note)
+    store.db.execute('UPDATE applications SET stage=?,applied_on=?,outcome=?,closed_on=?,closure_reason=?,next_action=?,follow_up_on=?,revision=revision+1,updated_at=? WHERE user_id=? AND id=?',
+                     (stage, record['applied_on'], outcome, closed_on, record['closure_reason'], record['next_action'], record['follow_up_on'], now(), user_id, application_id))
+    _event(store, user_id, application_id, action, stage, outcome, occurred_on, note)
 
 
 def cohort(items, after=None, before=None):

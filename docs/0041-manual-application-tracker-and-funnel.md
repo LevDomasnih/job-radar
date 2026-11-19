@@ -3,6 +3,8 @@
 Status: Accepted
 Date: 2026-11-13
 
+External application entry is added by [0089](0089-manual-applications-and-telegram-track.md), extending this decision's original source-only scope.
+
 ## Context
 
 Applied alone cannot explain interview conversion or where a search loses

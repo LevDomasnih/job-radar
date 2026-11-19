@@ -1,6 +1,7 @@
 {% from '_application_components.html' import outcome_tag %}
 {% if application and application.tracked %}
 {% set app_record=application %}
+{% set action_url = application_action_url if application_action_url is defined else '/jobs/' ~ job.id ~ '/application' %}
 {% macro proof(action) %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="{{ return_to }}"><input type="hidden" name="revision" value="{{ app_record.revision }}"><input type="hidden" name="action" value="{{ action }}">{% endmacro %}
 <section class="panel spacing-top application-panel" id="application" aria-labelledby="application-heading">
   <div class="section-bar"><h2 id="application-heading">Application</h2></div>
@@ -10,13 +11,13 @@
   {% if not app_record.outcome and (app_record.next_action or app_record.follow_up_on) %}<p class="run-summary small">{{ app_record.next_action }}{% if app_record.follow_up_on %}{{ ' · ' if app_record.next_action else '' }}Follow up {{ app_record.follow_up_on }}{% endif %}</p>{% endif %}
   {% if not app_record.outcome %}
   {% if app_record.stage!='offer' %}
-  <form class="application-stage-actions" action="/jobs/{{ job.id }}/application" method="post" aria-label="Update application stage">{{ proof('progress') }}<input type="hidden" name="stage_on" value="{{ today }}">
+  <form class="application-stage-actions" action="{{ action_url }}" method="post" aria-label="Update application stage">{{ proof('progress') }}<input type="hidden" name="stage_on" value="{{ today }}">
     {% set progress=namespace(passed=false) %}{% for key,label in application_stages.items() %}{% if progress.passed %}<button class="button" name="stage" value="{{ key }}">{{ label }}</button>{% endif %}{% if key==app_record.stage %}{% set progress.passed=true %}{% endif %}{% endfor %}
   </form>
   {% endif %}
-  {% else %}<form action="/jobs/{{ job.id }}/application" method="post">{{ proof('reopen') }}<button class="button">Reopen application</button></form>{% endif %}
+  {% else %}<form action="{{ action_url }}" method="post">{{ proof('reopen') }}<button class="button">Reopen application</button></form>{% endif %}
   <details class="application-disclosure" {{ 'open' if draft.get('action')=='close' else '' }}><summary class="button">{{ 'Edit outcome' if app_record.outcome else 'Close application' }}</summary>
-    <form action="/jobs/{{ job.id }}/application" method="post">{{ proof('close') }}
+    <form action="{{ action_url }}" method="post">{{ proof('close') }}
       {% set close_draft=draft if draft.get('action')=='close' else {} %}
       <div class="form-grid"><label>Outcome<select name="outcome" aria-label="Outcome" data-application-outcome>{% for key,label in application_outcomes.items() %}<option value="{{ key }}" {{ 'selected' if close_draft.get('outcome',app_record.outcome or 'rejected')==key else '' }}>{{ label }}</option>{% endfor %}</select></label><label>Last stage reached<select name="stage" aria-label="Last stage reached" data-closing-stage>{% for key,label in application_stages.items() %}<option value="{{ key }}" {{ 'selected' if close_draft.get('stage',app_record.stage)==key else '' }}>{{ label }}</option>{% endfor %}</select></label>
       <label>Closed on<input type="date" name="closed_on" max="{{ today }}" value="{{ close_draft.get('closed_on',app_record.closed_on if app_record.outcome else today) or '' }}"></label><label>Reason (optional)<input name="reason" maxlength="500" value="{{ close_draft.get('reason',app_record.closure_reason) }}"></label></div>
@@ -25,7 +26,7 @@
   </details>
   <details class="application-disclosure" {{ 'open' if draft.get('action')=='details' else '' }}><summary>Dates & next action</summary>
     {% set details_draft=draft if draft.get('action')=='details' else {} %}
-    <form action="/jobs/{{ job.id }}/application" method="post">{{ proof('details') }}<div class="form-grid">
+    <form action="{{ action_url }}" method="post">{{ proof('details') }}<div class="form-grid">
       <label>Applied on<input type="date" name="applied_on" max="{{ today }}" value="{{ details_draft.get('applied_on',app_record.applied_on) or '' }}"></label>
       {% for key,label in application_stages.items() if key!='applied' and key in app_record.milestones %}<label>{{ label }} on<input type="date" name="date_{{ key }}" max="{{ today }}" value="{{ details_draft.get('date_'+key,app_record.milestones[key]) or '' }}"></label>{% endfor %}
       {% if app_record.outcome %}<label>Closed on<input type="date" name="closed_on" max="{{ today }}" value="{{ details_draft.get('closed_on',app_record.closed_on) or '' }}"></label>{% endif %}
@@ -34,10 +35,10 @@
   </details>
   {% if not app_record.outcome %}<details class="application-disclosure" {{ 'open' if draft.get('action')=='progress' else '' }}><summary>Correct stage</summary>
     <p class="small muted">Choosing an earlier stage removes later milestones from insights; the timeline is kept.</p>
-    <form action="/jobs/{{ job.id }}/application" method="post">{{ proof('progress') }}<div class="form-grid"><label>Correct stage<select name="stage" aria-label="Correct stage">{% for key,label in application_stages.items() %}<option value="{{ key }}" {{ 'selected' if app_record.stage==key else '' }}>{{ label }}</option>{% endfor %}</select></label><label>Stage date (optional)<input type="date" name="stage_on" max="{{ today }}" value="{{ app_record.milestones.get(app_record.stage) or '' }}"></label></div><button class="button">Save corrected stage</button></form>
+    <form action="{{ action_url }}" method="post">{{ proof('progress') }}<div class="form-grid"><label>Correct stage<select name="stage" aria-label="Correct stage">{% for key,label in application_stages.items() %}<option value="{{ key }}" {{ 'selected' if app_record.stage==key else '' }}>{{ label }}</option>{% endfor %}</select></label><label>Stage date (optional)<input type="date" name="stage_on" max="{{ today }}" value="{{ app_record.milestones.get(app_record.stage) or '' }}"></label></div><button class="button">Save corrected stage</button></form>
   </details>{% endif %}
   <details class="application-disclosure" {{ 'open' if draft.get('action')=='note' else '' }}><summary>Timeline · {{ app_record.event_count }}</summary>
-    <form action="/jobs/{{ job.id }}/application" method="post">{{ proof('note') }}<label>Application note<textarea name="note" rows="2" maxlength="2000" required>{{ draft.get('note','') if draft.get('action')=='note' else '' }}</textarea></label><label>Note date<input type="date" name="occurred_on" max="{{ today }}" value="{{ draft.get('occurred_on',today) if draft.get('action')=='note' else today }}"></label><button class="button">Add timeline note</button></form>
+    <form action="{{ action_url }}" method="post">{{ proof('note') }}<label>Application note<textarea name="note" rows="2" maxlength="2000" required>{{ draft.get('note','') if draft.get('action')=='note' else '' }}</textarea></label><label>Note date<input type="date" name="occurred_on" max="{{ today }}" value="{{ draft.get('occurred_on',today) if draft.get('action')=='note' else today }}"></label><button class="button">Add timeline note</button></form>
     <ol class="application-timeline">{% for event in app_record.events %}<li><div class="chart-label"><strong>{{ application_events.get(event.action,'Update') }}</strong><span class="small muted">{{ event.occurred_on or 'Date unknown' }}</span></div><p class="small muted">{{ application_stages[event.stage] }}{% if event.outcome %} · {{ application_outcomes[event.outcome] }}{% endif %} · Recorded {{ event.recorded_at[:10] }}</p>{% if event.note %}<p class="run-summary">{{ event.note }}</p>{% endif %}</li>{% else %}<li class="muted">Imported Applied status · original date unknown</li>{% endfor %}</ol>
     {% if app_record.event_count>100 %}<p class="small muted">Most recent 100 events shown.</p>{% endif %}
   </details>

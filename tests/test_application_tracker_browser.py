@@ -14,6 +14,77 @@ from test_dashboard import platform, PASSWORD
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1', reason='Explicit offline browser check')
 @pytest.mark.parametrize('width', [320, 375, 1440])
+def test_manual_application_create_edit_and_native_fallback(browser_factory, browser_artifacts, platform, width):
+    from playwright.sync_api import expect
+    with dashboard_server(platform) as origin:
+        browser = browser_factory('webkit' if width == 375 else 'chromium')
+        context = browser.new_context(viewport={'width': width, 'height': 1000})
+        context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
+        page = context.new_page()
+        errors = []; page.on('pageerror', lambda error: errors.append(str(error)))
+        page.goto(origin+'/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password', exact=True).fill(PASSWORD)
+        submit_native(page, page.get_by_role('button', name='Sign in', exact=True))
+        page.goto(origin+'/tracking')
+        page.evaluate('window.__manualNavigationMarker=1')
+        page.get_by_role('link', name='Add application', exact=True).click()
+        expect(page.get_by_role('heading', name='Add application.', exact=True)).to_be_visible()
+        assert page.evaluate('window.__manualNavigationMarker') == 1
+        page.get_by_label('Position', exact=True).fill('Platform engineer — private referral and distributed infrastructure')
+        page.get_by_label('Company', exact=True).fill('External company')
+        page.get_by_label('Job link (optional)', exact=True).fill('https://external.example.test/jobs/7')
+        page.get_by_label('Applied on', exact=True).fill(past(10))
+        page.get_by_label('Current stage', exact=True).select_option('interviewing')
+        page.get_by_label('Note (optional)', exact=True).fill('Met the team through a colleague')
+        for scale in ['100%', '200%']:
+            page.evaluate('(scale)=>document.documentElement.style.fontSize=scale', scale)
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), (width, scale, 'create')
+        page.evaluate('document.documentElement.style.fontSize="100%"')
+        page.screenshot(path=str(browser_artifacts/f'manual-create-{width}.png'), full_page=True)
+        submit_native(page, page.get_by_role('button', name='Add application', exact=True))
+        expect(page.get_by_text('Manually added', exact=True)).to_be_visible()
+        expect(page.locator('#application .application-tags').get_by_text('Interviewing', exact=True)).to_be_visible()
+        page.get_by_text('Edit position details', exact=True).click()
+        page.get_by_label('Position', exact=True).fill('Corrected platform engineer')
+        page.get_by_label('Job link (optional)', exact=True).fill('')
+        submit_native(page, page.get_by_role('button', name='Save position details', exact=True))
+        expect(page.get_by_role('heading', name='Corrected platform engineer', exact=True)).to_be_visible()
+        expect(page.get_by_role('link', name='Open job link →')).to_have_count(0)
+        panel = page.locator('#application')
+        submit_native(page, panel.get_by_role('button', name='Offer', exact=True))
+        panel.locator('details > summary.button').click()
+        panel.get_by_label('Outcome', exact=True).select_option('offer_accepted')
+        submit_native(page, panel.get_by_role('button', name='Close application', exact=True))
+        expect(panel.locator('.application-tags').get_by_text('Offer accepted', exact=True)).to_be_visible()
+        for scale in ['100%', '200%']:
+            page.evaluate('(scale)=>document.documentElement.style.fontSize=scale', scale)
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), (width, scale, 'detail')
+        page.evaluate('document.documentElement.style.fontSize="100%"')
+        page.screenshot(path=str(browser_artifacts/f'manual-detail-{width}.png'), full_page=True)
+        reveal_navigation(page, '/tracking').click()
+        page.get_by_role('link', name='Offer · 1', exact=True).click()
+        expect(page.locator('.application-card').get_by_text('Corrected platform engineer', exact=True)).to_be_visible()
+        plain_context = browser.new_context(java_script_enabled=False, viewport={'width': width, 'height': 1000})
+        plain_context.add_cookies(context.cookies())
+        plain = plain_context.new_page()
+        plain.goto(origin+'/tracking/new')
+        plain.get_by_label('Position', exact=True).fill('Native application')
+        plain.get_by_label('Company', exact=True).fill('Referral company')
+        plain.get_by_label('Application date unknown', exact=True).check()
+        submit_native(plain, plain.get_by_role('button', name='Add application', exact=True))
+        expect(plain.get_by_role('heading', name='Native application', exact=True)).to_be_visible()
+        expect(plain.locator('#application').get_by_text('Applied · date unknown', exact=False)).to_be_visible()
+        assert not errors, errors
+    with Store(platform[0]) as store:
+        assert len(tracker.records(store, platform[2])) == 2
+        assert not tracker.records(store, platform[3])
+        assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1', reason='Explicit offline browser check')
+@pytest.mark.parametrize('width', [320, 375, 1440])
 def test_application_tracking_funnel_and_outcomes(browser_factory, browser_artifacts, platform, row, width):
     from playwright.sync_api import expect
     path, key, alice, bob = platform

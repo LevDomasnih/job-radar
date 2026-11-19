@@ -1,5 +1,7 @@
 # Documentation
 
+- [0089: Manual applications and Telegram /track](0089-manual-applications-and-telegram-track.md): private external applications share Tracking, outcomes, exports and insights through web and guided Telegram entry.
+- [Manual application verification](../reports/manual-application-tracking-verification-2026-11-19.md): migration preservation, private command confirmation, duplicate prevention and responsive/native forms.
 - [0088: All personal decisions stop vacancy review](0088-all-personal-decisions-stop-review.md): block all review/retry paths for Want to Apply, Ignored and Tracking, including at paid reservation.
 - [0087: Want to Apply ends AI review](0087-want-to-apply-ends-ai-review.md): preserve the owner's decision, stop further review and reserve backlog slots for unreviewed Inbox jobs.
 - [0086: Preserve sidebar menu expansion](0086-preserved-sidebar-menu-state.md): keep disclosures across navigation/reloads with owner-bound tab preferences and safe storage fallback.

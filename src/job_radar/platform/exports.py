@@ -31,6 +31,22 @@ def jobs(store, owner, workspace_inbox, *, legacy=False):
             row.update({key: json.loads(job[key]) if key in {'countries', 'regions'} else job[key]
                         for key in POSTING_FIELDS})
         result.append(row)
+    # Manual applications never enter Inbox/public source storage. Export their
+    # complete private history explicitly, including records outside date views.
+    for record in applications.records(store, owner, include_untracked=True):
+        if record['job_id'] is not None:
+            continue
+        row = {key: None for key in JOB_FIELDS}
+        row.update(id=None, application_id=record['id'], source='manual',
+                   title=record['title'], company=record['company'], url=record['url'] or None,
+                   state='applied', labels=[], overrides={}, effective_overrides={}, stale=False,
+                   application=applications.get_by_id(store, owner, record['id'], history=True, history_limit=None))
+        if legacy:
+            row.update(notes='', company_notes=[])
+        else:
+            row.update({key: None for key in POSTING_FIELDS})
+            row.update(description='', countries=[], regions=[])
+        result.append(row)
     return result
 
 

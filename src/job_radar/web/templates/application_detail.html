@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% block title %}{{ application.title }} · Tracking · Job Radar{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>{{ application.title }}</h1><a class="button" href="{{ back_to }}">Tracking →</a></div>
+<p>{{ application.company }} <span class="tag">Manually added</span></p>
+{% if existing %}<p class="notice notice-info" role="status">This application is already recorded. Its progress and history have been kept.</p>{% endif %}
+{% if application.url %}<p><a class="button" href="{{ application.url }}" target="_blank" rel="noopener noreferrer">Open job link →</a></p>{% endif %}
+<details class="panel application-disclosure" {{ 'open' if draft.get('action')=='position' else '' }}>
+  <summary>Edit position details</summary>
+  <form action="{{ application_action_url }}" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ application.revision }}"><input type="hidden" name="action" value="position"><input type="hidden" name="return_to" value="{{ return_to }}">
+    {% set position_draft = draft if draft.get('action')=='position' else application %}{% include '_manual_position_fields.html' %}
+    <button class="button">Save position details</button>
+  </form>
+</details>
+{% include '_application_panel.html' %}
+{% endblock %}

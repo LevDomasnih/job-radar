@@ -15,6 +15,7 @@ def request(store,user_id):
         store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
         store.db.execute('DELETE FROM oauth_transactions WHERE user_id=?',(user_id,))
         store.db.execute('DELETE FROM telegram_links WHERE user_id=?',(user_id,))
+        store.db.execute('DELETE FROM telegram_track_drafts WHERE user_id=?',(user_id,))
         store.db.execute('DELETE FROM telegram_command_accounts WHERE user_id=?',(user_id,))
         store.db.execute('UPDATE pipeline_schedules SET enabled=0,next_run_at=NULL WHERE user_id=?',(user_id,))
         store.db.execute("UPDATE app_runs SET status='cancelled',ended_at=? WHERE user_id=? AND status='queued'",(now(),user_id))

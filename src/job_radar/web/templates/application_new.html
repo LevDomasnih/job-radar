@@ -1,0 +1,22 @@
+{% extends 'base.html' %}
+{% block title %}Add application · Job Radar{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>Add application<span class="heading-dot">.</span></h1><a class="button" href="/tracking">Tracking →</a></div>
+<section class="panel">
+  <p>Record an application you submitted outside Job Radar.</p>
+  {% if source_job %}<p><a class="button" href="{{ job_url(source_job, '/tracking') }}">Open existing position →</a></p>{% endif %}
+  <form action="/tracking/new" method="post">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="creation_key" value="{{ creation_key }}">
+    {% set position_draft = draft %}{% include '_manual_position_fields.html' %}
+    <div class="form-grid">
+      <label>Applied on<input type="date" name="applied_on" max="{{ today }}" value="{{ draft.get('applied_on', today) }}"></label>
+      <label>Current stage<select name="stage" aria-label="Current stage">{% for key,label in application_stages.items() %}<option value="{{ key }}" {{ 'selected' if draft.get('stage', 'applied')==key else '' }}>{{ label }}</option>{% endfor %}</select></label>
+    </div>
+    <label class="checkbox"><input type="checkbox" name="date_unknown" {{ 'checked' if draft.get('date_unknown')=='on' else '' }}> Application date unknown</label>
+    <label>Note (optional)<textarea name="note" rows="3" maxlength="2000">{{ draft.get('note', '') }}</textarea></label>
+    <p class="small muted">Private to your account. Adding an application does not start AI review. Dates for later stages stay unknown until you record them.</p>
+    <button class="button primary">Add application</button>
+  </form>
+</section>
+{% endblock %}

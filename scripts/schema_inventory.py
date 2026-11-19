@@ -39,6 +39,7 @@ def inventory():
         'job_search_matches': 'Source history retained; owner search memberships erased on owner purge.',
         'login_attempts': 'Counters reset at admission-window expiry; no passwords or profile payloads.',
         'telegram_links': 'Ten-minute linking proof; consumed/cancelled or owner purge.',
+        'telegram_track_drafts': 'Fifteen-minute private draft; erased on expiry, binding invalidation, cancel/save or account deletion request/purge.',
         'telegram_bot_state': 'Shared content-free bot cursor/readiness retained; owner bindings/replies erased separately.',
         'mail_state': 'Operator readiness singleton, overwritten by worker.',
         'worker_state': 'Worker heartbeat singleton, overwritten by worker.',

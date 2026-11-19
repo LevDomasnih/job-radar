@@ -1,5 +1,6 @@
 """Application workspace; all private mutations share the normal CSRF boundary."""
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlsplit
+import uuid
 
 from fastapi import HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -7,7 +8,7 @@ from fastapi.concurrency import run_in_threadpool
 
 from job_radar.platform import applications
 from job_radar.platform.store import Store
-from job_radar.web.navigation import detail_destination, destination
+from job_radar.web.navigation import application_url, detail_destination, destination, job_url, list_destination
 
 
 def install(app, db_path, render, form, auth, detail, read_page):
@@ -37,7 +38,7 @@ def install(app, db_path, render, form, auth, detail, read_page):
         stats = applications.insights(cohort)
         active = [r for r in cohort if not r['outcome']]
         # Bring due/near follow-ups forward. No date means no inferred deadline.
-        active.sort(key=lambda r: (r['follow_up_on'] or '9999-12-31', r['updated_at'], r['job_id']))
+        active.sort(key=lambda r: (r['follow_up_on'] or '9999-12-31', r['updated_at'], r['id']))
         in_progress=[r for r in active if r['stage']!='offer']
         offers=[r for r in cohort if r['stage']=='offer' and r['outcome'] in {None,'offer_accepted','offer_declined'}]
         selected=(active if view=='open' else applications.followups_due(active, application_day) if view=='followups' else
@@ -63,6 +64,75 @@ def install(app, db_path, render, form, auth, detail, read_page):
 
     read_page('/tracking')(application_page)
     read_page('/applications')(application_page)  # Existing bookmarks keep their history.
+
+    def new_page(request: Request):
+        auth(request)
+        draft = getattr(request.state, 'safe_form', {})
+        return render(request, 'application_new.html', active='tracking', today=applications.today(),
+                      creation_key=draft.get('creation_key') or uuid.uuid4().hex,
+                      source_job=getattr(request.state, 'source_job', None))
+
+    read_page('/tracking/new')(new_page)
+
+    @app.post('/tracking/new')
+    async def create_application(request: Request):
+        user = auth(request)
+        data = await form(request)
+        def create():
+            with Store(db_path) as store:
+                return applications.create_manual(store, user['id'], data, creation_key=str(data.get('creation_key', '')))
+        try:
+            record, created = await run_in_threadpool(create)
+        except applications.TrackerError as exc:
+            request.state.errors = {'form': str(exc)}
+            if isinstance(exc, applications.SourcePositionExists):
+                request.state.source_job = exc.job_id
+            response = await run_in_threadpool(new_page, request)
+            response.status_code = exc.status
+            return response
+        return RedirectResponse('/tracking/'+str(record['id'])+('' if created else '?existing=1'), 303)
+
+    def manual_detail(request: Request, application_id: int):
+        user = auth(request)
+        with Store(db_path) as store:
+            record = applications.get_by_id(store, user['id'], application_id, history=True)
+        if not record or not record['tracked']:
+            raise HTTPException(404, 'Application not found.')
+        back_to = list_destination(request.query_params.get('from') or getattr(request.state, 'tracking_back_to', None), '/tracking')
+        if record['job_id'] is not None:
+            return RedirectResponse(job_url(record['job_id'], back_to)+'#application', 303)
+        return render(request, 'application_detail.html', active='tracking', application=record,
+                      today=applications.today(), back_to=back_to,
+                      return_to=application_url(record, back_to),
+                      application_action_url='/tracking/'+str(application_id),
+                      existing=request.query_params.get('existing') == '1')
+
+    read_page('/tracking/{application_id}')(manual_detail)
+
+    @app.post('/tracking/{application_id}')
+    async def manual_action(request: Request, application_id: int):
+        user = auth(request)
+        data = await form(request)
+        target = destination(data.get('return_to'), '/tracking/'+str(application_id))
+        if urlsplit(target).path != '/tracking/'+str(application_id):
+            target = '/tracking/'+str(application_id)
+        request.state.tracking_back_to = parse_qs(urlsplit(target).query).get('from', [None])[0]
+        def update_manual():
+            with Store(db_path) as store, store.transaction():
+                record = applications.get_by_id(store, user['id'], application_id)
+                if not record or record['job_id'] is not None:
+                    raise applications.TrackerError('Manual application not found.', 404)
+                applications.update_by_id(store, user['id'], application_id, data.get('revision'), str(data.get('action', '')), data)
+        try:
+            await run_in_threadpool(update_manual)
+        except applications.TrackerError as exc:
+            if exc.status not in {400, 409}:
+                raise HTTPException(exc.status, str(exc)) from None
+            request.state.errors = {'form': str(exc)}
+            response = await run_in_threadpool(manual_detail, request, application_id)
+            response.status_code = exc.status
+            return response
+        return RedirectResponse(target.partition('#')[0]+'#application', 303)
 
     @app.post('/jobs/{job_id}/application')
     async def application_action(request: Request, job_id: int):

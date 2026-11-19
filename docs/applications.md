@@ -1,5 +1,16 @@
 # Want to Apply and Tracking
 
+To record an application submitted through another job board, a company site or
+a referral, open **Tracking → Add application**. Enter the position and company,
+an optional job link, the application date (or Date unknown), current stage and
+an optional note. Later-stage dates stay unknown until you record them. Manual
+applications use the same stages, outcomes, follow-ups and Insights. Their detail
+page also lets you correct the position, company and link.
+
+You can also send **`/track`** to your linked private Telegram bot. Follow the
+prompts and choose **Save application** after reviewing the preview. See
+[Telegram commands](telegram-commands.md).
+
 Choose **Want to apply** in Inbox to add a vacancy to your private **Want to Apply** view. AI approval alone does not add it. There is no submenu; manually selected jobs can be included before evaluation. Ignored positions are in Inbox.
 
 After submitting an application yourself, choose **Mark applied** in Want to Apply or on the position. Open **Tracking**, whose first/default **Applied** tab lists all submitted applications, including progressed and closed records. Other tabs are In progress, Rejected, Ghosted, Offer and Insights. In progress covers Applied, Screening and Interviewing. Offer includes pending, accepted and declined offers. **All closed** retains withdrawn and other closed outcomes. Existing `/applications` bookmarks still work.

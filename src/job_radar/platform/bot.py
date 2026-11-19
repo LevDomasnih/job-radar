@@ -22,10 +22,13 @@ import httpx
 from job_radar.platform.security import Vault, digest
 from job_radar.platform.store import Store
 from job_radar.platform.telegram import run_url
+from job_radar.platform import telegram_tracking
 from job_radar.storage.repository import now
 
 COMMANDS = [
     {"command": "run", "description": "Run collection, AI evaluation and a digest"},
+    {"command": "track", "description": "Add an application to Tracking"},
+    {"command": "cancel", "description": "Discard an application draft"},
     {"command": "links", "description": "Open your dashboard and settings"},
     {"command": "history", "description": "Show your last five runs"},
     {"command": "help", "description": "Show commands and usage"},
@@ -80,6 +83,7 @@ def synchronize(store, accounts, clock):
         store.db.execute("UPDATE telegram_command_accounts SET error=NULL")
         store.db.execute("""UPDATE telegram_command_accounts SET error='ambiguous_account' WHERE (bot_key,controller_id) IN
             (SELECT bot_key,controller_id FROM telegram_command_accounts GROUP BY bot_key,controller_id HAVING count(*)>1)""")
+        telegram_tracking.cleanup(store, clock)
 
 
 def authorize(store, vault, bot_key, sender):
@@ -99,7 +103,7 @@ def command_reply(store, user_id, command, origin, clock, sender):
     root = run_url(origin, "placeholder").rsplit("/runs/", 1)[0]
     links = [[button("Dashboard →", root + "/"), button("Run history →", root + "/runs")],
              [button("Preferences →", root + "/preferences"), button("Connections →", root + "/connections")],
-             [button("Company library →", root + "/companies")]]
+             [button("Company library →", root + "/companies"), button("Tracking →", root + "/tracking")]]
     run_id = None
     if command == "run":
         setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user_id,)).fetchone()
@@ -136,11 +140,42 @@ def command_reply(store, user_id, command, origin, clock, sender):
         if not rows:
             lines.append("No runs yet. Send /run to start your first pipeline.")
         return "\n\n".join(lines), links[:1], None
-    return ("<b>Job Radar commands</b>\n\n/run — collect vacancies, evaluate within your limits and send a digest\n/links — open your dashboard and settings\n/history — show your last five runs\n/help — show this message\n\nCommands work in this authorized private conversation. Your profile, criteria and spending limits come from the dashboard.", links[:1], None)
+    return ("<b>Job Radar commands</b>\n\n/run — collect vacancies, evaluate within your limits and send a digest\n/track — add an application to Tracking\n/cancel — discard an application draft\n/links — open your dashboard and settings\n/history — show your last five runs\n/help — show this message\n\nCommands work in this authorized private conversation. Your profile, criteria and spending limits come from the dashboard.", links[:1], None)
+
+
+def _reply_intent(store, bot_key, update_id, user_id, command, clock, sender, reply):
+    body, keyboard, run_id = reply
+    payload = {"chat_id": str(sender), "text": body, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}, "reply_markup": {"inline_keyboard": keyboard}}
+    store.db.execute("INSERT INTO telegram_command_updates (bot_key,update_id,user_id,command,received_at,run_id,reply_json) VALUES (?,?,?,?,?,?,?)", (bot_key, update_id, user_id, command, clock, run_id, json.dumps(payload)))
+
+
+def _track_callback(store, vault, bot_key, update_id, callback, origin, clock):
+    if not isinstance(callback, dict):
+        return
+    sender, message = callback.get('from'), callback.get('message')
+    if (not isinstance(sender, dict) or not isinstance(message, dict)
+            or any(k in message for k in ('forward_origin', 'forward_date', 'via_bot'))):
+        return
+    chat, value, callback_id = message.get('chat'), callback.get('data'), callback.get('id')
+    if (not isinstance(chat, dict) or chat.get('type') != 'private'
+            or type(sender.get('id')) is not int or not 0 < sender['id'] < 10**20
+            or sender.get('is_bot') is not False or chat.get('id') != sender['id']
+            or not isinstance(value, str) or len(value) > 64
+            or not isinstance(callback_id, str) or not 1 <= len(callback_id) <= 256):
+        return
+    owner = authorize(store, vault, bot_key, sender['id'])
+    if not owner or type(message.get('date')) is not int or not int(owner['activated_at']) <= message['date'] <= clock:
+        return
+    root = run_url(origin, 'placeholder').rsplit('/runs/', 1)[0]
+    reply = telegram_tracking.callback(store, owner, value, root, clock)
+    if reply is None:
+        return
+    _reply_intent(store, bot_key, update_id, owner['user_id'], 'track', clock, sender['id'], reply)
+    return callback_id
 
 
 def accept_update(store, vault, bot_key, update, origin, clock):
-    """The dedup record, run and reply intent commit with the cursor advancement."""
+    """The dedup record, mutation and reply intent commit with the cursor."""
     update_id = update.get("update_id")
     if type(update_id) is not int or not 0<=update_id<2**63-1:
         return
@@ -150,6 +185,8 @@ def accept_update(store, vault, bot_key, update, origin, clock):
         if not state or update_id < state["next_update"]:
             return
         store.db.execute("UPDATE telegram_bot_state SET next_update=max(next_update,?) WHERE bot_key=?", (update_id+1, bot_key))
+        if 'callback_query' in update:
+            return _track_callback(store, vault, bot_key, update_id, update['callback_query'], origin, clock)
         message = update.get("message")
         if not isinstance(message, dict) or any(k in message for k in ("forward_origin", "forward_date", "via_bot")):
             return
@@ -161,7 +198,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
                 or sender.get("is_bot") is not False or type(sent_at) is not int or not 0 <= clock-sent_at <= MAX_AGE):
             return
         text = message.get("text", "")
-        if not isinstance(text, str) or len(text) > 100:
+        if not isinstance(text, str) or len(text) > 4096:
             return
         link_match=re.fullmatch(r'/start(?:@([A-Za-z0-9_]{1,32}))? ([A-Za-z0-9_-]{43})',text.strip())
         if link_match:
@@ -193,26 +230,34 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),clock))
             store.db.execute('DELETE FROM telegram_links WHERE user_id=? AND code_hash=?',(link['user_id'],link['code_hash']))
             root=run_url(origin,'placeholder').rsplit('/runs/',1)[0]
-            payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Use /run, /links, /history or /help. Automatic digests follow your notification preferences.','parse_mode':'HTML','link_preview_options':{'is_disabled':True},'reply_markup':{'inline_keyboard':[[button('Open dashboard →',root+'/'),button('Notifications →',root+'/connections?section=notifications')]]}}
+            payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Use /run, /track, /links, /history or /help. Automatic digests follow your notification preferences.','parse_mode':'HTML','link_preview_options':{'is_disabled':True},'reply_markup':{'inline_keyboard':[[button('Open dashboard →',root+'/'),button('Notifications →',root+'/connections?section=notifications')]]}}
             store.db.execute('INSERT INTO telegram_command_updates (bot_key,update_id,user_id,command,received_at,reply_json) VALUES (?,?,?,?,?,?)',(bot_key,update_id,link['user_id'],'link',clock,json.dumps(payload)))
             return
-        match = re.fullmatch(r"/([a-zA-Z_]{1,32})(?:@([a-zA-Z0-9_]{1,32}))?\s*", text)
-        entities = message.get("entities", [])
-        if not isinstance(entities, list):
-            return
-        if not match or not any(e.get("type") == "bot_command" and e.get("offset") == 0 and e.get("length") == len(text.strip()) for e in entities if isinstance(e, dict)):
-            return
-        if match[2] and match[2].casefold() != (state["username"] or "").casefold():
-            return
+        command, argument = None, ''
+        if text.startswith('/'):
+            match = re.fullmatch(r"/([a-zA-Z_]{1,32})(?:@([a-zA-Z0-9_]{1,32}))?(?:\s+([\s\S]*))?", text)
+            entities = message.get('entities', [])
+            if not match or not isinstance(entities, list):
+                return
+            token_length = len(text.split(None, 1)[0])
+            if not any(isinstance(e, dict) and e.get('type') == 'bot_command' and e.get('offset') == 0 and e.get('length') == token_length for e in entities):
+                return
+            if match[2] and match[2].casefold() != (state['username'] or '').casefold():
+                return
+            command, argument = match[1].lower(), (match[3] or '').strip()
+            if argument and command != 'track':
+                return
         owner = authorize(store, vault, bot_key, sender["id"])
         if not owner or sent_at < int(owner["activated_at"]):
             return
         if store.db.execute("SELECT 1 FROM telegram_command_updates WHERE bot_key=? AND update_id=?", (bot_key, update_id)).fetchone():
             return
-        command = match[1].lower()
-        body, keyboard, run_id = command_reply(store, owner["user_id"], command, origin, clock, sender["id"])
-        payload = {"chat_id": str(sender["id"]), "text": body, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}, "reply_markup": {"inline_keyboard": keyboard}}
-        store.db.execute("INSERT INTO telegram_command_updates (bot_key,update_id,user_id,command,received_at,run_id,reply_json) VALUES (?,?,?,?,?,?,?)", (bot_key, update_id, owner["user_id"], command, clock, run_id, json.dumps(payload)))
+        reply = telegram_tracking.message(store, owner, command, argument, text, sent_at, clock)
+        if reply is None:
+            if command is None:
+                return
+            reply = command_reply(store, owner['user_id'], command, origin, clock, sender['id'])
+        _reply_intent(store, bot_key, update_id, owner['user_id'], command or 'track', clock, sender['id'], reply)
 
 
 class BotAPIError(Exception):
@@ -277,11 +322,16 @@ async def poll_bot(store, vault, bot_key, token, client, origin, clock=None):
             await api(client, token, "setMyCommands", {"commands": COMMANDS, "scope": {"type": "all_private_chats"}})
             with store.transaction():
                 store.db.execute("UPDATE telegram_bot_state SET initialized=1,bot_id=?,username=? WHERE bot_key=?", (identity["id"], identity["username"], bot_key))
-        updates = await api(client, token, "getUpdates", {"offset": state["next_update"], "limit": 20, "timeout": 5, "allowed_updates": ["message"]})
+        updates = await api(client, token, "getUpdates", {"offset": state["next_update"], "limit": 20, "timeout": 5, "allowed_updates": ["message", "callback_query"]})
         if not isinstance(updates, list):
             raise BotAPIError("invalid_response")
         for update in sorted((u for u in updates if isinstance(u, dict) and type(u.get("update_id")) is int), key=lambda u:u["update_id"]):
-            accept_update(store, vault, bot_key, update, origin, time.time() if clock is None else clock)
+            callback_id = accept_update(store, vault, bot_key, update, origin, time.time() if clock is None else clock)
+            if callback_id:
+                try:
+                    await api(client, token, 'answerCallbackQuery', {'callback_query_id': callback_id})
+                except BotAPIError:
+                    pass  # The local mutation/reply are already durable.
         await send_replies(store, vault, bot_key, token, client)
         with store.transaction():
             store.db.execute("UPDATE telegram_bot_state SET error=NULL,last_poll=?,next_attempt=0 WHERE bot_key=?", (time.time(), bot_key))
