@@ -201,7 +201,8 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.8; }
 .criterion form { padding-top: 12px; border-top: 1px solid var(--line); margin-top: 15px; }
 .criterion .criterion-toggle { flex: 0 0 auto; padding: 0; margin: 0; border: 0; }
 .criterion-type-help p { margin: -.5rem 0 1rem; }
-.connection-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+.connection-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.connection-fields { display: grid; grid-template-columns: minmax(0, 1fr); }
 .connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); }
 .connection-card .section-bar h2 { margin: 0; }
 .run-buttons, .detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--control-gap); }
@@ -290,7 +291,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
   .form-grid.three { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 1000px) {
-  .job-grid, .two-column, .connection-grid { grid-template-columns: minmax(0, 1fr); }
+  .job-grid, .two-column { grid-template-columns: minmax(0, 1fr); }
   .weight-grid { grid-template-columns: minmax(0, 1fr); }
   .metric > span { font-size: var(--text-meta); }
 }
@@ -443,6 +444,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .notification-channels { display: grid; gap: .5rem; margin-bottom: 1.5rem; }
 .notification-channels .checkbox { margin: 0; }
 
+#pipeline-schedule .checkbox > span { min-width: 0; overflow-wrap: anywhere; }
 #pipeline-schedule input[type="number"] { max-width: 14rem; }
 .operations-totals { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: 1rem; }
 .operations-totals strong { display: block; font-size: 1.5rem; overflow-wrap: anywhere; }

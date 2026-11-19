@@ -1,5 +1,6 @@
 # Documentation
 
+- [0081: Single-column connections and status colors](0081-single-column-connections-and-status-colors.md): vertically stacked connections and fields, with explicit missing and unchecked credential accents.
 - [0080: Overview workflow sections](0080-overview-workflow-sections.md): decision queues, saved positions, current application stages and exact filtered destinations.
 
 - [0079: How it works address and single-column guide](0079-how-it-works-address-and-single-column.md): matching page address, text-only menu link and six broad cards.
