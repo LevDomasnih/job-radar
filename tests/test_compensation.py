@@ -151,7 +151,8 @@ def test_both_ai_stages_extract_separate_flags_without_extra_requests(platform, 
             else:
                 properties = payload['response_format']['json_schema']['schema']['properties']
                 assert 'bonus' in properties and 'equity' in properties
-                result = Assessment(bonus=BenefitFlag(value='yes', confidence=.9, evidence=['p1']), equity=BenefitFlag(value='no', confidence=.9, evidence=['p1']))
+                result = Assessment(findings=[Finding(criterion_id=c.id, value='unknown' if c.kind=='requirement' else None)
+                    for c in settings.active_criteria()], bonus=BenefitFlag(value='yes', confidence=.9, evidence=['p1']), equity=BenefitFlag(value='no', confidence=.9, evidence=['p1']))
                 body = {'choices': [{'finish_reason': 'stop', 'message': {'content': result.model_dump_json()}}]}
             return httpx.Response(200, json=body | {'usage': {'prompt_tokens': 100, 'completion_tokens': 50, 'cost': .0001}})
         with httpx.Client(transport=httpx.MockTransport(transport)) as client:

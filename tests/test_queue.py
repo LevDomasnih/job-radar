@@ -55,7 +55,8 @@ def state(store, user, job, value, until=None, overrides=None):
 
 def settings(store=None,owner=None,**kwargs):
     base=store.settings(owner) if store is not None else Settings()
-    return Settings.model_validate(base.model_dump() | {'summaries':False} | kwargs)
+    # Queue execution tests use offline rules unless a test selects a paid stage.
+    return Settings.model_validate(base.model_dump() | {'screening':'rules','summaries':False} | kwargs)
 
 
 def ids(plan):

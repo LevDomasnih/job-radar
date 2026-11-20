@@ -50,6 +50,9 @@ def platform(tmp_path, row):
         vault = Vault(key)
         for owner in (alice, bob):
             settings = store.settings(owner)
+            # Most regression fixtures deliberately exercise the saved legacy
+            # rules/text choice; new-setup Jev defaults have dedicated coverage.
+            settings.screening = 'rules'
             settings.target_roles = 'Backend and platform engineering'
             settings.searches = saved_searches()
             store.save_settings(owner, settings)

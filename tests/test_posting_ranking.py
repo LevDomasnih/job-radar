@@ -51,7 +51,10 @@ def test_both_ai_stages_exclude_retired_questions_and_share_source_claim_policy(
                     else:answers[cid]={'choice':'p1' if cid.endswith('__evidence') else 'unknown','confidence':.8}
                 return {'answers':answers}
             prompt=json.loads(payload['messages'][0]['content'])
-            return {'choices':[{'finish_reason':'stop','message':{'content':Assessment(summary='The posting describes backend services.').model_dump_json()}}]}
+            return {'choices':[{'finish_reason':'stop','message':{'content':Assessment(
+                findings=[Finding(criterion_id=c.id,value='unknown' if c.kind=='requirement' else None)
+                          for c in settings.active_criteria()],
+                summary='The posting describes backend services.').model_dump_json()}}]}
         with httpx.Client(transport=httpx.MockTransport(lambda _:pytest.fail('No external provider'))) as client:
             evaluator=Evaluator(store,Vault(key),user,run,settings,client=client)
             evaluator.request=request

@@ -1,5 +1,8 @@
 # Documentation
 
+- [0090: Jev → Luna default and assessment contracts](0090-jev-luna-default-and-assessment-contracts.md): audited shared context, typed criteria, compact references and preserved saved choices.
+- [Jev → Luna context/contract audit](../reports/jev-luna-default-audit-2026-11-19.md): input inventory, request/schema findings and offline verification.
+
 - [0089: Manual applications and Telegram /track](0089-manual-applications-and-telegram-track.md): private external applications share Tracking, outcomes, exports and insights through web and guided Telegram entry.
 - [Manual application verification](../reports/manual-application-tracking-verification-2026-11-19.md): migration preservation, private command confirmation, duplicate prevention and responsive/native forms.
 - [0088: All personal decisions stop vacancy review](0088-all-personal-decisions-stop-review.md): block all review/retry paths for Want to Apply, Ignored and Tracking, including at paid reservation.

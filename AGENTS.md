@@ -42,6 +42,7 @@ The application now includes an authenticated multi-user dashboard, configurable
 | `src/job_radar/platform/connections.py` | Explicit bounded OpenRouter/Telegram metadata checks without generations or messages. |
 | `src/job_radar/platform/store.py` | Account-owned persistence, sessions, operator bootstrap, queue claims and atomic cost reservations. |
 | `src/job_radar/platform/evaluation.py` | OpenRouter-only Jev/text adapters, source validation, independent screening/final cache keys and rules baseline. |
+| `src/job_radar/platform/assessment_contract.py` | Criterion-specific paid schemas, complete typed findings, compact source-bound handoffs and collision-free evidence questions. |
 | `src/job_radar/platform/compensation.py` | Comparable annual base-pay targets and separate bonus/equity interpretation instructions. |
 | `src/job_radar/platform/provider_protocol.py` | Bounded OpenRouter transport/JSON parsing and fixed content-free diagnostics. |
 | `src/job_radar/platform/providers.py` | Reviewed OpenRouter model allowlist, price ceilings and strict schema normalization. |
@@ -134,6 +135,8 @@ A page's job upserts, classifications and request/response audit metadata commit
 | `company_notes` | Private plain company note entries with revisions/timestamps; independent from scores, AI inputs and application state. |
 
 ## Account and side-effect invariants
+
+- Follow [0090](docs/0090-jev-luna-default-and-assessment-contracts.md): new setups default to Jev → Luna; preserve saved modes and frozen history. Both stages share CV/profile/posting context; constrain paid findings by criterion/current references, compact preliminary evidence without mutating history, isolate custom question IDs and never infer requirement absence from known truncation. Preserve spending/retry/decision-stop guards and independent semantic keys; no implicit account migration or paid work.
 
 - Follow [0089](docs/0089-manual-applications-and-telegram-track.md): external applications are owner-private and use independent application IDs with optional source links. Preserve source job URLs, revisions, milestones, history and score snapshots through forward migrations. Share Tracking/Overview/Insights and complete exports; never insert manual input into public jobs/companies or launch collection/AI/digests. `/track` drafts expire, bind to the live private controller and use nonce-checked confirmation; commit cursor, mutation and reply atomically and never replay uncertain replies.
 

@@ -86,7 +86,7 @@ class Settings(BaseModel):
     equity_expected: bool = False
     equity_weight: float = Field(default=1, ge=0, le=100)
     criteria: list[Criterion] = Field(default_factory=default_criteria, max_length=30)
-    screening: Literal["rules", "jev", "llm"] = "rules"
+    screening: Literal["rules", "jev", "llm"] = "jev"
     summaries: bool = True
     openrouter_model: str = "openai/gpt-6-luna"
     # Frozen generation intents only; ordinary account forms never set this.
