@@ -35,6 +35,16 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         page=context.new_page();errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
         page.goto(origin+'/?view=processed')
         expect(page.locator('.job-card')).to_have_count(6)
+        if width >= 1440:
+            bottoms = page.locator('.job-card').evaluate_all('''cards => {
+                const firstTwo = cards.slice(0, 2);
+                return firstTwo.map(card => ({
+                    cardBottom: card.querySelector('.card-bottom').getBoundingClientRect().bottom,
+                    actionsBottom: card.querySelector('.quick-status').getBoundingClientRect().bottom
+                }));
+            }''')
+            assert abs(bottoms[0]['cardBottom'] - bottoms[1]['cardBottom']) < 1
+            assert abs(bottoms[0]['actionsBottom'] - bottoms[1]['actionsBottom']) < 1
         for label in ['Approved','Needs human review','Mismatch']:
             expect(page.locator('.card-top').get_by_text(label,exact=True)).to_be_visible()
         approved=page.locator('.job-card').filter(has=page.get_by_role('link',name='approved-role',exact=True))
