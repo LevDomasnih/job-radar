@@ -1,4 +1,5 @@
 import json
+from job_radar.platform.locations import display_location
 from job_radar.platform.models import score
 from job_radar.platform.telegram import http_url
 from job_radar.storage.repository import now
@@ -12,7 +13,7 @@ def run_snapshot(job, assessment, ranking, pending=False, overrides=None, effect
     values = {f["criterion_id"]: f.get("value") for f in assessment["findings"]}
     overrides = overrides if overrides is not None else job.get('overrides', {})
     return {"id": job["id"], "signature": job["content_hash"], "title": job["title"], "company": job["company"],
-            "location": job.get("location"), "url": safe_url(job.get("original_url")), "work_mode": values.get("work_mode"),
+            "location": display_location(job), "url": safe_url(job.get("original_url")), "work_mode": values.get("work_mode"),
             "assessment": assessment, "summary": assessment["summary"], "ranking": ranking, "match": ranking["match"],
             "review": ranking["status"] == "review", "pending": pending, "overrides": overrides,
             "effective_overrides": effective_overrides if effective_overrides is not None else job.get('effective_overrides', overrides)}

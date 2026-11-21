@@ -1,5 +1,6 @@
 import json
 from job_radar.platform.evaluation import rule_assessment, key_builder
+from job_radar.platform.locations import display_location
 from job_radar.platform.models import assessment_complete, score
 from job_radar.platform.queue import queue_metadata
 from job_radar.platform.job_states import review_stop_reason
@@ -82,6 +83,7 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
             job['retry_reason']=attempts.pending_reason(store,user_id,job,settings,inputs=inputs,final_key=key,screen_key=screen)
             if not job['queue']['deferred']:job['queue']['deferred']=job['retry_reason']
         job["company_record"] = company
+        job["location"] = display_location(job)
         job["url"] = safe_url(job["original_url"])
         job["criterion_values"] = {f["criterion_id"]: f.get("value") for f in job["assessment"]["findings"]}
         items.append(job)

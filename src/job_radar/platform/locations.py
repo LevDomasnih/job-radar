@@ -11,6 +11,61 @@ COUNTRIES = json.loads(Path(__file__).with_name('countries.json').read_text())
 COUNTRIES.update(GB='United Kingdom', US='United States', KR='South Korea', KP='North Korea')
 COUNTRIES=dict(sorted(COUNTRIES.items(),key=lambda item:''.join(c for c in unicodedata.normalize('NFKD',item[1]) if not unicodedata.combining(c)).casefold()))
 MODES = {'remote':'Remote', 'hybrid':'Hybrid', 'onsite':'Office'}
+REGION_LABELS = {
+    'eu': 'European Union', 'eea': 'EEA', 'europe': 'Europe', 'emea': 'EMEA',
+    'americas': 'Americas', 'north_america': 'North America', 'latam': 'Latin America',
+    'apac': 'APAC', 'worldwide': 'Worldwide', 'global': 'Worldwide',
+}
+_EMPTY_LOCATION_TOKENS = {'', '-', '–', '—', 'n/a', 'na', 'null', 'none', 'unspecified', 'unknown', 'tbd'}
+
+
+def clean_location(value):
+    """Strip empty comma/separator artifacts (e.g. ',', ', Germany', 'Berlin, ') to None or clean text."""
+    if not isinstance(value, str):
+        return None
+    parts = []
+    for raw_part in value.split(','):
+        part = ' '.join(raw_part.strip().strip('-–—·;/').split())
+        if part.casefold() in _EMPTY_LOCATION_TOKENS:
+            continue
+        if not parts or parts[-1].casefold() != part.casefold():
+            parts.append(part)
+    return ', '.join(parts) if parts else None
+
+
+def _parse_list(raw):
+    if isinstance(raw, list):
+        return [str(x).strip() for x in raw if str(x).strip()]
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                return [str(x).strip() for x in parsed if str(x).strip()]
+        except ValueError:
+            pass
+    return []
+
+
+def display_location(job):
+    """Return cleaned location text, falling back to structured countries/regions/work_mode, or None."""
+    if not isinstance(job, dict):
+        return clean_location(job)
+    cleaned = clean_location(job.get('location'))
+    if cleaned:
+        return cleaned
+    countries = [COUNTRIES.get(c.upper(), c.upper()) for c in _parse_list(job.get('countries'))]
+    regions = [
+        REGION_LABELS.get(r.casefold(), r.upper() if len(r) <= 4 else r.replace('_', ' ').title())
+        for r in _parse_list(job.get('regions'))
+    ]
+    places = countries or regions
+    mode = MODES.get(str(job.get('work_mode') or '').strip().lower())
+    if places and mode:
+        place_text = ', '.join(places)
+        return place_text if mode.casefold() in place_text.casefold() else f'{place_text} · {mode}'
+    if places:
+        return ', '.join(places)
+    return mode
 
 
 def country(value):

@@ -619,3 +619,44 @@ def test_reauth_is_hidden_in_normal_menus_and_removed_from_routine_settings(plat
         # High-impact actions still return 428 and reveal the no-JS inline fallback on 428.
         blocked = client.post("/connections/credentials/openrouter", data={"csrf": csrf, "token": "new-key"})
         assert blocked.status_code == 428 and 'name="current_password"' in blocked.text
+
+
+def test_clean_location_display_fallbacks_and_card_omission(platform, payload):
+    from job_radar.platform.locations import clean_location, display_location
+
+    assert clean_location(",") is None
+    assert clean_location(" , - , N/A , ") is None
+    assert clean_location(", Germany") == "Germany"
+    assert clean_location("Berlin, ") == "Berlin"
+    assert clean_location("Berlin, , Germany") == "Berlin, Germany"
+    assert clean_location("Berlin, Berlin, Germany") == "Berlin, Germany"
+
+    assert display_location({"location": ",", "countries": '["DE"]', "work_mode": "remote"}) == "Germany · Remote"
+    assert display_location({"location": ",", "regions": '["eu"]', "work_mode": "hybrid"}) == "European Union · Hybrid"
+    assert display_location({"location": ",", "countries": "[]", "regions": "[]", "work_mode": "remote"}) == "Remote"
+    assert display_location({"location": ",", "countries": "[]", "regions": "[]", "work_mode": None}) is None
+
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        # 1) Normalization strips ',' to None on ingestion.
+        comma_payload = payload | {"public_slug": "comma-loc-job", "location": ",", "countries": [], "regions": [], "work_mode": None}
+        norm = normalize(WireJob.model_validate(comma_payload), comma_payload)
+        assert norm["location"] is None
+
+        # 2) Existing DB row with literal ',' and no countries/regions/mode hides .job-location on card and shows 'Location not specified' on detail page.
+        with store.transaction():
+            store.db.execute("UPDATE jobs SET location=',', countries='[]', regions='[]', work_mode=NULL WHERE id=1")
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        inbox_html = client.get("/?view=all").text
+        assert 'class="job-location"' not in inbox_html
+        detail_html = client.get("/jobs/1").text
+        assert "Location not specified · First seen" in detail_html
+
+        # 3) Existing DB row with literal ',' but countries=['DE'] and work_mode='remote' falls back to 'Germany · Remote'.
+        with Store(db) as store, store.transaction():
+            store.db.execute("UPDATE jobs SET location=',', countries='[\"DE\"]', work_mode='remote' WHERE id=1")
+        inbox_html2 = client.get("/?view=all").text
+        assert '<div class="job-location">Germany · Remote</div>' in inbox_html2
+        detail_html2 = client.get("/jobs/1").text
+        assert "Germany · Remote · First seen" in detail_html2

@@ -10,7 +10,7 @@ from urllib.parse import urlencode
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from job_radar.api.client import APIError, CollectionCancelled, FreehireClient
-from job_radar.platform import discovery, search_presets, search_preferences
+from job_radar.platform import discovery, locations, search_presets, search_preferences
 from job_radar.platform.cv_contract import CVError
 from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, MAX_OUTPUT, ProviderError
 from job_radar.platform.models import Settings, fingerprint
@@ -396,7 +396,7 @@ def execute(store, vault, run, *, client=None, source_factory=None):
                         'lower_bound': getattr(page.meta, 'total_is_lower_bound', False) is True,
                         'sample_keys': sorted(sample_keys), 'additional_sample_count': len(sample_keys-seen),
                         'overlapping_sample_count': len(sample_keys & seen),
-                        'samples': [{'title': j.title[:250], 'company': j.company[:200], 'location': (j.location or '')[:250],
+                        'samples': [{'title': j.title[:250], 'company': j.company[:200], 'location': (locations.display_location({'location': j.location, 'countries': j.countries, 'regions': j.regions, 'work_mode': j.work_mode}) or '')[:250],
                             'url': http_url(j.url) if j.url and len(j.url) <= 2048 else ''} for j in page.data]}
                     seen.update(sample_keys)
                 except APIError as exc:
