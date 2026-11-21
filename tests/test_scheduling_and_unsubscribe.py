@@ -141,7 +141,8 @@ def test_schedule_form_scope_validation_csrf_and_recent_auth(platform):
             assert scheduling.get(store,alice)['enabled'] and not scheduling.get(store,bob)['enabled']
             before=store.settings(alice).model_dump()
             with store.db:store.db.execute('UPDATE session_devices SET authenticated_at=0 WHERE user_id=?',(alice,))
-        assert client.post('/connections/schedule',data={'csrf':csrf,'enabled':'on','interval_days':'1'}).status_code==428
+        # Routine schedule adjustments do not prompt for password re-auth.
+        assert client.post('/connections/schedule',data={'csrf':csrf,'enabled':'on','interval_days':'1'}).status_code==200
         assert client.post('/connections/schedule',data={'csrf':csrf,'interval_days':'2'}).status_code==200
         with Store(db) as store:assert store.settings(alice).model_dump()==before
 

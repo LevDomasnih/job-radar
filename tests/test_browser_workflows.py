@@ -127,3 +127,64 @@ def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evid
         assert abs(page.evaluate('scrollY')-scroll)<5
         with Store(platform[0]) as store:
             assert store.db.execute('SELECT last_seen_at FROM session_devices ORDER BY created_at DESC').fetchone()[0]==before
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
+def test_reauth_popup_handles_password_and_google_only_accounts(browser_factory, platform):
+    from playwright.sync_api import expect
+    from job_radar.platform.store import Store
+    from job_radar.platform import sessions
+
+    db, key, alice, bob = platform
+    with Store(db) as store, store.transaction():
+        store.db.execute('UPDATE users SET password_enabled=0 WHERE id=?', (bob,))
+        store.db.execute("INSERT INTO google_identities VALUES ('sub-bob-modal',?,'bob@example.test','2026-11-21')", (bob,))
+        bob_token = sessions.issue(store, bob)
+        store.db.execute('UPDATE session_devices SET authenticated_at=0 WHERE user_id=?', (bob,))
+    with dashboard_server(platform) as origin:
+        browser = browser_factory('chromium')
+        # 1) Password account: no inline password box on Connections; modal prompts on Save securely.
+        page = browser.new_page(viewport={'width': 1280, 'height': 900})
+        page.set_default_timeout(10000)
+        page.goto(origin + '/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password', exact=True).fill(PASSWORD)
+        submit_native(page, page.get_by_role('button', name='Sign in', exact=True))
+        with Store(db) as store, store.transaction():
+            store.db.execute('UPDATE session_devices SET authenticated_at=0 WHERE user_id=?', (alice,))
+        page.goto(origin + '/connections?section=keys')
+        assert page.locator('input[name="current_password"]').count() == 0
+        or_card = page.locator('.connection-card').first
+        or_card.locator('input[name="token"]').fill('synthetic-modal-key')
+        or_card.get_by_role('button', name='Save securely', exact=True).click()
+        dialog = page.locator('#reauth-dialog')
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button', name='Cancel', exact=True).click()
+        expect(dialog).to_be_hidden()
+        with Store(db) as store:
+            before_secret = store.secret_status(alice).get('openrouter')
+        or_card.get_by_role('button', name='Save securely', exact=True).click()
+        expect(dialog).to_be_visible()
+        dialog.get_by_label('Current password', exact=True).fill(PASSWORD)
+        submit_native(page, dialog.get_by_role('button', name='Confirm & continue', exact=True))
+        expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
+        with Store(db) as store:
+            assert store.secret_status(alice).get('openrouter') != before_secret
+        page.close()
+
+        # 2) Google-only account: popup shows "Continue with Google →" and no password field.
+        context = browser.new_context(viewport={'width': 1280, 'height': 900})
+        context.add_cookies([{'name': 'jr_session', 'value': bob_token, 'url': origin}])
+        page = context.new_page()
+        page.set_default_timeout(10000)
+        page.goto(origin + '/connections?section=keys')
+        assert page.get_by_role('link', name='Confirm with Google →').count() == 0
+        or_card = page.locator('.connection-card').first
+        or_card.locator('input[name="token"]').fill('synthetic-google-key')
+        or_card.get_by_role('button', name='Save securely', exact=True).click()
+        dialog = page.locator('#reauth-dialog')
+        expect(dialog).to_be_visible()
+        expect(dialog.get_by_role('link', name='Continue with Google →', exact=True)).to_be_visible()
+        expect(dialog.locator('input[name="reauth_password"]')).to_be_hidden()
+        context.close()

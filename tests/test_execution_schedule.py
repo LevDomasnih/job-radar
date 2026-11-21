@@ -150,11 +150,11 @@ def test_new_form_exact_units_owner_auth_and_semantic_keys(platform):
             assert not scheduling.get(store,bob)['mode_selected']
             assert evaluation_key(job,store.settings(alice))==semantic
             with store.transaction():store.db.execute('UPDATE session_devices SET authenticated_at=0 WHERE user_id=?',(alice,))
-        # Equal cadence in another unit is not an acceleration; a shorter interval is.
-        assert client.post('/connections/schedule',data=data|{'interval_value':'6'}).status_code==428
+        # Routine schedule cadence edits no longer require password re-auth.
+        assert client.post('/connections/schedule',data=data|{'interval_value':'6'}).status_code==200
         assert client.post('/connections/schedule',data=data|{'interval_value':'1','interval_unit':'days'}).status_code==200
         assert client.post('/connections/schedule',data={'csrf':csrf,'schedule_editor':'2','mode':'manual'}).status_code==200
-        assert client.post('/connections/schedule',data=data).status_code==428
+        assert client.post('/connections/schedule',data=data).status_code==200
         with Store(db) as store:
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
 
@@ -183,26 +183,18 @@ def test_forward_migration_preserves_enabled_cadence_and_never_opts_in_manual_ac
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
 
 
-def test_acceleration_is_rechecked_after_a_concurrent_disable(platform,monkeypatch):
+def test_schedule_save_does_not_require_recent_auth_and_starts_no_implicit_run(platform):
     db,key,alice,_=platform
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
         with Store(db) as store:
-            scheduling.save(store,alice,True,1)
+            scheduling.save(store,alice,False,1)
             with store.transaction():store.db.execute('UPDATE session_devices SET authenticated_at=0 WHERE user_id=?',(alice,))
-        original=scheduling.accelerates
-        calls=[]
-        def concurrent_disable(previous,enabled,value,unit):
-            calls.append(1)
-            if len(calls)==1:
-                with Store(db) as other:scheduling.save(other,alice,False,1)
-            return original(previous,enabled,value,unit)
-        monkeypatch.setattr(scheduling,'accelerates',concurrent_disable)
         response=client.post('/connections/schedule',data={
             'csrf':csrf,'schedule_editor':'2','mode':'automatic','interval_value':'2','interval_unit':'days'})
-        assert response.status_code==428
+        assert response.status_code==200
         with Store(db) as store:
-            assert not scheduling.get(store,alice)['enabled']
+            assert scheduling.get(store,alice)['enabled']
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
 
 

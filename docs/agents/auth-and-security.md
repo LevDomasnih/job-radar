@@ -39,7 +39,7 @@ Read this guide before changing authentication, sessions, Google OAuth, password
 - Trusted sessions: 30-day idle / 90-day absolute limits; shared devices: browser-session cookies with 12-hour idle / 1-day absolute limits ([0025](../0025-persistent-sessions-and-account-setup.md)).
 - Logical devices own hashed tokens rotating daily with a 60-second previous-token grace. Serialize renewal and revocation; never renew previous tokens or resurrect revoked families. Progress and static requests do not renew activity.
 - Password change, reset or disabling revokes affected tokens/devices.
-- Sensitive changes require authentication within 15 minutes, rate-limited password confirmation, or a session-bound Google round trip to the already linked subject for Google-only accounts.
+- High-impact security changes (saving/removing credentials, account deletion, adding a password on Google-only accounts, linking/unlinking Google, and admin actions) require authentication within 15 minutes (`RECENT_AUTH`), presented via an on-demand `<dialog id="reauth-dialog">` popup (password confirmation or Google round trip, with HTTP `428` inline fallback when JS is off — [0096](../0096-modal-reauth-for-sensitive-actions.md)). Routine Connections settings, key checks, Telegram linking and device sign-out do not require step-up re-auth.
 
 ## Password recovery
 

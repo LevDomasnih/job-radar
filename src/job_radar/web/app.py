@@ -156,8 +156,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             notice={'job':int(query['job']),'before':query['before_state'],'after':query['after_state'],'return_to':destination(request.url.path) if request.url.path!='/' else inbox_url(request.url.query),
                     'application_revision':query.get('application_revision') if query.get('application_revision','').isdigit() else None}
         return templates.TemplateResponse(request=request, name=name, context={"user": user, "csrf": user["csrf"] if user else request.cookies.get("jr_login_csrf", ""), "active": active, "public_origin": public_origin or str(request.base_url).rstrip("/"),
-            'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'workspace_state':workspace,'active_run':active_run,
-            'google_enabled':bool(google_config),'google_reauth':bool(user and not user.get('password_enabled',1)),'confirm_return':confirm_return,
+            'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'reauth_prompt':bool(getattr(request.state,'reauth_prompt',False)),'workspace_state':workspace,'active_run':active_run,
+            'google_enabled':bool(google_config),'google_reauth':bool(user and not user.get('password_enabled',1)),'google_confirm_available':bool(google_config and user and user.get('google_linked')),'confirm_return':confirm_return,
             'notice':notice,'errors':getattr(request.state,'errors',{}),'draft':getattr(request.state,'safe_form',{}),**context})
 
     def session_response(request,store,user_id,trusted=False,next_url='/'):
@@ -222,6 +222,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
 
     async def redisplay(request,errors,status=400):
         request.state.errors=errors
+        request.state.reauth_prompt=(status==428)
         path=request.url.path
         if request.method=='POST' and request.state.user:
             if path.startswith('/connections'):

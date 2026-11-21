@@ -67,12 +67,27 @@
 {% endif %}
 <div class="{{ 'workspace' if user else 'auth-workspace' }}">
   {% if not user %}<header class="auth-header"><a class="auth-brand" href="/login">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a></header>{% endif %}
-  <main id="main-content" tabindex="-1" class="main-content">
+  <main id="main-content" tabindex="-1" class="main-content"{% if user %} data-reauth-mode="{{ 'google' if google_reauth else 'password' }}" data-google-confirm-url="{{ ('/account/confirm?next=' ~ confirm_return|urlencode) if (google_reauth or google_confirm_available) else '' }}"{% endif %}>
     {% if request.query_params.get('saved') %}<div role="status" class="notice notice-success">Changes saved.</div>{% endif %}
     {{ problems(errors) }}
     {% if user and notice %}<div class="notice notice-success undo-notice" role="status"><span>Status updated: {{ job_states[notice.after] }}.</span><form method="post" action="/jobs/{{ notice.job }}/state"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="state" value="{{ notice.before }}"><input type="hidden" name="expected" value="{{ notice.after }}">{% if notice.application_revision is not none %}<input type="hidden" name="application_revision" value="{{ notice.application_revision }}">{% endif %}<input type="hidden" name="return_to" value="{{ notice.return_to }}"><button class="text-button">Undo</button></form></div>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>
+{% if user %}
+<dialog id="reauth-dialog" class="reauth-dialog" aria-labelledby="reauth-dialog-title">
+  <form id="reauth-form" method="dialog">
+    <h2 id="reauth-dialog-title">Confirm it's you.</h2>
+    <p class="muted" data-reauth-copy>Enter your current password to continue with this security change.</p>
+    <label data-reauth-password-field>Current password<input type="password" name="reauth_password" autocomplete="current-password" data-ui-only></label>
+    <div class="reauth-actions">
+      <button type="submit" class="button primary" data-reauth-submit>Confirm &amp; continue</button>
+      <a class="button primary" href="#" data-reauth-google data-full-navigation hidden>Continue with Google →</a>
+      <button type="button" class="button" data-reauth-cancel>Cancel</button>
+    </div>
+    <p class="small muted spacing-top" data-reauth-alt hidden><a href="#" data-reauth-alt-link data-full-navigation>Or confirm with Google →</a></p>
+  </form>
+</dialog>
+{% endif %}
 </body>
 </html>
