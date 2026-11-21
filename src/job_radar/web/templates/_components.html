@@ -30,7 +30,7 @@ score tone-{{ 'neutral' if subdued or value is not number or value is boolean el
 {%- endmacro %}
 
 {% macro benefit_tags(assessment) -%}
-{% for name,label in [('bonus','Bonuses'),('equity','Equity')] %}{% set flag = assessment.get(name,{}) %}<span class="tag {{ 'tone-positive' if flag.get('value') == 'yes' else 'tone-neutral' }}">{{ label }}: {{ {'yes':'Yes','no':'No'}.get(flag.get('value'),'Unknown') }}</span>{% endfor %}
+{% for name,label in [('bonus','Bonuses'),('equity','Equity')] %}{% set flag = assessment.get(name,{}) %}{% if flag.get('value') == 'yes' %}<span class="tag tone-positive">{{ label }}</span>{% endif %}{% endfor %}
 {%- endmacro %}
 
 {% macro benefit_evidence(assessment) -%}

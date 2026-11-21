@@ -46,7 +46,15 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         page.get_by_label('Search role or company',exact=True).fill('approved')
         page.get_by_role('button',name='Filter',exact=True).click()
         expect(page.locator('.job-card')).to_have_count(1)
-        page.get_by_role('link',name='approved-role',exact=True).click()
+        shortlist_card=page.locator('.job-card').first
+        expect(shortlist_card.get_by_role('button',name='Back to inbox',exact=True)).to_have_count(0)
+        expect(shortlist_card.get_by_role('button',name='Want to apply',exact=False)).to_have_count(0)
+        expect(shortlist_card.get_by_role('button',name='Mark applied',exact=True)).to_be_visible()
+        expect(shortlist_card.get_by_role('button',name='Ignore',exact=True)).to_be_visible()
+        if javascript:
+            shortlist_card.locator('.job-excerpt').click()
+        else:
+            page.get_by_role('link',name='approved-role',exact=True).click()
         expect(page.locator('.back-link')).to_contain_text('Want to Apply')
         expect(page.locator('#main-navigation a[aria-current="page"]')).to_have_attribute('href','/matches')
         page.get_by_label('Private notes',exact=True).fill('Check product scope before applying.')

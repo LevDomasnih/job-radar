@@ -3,7 +3,7 @@
 <legend>{{ label }}</legend>
 <details>
 {% set names=namespace(values=[]) %}{% for code,title in options|dictsort(by='value') if code in selected %}{% set names.values=names.values+[title] %}{% endfor %}
-<summary><span data-language-summary>{{ names.values|join(', ') if names.values else 'Choose languages' }}</span></summary>
+<summary><span data-language-summary>{{ names.values|join(', ') if names.values else 'All languages (default · no posting-language filter)' }}</span></summary>
 <div class="language-picker-panel">
 <input type="search" placeholder="Find a language" aria-label="Find a language" data-language-filter data-ui-only hidden autocomplete="off">
 <div class="language-options">

@@ -111,8 +111,9 @@ p { margin: 8px 0 16px; }
 .filter-options label input { margin-top: .5rem; }
 .filter-options .checkbox { grid-column: 1 / -1; }
 .job-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.job-card { min-width: 0; padding: 23px 24px 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.job-card { min-width: 0; padding: 23px 24px 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); cursor: pointer; }
 .job-card:hover { border-color: var(--hover-line); }
+.job-card .quick-status { cursor: default; }
 .card-top { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 20px; min-height: 32px; }
 .company-avatar { display: grid; place-items: center; width: 32px; height: 32px; flex: 0 0 auto; font-size: var(--text-body); border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--secondary); }
 .company-name { min-width: 0; flex: 1 1 6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-ui); }

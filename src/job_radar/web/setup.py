@@ -1,7 +1,16 @@
 """Owner-scoped configuration readiness for Overview; never mutates or checks providers."""
-from job_radar.platform import scheduling
+from job_radar.platform import scheduling, search_preferences
 from job_radar.platform.readiness import configuration
 from job_radar.web.search_setup import current_search
+
+
+def collection_preferences_detail(settings):
+    prefs = settings.search_preferences
+    employment = (', '.join(search_preferences.EMPLOYMENT[v] for v in prefs.employment_types)
+                  if prefs.employment_types else 'All employment types (default)')
+    languages = (', '.join(search_preferences.LANGUAGES[v] for v in prefs.languages)
+                 if prefs.languages else 'All posting languages (default · no filter)')
+    return f'{employment} · {languages} · {settings.queue_max_age_days} days max ({settings.queue_fresh_days}d fresh).'
 
 
 def configuration_checklist(store, user_id, settings):
@@ -22,7 +31,7 @@ def configuration_checklist(store, user_id, settings):
         row('location', 'Location & attendance', '/preferences/location',
             detail='; '.join(p['name'] + ': ' + p['value'] for p in current_search(settings)['locations'])),
         row('search-preferences', 'Collection preferences', '/preferences/search',
-            state='Saved preferences', detail=f'Employment, posting languages and posting age · {settings.queue_max_age_days} days maximum.'),
+            state='Saved preferences', detail=collection_preferences_detail(settings)),
         row('search-plan', 'Choose your search', '/searches#search-start', search_chosen,
             state='Active' if active_search else 'Saved · paused', missing='Choose a search',
             detail='Use presets, generate from your profile or save manual queries. Previewing alone does not activate a search.' if not search_chosen else ''),

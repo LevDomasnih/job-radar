@@ -208,7 +208,12 @@ def test_benefits_render_in_current_views_saved_runs_history_export_and_telegram
         for path in ['/', '/jobs/1', '/runs/'+run, f'/jobs/1/evaluations/{evaluation}/view']:
             response = client.get(path)
             assert response.status_code == 200, path
-            assert 'Bonuses' in response.text and 'Equity' in response.text
+            assert '<span class="tag tone-positive">Bonuses</span>' in response.text or 'Bonuses' in response.text
+            if path in ['/', '/runs/'+run]:
+                assert '<span class="tag tone-positive">Bonuses</span>' in response.text
+                assert 'Equity' not in response.text and 'Bonuses: Unknown' not in response.text and 'Equity: Unknown' not in response.text
+            else:
+                assert 'Bonuses' in response.text and 'Equity' in response.text
             assert '<script>untrusted</script>' not in response.text
         data = client.get('/export').json()[0]
         assert data['assessment']['bonus']['value'] == 'yes'
