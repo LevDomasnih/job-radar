@@ -228,7 +228,7 @@ def test_dashboard_responsive_surfaces(browser_factory, browser_artifacts, platf
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
         open_navigation_group(page, 'settings')
         page.get_by_role("button", name="Sign out", exact=True).click()
-        assert page.url.endswith("/login")
+        expect(page).to_have_url(origin + "/login")
         page.goto(origin + "/register")
         assert page.get_by_role("button", name="Send verification link").is_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")

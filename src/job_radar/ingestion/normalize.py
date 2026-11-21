@@ -5,6 +5,7 @@ import re
 from html.parser import HTMLParser
 
 from job_radar.models import Enrichment, WireJob
+from job_radar.platform.locations import clean_location
 
 
 class TextParser(HTMLParser):
@@ -36,7 +37,7 @@ def normalize(job: WireJob, raw: dict) -> dict:
         "source": "freehire", "source_job_id": job.external_id,
         "public_slug": job.public_slug, "company": job.company, "title": job.title,
         "description": plain_text(job.description or ""), "original_url": job.url,
-        "location": job.location, "countries": json.dumps(sorted({c.upper() for c in job.countries})),
+        "location": clean_location(job.location), "countries": json.dumps(sorted({c.upper() for c in job.countries})),
         "regions": json.dumps(sorted(set(job.regions))), "work_mode": job.work_mode,
         "seniority": e.seniority, "category": e.category, "employment_type": e.employment_type,
         "company_type": e.company_type,

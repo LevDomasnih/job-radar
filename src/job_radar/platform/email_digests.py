@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from html import escape
 
 from job_radar.platform import mail
+from job_radar.platform.locations import clean_location
 from job_radar.platform.telegram import http_url, run_url
 from job_radar.storage.repository import now
 
@@ -60,7 +61,7 @@ def content(payload, origin, unsubscribe_url=None):
         if not 0<=match<=10:raise ValueError('Invalid score')
         label = 'Needs review' if job.get('review') else 'Provisional match' if job['ranking'].get('provisional') else 'Match'
         score_color = '#856600' if job.get('review') else '#216c3b' if match>=8 else '#856600' if match>=5 else '#a12e2e'
-        location=str(job.get('location') or '')
+        location=clean_location(job.get('location')) or ''
         mode=str(job.get('work_mode') or '')
         scope = ' · '.join(str(v) for v in [job['company'],location,mode.capitalize() if mode and mode.casefold() not in location.casefold() else ''] if v)
         summary = str(job['summary'] or 'No summary available.')

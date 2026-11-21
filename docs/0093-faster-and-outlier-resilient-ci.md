@@ -1,6 +1,6 @@
 # 0093: Faster offline tests, outlier-resilient benchmark and docs-only CI fast path
 
-- Status: Accepted
+- Status: Accepted (extended by [0098](0098-lean-ci-minute-budget.md))
 - Date: 2026-11-21
 - Extends [0084](0084-prepared-and-parallel-ci.md) and [0046](0046-fast-workspace-reads.md).
 

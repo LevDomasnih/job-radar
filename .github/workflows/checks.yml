@@ -2,17 +2,16 @@ name: Checks
 on:
   pull_request:
     branches: [main]
-  push:
-    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
   group: checks-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  changes:
+  tests:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       docs_only: ${{ steps.classify.outputs.docs_only }}
     steps:
@@ -24,12 +23,6 @@ jobs:
           python3 scripts/classify_ci_changes.py
           "${{ github.event.pull_request.base.sha }}"
           "${{ github.event.pull_request.head.sha }}"
-  tests:
-    needs: [changes]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.9.8'
@@ -38,23 +31,23 @@ jobs:
           cache-dependency-glob: uv.lock
       - run: uv sync --frozen
       - name: Docs-only link and schema inventory checks
-        if: ${{ needs.changes.outputs.docs_only == 'true' }}
+        if: ${{ steps.classify.outputs.docs_only == 'true' }}
         run: |
           mkdir -p test-results
           uv run --frozen pytest -q tests/test_agents_docs.py --junitxml=test-results/docs.xml
           uv run --frozen python scripts/schema_inventory.py --check
       - name: Full offline test suite
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ steps.classify.outputs.docs_only != 'true' }}
         run: uv run --frozen pytest -q -n 2 --dist worksteal -m 'not browser' --durations=20 --junitxml=test-results/offline.xml
       - name: Check browser shard coverage and image compatibility
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ steps.classify.outputs.docs_only != 'true' }}
         run: uv run --frozen python scripts/check_browser_ci.py
-      - if: ${{ needs.changes.outputs.docs_only != 'true' }}
+      - if: ${{ steps.classify.outputs.docs_only != 'true' }}
         run: uv run --frozen python scripts/schema_inventory.py --check
-      - if: ${{ needs.changes.outputs.docs_only != 'true' }}
+      - if: ${{ steps.classify.outputs.docs_only != 'true' }}
         run: uv build
       - name: Validate production and development Compose
-        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        if: ${{ steps.classify.outputs.docs_only != 'true' }}
         run: |
           JOB_RADAR_TRUSTED_PROXIES=172.24.0.0/16 docker compose -f compose.yaml -f compose.public.yaml config --quiet
           JOB_RADAR_DEV_DATA=/tmp/job-radar-dev docker compose -f compose.yaml -f compose.development.yaml config --quiet
@@ -66,14 +59,14 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   browser-workflows:
-    needs: [changes]
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    needs: [tests]
+    if: ${{ needs.tests.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     container:
       # Match uv.lock. No apt/browser installation on the per-commit path.
       image: mcr.microsoft.com/playwright/python:v1.64.1-noble@sha256:7d030ac0638b279ecc72493f8b6706fecef80a893679a23b02f912905c4915c0
@@ -93,59 +86,16 @@ jobs:
       - name: Offline browser workflows and native fallbacks
         run: >-
           uv run --frozen pytest -q -m 'browser and not benchmark'
-          --splits 4 --group ${{ matrix.shard }} --splitting-algorithm least_duration
+          --splits 2 --group ${{ matrix.shard }} --splitting-algorithm least_duration
           --durations-path .github/browser-durations.json --durations=20
           --junitxml=test-results/browser-${{ matrix.shard }}.xml
-      - uses: actions/upload-artifact@v4
-        if: ${{ !cancelled() }}
-        with:
-          name: browser-results-${{ matrix.shard }}-${{ github.run_attempt }}
-          path: test-results/
-          retention-days: 7
-          if-no-files-found: error
-  browsers:
-    # Preserve the required check name; missing/failed/cancelled shards fail closed.
-    runs-on: ubuntu-24.04
-    needs: [changes, browser-workflows]
-    if: ${{ always() }}
-    steps:
-      - name: Require all browser shards
-        env:
-          CHANGES_RESULT: ${{ needs.changes.result }}
-          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
-          BROWSER_RESULT: ${{ needs.browser-workflows.result }}
-        run: |
-          test "$CHANGES_RESULT" = success
-          if [ "$DOCS_ONLY" = "true" ]; then
-            test "$BROWSER_RESULT" = skipped
-          else
-            test "$BROWSER_RESULT" = success
-          fi
-  browser-benchmark:
-    needs: [changes]
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    container:
-      image: mcr.microsoft.com/playwright/python:v1.64.1-noble@sha256:7d030ac0638b279ecc72493f8b6706fecef80a893679a23b02f912905c4915c0
-      options: --init --ipc=host
-    env:
-      RUN_BROWSER: '1'
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          version: '0.9.8'
-          python-version: '3.12'
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-      - run: uv sync --frozen
       - name: Isolated browser timing check
+        if: ${{ matrix.shard == 1 }}
         run: uv run --frozen pytest -q -m benchmark --durations=20 --junitxml=test-results/benchmark.xml
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
-          name: benchmark-results-${{ github.run_attempt }}
+          name: browser-results-${{ matrix.shard }}-${{ github.run_attempt }}
           path: test-results/
           retention-days: 7
           if-no-files-found: error
