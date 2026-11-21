@@ -1,9 +1,36 @@
+from argon2 import PasswordHasher
 import pytest
 
 from job_radar.config import Search
 from job_radar.ingestion.normalize import normalize
 from job_radar.models import WireJob
+from job_radar.platform import security
 from job_radar.storage.repository import Repository
+
+# Capture the untouched production Argon2id configuration before the test-only
+# session fixture swaps in lower-cost real Argon2id parameters for suite speed.
+PRODUCTION_PASSWORDS = security.PASSWORDS
+TEST_PASSWORDS = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)
+TEST_DUMMY_HASH = TEST_PASSWORDS.hash("test-dummy-password-only")
+
+
+@pytest.fixture(scope="session", autouse=True)
+def fast_test_argon2():
+    """Use real Argon2id with fast test-only cost; production security.py is unchanged."""
+    from job_radar.web import login_routes
+
+    original_passwords = security.PASSWORDS
+    original_dummy = security.DUMMY_HASH
+    original_login_dummy = login_routes.DUMMY_HASH
+    security.PASSWORDS = TEST_PASSWORDS
+    security.DUMMY_HASH = TEST_DUMMY_HASH
+    login_routes.DUMMY_HASH = TEST_DUMMY_HASH
+    try:
+        yield
+    finally:
+        security.PASSWORDS = original_passwords
+        security.DUMMY_HASH = original_dummy
+        login_routes.DUMMY_HASH = original_login_dummy
 
 
 @pytest.fixture

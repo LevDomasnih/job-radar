@@ -10,7 +10,22 @@ concurrency:
   group: checks-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: classify
+        run: >-
+          python3 scripts/classify_ci_changes.py
+          "${{ github.event.pull_request.base.sha }}"
+          "${{ github.event.pull_request.head.sha }}"
   tests:
+    needs: [changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -22,12 +37,24 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
       - run: uv sync --frozen
-      - run: uv run --frozen pytest -q -n 2 --dist worksteal -m 'not browser' --durations=20 --junitxml=test-results/offline.xml
+      - name: Docs-only link and schema inventory checks
+        if: ${{ needs.changes.outputs.docs_only == 'true' }}
+        run: |
+          mkdir -p test-results
+          uv run --frozen pytest -q tests/test_agents_docs.py --junitxml=test-results/docs.xml
+          uv run --frozen python scripts/schema_inventory.py --check
+      - name: Full offline test suite
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        run: uv run --frozen pytest -q -n 2 --dist worksteal -m 'not browser' --durations=20 --junitxml=test-results/offline.xml
       - name: Check browser shard coverage and image compatibility
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: uv run --frozen python scripts/check_browser_ci.py
-      - run: uv run --frozen python scripts/schema_inventory.py --check
-      - run: uv build
+      - if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        run: uv run --frozen python scripts/schema_inventory.py --check
+      - if: ${{ needs.changes.outputs.docs_only != 'true' }}
+        run: uv build
       - name: Validate production and development Compose
+        if: ${{ needs.changes.outputs.docs_only != 'true' }}
         run: |
           JOB_RADAR_TRUSTED_PROXIES=172.24.0.0/16 docker compose -f compose.yaml -f compose.public.yaml config --quiet
           JOB_RADAR_DEV_DATA=/tmp/job-radar-dev docker compose -f compose.yaml -f compose.development.yaml config --quiet
@@ -39,6 +66,8 @@ jobs:
           retention-days: 7
           if-no-files-found: error
   browser-workflows:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -77,14 +106,24 @@ jobs:
   browsers:
     # Preserve the required check name; missing/failed/cancelled shards fail closed.
     runs-on: ubuntu-24.04
-    needs: [browser-workflows]
+    needs: [changes, browser-workflows]
     if: ${{ always() }}
     steps:
       - name: Require all browser shards
         env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           BROWSER_RESULT: ${{ needs.browser-workflows.result }}
-        run: test "$BROWSER_RESULT" = success
+        run: |
+          test "$CHANGES_RESULT" = success
+          if [ "$DOCS_ONLY" = "true" ]; then
+            test "$BROWSER_RESULT" = skipped
+          else
+            test "$BROWSER_RESULT" = success
+          fi
   browser-benchmark:
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     container:

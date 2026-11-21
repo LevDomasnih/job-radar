@@ -41,3 +41,42 @@ def test_ci_guard_fails_closed_before_incomplete_browser_coverage_is_accepted(tm
             main()
     else:
         main()
+
+
+def test_production_argon2_defaults_remain_hardened():
+    """Tests use fast real Argon2id in conftest.py, while production defaults stay hardened."""
+    import conftest
+
+    prod = conftest.PRODUCTION_PASSWORDS
+    assert (prod.time_cost, prod.memory_cost, prod.parallelism, prod.salt_len) == (3, 65536, 2, 16)
+    encoded = prod.hash("a-long-production-check-password")
+    assert encoded.startswith("$argon2id$")
+    assert prod.verify(encoded, "a-long-production-check-password")
+
+
+@pytest.mark.parametrize(
+    ("event", "paths", "expected"),
+    [
+        ("pull_request", ["README.md", "AGENTS.md", "docs/0093-ci.md", "reports/run.md", "src/job_radar/web/AGENTS.md", "src/job_radar/platform/AGENTS.md"], True),
+        ("push", ["README.md", "docs/index.md"], False),
+        ("pull_request", [], False),
+        ("pull_request", ["docs/index.md", "src/job_radar/cli.py"], False),
+        ("pull_request", ["docs/index.md", "tests/test_agents_docs.py"], False),
+        ("pull_request", ["docs/index.md", ".github/workflows/checks.yml"], False),
+        ("pull_request", ["docs/index.md", "scripts/classify_ci_changes.py"], False),
+        ("pull_request", ["docs/../src/job_radar/cli.py"], False),
+        ("pull_request", ["visuals/reference.html"], False),
+    ],
+)
+def test_docs_only_ci_classifier_fails_closed(event, paths, expected):
+    namespace = runpy.run_path(str(ROOT / "scripts/classify_ci_changes.py"))
+    assert namespace["classify_paths"](event, paths) is expected
+
+
+def test_docs_only_ci_classifier_cli_fails_closed_on_git_error(tmp_path, monkeypatch):
+    namespace = runpy.run_path(str(ROOT / "scripts/classify_ci_changes.py"))
+    out = tmp_path / "github_output.txt"
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "pull_request")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    assert namespace["main"](["0" * 40, "1" * 40]) == 0
+    assert out.read_text(encoding="utf-8").strip() == "docs_only=false"

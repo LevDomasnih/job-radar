@@ -33,7 +33,7 @@ RUN_BROWSER=1 uv run --frozen pytest -q -m benchmark
 RUN_LIVE_API=1 uv run pytest -q -m live
 ```
 
-- **Proportional verification** ([0024](docs/0024-focused-reviews-and-proportional-verification.md), [0084](docs/0084-prepared-and-parallel-ci.md)): run focused tests locally and rely on PR CI (`.github/workflows/checks.yml`) for the full offline suite, 4 balanced Playwright browser shards (using digest-pinned Playwright images), isolated benchmark, packaging and Compose validation. Run full suites locally when broad changes, failures or unavailable CI justify it. Docs-only changes need link/content checks only (no builds, browser runs or dev deploys).
+- **Proportional verification** ([0024](docs/0024-focused-reviews-and-proportional-verification.md), [0084](docs/0084-prepared-and-parallel-ci.md), [0093](docs/0093-faster-and-outlier-resilient-ci.md)): run focused tests locally and rely on PR CI (`.github/workflows/checks.yml`) for the full offline suite, 4 balanced Playwright browser shards (using digest-pinned Playwright images), outlier-resilient benchmark, packaging and Compose validation. Pure docs-only PRs take the fail-closed fast path in `checks.yml` (`scripts/classify_ci_changes.py`), running `test_agents_docs.py` and `schema_inventory.py --check`. Run full suites locally when broad changes, failures or unavailable CI justify it.
 - AI and Telegram tests use mock transports; never spend real account credits, send real messages or run live ingestion (`job-radar ingest`) as a routine test. Run `-m benchmark` without competing test processes; refresh `.github/browser-durations.json` after substantial browser test changes, and update both image pins when Playwright changes.
 
 ## Core cross-cutting invariants

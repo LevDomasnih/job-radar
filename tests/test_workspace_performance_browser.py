@@ -1,9 +1,11 @@
 """Controlled click-to-paint checks, hover churn and the real navigation fallback."""
 from browser_helpers import reveal_navigation
 import asyncio
+from collections import defaultdict
 import json
 import os
 from pathlib import Path
+import statistics
 
 import pytest
 
@@ -66,7 +68,16 @@ def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platfor
                 expect(page.locator('[data-navigation-status]')).to_be_hidden()
         timings=page.evaluate('workspaceTimings')
         assert not page.evaluate('openingLabels')
-        assert all(t['ms']<500 for t in timings),[t for t in timings if t['ms']>=500]  # Catch multi-second regressions; record the tighter target below.
+        by_path=defaultdict(list)
+        for sample in timings:
+            by_path[sample['path']].append(sample['ms'])
+        assert set(by_path)==set(paths) and all(len(values)==2 for values in by_path.values()), by_path
+        # Per-route best-of-2 catches real route regressions without failing on a single shared-runner GC/CPU pause.
+        slow_routes={path: min(values) for path, values in by_path.items() if min(values)>=400}
+        assert not slow_routes, slow_routes
+        direct_median=statistics.median(sample['ms'] for sample in timings)
+        assert direct_median<250, f'Direct navigation median {direct_median:.1f}ms >= 250ms: {timings}'
+        assert all(sample['ms']<1200 for sample in timings), [sample for sample in timings if sample['ms']>=1200]
         # Traversing items faster than intentional hover must not start requests.
         before=len(calls)
         page.evaluate('''async () => {
@@ -85,17 +96,30 @@ def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platfor
         target.click()
         expect(page).to_have_url(origin+'/preferences')
         prefetched=[]
-        for path in ['/overview','/companies','/criteria','/searches','/connections','/','/preferences']:
-            target=reveal_navigation(page, path)
-            with page.expect_response(lambda response:response.request.headers.get('x-job-radar-prefetch')=='1' and response.request.url==origin+path):
-                target.hover()
-            page.wait_for_timeout(25)  # Let the complete unused response become available.
-            before=page.evaluate('workspaceTimings.length')
-            target.evaluate('a=>a.click()')
-            page.wait_for_function('count=>workspaceTimings.length>count',arg=before)
-            prefetched.append(page.evaluate('workspaceTimings.at(-1)'))
-        assert all(t['ms']<250 for t in prefetched),prefetched
-        report={'jobs':232,'simulated_request_latency_ms':45,'click_to_paint_ms':timings,
+        prefetch_paths=['/overview','/companies','/criteria','/searches','/connections','/','/preferences']
+        for _ in range(2):
+            for path in prefetch_paths:
+                target=reveal_navigation(page, path)
+                with page.expect_response(lambda response:response.request.headers.get('x-job-radar-prefetch')=='1' and response.request.url==origin+path):
+                    target.hover()
+                page.wait_for_timeout(25)  # Let the complete unused response become available.
+                direct_gets_before=sum(1 for req_path, prefetch in calls if req_path==path and prefetch!='1')
+                before=page.evaluate('workspaceTimings.length')
+                target.evaluate('a=>a.click()')
+                page.wait_for_function('count=>workspaceTimings.length>count',arg=before)
+                direct_gets_after=sum(1 for req_path, prefetch in calls if req_path==path and prefetch!='1')
+                assert direct_gets_after==direct_gets_before, f'Prefetched click to {path} fell back to a direct HTML fetch'
+                prefetched.append(page.evaluate('workspaceTimings.at(-1)'))
+        prefetched_by_path=defaultdict(list)
+        for sample in prefetched:
+            prefetched_by_path[sample['path']].append(sample['ms'])
+        slow_prefetched={path: min(values) for path, values in prefetched_by_path.items() if min(values)>=220}
+        assert not slow_prefetched, slow_prefetched
+        prefetch_median=statistics.median(sample['ms'] for sample in prefetched)
+        assert prefetch_median<180, f'Prefetched navigation median {prefetch_median:.1f}ms >= 180ms: {prefetched}'
+        assert all(sample['ms']<600 for sample in prefetched), [sample for sample in prefetched if sample['ms']>=600]
+        report={'jobs':232,'simulated_request_latency_ms':45,'direct_median_ms':direct_median,
+                'prefetched_median_ms':prefetch_median,'click_to_paint_ms':timings,
                 'intent_prefetched_click_to_paint_ms':prefetched,'requests':len(calls)}
         Path('/tmp/job-radar-fast-navigation-browser.json').write_text(json.dumps(report,indent=2))
         print(json.dumps(report))
