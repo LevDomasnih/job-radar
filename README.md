@@ -24,7 +24,7 @@ Choose email, Telegram, both or neither in **Connections & budget → Notificati
 
 Track [applications](docs/applications.md) through screening, interviews and offers, record rejection or ghosting, and see your funnel.
 
-Use [company notes](docs/company-library.md) to label employers, rate them and keep private notes across vacancies. Job Radar does not research companies on the web.
+Use [company notes](docs/company-library.md) to keep private plain-text notes across vacancies for the same employer, alongside per-position notes. Job Radar does not research companies on the web.
 
 See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md) or [operations](docs/operations.md). Machine guidance: [AGENTS.md](AGENTS.md).
 

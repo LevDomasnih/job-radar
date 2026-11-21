@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-11-12
 - Supersedes the review breadth and repeated verification policy in [0008](0008-reviewed-public-deployment.md).
+- Reviewer scope extended by [0091](0091-agent-reviews-codex-and-antigravity.md) to allow focused reviews from Antigravity as well as Codex.
 
 ## Context
 

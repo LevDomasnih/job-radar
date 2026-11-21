@@ -1,5 +1,6 @@
 # Documentation
 
+- [0091: Agent reviews from Codex and Antigravity](0091-agent-reviews-codex-and-antigravity.md): allow honest exact-head `agent-review` records from Codex or Antigravity while preserving legacy `codex-review` compatibility.
 - [0090: Jev → Luna default and assessment contracts](0090-jev-luna-default-and-assessment-contracts.md): audited shared context, typed criteria, compact references and preserved saved choices.
 - [Jev → Luna context/contract audit](../reports/jev-luna-default-audit-2026-11-19.md): input inventory, request/schema findings and offline verification.
 
@@ -112,7 +113,7 @@
 - [Dashboard](dashboard.md): accounts, configurable criteria and weights, encrypted connections, AI runs and Telegram digests.
 - [Signup and approval email](signup-and-email.md): public registration, administrator decisions, SMTP configuration and delivery recovery.
 - [Google sign-in and approval](google-sign-in.md): optional client configuration, scopes, identity linking and administrator access.
-- [Deployment](deployment.md): public HTTPS, isolated branch containers, subscription Codex review and automatic main releases.
+- [Deployment](deployment.md): public HTTPS, isolated branch containers, Codex or Antigravity review and automatic main releases.
 - [Development credentials](development-credentials.md): test account/password/tokens from .env and OpenRouter model selection.
 - [Visual guide](../visuals/README.md): monochrome design, console typography, semantic accents and component reference.
 - [Functionality plan](functionality-plan.md): original scope and implementation status, including later extensions.
@@ -171,7 +172,7 @@
 | [0021](0021-retire-automatic-company-research.md) | Retire company research and prioritize vacancy processing | Accepted |
 | [0022](0022-private-company-marks.md) | Private company labels and local rating overrides | Accepted |
 | [0023](0023-application-statuses.md) | New, Want to apply, Applied and Ignore statuses | Accepted |
-| [0024](0024-focused-reviews-and-proportional-verification.md) | Focused reviews, evidence reuse and full audits on request | Accepted |
+| [0024](0024-focused-reviews-and-proportional-verification.md) | Focused reviews, evidence reuse and full audits on request | Reviewer scope extended by 0091 |
 | [0025](0025-persistent-sessions-and-account-setup.md) | Trusted-device sessions, revocation and deliberate account setup | Accepted |
 | [0026](0026-everyday-workflows.md) | Direct actions, guided connections and simpler everyday flows | Accepted |
 | [0027](0027-google-sign-in-and-account-approval.md) | Optional Google identity, public registration and admin approval | Invitation admission superseded by 0028 |

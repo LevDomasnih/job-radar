@@ -9,7 +9,7 @@ Optional test-user email/password/tokens can be provisioned from ignored `.env` 
 Create a branch, then start an isolated stack:
 
 ```bash
-git switch -c codex/my-change
+git switch -c antigravity/my-change # or codex/my-change
 sudo ./scripts/develop.sh
 sudo ./scripts/develop.sh ps
 sudo ./scripts/develop.sh exec web job-radar create-user you@example.com --admin
@@ -22,18 +22,21 @@ Open `http://127.0.0.1:8806` through an SSH tunnel or existing private access. S
 
 1. Push the development branch and open a PR into `main`.
 2. GitHub runs mocked/offline tests, packaging and Compose validation. Live ingestion, paid AI and Telegram sends are excluded.
-3. The current Codex agent reviews the PR diff and directly affected behavior through the ChatGPT subscription. `codex login status` must say ChatGPT. Check security, interfaces, fault tolerance, persistence and isolation where affected; resolve blocking findings. Routine changes use this focused review. Full codebase audits and separate reviewer runs happen on user request. Do not use an AI API key or a GitHub Actions AI review job.
-4. Publish the completed review using the infrastructure helper:
+3. The current Codex agent (through the ChatGPT subscription, where `codex login status` says ChatGPT) or the current Antigravity agent reviews the PR diff and directly affected behavior. Check security, interfaces, fault tolerance, persistence and isolation where affected; resolve blocking findings. Routine changes use this focused review. Full codebase audits and separate reviewer runs happen on user request. Do not use an AI API key or a GitHub Actions AI review job.
+4. Publish the completed review using the infrastructure helper, naming the reviewing agent honestly:
 
 ```bash
-python3 /opt/personal-infra/scripts/record-codex-review.py \
+python3 /opt/personal-infra/scripts/record-agent-review.py \
   --repo ValeriiZhyla/job-radar --pr NUMBER --head FULL_REVIEWED_SHA \
-  --report /path/to/completed-codex-review.txt --approve
+  --reviewer antigravity \
+  --report /path/to/completed-review.txt --approve
 ```
 
-5. Merge the PR (squash recommended). The main-push workflow connects through a restricted deployment key. The VM independently verifies that every commit since the last accepted release belongs to a merged PR with an exact-head Codex report and passing PR checks. Direct pushes, stale reviews, failed checks and rewritten release history fail closed.
+Use `--reviewer codex` for Codex reviews (legacy `/opt/personal-infra/scripts/record-codex-review.py` also remains supported for `codex-review`).
 
-The review itself is subscription-backed. GitHub metadata, CI and deployment use GitHub's normal services; no AI API credential is configured. Review recording is an explicit attestation by the trusted repository owner, not an autonomous proof of model execution. Every final head needs a current report/status. After a follow-up commit, review its delta and affected interactions, reuse evidence for unchanged inputs and record the updated report for that exact head. Record the review scope, base/prior reviewed SHAs, checks and reused evidence honestly. A focused review is not an independent full audit. See [0024](0024-focused-reviews-and-proportional-verification.md).
+5. Merge the PR (squash recommended). The main-push workflow connects through a restricted deployment key. The VM independently verifies that every commit since the last accepted release belongs to a merged PR with an exact-head `agent-review` or legacy `codex-review` report and passing PR checks. Direct pushes, stale reviews, failed checks and rewritten release history fail closed.
+
+No AI API credential is configured for GitHub Actions. GitHub metadata, CI and deployment use GitHub's normal services. Review recording is an explicit attestation by the trusted repository owner, not an autonomous proof of model execution. Every final head needs a current report/status. After a follow-up commit, review its delta and affected interactions, reuse evidence for unchanged inputs and record the updated report for that exact head. Record the review scope, base/prior reviewed SHAs, checks and reused evidence honestly. A focused review is not an independent full audit. See [0024](0024-focused-reviews-and-proportional-verification.md) and [0091](0091-agent-reviews-codex-and-antigravity.md).
 
 Run affected tests locally; required PR CI supplies the full offline suite, packaging and Compose checks. Use local full-suite runs when broad changes, failures or unavailable CI justify them. Run browser checks for changed user flows. Documentation-only changes need content/link checks, without local application builds or test deployments. Reuse passed checks while their code, dependencies and relevant configuration remain unchanged. Existing main-push CI and automatic production releases remain in place; this policy does not disable release guards.
 
