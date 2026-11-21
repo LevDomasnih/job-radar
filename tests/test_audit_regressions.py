@@ -359,14 +359,12 @@ def test_account_sessions_revoke_and_google_confirm_routes(platform, monkeypatch
         assert client.post("/account/sessions/revoke", data={"csrf": csrf, "device_id": extra_device}).status_code == 200
         with Store(db) as store:
             assert store.session(extra_alice) is None
-        # Revoke all other devices requires recent_auth when stale.
-        extra2 = None
+        # Revoking other devices works immediately even when recent_auth is stale.
         with Store(db) as store:
             extra2 = sessions.issue(store, alice)
             with store.transaction():
                 store.db.execute("UPDATE session_devices SET authenticated_at=0 WHERE user_id=?", (alice,))
-        assert client.post("/account/sessions/revoke", data={"csrf": csrf}).status_code == 428
-        res = client.post("/account/sessions/revoke", data={"csrf": csrf, "current_password": PASSWORD})
+        res = client.post("/account/sessions/revoke", data={"csrf": csrf})
         assert res.status_code == 200
         with Store(db) as store:
             assert store.session(extra2) is None
@@ -579,3 +577,45 @@ def test_telegram_managed_lifecycle_auto_verifies_links_enables_digests_and_refr
         sign_in(client)
         keys_page = client.get("/connections?section=keys").text
         assert "Chat connected" in keys_page and "Pipeline notifications on" in keys_page
+
+
+def test_reauth_is_hidden_in_normal_menus_and_removed_from_routine_settings(platform):
+    db, key, alice, _ = platform
+    app = create_app(db, key)
+    app.state.connection_transport = httpx.MockTransport(
+        lambda r: httpx.Response(
+            200,
+            json={"data": {"limit_remaining": 5}}
+            if "openrouter" in str(r.url)
+            else {"ok": True, "result": {"id": 123, "is_bot": True, "username": "DemoBot"}},
+        )
+    )
+    with Store(db) as store:
+        store.save_secret(alice, "openrouter", "fake-or-key", Vault(key))
+        store.save_secret(alice, "telegram", "123456:" + ("d" * 35), Vault(key))
+    with TestClient(app) as client:
+        csrf = sign_in(client)
+        with Store(db) as store, store.transaction():
+            store.db.execute("UPDATE session_devices SET authenticated_at=0 WHERE user_id=?", (alice,))
+        # Normal menus never show inline password inputs even when recent_auth_needed is true.
+        for path in ("/connections?section=keys", "/connections?section=ai", "/connections?section=schedule", "/connections?section=telegram", "/account", "/admin"):
+            body = client.get(path).text
+            assert 'name="current_password"' not in body, path
+            assert "Confirm current password" not in body, path
+            assert 'id="reauth-dialog"' in body, path
+        assert "data-recent-auth" in client.get("/connections?section=keys").text
+        assert "data-recent-auth" in client.get("/account").text
+        assert "data-recent-auth" in client.get("/admin?view=approved").text
+        assert "data-recent-auth" not in client.get("/connections?section=ai").text
+        assert "data-recent-auth" not in client.get("/connections?section=schedule").text
+        assert "data-recent-auth" not in client.get("/connections?section=telegram").text
+
+        # Routine settings succeed without re-auth even when authenticated_at=0.
+        assert client.post("/connections/check/openrouter", data={"csrf": csrf}).status_code == 200
+        assert client.post("/connections/telegram/link", data={"csrf": csrf}).status_code == 200
+        assert client.post("/connections/ai", data={"csrf": csrf, "run_budget": "2", "monthly_budget": "20", "max_jobs": "10", "openrouter_model": "openai/gpt-6-luna", "openrouter_jev_model": "typesafe/jev-1.14", "screening": "jev", "reject_threshold": "0.8"}).status_code == 200
+        assert client.post("/connections/telegram", data={"csrf": csrf, "telegram_commands_enabled": "on"}).status_code == 200
+
+        # High-impact actions still return 428 and reveal the no-JS inline fallback on 428.
+        blocked = client.post("/connections/credentials/openrouter", data={"csrf": csrf, "token": "new-key"})
+        assert blocked.status_code == 428 and 'name="current_password"' in blocked.text

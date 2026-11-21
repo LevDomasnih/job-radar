@@ -28,6 +28,7 @@
     "tests/test_browser_oauth.py::test_public_signup_admin_approval_and_google_on_mobile_and_desktop[1440]": 9.299960889853537,
     "tests/test_browser_oauth.py::test_public_signup_admin_approval_and_google_on_mobile_and_desktop[390]": 10.075853202026337,
     "tests/test_browser_workflows.py::test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evidence": 1.6485623670741916,
+    "tests/test_browser_workflows.py::test_reauth_popup_handles_password_and_google_only_accounts": 3.75,
     "tests/test_browser_workflows.py::test_quick_actions_filters_mobile_menu_and_trusted_signin[1440]": 5.158275720663369,
     "tests/test_browser_workflows.py::test_quick_actions_filters_mobile_menu_and_trusted_signin[390]": 5.049280467443168,
     "tests/test_browser_workflows.py::test_settings_unsaved_guard_inline_errors_and_direct_active_run": 3.392866921145469,

@@ -119,12 +119,11 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         return RedirectResponse("/connections?section=keys&saved=1", 303)
 
     @app.post('/connections/check/{kind}')
-    async def check_connection(request:Request,kind:str, data=Depends(forms.authenticated_password)):
+    async def check_connection(request:Request,kind:str, data=Depends(forms.authenticated)):
         user=auth(request)
         if kind not in {'openrouter','telegram'}:
             raise HTTPException(404,'Connection not found')
         def load():
-            recent_auth(request,data)
             with Store(db_path) as store:
                 token=store.secret(user['id'],kind,vault)
                 updated=store.secret_status(user['id']).get(kind)
@@ -141,10 +140,9 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         return RedirectResponse('/connections?section=keys&checked=1',303)
 
     @app.post('/connections/telegram/link')
-    async def link_telegram(request:Request, data=Depends(forms.authenticated_password)):
+    async def link_telegram(request:Request, data=Depends(forms.authenticated)):
         user=auth(request)
         def load():
-            recent_auth(request,data)
             with Store(db_path) as store:
                 token=store.secret(user['id'],'telegram',vault)
             return token
@@ -175,14 +173,14 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         return RedirectResponse('/connections?section=telegram&saved=1',303)
 
     @app.post('/connections/schedule')
-    def save_schedule(request:Request, data=Depends(forms.authenticated_password)):
+    def save_schedule(request:Request, data=Depends(forms.authenticated)):
         user=auth(request)
         legacy='mode' not in data and 'schedule_editor' not in data and 'interval_days' in data
         mode=('automatic' if data.get('enabled')=='on' else 'manual') if legacy else data.get('mode')
         if mode not in {'automatic','manual'}:
             raise HTTPException(400,'Choose manual or automatic execution.')
         enabled=mode=='automatic'
-        with Store(db_path) as store:
+        with Store(db_path) as store, store.transaction():
             previous=scheduling.get(store,user['id'])
             unit='days' if legacy else str(data.get('interval_unit',previous['interval_unit']))
             raw=str(data.get('interval_days' if legacy else 'interval_value',previous['interval_value']))
@@ -193,18 +191,12 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     raise HTTPException(400,'Choose a whole number of hours or days.')
                 value=int(raw)
             scheduling.interval_seconds(value,unit)
-            if scheduling.accelerates(previous,enabled,value,unit):
-                recent_auth(request,data)
-            with store.transaction():
-                current=scheduling.get(store,user['id'])
-                if scheduling.accelerates(current,enabled,value,unit) and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH:
-                    raise HTTPException(428,'Schedule changed. Confirm your password and submit again.')
-                scheduling.save(store,user['id'],enabled,value,unit=unit,start_when_ready=not legacy)
+            scheduling.save(store,user['id'],enabled,value,unit=unit,start_when_ready=not legacy)
         return RedirectResponse('/connections?section=schedule&saved=1',303)
 
     @app.post("/connections")
     @app.post('/connections/{section}')
-    def save_connections(request: Request,section:str='all', data=Depends(forms.authenticated_password)):
+    def save_connections(request: Request,section:str='all', data=Depends(forms.authenticated)):
         user = auth(request)
         groups={'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','reject_threshold'},'queue':{'queue_backlog_percent'},'telegram':{'telegram_chat','telegram_command_user','telegram_commands_enabled'},'notifications':{'email_enabled','telegram_enabled','notification_min','notification_limit','notify_review'}}
         if section not in {*groups,'all'}:
@@ -220,20 +212,12 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 if key=='email_enabled' and section!='notifications' and key not in data:continue
                 if section=='telegram' and key in {'telegram_chat','telegram_command_user'} and data.get('update_destination')!='on':continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
-            settings=Settings.model_validate(values)
-            sensitive=settings.run_budget>current.run_budget or settings.monthly_budget>current.monthly_budget or any(settings.model_dump()[k]!=before[k] for k in ['telegram_chat','telegram_command_user','telegram_commands_enabled'])
-            return settings,sensitive
+            return Settings.model_validate(values)
 
-        # Verify passwords before taking a write lock, then merge again from
-        # live settings under that lock (a CV upload may have completed meanwhile).
         with Store(db_path) as store:
-            _,sensitive=merge(store.settings(user['id']))
-        if sensitive:recent_auth(request,data)
+            merge(store.settings(user['id']))
         with Store(db_path) as store,store.transaction():
-
-            settings,sensitive=merge(store.settings(user['id']))
-            if sensitive and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH:
-                raise HTTPException(428,'Settings changed. Confirm your password and submit again.')
+            settings=merge(store.settings(user['id']))
             if settings.email_enabled:
                 owner=store.db.execute('SELECT email,email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
                 if not owner or not owner['email_verified_at']:

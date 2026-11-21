@@ -23,7 +23,7 @@ Read this guide before changing the background worker, schedules/execution choic
 - Schedules (`pipeline_schedules`, [0039](../0039-scheduled-pipelines-and-email-opt-out.md), [0083](../0083-explicit-execution-choice-and-setup-ready-start.md)):
   - Serviced by the exclusive worker; atomically enqueue one owner pipeline with current settings and advance cadence.
   - Guard admission, search initialization/setup readiness, AI credentials, admin holds, live spending limits and active-run overlap. Delay blocked users and never replay missed intervals (no catch-up or paid retries).
-  - Preserve unchanged cadence on edits; disabling cancels only queued scheduled work. Sensitive schedule edits respect exact-unit recent-auth checks.
+  - Preserve unchanged cadence on edits; disabling cancels only queued scheduled work. Routine schedule edits do not require step-up password re-auth ([0096](../0096-modal-reauth-for-sensitive-actions.md)).
 
 ## Email transport, digests and opt-out
 

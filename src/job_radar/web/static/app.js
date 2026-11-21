@@ -173,10 +173,89 @@ document.addEventListener('change', event => {
   if (event.target.matches('[data-destination-select]')) navigate(event.target.value);
 });
 let submitting = false;
+const reauthDialog = document.getElementById('reauth-dialog');
+const reauthForm = document.getElementById('reauth-form');
+const reauthPasswordField = reauthDialog?.querySelector('[data-reauth-password-field]');
+const reauthPasswordInput = reauthDialog?.querySelector('input[name="reauth_password"]');
+const reauthCopy = reauthDialog?.querySelector('[data-reauth-copy]');
+const reauthSubmit = reauthDialog?.querySelector('[data-reauth-submit]');
+const reauthGoogle = reauthDialog?.querySelector('[data-reauth-google]');
+const reauthAlt = reauthDialog?.querySelector('[data-reauth-alt]');
+const reauthAltLink = reauthDialog?.querySelector('[data-reauth-alt-link]');
+let pendingReauth = null;
+
+function openReauthDialog(form, submitter) {
+  const main = document.getElementById('main-content');
+  const mode = main?.dataset.reauthMode || 'password';
+  const googleUrl = main?.dataset.googleConfirmUrl || '';
+  pendingReauth = {form, submitter};
+  if (reauthPasswordInput) reauthPasswordInput.value = '';
+  if (mode === 'google' && googleUrl) {
+    if (reauthCopy) reauthCopy.textContent = 'Confirm with your Google account before completing this security change.';
+    if (reauthPasswordField) reauthPasswordField.hidden = true;
+    if (reauthPasswordInput) reauthPasswordInput.required = false;
+    if (reauthSubmit) reauthSubmit.hidden = true;
+    if (reauthGoogle) { reauthGoogle.href = googleUrl; reauthGoogle.hidden = false; }
+    if (reauthAlt) reauthAlt.hidden = true;
+  } else {
+    if (reauthCopy) reauthCopy.textContent = 'Enter your current password to continue with this security change.';
+    if (reauthPasswordField) reauthPasswordField.hidden = false;
+    if (reauthPasswordInput) reauthPasswordInput.required = true;
+    if (reauthSubmit) reauthSubmit.hidden = false;
+    if (reauthGoogle) reauthGoogle.hidden = true;
+    if (reauthAlt && reauthAltLink) {
+      reauthAltLink.href = googleUrl || '#';
+      reauthAlt.hidden = !googleUrl;
+    }
+  }
+  reauthDialog.showModal();
+  if (mode === 'google' && googleUrl) reauthGoogle?.focus();
+  else reauthPasswordInput?.focus();
+}
+
+reauthDialog?.querySelector('[data-reauth-cancel]')?.addEventListener('click', () => {
+  reauthDialog.close('cancel');
+});
+reauthDialog?.addEventListener('close', () => {
+  if (reauthPasswordInput) reauthPasswordInput.value = '';
+  pendingReauth = null;
+});
+reauthForm?.addEventListener('submit', event => {
+  event.preventDefault();
+  const target = pendingReauth;
+  const password = reauthPasswordInput?.value || '';
+  if (!target || !password) return;
+  let field = target.form.querySelector('input[type="hidden"][name="current_password"]');
+  if (!field) {
+    field = document.createElement('input');
+    field.type = 'hidden';
+    field.name = 'current_password';
+    target.form.append(field);
+  }
+  field.value = password;
+  if (target.submitter?.name) {
+    let actionField = target.form.querySelector('input[data-reauth-submitter]');
+    if (!actionField) {
+      actionField = document.createElement('input');
+      actionField.type = 'hidden';
+      actionField.dataset.reauthSubmitter = '1';
+      target.form.append(actionField);
+    }
+    actionField.name = target.submitter.name;
+    actionField.value = target.submitter.value;
+  }
+  const formToSubmit = target.form;
+  reauthDialog.close('confirmed');
+  clearPrefetches();
+  submitting = true;
+  HTMLFormElement.prototype.submit.call(formToSubmit);
+});
+
 document.addEventListener('submit', event => {
+  const form = event.target;
+  if (form === reauthForm) return;
   const question = event.submitter?.dataset.confirm;
   if (question && !window.confirm(question)) { event.preventDefault(); return; }
-  const form = event.target;
   if (form.matches('.criterion-toggle')) {
     event.preventDefault();
     if (form.querySelector('button').getAttribute('aria-disabled') === 'true') return;
@@ -192,7 +271,12 @@ document.addEventListener('submit', event => {
     url.search = new URLSearchParams(new FormData(form)).toString();
     if (workspaceURL(url)) { event.preventDefault(); navigate(url, {ignoreForm: form}); return; }
   }
-  if ([...dirtyForms].some(form => form !== event.target) && !window.confirm('Other unsaved changes on this page will be lost. Continue?')) { event.preventDefault(); return; }
+  if ([...dirtyForms].some(item => item !== form) && !window.confirm('Other unsaved changes on this page will be lost. Continue?')) { event.preventDefault(); return; }
+  if (form.hasAttribute('data-recent-auth') && reauthDialog?.showModal && !form.querySelector('input[name="current_password"]')?.value) {
+    event.preventDefault();
+    openReauthDialog(form, event.submitter);
+    return;
+  }
   clearPrefetches(); submitting = true;
   if (form.matches('[data-cv-upload]')) {
     form.dataset.uploading = 'true';
@@ -337,6 +421,8 @@ async function navigate(value, options = {}) {
     }
     const target = new URL(result.url); target.hash = url.hash || target.hash;
     main.replaceChildren(...nextMain.childNodes);
+    main.dataset.reauthMode = nextMain.dataset.reauthMode || '';
+    main.dataset.googleConfirmUrl = nextMain.dataset.googleConfirmUrl || '';
     document.title = next.title;
     document.querySelectorAll('#main-navigation a').forEach(link => {
       const selected = [...next.querySelectorAll('#main-navigation a')].find(item => item.getAttribute('href') === link.getAttribute('href'))?.hasAttribute('aria-current');

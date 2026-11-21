@@ -29,9 +29,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render):
         return RedirectResponse("/account?saved=1", 303)
 
     @app.post('/account/sessions/revoke')
-    def revoke_session(request: Request, data=Depends(forms.authenticated_password)):
+    def revoke_session(request: Request, data=Depends(forms.authenticated)):
         user=auth(request)
-        recent_auth(request,data)
         with Store(db_path) as store:
             if data.get('device_id'):
                 sessions.revoke(store,user['id'],str(data['device_id']))

@@ -1,5 +1,6 @@
 # Documentation
 
+- [0096: Modal re-authentication for high-impact actions only](0096-modal-reauth-for-sensitive-actions.md): remove step-up re-auth from routine Connections and session-revoke controls, and present re-auth in a `<dialog>` popup (with 428 no-JS fallback) instead of inline menu fields.
 - [0095: Managed Telegram bot lifecycle and one-click chat activation](0095-managed-telegram-bot-lifecycle.md): saving a Telegram bot token verifies it, starts the listener and opens the one-click Start link; pressing Start activates commands, confirmation reply and pipeline run notifications together.
 - [0094: Audit fixes, read-only GET invariants and per-user timezone](0094-audit-fixes-and-user-timezone.md): per-user IANA timezone derived on signup and editable in Account, Jev payload deduplication, read-only `GET /`, partial-run match digest delivery, tenant scope guards and dead-code/doc/test cleanup.
 - [0093: Faster offline tests, outlier-resilient benchmark and docs-only CI fast path](0093-faster-and-outlier-resilient-ci.md): test-only fast Argon2id, per-route best-of-2 + median benchmark assertions and fail-closed docs-only PR CI.
