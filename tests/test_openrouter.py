@@ -29,7 +29,7 @@ def reply(request):
     assert payload["provider"]["max_price"]["request"] == 0
     assert payload["response_format"]["json_schema"]["strict"]
     prompt = json.loads(payload["messages"][0]["content"])
-    result = {"summary": "Build backend services and own distributed systems.", "concerns": ["Confirm on-call"], "questions": ["What is the promotion path?"]}
+    result = {"position_summary": "Build backend services and own distributed systems.", "fit_summary": "Strong backend overlap with your Python experience.", "concerns": ["Confirm on-call"], "questions": ["What is the promotion path?"]}
     if payload["response_format"]["json_schema"]["name"] != "job_brief":
         result["findings"] = [{"criterion_id": c["id"], "value": "met" if c["kind"] == "requirement" else 8 if c["kind"] == "rating" else c["options"][0], "confidence": .99, "evidence": ["p1" if c["id"] == "technical_fit" else "p0"], "reason": "Supplied evidence."} for c in prompt["criteria"]]
     return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}], "usage": {"prompt_tokens": 1000, "completion_tokens": 300, "cost": .0002}})

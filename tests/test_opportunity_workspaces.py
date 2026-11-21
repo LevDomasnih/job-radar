@@ -175,3 +175,46 @@ def test_tracking_separates_outcomes_and_keeps_offer_decisions_and_other_closed_
         assert '<h1>Tracking' in client.get('/applications').text
         sign_in(client,'bob@example.test')
         assert 'data-application-job=' not in client.get('/tracking?view=closed').text
+
+
+def test_position_summary_and_fit_summary_render_across_cards_detail_runs_and_digests(platform):
+    from job_radar.platform.models import Assessment, Finding
+    from job_radar.platform.results import record_result, save_evaluation
+    from job_radar.platform.evaluation import evaluation_key
+    from job_radar.platform.telegram import digest_messages
+    from job_radar.platform import email_digests
+    from job_radar.storage.repository import now
+    db, key, alice, _ = platform
+    pos_text = 'Backend Python/Go services for real-time payments settlement and ledger APIs with PostgreSQL and Kafka, remote in Germany.'
+    fit_text = 'Strong overlap with your distributed-systems background; verify on-call expectations.'
+    with Store(db) as store:
+        settings = store.settings(alice)
+        job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        result = Assessment(
+            position_summary=pos_text,
+            fit_summary=fit_text,
+            summary=pos_text,
+            findings=[Finding(criterion_id=c.id, value='met' if c.kind == 'requirement' else 8 if c.kind == 'rating' else None, confidence=.9) for c in settings.active_criteria()],
+        )
+        save_evaluation(store, alice, job, evaluation_key(job, settings), result, settings)
+        eval_id = store.latest_evaluation(alice, 1)['id']
+        run_id = store.enqueue(alice, 'evaluate')
+        snapshot = record_result(store, alice, run_id, job, result, settings)
+        with store.db:
+            store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?", (run_id,))
+        tg = digest_messages([snapshot], url='https://jobs.example.test/runs/'+run_id, status='complete', progress={}, mode='evaluate', created_at=now())
+        assert pos_text in tg[0]['text'] and f'Fit: {fit_text}' in tg[0]['text']
+        _, plain, html_body = email_digests.content({'version': 1, 'run_id': run_id, 'created_at': now(), 'mode': 'evaluate', 'status': 'complete', 'progress': {}, 'jobs': [snapshot]}, 'https://jobs.example.test')
+        assert pos_text in plain and f'Posting fit: {fit_text}' in plain
+        assert f'<strong>Posting fit:</strong> {fit_text}' in html_body
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        inbox_page = client.get('/?view=all').text
+        assert pos_text in inbox_page and '…' not in inbox_page.split(pos_text, 1)[1][:5]
+        detail_page = client.get('/jobs/1').text
+        assert '<h2>Posting summary</h2>' in detail_page and 'What the posting says' not in detail_page
+        assert pos_text in detail_page and '<h3>Posting fit</h3>' in detail_page and fit_text in detail_page
+        run_page = client.get('/runs/' + run_id).text
+        assert pos_text in run_page and '<h3>Posting fit</h3>' in run_page and fit_text in run_page
+        hist_page = client.get(f'/jobs/1/evaluations/{eval_id}/view').text
+        assert '<h2>Posting summary</h2>' in hist_page and '<h3>Posting fit</h3>' in hist_page and fit_text in hist_page

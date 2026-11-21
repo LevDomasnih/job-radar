@@ -32,6 +32,7 @@
   {% if job.error %}<p class="run-error">Assessment incomplete: {{ job.error }}</p>{% endif %}
   {% if job.queue %}<p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} days {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since first discovery · posting date unknown' }} · {% endif %}{% if job.queue.deferred %}{{ queue_reasons[job.queue.deferred] }}{% elif job.pending %}{{ 'Selected for this run' if job.queue.selected else 'Waiting for a later run' }}{% else %}{{ queue_lanes.get(job.queue.lane, job.queue.lane|capitalize) }} queue{% endif %}</p>{% endif %}
   <p class="run-summary">{{ job.summary or 'No summary available yet.' }}</p>
+  {% if job.get('fit_summary') or job.assessment.get('fit_summary') %}<h3>Posting fit</h3><p class="run-summary">{{ job.get('fit_summary') or job.assessment.get('fit_summary') }}</p>{% endif %}
   {{ product_caution(job.assessment) }}
   {% for component in job.ranking.components if component.id == '__equity_preference' %}<p class="small muted">Equity availability: {{ component.value|int }}/10 · weight {{ component.weight }}</p>{% endfor %}
   <p class="small muted">{{ (job.ranking.coverage*100)|round|int }}% evidence coverage{% if job.ranking.unmet or job.ranking.unknown or job.ranking.get('cautions') %} · Check: {{ (job.ranking.unmet + job.ranking.unknown + job.ranking.get('cautions', []))|join(', ') }}{% endif %}</p>

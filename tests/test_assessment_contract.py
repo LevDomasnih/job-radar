@@ -41,6 +41,8 @@ def test_schema_binds_each_criterion_and_all_citations_to_the_current_posting(ro
     assert schema['$defs']['BenefitFlag']['properties']['evidence']['items']['enum'] == ['p1']
     assert all(item['evidence'] == {'$ref': '#/$defs/PassageReferences'} for item in variants.values())
     assert 'product_caution' not in schema['properties']
+    assert 'position_summary' in schema['properties'] and 'fit_summary' in schema['properties']
+    assert 'summary' not in schema['properties']
 
 
 @pytest.mark.parametrize('cid,value', [('scope', None), ('scope', 8), ('scope', 'not_applicable'), ('fit', 'met'), ('fit', 11), ('category', 'invented')])

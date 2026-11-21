@@ -14,7 +14,7 @@ from job_radar.platform.provider_protocol import bounded_response, metadata, obj
 from job_radar.platform.assessment_contract import (assessment_schema, compact_prior,
     criterion_evidence_keys, posting_incomplete, validate_findings)
 
-EVALUATOR_VERSION = "4.3.0"
+EVALUATOR_VERSION = "4.4.0"
 SCREENING_VERSION = "3.3.0"
 RULES_VERSION = "1.0.0"
 MAX_OUTPUT = 6000
@@ -457,7 +457,7 @@ class Evaluator:
     def text(self, state, prior: Assessment | None = None):
         schema = assessment_schema(self.settings, state['passages'])
         instructions = state["instructions"] + " Return a concise English brief, concerns and questions. "
-        instructions += "Return exactly one finding for every enabled criterion, with its exact criterion_id and the value type in the schema. Ratings are 0–10 or null, requirements met/unmet/unknown (never null), labels one configured option or null. Unknown requirements use unknown; unsupported ratings and labels use null. Evidence must contain supplied passage IDs only, never copied source text. Keep each reason below 200 characters, the summary below 120 words, and at most three concerns and three questions. Confidence describes extraction/interpretation uncertainty, not whether the employer tells the truth. The summary must describe advertised stack and scope; attribute employer claims and avoid endorsing growth, learning, team or culture promises. Use interview questions to verify material claims."
+        instructions += "Return exactly one finding for every enabled criterion, with its exact criterion_id and the value type in the schema. Ratings are 0–10 or null, requirements met/unmet/unknown (never null), labels one configured option or null. Unknown requirements use unknown; unsupported ratings and labels use null. Evidence must contain supplied passage IDs only, never copied source text. Keep each reason below 200 characters, and at most three concerns and three questions. Confidence describes extraction/interpretation uncertainty, not whether the employer tells the truth. Write position_summary as one crisp, direct 1–2 sentence overview of the advertised role, product and core stack (below 200 characters / ~30 words) so it fits cleanly on a card without truncation; start directly with the work/product and never use filler lead-ins like 'The posting describes...' or 'This role is...'; never include candidate fit commentary or culture/growth promises in position_summary. Write fit_summary as a concise 2–3 sentence assessment (below 70 words) of how the advertised role fits the candidate's CV, target roles, preferences and any notable gaps or conflicts, attributing employer claims and avoiding endorsing growth, learning, team or culture promises. Use interview questions to verify material claims."
         if any(neutral_requirement(c, self.settings) for c in self.settings.active_criteria()):
             instructions += ' For stock education_fit/language_fit checks only, not_applicable is also allowed when the complete supplied posting states no mandatory requirement of that kind; otherwise use unknown for missing or ambiguous evidence.'
         instructions += ' Return separate bonus and equity flags, each yes/no/unknown with confidence, reason and posting passage IDs. Unknown is the default when not established; no requires an explicit negative. ' + ' '.join(BENEFIT_INSTRUCTIONS.values())
@@ -489,6 +489,10 @@ class Evaluator:
             parsed = object_json(text)
             phase = 'schema'
             result = Assessment.model_validate(parsed)
+            if not result.position_summary and result.summary:
+                result.position_summary = result.summary[:600]
+            if not result.summary and result.position_summary:
+                result.summary = result.position_summary
             validate_findings(result, self.settings)
             result.provider = "jev+openrouter" if prior and prior.provider == "jev" else "openrouter"
             result.model = prior.model + "+" + model if prior and prior.provider == "jev" else model
@@ -501,7 +505,7 @@ class Evaluator:
             # Types and schema-owned field names aid diagnosis without echoing
             # upstream content, input values, validator context or URLs.
             error = exc.errors(include_input=False, include_url=False, include_context=False)[0]
-            fields = {"findings", "criterion_id", "value", "confidence", "evidence", "reason", "summary", "concerns", "questions", "provider", "model", "stage"}
+            fields = {"findings", "criterion_id", "value", "confidence", "evidence", "reason", "summary", "position_summary", "fit_summary", "concerns", "questions", "provider", "model", "stage"}
             location = ".".join(str(x) for x in error["loc"] if type(x) is int or x in fields) or "response"
             code = error["type"] if re.fullmatch(r"[a-z_]{1,50}", error["type"]) else "schema_error"
             raise JobAssessmentError(f"Text model assessment failed validation ({code} at {location}); no result was accepted.") from None

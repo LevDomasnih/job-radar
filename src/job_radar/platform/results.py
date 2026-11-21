@@ -12,9 +12,10 @@ def safe_url(value):
 def run_snapshot(job, assessment, ranking, pending=False, overrides=None, effective_overrides=None):
     values = {f["criterion_id"]: f.get("value") for f in assessment["findings"]}
     overrides = overrides if overrides is not None else job.get('overrides', {})
+    position_summary = assessment.get("position_summary") or assessment.get("summary", "")
     return {"id": job["id"], "signature": job["content_hash"], "title": job["title"], "company": job["company"],
             "location": display_location(job), "url": safe_url(job.get("original_url")), "work_mode": values.get("work_mode"),
-            "assessment": assessment, "summary": assessment["summary"], "ranking": ranking, "match": ranking["match"],
+            "assessment": assessment, "summary": position_summary, "fit_summary": assessment.get("fit_summary", ""), "ranking": ranking, "match": ranking["match"],
             "review": ranking["status"] == "review", "pending": pending, "overrides": overrides,
             "effective_overrides": effective_overrides if effective_overrides is not None else job.get('effective_overrides', overrides)}
 

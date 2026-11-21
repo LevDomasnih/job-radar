@@ -65,12 +65,15 @@ def content(payload, origin, unsubscribe_url=None):
         mode=str(job.get('work_mode') or '')
         scope = ' · '.join(str(v) for v in [job['company'],location,mode.capitalize() if mode and mode.casefold() not in location.casefold() else ''] if v)
         summary = str(job['summary'] or 'No summary available.')
+        fit_summary = str(job.get('fit_summary') or '')
         coverage = f"{float(job['ranking']['coverage']):.0%} evidence coverage"
         benefits = ' · '.join(name+': '+{'yes':'Yes','no':'No'}.get(job.get('assessment',{}).get(key,{}).get('value'),'Unknown') for key,name in [('bonus','Bonuses'),('equity','Equity')])
         issues = job['ranking'].get('unmet',[])+job['ranking'].get('unknown',[])+job['ranking'].get('cautions',[]) if job.get('review') else []
         checks = 'Check: '+', '.join(issues) if issues else ''
         original = http_url(job.get('url'))
-        plain += ['',f'{match:.1f}/10 · {label}',str(job['title']),scope,summary,benefits,coverage,f'Assessment: {detail}']
+        plain += ['',f'{match:.1f}/10 · {label}',str(job['title']),scope,summary]
+        if fit_summary:plain.append('Posting fit: '+fit_summary)
+        plain += [benefits,coverage,f'Assessment: {detail}']
         if checks:plain.append(checks)
         if original:plain.append('Original posting: '+original)
         links = f'<a href="{escape(detail,quote=True)}" style="color:#171717;text-decoration:underline">View assessment →</a>'
@@ -80,7 +83,8 @@ def content(payload, origin, unsubscribe_url=None):
             f'<h2 style="margin:0 0 8px;font-size:22px;line-height:1.3;overflow-wrap:anywhere"><a href="{escape(detail,quote=True)}" style="color:#111;text-decoration:none">{escape(str(job["title"]))}</a></h2>'
             f'<p style="margin:0 0 16px;color:#555;font-size:14px;overflow-wrap:anywhere">{escape(scope)}</p>'
             f'<p style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere">{escape(summary).replace(chr(10),"<br>")}</p>'
-            f'<p style="margin:0 0 6px;color:#555;font-size:14px">{escape(benefits)}</p>'
+            +(f'<p style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere"><strong>Posting fit:</strong> {escape(fit_summary).replace(chr(10),"<br>")}</p>' if fit_summary else '')
+            +f'<p style="margin:0 0 6px;color:#555;font-size:14px">{escape(benefits)}</p>'
             f'<p style="margin:0 0 16px;color:#555;font-size:14px">{escape(coverage)}</p>'
             +(f'<p style="margin:0 0 16px;color:#856600;font-size:14px">{escape(checks)}</p>' if checks else '')
             +f'<p style="margin:0;font-size:14px;line-height:1.7">{links}</p></td></tr>')
@@ -143,7 +147,7 @@ def enqueue(store,user_id,run_id,settings,progress,status):
     briefs = []
     for job in selected:
         store.db.execute('INSERT INTO run_results VALUES (?,?,?) ON CONFLICT(run_id,job_id) DO NOTHING',(run_id,job['id'],json.dumps(job)))
-        brief = {k:job.get(k) for k in ['id','signature','title','company','location','work_mode','summary','url','ranking','match','review']}
+        brief = {k:job.get(k) for k in ['id','signature','title','company','location','work_mode','summary','fit_summary','url','ranking','match','review']}
         brief['assessment'] = {k:{'value':job.get('assessment',{}).get(k,{}).get('value','unknown')} for k in ['bonus','equity']}
         briefs.append(brief)
     payload = {'version':1,'run_id':run_id,'created_at':run['created_at'],'mode':run['mode'],'status':status,'progress':progress,'jobs':briefs}
