@@ -20,7 +20,7 @@ from test_workspace_navigation import browser_page
 @pytest.mark.browser
 @pytest.mark.benchmark
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline navigation benchmark')
-def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platform):
+def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platform, tmp_path):
     from playwright.sync_api import expect, sync_playwright
     db,key,alice,_=platform
     with Store(db) as store:
@@ -121,6 +121,6 @@ def test_workspace_click_to_paint_with_232_jobs_and_45ms_request_latency(platfor
         report={'jobs':232,'simulated_request_latency_ms':45,'direct_median_ms':direct_median,
                 'prefetched_median_ms':prefetch_median,'click_to_paint_ms':timings,
                 'intent_prefetched_click_to_paint_ms':prefetched,'requests':len(calls)}
-        Path('/tmp/job-radar-fast-navigation-browser.json').write_text(json.dumps(report,indent=2))
+        (tmp_path/'fast-navigation-browser.json').write_text(json.dumps(report,indent=2))
         print(json.dumps(report))
         browser.close()

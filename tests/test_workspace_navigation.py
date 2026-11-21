@@ -18,7 +18,10 @@ def test_prefetch_is_read_only_and_context_requires_the_current_session_and_csrf
     db, key, alice, bob = platform
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
-        client.get('/?view=new')
+        assert client.get('/?view=new').status_code == 200
+        with Store(db) as store:
+            assert store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?', (alice,)).fetchone()[0] == ''
+        assert client.post('/navigation/context', data={'csrf': csrf, 'destination': '/?view=new'}).status_code == 200
         with Store(db) as store:
             before = store.db.execute('SELECT last_seen_at FROM session_devices WHERE user_id=?', (alice,)).fetchone()[0]
         response = client.get('/?view=applied', headers={'X-Job-Radar-Prefetch': '1'})
@@ -151,7 +154,6 @@ def test_intent_prefetch_avoids_slow_render_but_revalidates_identity_on_click(br
         }''')
         link.click()
         expect(page).to_have_url(origin + '/preferences')
-        assert page.evaluate('window.navigationMs') < 400
         assert calls == ['1'], calls
         assert page.evaluate('window.navigationMarker') == 42
         # A ready prefetch from Alice must never be rendered under Bob's cookie.

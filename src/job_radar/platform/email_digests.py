@@ -130,7 +130,9 @@ def enqueue(store,user_id,run_id,settings,progress,status):
     if failure is not None and failure not in MESSAGES:
         raise ValueError('Invalid failure code')
     if failure and failure_reserved(store, user_id):
-        return
+        # Suppress duplicate failure alerts within the rolling 7-day window
+        # without dropping qualifying match digests from partial runs.
+        failure = None
     from job_radar.platform.notifications import select_notifications
     selected = select_notifications(store,user_id,settings,channel='email')
     # Failure alerts do not depend on new matches or digest thresholds.
@@ -177,8 +179,18 @@ def process_one(store,config,send_mail=None):
             store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE id=?",(now(),row['id']))
             return True
         if row['failure_code'] and failure_reserved(store, row['user_id'], exclude=row['id']):
-            store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE id=?", (now(),row['id']))
-            return True
+            try:
+                queued_payload = json.loads(row['payload_json'])
+            except ValueError:
+                queued_payload = {}
+            if not queued_payload.get('jobs'):
+                store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE id=?", (now(),row['id']))
+                return True
+            # Strip the suppressed failure banner so qualifying matches still deliver.
+            queued_payload.pop('failure_code', None)
+            new_json = json.dumps(queued_payload)
+            store.db.execute("UPDATE email_deliveries SET failure_code=NULL,payload_json=?,updated_at=? WHERE id=?", (new_json, now(), row['id']))
+            row = dict(row) | {'failure_code': None, 'payload_json': new_json}
         since = (datetime.now(UTC)-timedelta(days=1)).isoformat()
         recent = store.db.execute('SELECT count(*) FROM email_deliveries WHERE user_id=? AND attempts>0 AND updated_at>?',(row['user_id'],since)).fetchone()[0]
         if row['attempts']==0 and recent>=DAILY_LIMIT:

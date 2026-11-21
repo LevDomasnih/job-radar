@@ -34,6 +34,7 @@ COMMANDS = [
     {"command": "help", "description": "Show commands and usage"},
 ]
 MAX_AGE = 300
+CLOCK_SKEW = 5
 RUN_COOLDOWN = 60
 
 
@@ -118,7 +119,7 @@ def command_reply(store, user_id, command, origin, clock, sender):
             return "<b>A run is already active.</b> You can follow its progress below.", [[button("View active run →", run_url(origin, active[0]))]], None
         if recent:
             return "Please wait one minute between /run requests. Use /history to check your latest results.", links[:1], None
-        settings = store.settings(user_id).model_copy(update={"telegram_enabled": True, "notify_quiet": True, "telegram_chat": str(sender)})
+        settings = store.settings(user_id).model_copy(update={"telegram_enabled": True, "telegram_chat": str(sender)})
         run_id = str(uuid.uuid4())
         store.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,created_at) VALUES (?,?,?,?,?)", (run_id, user_id, "pipeline", settings.model_dump_json(), now()))
         from .scheduling import record_manual_pipeline
@@ -164,7 +165,7 @@ def _track_callback(store, vault, bot_key, update_id, callback, origin, clock):
             or not isinstance(callback_id, str) or not 1 <= len(callback_id) <= 256):
         return
     owner = authorize(store, vault, bot_key, sender['id'])
-    if not owner or type(message.get('date')) is not int or not int(owner['activated_at']) <= message['date'] <= clock:
+    if not owner or type(message.get('date')) is not int or not int(owner['activated_at']) <= message['date'] <= clock + CLOCK_SKEW:
         return
     root = run_url(origin, 'placeholder').rsplit('/runs/', 1)[0]
     reply = telegram_tracking.callback(store, owner, value, root, clock)
@@ -195,7 +196,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             return
         sent_at = message.get("date")
         if (chat.get("type") != "private" or type(sender.get("id")) is not int or not 0<sender['id']<10**20 or sender.get("id") != chat.get("id")
-                or sender.get("is_bot") is not False or type(sent_at) is not int or not 0 <= clock-sent_at <= MAX_AGE):
+                or sender.get("is_bot") is not False or type(sent_at) is not int or not -CLOCK_SKEW <= clock-sent_at <= MAX_AGE):
             return
         text = message.get("text", "")
         if not isinstance(text, str) or len(text) > 4096:
@@ -209,7 +210,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             if link_match[1] and link_match[1].casefold()!=(state['username'] or '').casefold():
                 return
             link=store.db.execute('SELECT l.* FROM telegram_links l JOIN users u ON u.id=l.user_id WHERE l.bot_key=? AND l.code_hash=? AND l.expires_at>? AND u.active=1',(bot_key,digest(link_match[2]),clock)).fetchone()
-            if not link or sent_at<int(link['created_at']):
+            if not link or sent_at < int(link['created_at']) - CLOCK_SKEW:
                 return
             try:
                 token=store.secret(link['user_id'],'telegram',vault)
@@ -227,7 +228,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
                 settings.telegram_chat=str(sender['id'])
             settings.telegram_commands_enabled=True
             store.save_settings(link['user_id'], settings)
-            store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),clock))
+            store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),min(clock,sent_at)))
             store.db.execute('DELETE FROM telegram_links WHERE user_id=? AND code_hash=?',(link['user_id'],link['code_hash']))
             root=run_url(origin,'placeholder').rsplit('/runs/',1)[0]
             payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Use /run, /track, /links, /history or /help. Automatic digests follow your notification preferences.','parse_mode':'HTML','link_preview_options':{'is_disabled':True},'reply_markup':{'inline_keyboard':[[button('Open dashboard →',root+'/'),button('Notifications →',root+'/connections?section=notifications')]]}}

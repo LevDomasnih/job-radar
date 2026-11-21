@@ -5,7 +5,8 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.datastructures import QueryParams
 from job_radar.platform.security import digest
 from job_radar.platform.job_states import JOB_STATES, LEGACY_VIEWS
-from job_radar.platform import notes
+from job_radar.platform.models import neutral_requirement
+from job_radar.platform import discovery, notes
 from job_radar.platform.store import Store
 from job_radar.platform import applications
 from job_radar.web.navigation import destination, inbox_url, opportunities_url, list_destination, job_url, detail_destination
@@ -27,10 +28,9 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         with Store(db_path) as store:
             remembered=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
             if not shortlist and params.get('reset')=='1':
-                with store.transaction():
-                    store.db.execute("INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,'') ON CONFLICT(user_id) DO UPDATE SET inbox_query=''",(user['id'],))
-                return RedirectResponse('/',303)
-            if not shortlist and not query_string and remembered and remembered[0]:
+                query_string = ''
+                params = QueryParams('')
+            elif not shortlist and not query_string and remembered and remembered[0]:
                 canonical = inbox_url(remembered[0], view='all') if legacy_shortlist(remembered[0]) else inbox_url(remembered[0])
                 if not request.headers.get('x-job-radar-navigation'):
                     return RedirectResponse(canonical,303)
@@ -38,10 +38,6 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
                 params = QueryParams(query_string)
             if params.get('decision', '') not in {'', 'waiting'}:
                 raise HTTPException(400, 'Choose a valid decision filter.')
-            current_query=inbox_url(query_string).partition('?')[2]
-            if not shortlist and not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
-                with store.transaction():
-                    store.db.execute('INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query',(user['id'],current_query))
             settings = store.settings(user["id"])
             items = workspace_inbox(store, user["id"], settings)
             spending = store.spending(user["id"])
@@ -59,9 +55,9 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         label = params.get("label", "").lower()[:100]
         segment = params.get("segment", "")[:80]
         with Store(db_path) as store:
-            segments=[dict(r) for r in store.db.execute('SELECT id,name FROM searches WHERE owner_id=? OR owner_id IS NULL ORDER BY updated_at DESC,id',(user['id'],))]
+            segments=[dict(r) for r in store.db.execute('SELECT id,name FROM searches WHERE owner_id=? ORDER BY updated_at DESC,id',(user['id'],))]
             if segment:
-                ids = {r[0] for r in store.db.execute('SELECT m.job_id FROM job_search_matches m JOIN searches s ON s.id=m.search_id WHERE m.search_id=? AND (s.owner_id=? OR s.owner_id IS NULL)', (segment,user['id']))}
+                ids = {r[0] for r in store.db.execute('SELECT m.job_id FROM job_search_matches m JOIN searches s ON s.id=m.search_id WHERE m.search_id=? AND s.owner_id=?', (segment,user['id']))}
         if segment:
             items = [j for j in items if j["id"] in ids]
         after = params.get("after", "")[:10]
@@ -103,6 +99,13 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
     def matches(request: Request):
         return opportunity_page(request, shortlist=True)
 
+    @app.post('/inbox/reset')
+    def reset_inbox_filters(request: Request, data=Depends(forms.authenticated)):
+        user = auth(request)
+        with Store(db_path) as store, store.transaction():
+            store.db.execute("INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,'') ON CONFLICT(user_id) DO UPDATE SET inbox_query=''", (user['id'],))
+        return RedirectResponse('/', 303)
+
     @app.post('/jobs/{job_id}/state')
     def quick_status(request: Request,job_id:int, data=Depends(forms.authenticated)):
         user=auth(request)
@@ -112,7 +115,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             raise HTTPException(400,'Choose a valid application status.')
         with Store(db_path) as store,store.transaction():
 
-            if not store.db.execute('SELECT 1 FROM jobs WHERE id=?',(job_id,)).fetchone():
+            if not discovery.in_scope(store, user['id'], job_id):
                 raise HTTPException(404,'Vacancy not found')
             previous=store.db.execute('SELECT state FROM user_jobs WHERE user_id=? AND job_id=?',(user['id'],job_id)).fetchone()
             before=previous[0] if previous else 'new'
@@ -144,8 +147,9 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             back_to=list_destination(request.query_params.get('from'), inbox_url(state[0]) if state else '/')
             application=applications.get(store,user['id'],job_id,history=True)
         label='Want to Apply' if back_to.startswith('/matches') else 'Tracking' if back_to.startswith(('/tracking','/applications')) else 'Position notes' if back_to.startswith('/position-notes') else 'Company notes' if back_to.startswith('/companies') else 'Inbox'
-        return render(request, "detail.html", job=job, application=application, today=applications.today(), settings=settings, history=history, company_notes=company_notes,
-                      company_id=company_id, notes_hash=digest(job['notes']), back_to=back_to,back_label=label,return_to=job_url(job_id,back_to),criteria={c.id: c for c in settings.criteria})
+        return render(request, "detail.html", job=job, application=application, today=applications.today(settings.timezone), settings=settings, history=history, company_notes=company_notes,
+                      company_id=company_id, notes_hash=digest(job['notes']), back_to=back_to,back_label=label,return_to=job_url(job_id,back_to),criteria={c.id: c for c in settings.criteria},
+                      neutral_criteria={c.id for c in settings.criteria if neutral_requirement(c, settings)})
 
     @read_page('/position-notes')
     def position_notes(request: Request):
@@ -246,18 +250,21 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             raise HTTPException(400,'Keep position notes within 6,000 characters.')
         labels = [x.strip()[:80] for x in str(data.get("labels", "")).split(",") if x.strip()][:20]
         with Store(db_path) as store:
-            if not store.db.execute("SELECT 1 FROM jobs WHERE id=?", (job_id,)).fetchone():
+            if not discovery.in_scope(store, user["id"], job_id):
                 raise HTTPException(404, "Vacancy not found")
+            current_settings = store.settings(user["id"])
             overrides = {}
-            for c in store.settings(user["id"]).criteria:
+            for c in current_settings.criteria:
                 value = str(data.get("override_"+c.id, "")).strip()
                 if value:
                     if c.kind == "rating" and value != "unknown":
                         value = float(value)
                         if not 0 <= value <= 10:
                             raise HTTPException(400, "Rating must be 0–10")
-                    elif c.kind != "rating" and value not in ({"met", "unmet", "unknown"} if c.kind == "requirement" else set(c.options) | {"unknown"}):
-                        raise HTTPException(400, "Invalid override")
+                    elif c.kind != "rating":
+                        allowed = ({"met", "unmet", "unknown"} | ({"not_applicable"} if neutral_requirement(c, current_settings) else set())) if c.kind == "requirement" else set(c.options) | {"unknown"}
+                        if value not in allowed:
+                            raise HTTPException(400, "Invalid override")
                     overrides[c.id] = value
             with store.transaction():
 

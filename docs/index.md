@@ -1,5 +1,6 @@
 # Documentation
 
+- [0094: Audit fixes, read-only GET invariants and per-user timezone](0094-audit-fixes-and-user-timezone.md): per-user IANA timezone derived on signup and editable in Account, Jev payload deduplication, read-only `GET /`, partial-run match digest delivery, tenant scope guards and dead-code/doc/test cleanup.
 - [0093: Faster offline tests, outlier-resilient benchmark and docs-only CI fast path](0093-faster-and-outlier-resilient-ci.md): test-only fast Argon2id, per-route best-of-2 + median benchmark assertions and fail-closed docs-only PR CI.
 - [0092: Modular agent instructions and size guardrails](0092-modular-agent-instructions.md): slim root `AGENTS.md` (<= 16 KiB), six current-state `docs/agents/` subsystem guides, tiny subdirectory pointers and automated link/size checks.
 - [0091: Agent reviews from Codex and Antigravity](0091-agent-reviews-codex-and-antigravity.md): allow honest exact-head `agent-review` records from Codex or Antigravity while preserving legacy `codex-review` compatibility.

@@ -88,8 +88,6 @@ def test_answer_failures_are_diagnosed_without_disclosing_content_or_retry(platf
         if fault=='length': envelope['choices'][0]['finish_reason']='length'
         if fault=='tools': envelope['choices'][0]['finish_reason']='tool_calls'
         if fault=='refusal': message['refusal']='fake-openrouter-only'
-        if fault=='citations': message['annotations']=[]
-        if fault=='quote': data['observations'][0]['text']='A generated unsupported engineering framework claim.'
     def transport(request):
         calls.append(request)
         response=assessment_response(request)
@@ -194,15 +192,15 @@ def test_diagnostic_schema_rejects_untrusted_strings_and_fields():
 
 
 
-def test_safe_metadata_distinguishes_search_execution_from_citations_without_excerpts():
+def test_safe_metadata_ignores_retired_web_search_fields_and_never_echoes_secrets():
     from job_radar.platform.provider_protocol import metadata
     data={'id':'gen-12345-ABCdef012','choices':[{'finish_reason':'fake-secret','message':{'content':'secret',
           'annotations':[{'type':'url_citation','url_citation':{'url':'https://example.com/secret'}},
                          {'type':'url_citation','url_citation':{'content':'secret'}}]}}],
           'usage':{'server_tool_use_details':{'web_search_requests':1}}}
     result=metadata(data)
-    assert result['citation_count']==2 and result['citation_content_count']==1 and result['search_count']==1
-    assert result['finish']=='unknown' and 'secret' not in json.dumps(result)
+    assert result=={'response_id':'gen-12345-ABCdef012','finish':'unknown','content_chars':6}
+    assert 'secret' not in json.dumps(result)
 
 
 def test_schema_diagnostics_include_known_fields_without_echoing_unknown_keys(platform):
@@ -324,3 +322,27 @@ def test_unknown_http_status_preserves_known_usage_instead_of_failing_optional_d
         status,run_id=run_assessment(store,vault,alice,company,lambda req:httpx.Response(600,json={'usage':{'cost':.011}}))
         assert status=='partial' and store.spending(alice)==.011
         assert store.provider_diagnostics(alice,run_id)[0]['diagnostic']['http_status']==600
+
+
+@pytest.mark.parametrize('fault,expected', [('html','response_json'),('unsupported','response_encoding'),('oversize','too_large'),('empty_answers','schema')])
+def test_default_jev_endpoint_diagnostics_and_bounds(platform, fault, expected):
+    db, vault, alice, _, company = prepare_companies(platform, screening='jev')
+    calls = []
+    class Stream(httpx.SyncByteStream):
+        def __init__(self, data): self.data = data
+        def __iter__(self): yield self.data
+    def transport(request):
+        calls.append(request.url.path)
+        if fault == 'html':
+            return httpx.Response(200, content=b'<html>fake-openrouter-only</html>')
+        if fault == 'unsupported':
+            return httpx.Response(200, stream=Stream(b'compressed'), headers={'Content-Encoding': 'br'})
+        if fault == 'oversize':
+            return httpx.Response(200, stream=Stream(b'x' * (MAX_RESPONSE_BYTES + 1024)))
+        return httpx.Response(200, json={'id': 'gen-jev-123456', 'answers': {}, 'usage': {'cost': 0.002}})
+    with Store(db) as store:
+        status, run_id = run_assessment(store, vault, alice, company, transport)
+        assert status == 'partial' and calls == ['/api/v1/systemone']
+        diag = store.provider_diagnostics(alice, run_id)[-1]['diagnostic']
+        assert diag['scope'] == 'jev' and diag['code'] == expected
+        assert 'fake-openrouter-only' not in json.dumps(diag)

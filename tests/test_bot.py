@@ -77,7 +77,7 @@ def test_run_is_atomic_durable_idempotent_and_preserves_preferences(platform):
         run = store.db.execute("SELECT * FROM app_runs").fetchone()
         assert run["mode"] == "pipeline" and run["user_id"] == alice
         snapshot = Settings.model_validate_json(run["settings_json"])
-        assert snapshot.telegram_chat == "123" and snapshot.telegram_enabled and snapshot.notify_quiet
+        assert snapshot.telegram_chat == "123" and snapshot.telegram_enabled
         assert snapshot.max_jobs == 3 and snapshot.run_budget == .09
         assert store.settings(alice) == settings
         assert len(commands(store)) == 1

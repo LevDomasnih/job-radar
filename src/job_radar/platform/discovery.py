@@ -149,9 +149,9 @@ def effective_searches(settings, searches=None):
         for group in settings.location_setup.groups():
             places=group['choice']
             result.append(role.model_copy(update={'geography':'anywhere' if places.anywhere else 'places',
-                'country':settings.country,'work_mode':[] if len(group['modes'])==3 else group['modes'],
+                'country':settings.country,'work_mode':group['modes'],
                 'countries':[p.value for p in places.places if p.kind=='country'],
-                'cities':list(dict.fromkeys(p.value for p in places.places if p.kind=='city'))}))
+                'cities':city_names([p.value for p in places.places if p.kind=='city'])}))
     if len(result)>30:raise ValueError('Keep up to ten role queries and three working arrangements.')
     return result
 
@@ -169,7 +169,7 @@ def collect(store, source, settings, user_id, cancelled, *, run_id=None):
     config=PersonalConfig(searches=searches,open_within_days=settings.queue_max_age_days,
                         max_records_per_search=settings.collection_limit)
     return ingest(store,source,config,Profile(),discovery_country=settings.country,
-                  cancelled=cancelled,owner_id=user_id,cursor_owner=user_id,app_run_id=run_id)
+                  cancelled=cancelled,owner_id=user_id,cursor_owner=user_id,app_run_id=run_id,classify_jobs=False)
 
 
 class PersonalSegment(BaseModel):
@@ -198,3 +198,7 @@ def scope(alias='j'):
         OR EXISTS (SELECT 1 FROM applications ap WHERE ap.user_id=? AND ap.job_id={alias}.id)
         OR EXISTS (SELECT 1 FROM run_results rr JOIN app_runs ar ON ar.id=rr.run_id
                    WHERE ar.user_id=? AND rr.job_id={alias}.id))'''
+
+
+def in_scope(store, user_id, job_id):
+    return bool(store.db.execute('SELECT 1 FROM jobs j WHERE j.id=? AND ' + scope('j'), (job_id,) + (user_id,) * 6).fetchone())

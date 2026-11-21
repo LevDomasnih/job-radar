@@ -63,9 +63,9 @@ def test_both_ai_stages_exclude_retired_questions_and_share_source_claim_policy(
         assert not UNCONFIGURED_CRITERIA.intersection(questions)
         prompt=json.loads(captured[1][1]['messages'][0]['content'])
         assert not UNCONFIGURED_CRITERIA.intersection(c['id'] for c in prompt['criteria'])
+        assert 'potentially misleading' in captured[0][1]['state']['instructions']
         for question in questions.values():
-            if not question['instructions'].startswith('Select'):
-                assert 'potentially misleading' in question['instructions']
+            assert 'potentially misleading' not in question['instructions']
         assert 'whether the employer tells the truth' in prompt['task']
         assert 'Do not reward promises' in prompt['state']['instructions']
         assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()

@@ -173,13 +173,14 @@ def test_backfill_checkpoint_rollback_and_shared_outage_stop(platform,payload,mo
     def page(request):
         return httpx.Response(200,json={'data':[payload],'meta':{'total':5,'limit':1,'offset':int(request.url.params['offset'])}})
     with Store(db) as store,FreehireClient(transport=httpx.MockTransport(page),interval=0) as client:
-        original=store.save_classification
+        original=store.upsert
         def fail(*_):raise RuntimeError('synthetic page transaction failure')
-        monkeypatch.setattr(store,'save_classification',fail)
+        monkeypatch.setattr(store,'upsert',fail)
         assert discovery.collect(store,client,settings,alice,lambda:False)[0]['status']=='failed'
         assert not store.db.execute('SELECT 1 FROM discovery_cursors').fetchone()
         assert store.db.execute('SELECT count(*) FROM user_discoveries').fetchone()[0]==2
-        monkeypatch.setattr(store,'save_classification',original)
+        assert not store.db.execute('SELECT 1 FROM job_classifications').fetchone()
+        monkeypatch.setattr(store,'upsert',original)
     with Store(db) as store,FreehireClient(transport=httpx.MockTransport(lambda _:httpx.Response(401)),interval=0) as client:
         result=discovery.collect(store,client,settings,alice,lambda:False)
         assert len(result)==1 and client.requests==1

@@ -128,7 +128,10 @@ def test_legacy_personal_views_redirect_without_overwriting_inbox_context(platfo
     db,key,alice,_=platform
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
-        client.get('/?view=processed&q=backend')
+        assert client.get('/?view=processed&q=backend').status_code==200
+        with Store(db) as store:
+            assert store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(alice,)).fetchone()[0]==''
+        assert client.post('/navigation/context',data={'csrf':csrf,'destination':'/?view=processed&q=backend'}).status_code==200
         for old,current in [('saved','want_to_apply'),('applied','applied'),('dismissed','ignore')]:
             response=client.get('/?view='+old+'&q=backend',headers={'X-Job-Radar-Prefetch':'1'},follow_redirects=False)
             if current=='ignore':

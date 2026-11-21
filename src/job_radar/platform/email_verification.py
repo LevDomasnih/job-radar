@@ -26,7 +26,7 @@ def cancel(store, user_id):
         updated_at=? WHERE user_id=? AND invalidated_at IS NULL""", (stamp,stamp,user_id))
 
 
-def request(store, vault, email):
+def request(store, vault, email, *, timezone=None):
     """Uniform public response is handled by the route, including existing accounts.
 
     Resends create a fresh, bounded intent rather than replaying uncertain mail.
@@ -40,7 +40,7 @@ def request(store, vault, email):
         if owner and (owner['active'] or owner['approval_status']!='pending' or owner['email_verified_at']):
             return False
         if not owner:
-            uid = accounts.create(store,email)
+            uid = accounts.create(store,email,timezone=timezone)
         else:
             uid = owner['id']
         recent = store.db.execute('SELECT requested_at,status,expires_at,invalidated_at FROM email_verifications WHERE user_id=? ORDER BY requested_at DESC LIMIT 1',(uid,)).fetchone()
@@ -68,7 +68,7 @@ def proof(store, token):
     return row
 
 
-def complete(store, token, encoded_password):
+def complete(store, token, encoded_password, *, timezone=None):
     """Recheck after password hashing; exactly one concurrent completion wins."""
     with store.transaction():
 
@@ -76,6 +76,7 @@ def complete(store, token, encoded_password):
         uid = row['user_id']
         store.db.execute("""UPDATE users SET password_hash=?,password_enabled=1,
             email_verified_at=?,active=0,approval_status='pending' WHERE id=?""",(encoded_password,now(),uid))
+        accounts._apply_initial_timezone(store, uid, timezone)
         # Email ownership must never confirm an earlier claimant's credentials
         # or a non-authoritative Google binding.
         store.db.execute('DELETE FROM google_identities WHERE user_id=?',(uid,))

@@ -72,7 +72,7 @@ Germany searches send only `countries=DE`. Europe-remote searches send `regions=
 
 ## Profile and classification
 
-[config/profile.yaml](../config/profile.yaml) contains Germany employment, a EUR 120,000–150,000 annual base preference, full-time preference and separate hybrid collection. The candidate's backend/distributed/platform background informs priorities without making a language or technology mandatory.
+[config/profile.yaml](../config/profile.yaml) contains Germany employment, a EUR 120,000 minimum annual base preference, full-time preference and separate hybrid collection. The candidate's backend/distributed/platform background informs priorities without making a language or technology mandatory.
 
 Title, engineering scope, location and description rules live in `src/job_radar/filtering/classifier.py`. Explicit Principal/Distinguished and primarily management, consulting or customer-advisory roles are excluded. Lead titles require hands-on evidence; unknown levels and eligibility remain available for review. Explicit work-model restrictions in descriptions can override source remote facets while retaining the original source fields. No relocation is assumed.
 

@@ -12,7 +12,7 @@ from job_radar.platform.models import fingerprint
 logger = logging.getLogger(__name__)
 
 
-def ingest(repo, client, config, profile, search_id=None, discovery_country=None, cancelled=None, owner_id=None, cursor_owner=None, app_run_id=None):
+def ingest(repo, client, config, profile, search_id=None, discovery_country=None, cancelled=None, owner_id=None, cursor_owner=None, app_run_id=None, *, classify_jobs=True):
     def check():
         if cancelled and cancelled():raise CollectionCancelled
     selected = [s for s in config.searches if search_id is None or s.id == search_id]
@@ -24,15 +24,15 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
     for search in selected:
         if cancelled and cancelled():break
         run_id = str(uuid.uuid4())
-        repo.search(search)
-        if owner_id:
-            repo.db.execute('UPDATE searches SET owner_id=? WHERE id=?',(owner_id,search.id))
-        repo.db.execute("""INSERT INTO ingestion_runs
-            (id,batch_id,search_id,config_json,started_at,status) VALUES (?,?,?,?,?,'running')""",
-                        (run_id, batch_id, search.id, json.dumps({"search": search.model_dump(), "settings": config.model_dump(exclude={"searches"}), "discovery_country": discovery_country or profile.country}), now()))
-        if app_run_id:
-            repo.db.execute('UPDATE ingestion_runs SET app_run_id=? WHERE id=?',(app_run_id,run_id))
-        repo.db.commit()
+        with repo.transaction():
+            repo.search(search)
+            if owner_id:
+                repo.db.execute('UPDATE searches SET owner_id=? WHERE id=?',(owner_id,search.id))
+            repo.db.execute("""INSERT INTO ingestion_runs
+                (id,batch_id,search_id,config_json,started_at,status) VALUES (?,?,?,?,?,'running')""",
+                            (run_id, batch_id, search.id, json.dumps({"search": search.model_dump(), "settings": config.model_dump(exclude={"searches"}), "discovery_country": discovery_country or profile.country}), now()))
+            if app_run_id:
+                repo.db.execute('UPDATE ingestion_runs SET app_run_id=? WHERE id=?',(app_run_id,run_id))
         start_requests = client.requests
         counts = {"new": 0, "updated": 0, "duplicate": 0, "retrieved": 0}
         errors, status, coverage = [], "complete", []
@@ -94,7 +94,8 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                                 page_ids.add(job_id)
                                 if owner_id:
                                     repo.db.execute('INSERT OR IGNORE INTO user_discoveries VALUES (?,?,?)',(owner_id,job_id,now()))
-                                repo.save_classification(job_id, classify(row, profile))
+                                if classify_jobs:
+                                    repo.save_classification(job_id, classify(row, profile))
                                 page_counts[outcome] += 1
                                 page_counts['retrieved'] += 1
                             repo.db.execute('INSERT INTO ingestion_pages (run_id,params_json,meta_json,record_count,fetched_at) VALUES (?,?,?,?,?)',
@@ -132,10 +133,10 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
             logger.error("search=%s run=%s error=%s", search.id, run_id, message)
         finally:
             requests = client.requests - start_requests
-            repo.db.execute("""UPDATE ingestion_runs SET ended_at=?,status=?,api_requests=?,records_retrieved=?,
-                new_records=?,updated_records=?,duplicate_records=?,errors=? WHERE id=?""",
-                            (now(), status, requests, counts["retrieved"], counts["new"], counts["updated"], counts["duplicate"], json.dumps(errors), run_id))
-            repo.db.commit()
+            with repo.transaction():
+                repo.db.execute("""UPDATE ingestion_runs SET ended_at=?,status=?,api_requests=?,records_retrieved=?,
+                    new_records=?,updated_records=?,duplicate_records=?,errors=? WHERE id=?""",
+                                (now(), status, requests, counts["retrieved"], counts["new"], counts["updated"], counts["duplicate"], json.dumps(errors), run_id))
         summary = dict(search=search.id, run_id=run_id, batch_id=batch_id, status=status, api_requests=requests, **counts, errors=errors, coverage=coverage)
         summaries.append(summary)
         logger.info("search=%s status=%s retrieved=%d new=%d updated=%d duplicates=%d",

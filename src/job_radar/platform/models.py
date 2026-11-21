@@ -1,13 +1,30 @@
 import hashlib
 import json
 from typing import Literal
+from zoneinfo import available_timezones
 
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, ValidationInfo, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StrictFloat, ValidationInfo, field_validator, model_validator
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS
 from job_radar.platform.discovery import DiscoverySearch
 from job_radar.platform.search_preferences import SearchPreferences, filtering_context
 from job_radar.platform.cv_contract import CVSnapshot
 from job_radar.platform.locations import WorkLocations
+
+DEFAULT_TIMEZONE = "Europe/Berlin"
+_ALL_TIMEZONES = frozenset(available_timezones())
+TIMEZONES = tuple(sorted(tz for tz in _ALL_TIMEZONES if tz == "UTC" or ("/" in tz and not tz.startswith(("Etc/", "posix/", "right/")))))
+
+
+def valid_timezone(value: str | None) -> str:
+    tz = str(value or "").strip()
+    if tz not in _ALL_TIMEZONES:
+        raise ValueError("Choose a valid IANA timezone.")
+    return tz
+
+
+def normalize_timezone(value: str | None, default: str = DEFAULT_TIMEZONE) -> str:
+    tz = str(value or "").strip()
+    return tz if tz in _ALL_TIMEZONES else default
 
 PROFILE_ROLE_INSTRUCTIONS = "Compare the advertised responsibilities, scope and requirements with the candidate's target_roles and experience. Respect their stated expectations and exclusions. Never infer suitability from years of experience or a standardized career ladder. Unclear or conflicting scope stays unknown."
 SIMPLE_LOCATION_INSTRUCTIONS = "Compare advertised permitted work locations and mandatory attendance against any selected destination and one of its enabled work modes. Remote means physically working from that destination. Selecting a destination means willingness to work there, including moving for hybrid/office work. Current residence does not limit other destinations. Do not assess relocation or visa sponsorship, or demand work-authorization evidence. Missing or conflicting work-location/attendance evidence stays unknown."
@@ -79,6 +96,7 @@ class Settings(BaseModel):
     location_setup: WorkLocations = Field(default_factory=lambda: WorkLocations(destinations=[{'country':'DE','modes':['remote']}]))
     education: str = Field(default="", max_length=6000)
     country: str = Field(default="DE", pattern=r"^[A-Z]{2}$")
+    timezone: str = Field(default=DEFAULT_TIMEZONE, max_length=64)
     salary_min: int = Field(default=0, ge=0, le=10000000)
     currency: str = Field(default="EUR", pattern=r"^[A-Z]{3}$")
     product_interests: str = Field(default="", max_length=3000)
@@ -112,6 +130,11 @@ class Settings(BaseModel):
     notification_limit: int = Field(default=5, ge=1, le=10)
     notify_review: bool = False
     notify_quiet: bool = False
+
+    @field_validator("timezone")
+    @classmethod
+    def check_timezone(cls, value: str) -> str:
+        return valid_timezone(value)
 
     @model_validator(mode="before")
     @classmethod

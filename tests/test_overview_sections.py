@@ -16,7 +16,7 @@ from test_opportunity_workspaces import add_job, cards, evaluate
 
 @pytest.fixture
 def overview_pool(platform, row, monkeypatch):
-    monkeypatch.setattr(applications, 'today', lambda: '2026-11-19')
+    monkeypatch.setattr(applications, 'today', lambda *_args, **_kwargs: '2026-11-19')
     db, _, alice, bob = platform
     names = ['selected-position', 'review-position', 'saved-position', 'ignored-position',
              'old-match', 'stale-match', 'preliminary-match', 'applied-position',

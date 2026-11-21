@@ -40,6 +40,7 @@ Read this guide before changing templates, CSS, fonts, JavaScript modules, route
 ## Progressive enhancement, prepared reads and direct actions
 
 - Progressive `GET` navigation ([0031](../0031-progressive-workspace-navigation.md), [0046](../0046-fast-workspace-reads.md)):
+  - `GET /` and `GET /?reset=1` are strictly read-only (zero SQLite writes); saving Inbox filters uses CSRF-protected `POST /navigation/context` and clearing filters uses CSRF-protected `POST /inbox/reset`.
   - Update main region, document title and sidebar selection in place for known same-origin HTML workspace paths only; keep ordinary links and native mutation forms working without JS.
   - Intent prefetch holds at most one unused HTML response in memory for 5 seconds (never browser storage or HTTP cache) and must not renew session activity or remember inbox filters. Before displaying a prefetch, `POST` current CSRF + validated local destination to `/navigation/context` to recheck owner/UI revision, renew activity and remember inbox context. Account/session changes and asset revision mismatches require a full document load.
   - Preserve unsaved edits (dirty-form guards never write private form data to storage), history, scroll, focus, mobile controls and current-view-only polling; abort superseded navigation/stale refreshes; clear shared deadlines in `finally`.

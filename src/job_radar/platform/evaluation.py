@@ -14,8 +14,8 @@ from job_radar.platform.provider_protocol import bounded_response, metadata, obj
 from job_radar.platform.assessment_contract import (assessment_schema, compact_prior,
     criterion_evidence_keys, posting_incomplete, validate_findings)
 
-EVALUATOR_VERSION = "4.2.0"
-SCREENING_VERSION = "3.2.0"
+EVALUATOR_VERSION = "4.3.0"
+SCREENING_VERSION = "3.3.0"
 RULES_VERSION = "1.0.0"
 MAX_OUTPUT = 6000
 JEV_INPUT_PRICE = .042
@@ -177,9 +177,9 @@ def validated(assessment: Assessment, settings: Settings, passages: dict) -> Ass
             if c.id == 'language_fit' and f.value == 'unmet':
                 f.value = 'unknown'
                 f.reason = 'Confirm the advertised mandatory language requirement against your language skills. ' + f.reason[:800]
-        if c.id == "location" and f.value in {"met", "unmet"} and not any(ref != "p0" and not ref.startswith("ce") for ref in ids):
+        if c.id == "location" and f.value in {"met", "unmet"} and not any(ref != "p0" for ref in ids):
             f.value, f.confidence = "unknown", 0
-            f.reason = "Discovery metadata and general company facts do not confirm this vacancy's employment eligibility."
+            f.reason = "Discovery metadata does not confirm this vacancy's location fit."
         if c.id == 'technical_fit' and c.kind == 'rating' and not any(re.fullmatch(r'p[1-9][0-9]*', ref) for ref in ids):
             f.value, f.confidence = None, 0
             f.reason = 'No direct posting passage supports the advertised technical stack or scope.'
@@ -187,8 +187,7 @@ def validated(assessment: Assessment, settings: Settings, passages: dict) -> Ass
             pay, pay_refs = target_with_evidence(metadata, passages, settings.salary_min, settings.currency)
             if c.kind == 'rating' or pay['value'] is None:
                 f.value, f.confidence, f.reason = pay['value'], pay['confidence'], pay['reason']
-                if pay['value'] is not None:
-                    ids = pay_refs
+                ids = pay_refs
         if c.id == "product_interest" and not settings.product_interests.strip():
             f.value, f.confidence = None, 0
             f.reason = "Add your product interests in Preferences to enable this rating."
@@ -390,7 +389,8 @@ class Evaluator:
         for c in self.settings.active_criteria():
             if not c.enabled:
                 continue
-            base = state["instructions"] + " " + c.instructions
+            # Shared rules live once in payload["state"]["instructions"]; keep per-question instructions concise.
+            base = c.instructions
             if c.kind == "rating":
                 questions[c.id] = {"type": "score", "instructions": base, "criteria": [c.low, c.middle, c.high]}
             else:
@@ -401,12 +401,12 @@ class Evaluator:
             questions[evidence_keys[c.id]] = {"type": "choice", "instructions": "Select the passage providing the strongest direct evidence for this criterion. For neutral absence of a requirement, cite the supplied posting only when it is complete; do not require a sentence explicitly saying no requirement exists. Return none if not established. " + c.instructions,
                                               "criteria": {ref: f"Passage {ref} directly supports the assessment." for ref in state["passages"]} | {"none": "No supporting evidence"}}
         for name, instructions in BENEFIT_INSTRUCTIONS.items():
-            questions['__benefit_' + name] = {'type': 'choice', 'instructions': state['instructions'] + ' ' + instructions,
+            questions['__benefit_' + name] = {'type': 'choice', 'instructions': instructions,
                 'criteria': {'yes': 'The posting offers this benefit, possibly with stated eligibility conditions.', 'no': 'The posting explicitly says this benefit is not offered.', 'unknown': 'Not stated, ambiguous or conflicting; never infer no from silence.'}}
             questions['__benefit_' + name + '__evidence'] = {'type': 'choice', 'instructions': 'Select direct vacancy evidence for this benefit. ' + instructions,
                 'criteria': {ref: f'Passage {ref} explicitly establishes the benefit statement.' for ref in state['passages'] if re.fullmatch(r'p[1-9][0-9]*', ref)} | {'none': 'No direct evidence'}}
         if self.settings.product_anti_interests.strip():
-            questions['__product_caution'] = {'type':'choice', 'instructions':state['instructions'],
+            questions['__product_caution'] = {'type':'choice', 'instructions': PRODUCT_CAUTION_INSTRUCTIONS,
                 'criteria':{'yes':'Direct position-product evidence overlaps the anti-interests.', 'no':'The identified product is outside the anti-interests.', 'unknown':'Product or overlap is not established.'}}
             questions['__product_caution__evidence'] = {'type':'choice', 'instructions':'Select direct position-product evidence. '+PRODUCT_CAUTION_INSTRUCTIONS,
                 'criteria':{ref:f'Passage {ref} describes the relevant product.' for ref in state['passages'] if ref != 'p0'} | {'none':'No direct product evidence'}}

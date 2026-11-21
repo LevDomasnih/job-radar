@@ -44,11 +44,11 @@ Read this guide before changing the background worker, schedules/execution choic
 - Web command links and worker digests must use the same deployment origin (`JOB_RADAR_PUBLIC_ORIGIN`); development IDs must never link to production.
 - Private bot commands (`platform/bot.py`, [telegram-commands.md](../telegram-commands.md)):
   - Opt-in; authorize current active accounts by bot token + positive private controller ID; fail closed on ambiguous routing. Never enable polling for the same bot in multiple deployments; preserve existing webhooks.
-  - Persist offset, command, run and reply intent atomically; enforce active-run and cooldown guards; ignore stale, forwarded, group and edited commands. Recheck binding before replies; never replay uncertain replies.
+  - Persist offset, command, run and reply intent atomically; enforce active-run and cooldown guards; ignore stale, forwarded, group and edited commands (tolerating up to 5s NTP clock skew while preserving strict `activated_at` backlog rejection). Recheck binding before replies; never replay uncertain replies.
   - The listener runs under `job-radar serve` (not `worker`) with a separate connection and exclusive `.telegram.lock`, joined completely before releasing the lock. During deployment, stop `web` before checking active work, then stop `worker` so command acceptance drains first.
 
 ## Actionable run failure alerts
 
 - Follow [0075](../0075-actionable-run-failure-alerts.md): emit credential-free actionable failure guidance with revision-bound key status.
-- Send at most once-per-run Telegram alerts (Telegram also reports quiet/failed evaluation runs) and owner-global rolling 7-day failure emails through the existing opt-in outbox (without requiring selected jobs).
+- Send at most once-per-run Telegram alerts (Telegram also reports quiet/failed evaluation runs) and owner-global rolling 7-day failure emails through the existing opt-in outbox (without requiring selected jobs). When the 7-day failure-email cap is active on a partial run that also produced qualifying matches, strip `failure_code` and still deliver the match digest.
 - Reserve pending mail and persist transport-attempt time before SMTP; preserve uncertainty, unsubscribe, live admission and owner erasure guards. Expected app limits (e.g., budget caps) and cancellations do not alert; never start implicit work or paid retries.

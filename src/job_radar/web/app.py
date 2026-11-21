@@ -228,8 +228,6 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 response=await connections(request)
             elif path in PREFERENCE_PATHS:
                 response=await preferences(request)
-            elif path=='/setup':
-                response=await setup_page(request)
             elif path.startswith('/criteria/'):
                 response=await criteria_page(request)
             elif path.startswith('/admin/'):

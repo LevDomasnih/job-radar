@@ -18,7 +18,6 @@ def install(app, db_path, render, form, auth, detail, read_page):
     def application_page(request: Request):
         user = auth(request)
         query = request.query_params
-        application_day = applications.today()
         view = query.get('view', 'applied')
         if view not in {'applied', 'active', 'rejected', 'ghosted', 'offer', 'closed', 'insights', 'open', 'followups'}:
             view = 'applied'
@@ -27,10 +26,12 @@ def install(app, db_path, render, form, auth, detail, read_page):
             raise HTTPException(400, 'Choose a valid application stage.')
         q = query.get('q', '')[:200].strip()
         try:
-            after = applications.calendar_date(query.get('after'), future=True)
-            before = applications.calendar_date(query.get('before'), future=True)
             with Store(db_path) as store:
-                all_records = applications.records(store, user['id'])
+                tz = store.settings(user['id']).timezone
+                application_day = applications.today(tz)
+                after = applications.calendar_date(query.get('after'), future=True, tz=tz)
+                before = applications.calendar_date(query.get('before'), future=True, tz=tz)
+                all_records = applications.records(store, user['id'], tz=tz)
             all_records = [r for r in all_records if not q or q.casefold() in (r['title'] + ' ' + r['company']).casefold()]
             cohort = applications.cohort(all_records, after, before)
         except applications.TrackerError as exc:
@@ -66,9 +67,11 @@ def install(app, db_path, render, form, auth, detail, read_page):
     read_page('/applications')(application_page)  # Existing bookmarks keep their history.
 
     def new_page(request: Request):
-        auth(request)
+        user = auth(request)
         draft = getattr(request.state, 'safe_form', {})
-        return render(request, 'application_new.html', active='tracking', today=applications.today(),
+        with Store(db_path) as store:
+            tz = store.settings(user['id']).timezone
+        return render(request, 'application_new.html', active='tracking', today=applications.today(tz),
                       creation_key=draft.get('creation_key') or uuid.uuid4().hex,
                       source_job=getattr(request.state, 'source_job', None))
 
@@ -96,13 +99,14 @@ def install(app, db_path, render, form, auth, detail, read_page):
         user = auth(request)
         with Store(db_path) as store:
             record = applications.get_by_id(store, user['id'], application_id, history=True)
+            tz = store.settings(user['id']).timezone
         if not record or not record['tracked']:
             raise HTTPException(404, 'Application not found.')
         back_to = list_destination(request.query_params.get('from') or getattr(request.state, 'tracking_back_to', None), '/tracking')
         if record['job_id'] is not None:
             return RedirectResponse(job_url(record['job_id'], back_to)+'#application', 303)
         return render(request, 'application_detail.html', active='tracking', application=record,
-                      today=applications.today(), back_to=back_to,
+                      today=applications.today(tz), back_to=back_to,
                       return_to=application_url(record, back_to),
                       application_action_url='/tracking/'+str(application_id),
                       existing=request.query_params.get('existing') == '1')

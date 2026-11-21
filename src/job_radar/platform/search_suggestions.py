@@ -15,7 +15,7 @@ from job_radar.platform.cv_contract import CVError
 from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, MAX_OUTPUT, ProviderError
 from job_radar.platform.models import Settings, fingerprint
 from job_radar.platform.provider_protocol import object_json
-from job_radar.platform.providers import OPENROUTER_SEARCH_MODELS, strict_schema
+from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_SEARCH_MODELS, strict_schema
 from job_radar.platform.security import digest
 from job_radar.platform.telegram import http_url
 from job_radar.storage.repository import now
@@ -261,8 +261,10 @@ def present(row, settings, *, initialized=True):
     if not row:
         return None
     frozen = Settings.model_validate_json(row['settings_json'])
+    model_id = frozen.search_generation_model or frozen.openrouter_model
+    model_meta = OPENROUTER_SEARCH_MODELS.get(model_id) or OPENROUTER_MODELS.get(model_id)
     result = row | {'stale': stale(row, settings), 'pending': row['status'] in {'queued', 'running', 'cancel_requested'},
-                    'draft': None, 'previews': [], 'applied': False, 'invalid_filters': invalid_filters(row), 'model': OPENROUTER_SEARCH_MODELS[frozen.search_generation_model or frozen.openrouter_model][0]}
+                    'draft': None, 'previews': [], 'applied': False, 'invalid_filters': invalid_filters(row), 'model': model_meta[0] if model_meta else model_id}
     if row['result_json']:
         draft = Suggestion.model_validate_json(row['result_json'])
         searches = entries(row)

@@ -124,17 +124,6 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
         auth(request)
         return render(request,'setup.html')
 
-    @app.post('/setup')
-    def finish_setup(request:Request, data=Depends(forms.authenticated)):
-        user=auth(request)
-        with Store(db_path) as store,store.transaction():
-
-            values=store.settings(user['id']).model_dump()
-            settings=update_profile(values,data,setup=True)
-            store.save_settings(user['id'],settings)
-            store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,1) ON CONFLICT(user_id) DO UPDATE SET setup_complete=1',(user['id'],))
-        return RedirectResponse('/connections?section=keys&saved=1',303)
-
     def criteria_catalog(settings):
         # Defaults are templates, never shared mutable user settings. Missing
         # defaults stay disabled until this owner explicitly enables them.

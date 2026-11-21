@@ -9,6 +9,7 @@
   {% if registering %}<div class="notice">Everyone can sign up. Verify your email, set a password and wait for admin approval.</div>{% elif joining %}<div class="notice notice-success">Set up the first administrator account for {{ email }}. This private setup link is single-use.</div>{% endif %}
   <form method="post" action="{{ '/join/'+token if joining else '/register' if registering else '/login' }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="timezone" value="" data-browser-timezone>
     {% if destination and not joining %}<input type="hidden" name="next" value="{{ destination }}">{% endif %}
     {% if joining %}<input type="hidden" name="invite_token" value="{{ token }}">{% endif %}
     <label>Email address<input name="email" type="email" autocomplete="username" required value="{{ email or '' }}" {{ 'readonly' if joining else '' }} placeholder="you@example.com"></label>

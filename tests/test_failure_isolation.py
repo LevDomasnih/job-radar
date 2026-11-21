@@ -401,3 +401,20 @@ def test_unusable_cost_metadata_stops_safely_and_retains_reservation(platform, p
         assert status == "partial" and len(calls) == 1 and progress["pending"] == 3
         ledger = store.db.execute("SELECT charged_usd,status,reserved_usd FROM usage_ledger").fetchone()
         assert ledger["charged_usd"] is None and ledger["status"] == "uncertain" and ledger["reserved_usd"] > 0
+
+
+@pytest.mark.parametrize("failure", [401, 402, 503, "timeout"])
+def test_default_jev_systemic_failure_stops_before_next_job(platform, payload, failure):
+    db, key, alice, _ = platform
+    vault, calls = Vault(key), []
+    def transport(request):
+        calls.append(request.url.path)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("fake-openrouter-only", request=request)
+        return httpx.Response(failure, text="fake-openrouter-only")
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        prepare(store, vault, alice, payload, screening="jev")
+        status, run, progress, results = perform(store, vault, alice, client)
+        assert status == "partial" and calls == ["/api/v1/systemone"]
+        assert progress["failed"] == 1 and progress["pending"] == 3 and progress["evaluated"] == 0
+        assert "fake-openrouter-only" not in json.dumps(results) + run["error"]

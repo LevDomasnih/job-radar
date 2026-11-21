@@ -214,7 +214,8 @@ def test_batched_queue_estimate_keeps_worker_decisions_and_prices(platform):
 def test_enhanced_inbox_uses_canonical_url_without_redirect_and_keeps_native_fallback(platform):
     db,key,alice,_=platform
     with TestClient(create_app(db,key)) as client:
-        sign_in(client); client.get('/?view=review&sort=newest')
+        csrf=sign_in(client)
+        assert client.post('/navigation/context',data={'csrf':csrf,'destination':'/?view=review&sort=newest'}).status_code==200
         headers={'X-Job-Radar-Navigation':'1','X-Job-Radar-Prefetch':'1'}
         page=client.get('/',headers=headers,follow_redirects=False)
         assert page.status_code==200 and page.headers['X-Job-Radar-URL']=='/?view=review&sort=newest'

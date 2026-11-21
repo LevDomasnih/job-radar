@@ -54,9 +54,10 @@ def test_channels_and_live_delivery_status_with_formatted_email(browser_factory,
             assert execute_run(store,Vault(key),store.claim())=='complete'
         delivery=page.locator('[data-live=run-summary] .delivery-row .tag')
         expect(delivery).to_have_text('Queued',timeout=10000)
+        sent_payloads=[]
         with Store(db) as store:
             config=mail.Config('smtp.example.test',587,'user','synthetic-only','sender@example.test',origin)
-            assert email_digests.process_one(store,config,lambda *_:('sent',None))
+            assert email_digests.process_one(store,config,lambda _cfg,row:(sent_payloads.append(row['payload']) or ('sent',None)))
         expect(delivery).to_have_text('Accepted',timeout=10000)
         page.screenshot(path=str(output/f'accepted-{width}.png'),full_page=True)
         with Store(db) as store:
@@ -64,10 +65,11 @@ def test_channels_and_live_delivery_status_with_formatted_email(browser_factory,
             assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
         email_page=browser.new_page(viewport={'width':width,'height':900})
         email_page.route('**/*',lambda route:route.abort())
-        html=(Path(__file__).parents[1]/'tests/fixtures/email-digest-preview.html').read_text()
+        assert len(sent_payloads)==1 and sent_payloads[0]['jobs']
+        _,_,html=email_digests.content(sent_payloads[0],origin)
         email_page.set_content(html)
         assert email_page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-        assert email_page.get_by_role('heading',name='Senior Platform Engineer',exact=True).is_visible()
+        assert email_page.get_by_role('heading',name=sent_payloads[0]['jobs'][0]['title'],exact=True).is_visible()
         assert email_page.get_by_role('link',name='Open run results',exact=False).count()==1
         assert email_page.locator('img,script,iframe').count()==0
         email_page.screenshot(path=str(output/f'email-{width}.png'),full_page=True)

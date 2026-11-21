@@ -20,13 +20,13 @@ CODES = {
     'envelope': 'Response envelope was invalid', 'usage': 'Provider accounting was invalid',
     'finish': 'Model did not finish a final answer', 'refusal': 'Model refused the request',
     'empty_content': 'Model returned no answer text', 'answer_json': 'Answer was not a JSON object',
-    'schema': 'Answer did not match the requested schema', 'citations': 'Source citations were missing or invalid',
+    'schema': 'Answer did not match the requested schema',
     'accepted': 'Validated result',
 }
 SCOPES = {'jev': 'Preliminary screening', 'text': 'Job evaluation', 'search': 'Search suggestions'}
-SCHEMA_FIELDS = set(('identity website observations products name description labels source_url source_context field text value '
-    'scale unit review_count scope as_of source_kind sources source status profile_url findings criterion_id confidence evidence '
-    'reason summary concerns questions provider model stage').split())
+SCHEMA_FIELDS = set(('value scope status findings criterion_id confidence evidence '
+    'reason summary concerns questions provider model stage bonus equity product_caution '
+    'roles name query purpose categories fields seniority employment_types').split())
 
 
 class Diagnostic(BaseModel):
@@ -37,9 +37,6 @@ class Diagnostic(BaseModel):
     finish: Literal['stop', 'length', 'tool_calls', 'content_filter', 'error', 'unknown'] | None = None
     response_bytes: int | None = Field(default=None, ge=0, le=MAX_RESPONSE_BYTES + 1)
     content_chars: int | None = Field(default=None, ge=0, le=MAX_RESPONSE_BYTES)
-    citation_count: int | None = Field(default=None, ge=0, le=100000)
-    citation_content_count: int | None = Field(default=None, ge=0, le=100000)
-    search_count: int | None = Field(default=None, ge=0, le=1000)
     schema_fields: list[str] = Field(default_factory=list, max_length=12)
     schema_errors: list[dict[str, str]] = Field(default_factory=list, max_length=12)
     schema_hash: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
@@ -79,11 +76,6 @@ def metadata(data):
     if not isinstance(data, dict):
         return {}
     result = {}
-    usage = data.get('usage')
-    tool_use = usage.get('server_tool_use_details') if isinstance(usage, dict) else None
-    searches = tool_use.get('web_search_requests') if isinstance(tool_use, dict) else None
-    if type(searches) is int and 0 <= searches <= 1000:
-        result['search_count'] = searches
     response_id = data.get('id')
     if isinstance(response_id, str) and re.fullmatch(r'gen-[0-9]{1,20}-[A-Za-z0-9]{1,100}', response_id):
         result['response_id'] = response_id
@@ -94,14 +86,9 @@ def metadata(data):
         result['finish'] = finish if isinstance(finish, str) and finish in {'stop', 'length', 'tool_calls', 'content_filter', 'error'} else 'unknown'
         message = choice.get('message')
         if isinstance(message, dict):
-            content, annotations = message.get('content'), message.get('annotations')
+            content = message.get('content')
             if isinstance(content, str):
                 result['content_chars'] = min(len(content), MAX_RESPONSE_BYTES)
-            if isinstance(annotations, list):
-                result['citation_count'] = min(sum(isinstance(x, dict) and x.get('type') == 'url_citation' for x in annotations), 100000)
-                citations = [x.get('url_citation') for x in annotations if isinstance(x, dict) and x.get('type') == 'url_citation']
-                result['citation_content_count'] = min(sum(isinstance(x, dict) and isinstance(x.get('content'), str)
-                    and bool(x['content'].strip()) for x in citations), 100000)
     return result
 
 

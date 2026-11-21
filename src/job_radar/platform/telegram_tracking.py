@@ -7,6 +7,7 @@ from html import escape
 from . import applications
 
 DRAFT_TTL = 15 * 60
+CLOCK_SKEW = 5
 
 
 def cleanup(store, clock):
@@ -60,9 +61,9 @@ def message(store, owner, command, argument, text, sent_at, clock):
                 title, company, url = applications.position_fields(dict(zip(('title', 'company', 'url'), parts)))
             except applications.TrackerError as exc:
                 return escape(str(exc)), [], None
-            return _start(store, owner, clock, {'title': title, 'company': company, 'url': url, 'applied_on': applications.today()})
+            return _start(store, owner, clock, {'title': title, 'company': company, 'url': url, 'applied_on': applications.today(store.settings(owner['user_id']).timezone)})
         return _start(store, owner, clock)
-    if not draft or sent_at < int(draft['started_at']):
+    if not draft or sent_at < int(draft['started_at']) - CLOCK_SKEW:
         if command == 'skip':
             return 'No application draft is open. Send /track to start.', [], None
         return None
@@ -86,7 +87,7 @@ def message(store, owner, command, argument, text, sent_at, clock):
     data[step] = value
     next_step = {'title': 'company', 'company': 'url', 'url': 'confirm'}[step]
     if next_step == 'confirm':
-        data['applied_on'] = applications.today()
+        data['applied_on'] = applications.today(store.settings(owner['user_id']).timezone)
     store.db.execute('UPDATE telegram_track_drafts SET step=?,data_json=? WHERE user_id=?', (next_step, json.dumps(data), owner['user_id']))
     if next_step == 'confirm':
         return preview(data, draft['nonce'])
