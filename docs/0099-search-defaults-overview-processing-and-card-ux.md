@@ -23,8 +23,8 @@ Users reported four everyday friction points in the dashboard:
    - Mark the Overview Inbox section with `data-live="overview-inbox"` (`data-refresh=true` while an active run exists) so live region polling refreshes the count in place.
 3. **Show green `Bonuses` and `Equity` card tags only when `yes`**:
    - Update `benefit_tags` in `templates/_components.html` to render `<span class="tag tone-positive">Bonuses</span>` and `<span class="tag tone-positive">Equity</span>` only when the corresponding assessment flag is `'yes'`, omitting `Unknown` and `No` from card tag rows while retaining full `Yes`/`No`/`Unknown` evidence panels on position detail, assessment history, exports, and digests.
-4. **Full-card click navigation and streamlined card action buttons**:
-   - In `static/app.js` and `static/app.css`, allow clicking anywhere on a `.job-card` (header, summary, tags, metadata) outside interactive controls (`a`, `button`, `input`, `select`, `textarea`, `label`, `summary`, `.quick-status`) and active text selections to open the position via its title link.
+4. **Full-card click navigation, bottom-aligned card footers and streamlined card action buttons**:
+   - In `static/app.js` and `static/app.css`, make `.job-card` a vertical flex column (`display: flex; flex-direction: column`) with `margin-top: auto` on `.card-bottom` so the score bar and action buttons stick to the bottom of the card across rows with varying text or tag heights, and allow clicking anywhere on a `.job-card` (header, summary, tags, metadata) outside interactive controls (`a`, `button`, `input`, `select`, `textarea`, `label`, `summary`, `.quick-status`) and active text selections to open the position via its title link.
    - In `templates/_job_actions.html`, remove `Back to inbox` from card footers (retaining it on the position detail page) and show only `Mark applied` and `Ignore` on **Want to Apply** (`/matches`) cards (while keeping `Want to apply` and `Ignore` on Inbox cards).
 
 ## Consequences
