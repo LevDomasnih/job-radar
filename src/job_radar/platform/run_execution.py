@@ -36,7 +36,7 @@ def estimate_work(store, user_id, settings, *, baselines=None):
             "monthly_remaining": round(max(0, settings.monthly_budget-store.spending(user_id)), 4)}
 
 
-def execute_run(store, vault, run, search_config="config/searches.yaml", client=None, telegram_client=None):
+def execute_run(store, vault, run, client=None, telegram_client=None):
     if run['mode'] == 'suggest_searches':
         from job_radar.platform.search_suggestions import execute
         return execute(store, vault, run, client=client)
@@ -89,11 +89,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
                 check_deadline()
                 job, key, cached = item.job, item.key, item.cached
                 result = item.assessment
-                current = store.db.execute("SELECT status FROM app_runs WHERE id=?", (run_id,)).fetchone()[0]
-                if current == "cancel_requested":
-                    status = "cancelled"
-                    break
-                if not store.db.execute("SELECT active FROM users WHERE id=?", (user_id,)).fetchone()[0]:
+                if cancelled():
                     status = "cancelled"
                     break
                 # Shortlist edits made while a run is active must still stop
@@ -203,7 +199,7 @@ def execute_run(store, vault, run, search_config="config/searches.yaml", client=
         bot_requested=bool(store.db.execute('SELECT 1 FROM telegram_command_updates WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone())
         if failure_code and status != 'cancelled':
             progress['failure_code'] = failure_code
-        if settings.telegram_enabled and (store.settings(user_id).telegram_enabled or bot_requested) and not run.get('retry_delivery_id') and (run['mode']!='collect' or failure_code) and status!='cancelled':
+        if status!='cancelled' and settings.telegram_enabled and (store.settings(user_id).telegram_enabled or bot_requested) and not run.get('retry_delivery_id') and (run['mode']!='collect' or failure_code):
             try:
                 delivery=notify(store,vault,user_id,run_id,settings,progress,status,telegram_client)
                 if delivery and delivery['status']!='sent':

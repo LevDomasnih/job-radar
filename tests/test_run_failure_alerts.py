@@ -277,3 +277,21 @@ def test_forward_migration_keeps_existing_mail_and_does_not_enqueue_alerts(platf
         assert row['failure_code'] is None and row['alert_attempted_at'] is None
         assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0]==1
         assert not store.settings(alice).email_enabled
+
+
+@pytest.mark.parametrize('status,expected', [(401, 'openrouter_invalid'), (402, 'openrouter_credit'), (403, 'openrouter_forbidden')])
+def test_default_jev_stage_failures_trigger_alerts_without_retry(platform, status, expected):
+    db, key, alice, bob = platform
+    with Store(db) as store:
+        settings = setup(store, key, alice)
+        settings.screening = 'jev'
+        store.save_settings(alice, settings)
+        identity, calls, telegram = fail_run(store, key, alice, status=status)
+        assert len(calls) == 1 and calls[0].url.path == '/api/v1/systemone'
+        assert len(telegram) == 1 and run_alerts.message(expected) in telegram[0]['text']
+        row = store.db.execute('SELECT * FROM app_runs WHERE id=?', (identity,)).fetchone()
+        assert json.loads(row['progress_json'])['failure_code'] == expected
+        outbox = dict(store.db.execute('SELECT * FROM email_deliveries').fetchone())
+        assert outbox['failure_code'] == expected and outbox['user_id'] == alice
+        assert SECRET not in outbox['payload_json'] and SECRET not in telegram[0]['text']
+        assert not store.db.execute('SELECT 1 FROM email_deliveries WHERE user_id=?', (bob,)).fetchone()

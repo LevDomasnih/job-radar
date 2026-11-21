@@ -27,6 +27,7 @@ def test_quick_status_preserves_notes_ratings_filters_and_supports_guarded_undo(
         csrf=sign_in(client)
         client.post('/jobs/1',data={'csrf':csrf,'state':'new','notes':'Keep this note','labels':'my-label','override_technical_fit':'0'})
         client.get('/?q=backend&sort=newest&view=all')
+        assert client.post('/navigation/context',data={'csrf':csrf,'destination':'/?q=backend&sort=newest&view=all'}).status_code==200
         response=client.post('/jobs/1/state',data={'csrf':csrf,'state':'ignore','expected':'new','return_to':'/?q=backend&sort=newest&view=all'})
         assert response.status_code==200 and 'Undo' in response.text and 'Status updated: Ignore.' in response.text
         assert 'class="job-card"' in response.text and 'Ignored by you' in response.text
@@ -99,7 +100,8 @@ def test_telegram_private_link_is_hashed_single_use_and_creates_no_run(platform,
     app.state.connection_transport=httpx.MockTransport(lambda r:httpx.Response(200,json={'ok':True,'result':{'id':123456,'is_bot':True,'username':'ReviewBot'}}))
     with TestClient(app) as client:
         csrf=sign_in(client)
-        client.post('/connections/credentials/telegram',data={'csrf':csrf,'token':FAKE_BOT})
+        saved=client.post('/connections/credentials/telegram',data={'csrf':csrf,'token':FAKE_BOT})
+        assert saved.status_code==200 and 'https://t.me/ReviewBot?start=' in saved.text
         response=client.post('/connections/telegram/link',data={'csrf':csrf})
         assert response.status_code==200
         code=re.search(r'https://t.me/ReviewBot\?start=([A-Za-z0-9_-]+)',response.text)[1]
@@ -115,7 +117,7 @@ def test_telegram_private_link_is_hashed_single_use_and_creates_no_run(platform,
         bot.accept_update(store,app.state.vault,digest(FAKE_BOT),incoming,'https://jobs.example.test',clock)
         settings=store.settings(alice)
         assert settings.telegram_chat=='123' and settings.telegram_command_user=='123' and settings.telegram_commands_enabled
-        assert settings.telegram_enabled==digest_enabled
+        assert settings.telegram_enabled is True
         assert not store.settings(bob).telegram_chat
         assert not store.db.execute('SELECT 1 FROM telegram_links').fetchone()
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
@@ -145,8 +147,9 @@ def test_invitation_finishes_signup_and_bootstrap_is_single_use(tmp_path):
             cv.replace(store,Vault(key),owner['id'],'none','cv.docx',docx_bytes(),CV_TEXT)
         assert client.get('/join/'+token).status_code==404
         csrf=re.search(r'name="csrf" value="([^"]+)"',response.text)[1]
-        response=client.post('/setup',data={'csrf':csrf,'profile_version':'2','background':'Experience building reliable platforms.','target_roles':'Hands-on platform ownership.','country':'DE','currency':'EUR','salary_min':'100000','salary_max':'150000'})
-        assert response.status_code==200 and response.url.path=='/connections'
+        assert client.post('/setup',data={'csrf':csrf}).status_code==405
+        response=client.post('/preferences/target-role',data={'csrf':csrf,'profile_version':'2','target_roles':'Hands-on platform ownership.'})
+        assert response.status_code==200 and response.url.path=='/preferences/target-role'
         with Store(db) as store:
             user=store.session(client.cookies['jr_session'])
             assert user['is_admin'] and user['email']=='owner@example.test'

@@ -109,6 +109,7 @@ def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evid
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
         submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
+        page.clock.install()
         page.goto(origin+'/runs/'+run)
         page.get_by_text('Ratings and evidence',exact=True).click()
         page.evaluate("window.reviewMarker=1; window.reviewHidden=true; Object.defineProperty(document,'hidden',{get:()=>window.reviewHidden}); document.dispatchEvent(new Event('visibilitychange'))")
@@ -116,9 +117,10 @@ def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evid
         with Store(platform[0]) as store,store.db:
             before=store.db.execute('SELECT last_seen_at FROM session_devices ORDER BY created_at DESC').fetchone()[0]
             store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(run,))
-        page.wait_for_timeout(5500)
+        page.clock.fast_forward(5500)
         assert page.locator('[data-live=run-summary]').get_by_text('Queued',exact=True).count()==1
         page.evaluate("window.reviewHidden=false; document.dispatchEvent(new Event('visibilitychange'))")
+        page.clock.run_for(500)
         page.locator('[data-live=run-summary]').get_by_text('Complete',exact=True).wait_for(timeout=5000)
         assert page.evaluate('window.reviewMarker')==1
         assert page.locator('.run-result details').first.get_attribute('open') is not None

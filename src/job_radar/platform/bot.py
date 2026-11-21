@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from html import escape
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,8 @@ import time
 import uuid
 
 import httpx
+
+logger = logging.getLogger(__name__)
 
 from job_radar.platform.security import Vault, digest
 from job_radar.platform.store import Store
@@ -34,6 +37,7 @@ COMMANDS = [
     {"command": "help", "description": "Show commands and usage"},
 ]
 MAX_AGE = 300
+CLOCK_SKEW = 5
 RUN_COOLDOWN = 60
 
 
@@ -99,6 +103,16 @@ def button(text, url):
     return {"text": text, "url": url}
 
 
+def _safe_keyboard(keyboard):
+    """Omit non-HTTPS URL buttons that Telegram rejects on localhost dev origins."""
+    cleaned = []
+    for row in keyboard:
+        items = [btn for btn in row if not ("url" in btn and not str(btn["url"]).startswith("https://"))]
+        if items:
+            cleaned.append(items)
+    return cleaned
+
+
 def command_reply(store, user_id, command, origin, clock, sender):
     root = run_url(origin, "placeholder").rsplit("/runs/", 1)[0]
     links = [[button("Dashboard →", root + "/"), button("Run history →", root + "/runs")],
@@ -118,7 +132,7 @@ def command_reply(store, user_id, command, origin, clock, sender):
             return "<b>A run is already active.</b> You can follow its progress below.", [[button("View active run →", run_url(origin, active[0]))]], None
         if recent:
             return "Please wait one minute between /run requests. Use /history to check your latest results.", links[:1], None
-        settings = store.settings(user_id).model_copy(update={"telegram_enabled": True, "notify_quiet": True, "telegram_chat": str(sender)})
+        settings = store.settings(user_id).model_copy(update={"telegram_enabled": True, "telegram_chat": str(sender)})
         run_id = str(uuid.uuid4())
         store.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,created_at) VALUES (?,?,?,?,?)", (run_id, user_id, "pipeline", settings.model_dump_json(), now()))
         from .scheduling import record_manual_pipeline
@@ -145,7 +159,10 @@ def command_reply(store, user_id, command, origin, clock, sender):
 
 def _reply_intent(store, bot_key, update_id, user_id, command, clock, sender, reply):
     body, keyboard, run_id = reply
-    payload = {"chat_id": str(sender), "text": body, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}, "reply_markup": {"inline_keyboard": keyboard}}
+    payload = {"chat_id": str(sender), "text": body, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}
+    safe = _safe_keyboard(keyboard)
+    if safe:
+        payload["reply_markup"] = {"inline_keyboard": safe}
     store.db.execute("INSERT INTO telegram_command_updates (bot_key,update_id,user_id,command,received_at,run_id,reply_json) VALUES (?,?,?,?,?,?,?)", (bot_key, update_id, user_id, command, clock, run_id, json.dumps(payload)))
 
 
@@ -164,7 +181,7 @@ def _track_callback(store, vault, bot_key, update_id, callback, origin, clock):
             or not isinstance(callback_id, str) or not 1 <= len(callback_id) <= 256):
         return
     owner = authorize(store, vault, bot_key, sender['id'])
-    if not owner or type(message.get('date')) is not int or not int(owner['activated_at']) <= message['date'] <= clock:
+    if not owner or type(message.get('date')) is not int or not int(owner['activated_at']) <= message['date'] <= clock + CLOCK_SKEW:
         return
     root = run_url(origin, 'placeholder').rsplit('/runs/', 1)[0]
     reply = telegram_tracking.callback(store, owner, value, root, clock)
@@ -195,7 +212,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             return
         sent_at = message.get("date")
         if (chat.get("type") != "private" or type(sender.get("id")) is not int or not 0<sender['id']<10**20 or sender.get("id") != chat.get("id")
-                or sender.get("is_bot") is not False or type(sent_at) is not int or not 0 <= clock-sent_at <= MAX_AGE):
+                or sender.get("is_bot") is not False or type(sent_at) is not int or not -CLOCK_SKEW <= clock-sent_at <= MAX_AGE):
             return
         text = message.get("text", "")
         if not isinstance(text, str) or len(text) > 4096:
@@ -209,7 +226,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             if link_match[1] and link_match[1].casefold()!=(state['username'] or '').casefold():
                 return
             link=store.db.execute('SELECT l.* FROM telegram_links l JOIN users u ON u.id=l.user_id WHERE l.bot_key=? AND l.code_hash=? AND l.expires_at>? AND u.active=1',(bot_key,digest(link_match[2]),clock)).fetchone()
-            if not link or sent_at<int(link['created_at']):
+            if not link or sent_at < int(link['created_at']) - CLOCK_SKEW:
                 return
             try:
                 token=store.secret(link['user_id'],'telegram',vault)
@@ -226,11 +243,15 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             if not settings.telegram_chat.startswith('-'):
                 settings.telegram_chat=str(sender['id'])
             settings.telegram_commands_enabled=True
+            settings.telegram_enabled=True
             store.save_settings(link['user_id'], settings)
-            store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),clock))
+            store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),min(clock,sent_at)))
             store.db.execute('DELETE FROM telegram_links WHERE user_id=? AND code_hash=?',(link['user_id'],link['code_hash']))
             root=run_url(origin,'placeholder').rsplit('/runs/',1)[0]
-            payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Use /run, /track, /links, /history or /help. Automatic digests follow your notification preferences.','parse_mode':'HTML','link_preview_options':{'is_disabled':True},'reply_markup':{'inline_keyboard':[[button('Open dashboard →',root+'/'),button('Notifications →',root+'/connections?section=notifications')]]}}
+            payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Commands (/run, /track, /links, /history, /help) and pipeline run notifications are now active. Adjust notification filters anytime in Job Radar.','parse_mode':'HTML','link_preview_options':{'is_disabled':True}}
+            safe=_safe_keyboard([[button('Open dashboard →',root+'/'),button('Notifications →',root+'/connections?section=notifications')]])
+            if safe:
+                payload['reply_markup']={'inline_keyboard':safe}
             store.db.execute('INSERT INTO telegram_command_updates (bot_key,update_id,user_id,command,received_at,reply_json) VALUES (?,?,?,?,?,?)',(bot_key,update_id,link['user_id'],'link',clock,json.dumps(payload)))
             return
         command, argument = None, ''
@@ -306,7 +327,7 @@ async def send_replies(store, vault, bot_key, token, client):
             break
 
 
-async def poll_bot(store, vault, bot_key, token, client, origin, clock=None):
+async def poll_bot(store, vault, bot_key, token, client, origin, clock=None, *, synced_commands=None):
     timestamp = time.time() if clock is None else clock
     state = store.db.execute("SELECT * FROM telegram_bot_state WHERE bot_key=?", (bot_key,)).fetchone()
     if state["next_attempt"] > timestamp:
@@ -322,6 +343,11 @@ async def poll_bot(store, vault, bot_key, token, client, origin, clock=None):
             await api(client, token, "setMyCommands", {"commands": COMMANDS, "scope": {"type": "all_private_chats"}})
             with store.transaction():
                 store.db.execute("UPDATE telegram_bot_state SET initialized=1,bot_id=?,username=? WHERE bot_key=?", (identity["id"], identity["username"], bot_key))
+            if synced_commands is not None:
+                synced_commands.add(bot_key)
+        elif synced_commands is not None and bot_key not in synced_commands:
+            await api(client, token, "setMyCommands", {"commands": COMMANDS, "scope": {"type": "all_private_chats"}})
+            synced_commands.add(bot_key)
         updates = await api(client, token, "getUpdates", {"offset": state["next_update"], "limit": 20, "timeout": 5, "allowed_updates": ["message", "callback_query"]})
         if not isinstance(updates, list):
             raise BotAPIError("invalid_response")
@@ -348,12 +374,13 @@ async def listen(db_path, key_path, stopping):
         vault = Vault(key_path)
         with store.transaction():
             store.db.execute("UPDATE telegram_command_updates SET status='uncertain' WHERE status='sending'")
+        synced_commands = set()
         async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=5), follow_redirects=False, trust_env=False) as client:
             while not stopping.is_set():
                 accounts = enabled_accounts(store, vault)
                 synchronize(store, accounts, time.time())
                 bots = {a["bot_key"]: a["token"] for a in accounts}
-                await asyncio.gather(*(poll_bot(store, vault, key, token, client, origin) for key, token in bots.items()))
+                await asyncio.gather(*(poll_bot(store, vault, key, token, client, origin, synced_commands=synced_commands) for key, token in bots.items()))
                 for _ in range(10):
                     if stopping.is_set():
                         break
@@ -379,8 +406,9 @@ def listener_thread(db_path, key_path):
         while not stopping.is_set():
             try:
                 asyncio.run(listen_until_stopped(db_path, key_path, stopping))
-            except Exception:
+            except Exception as exc:
                 # Never log third-party exception text: bot URLs contain tokens.
+                logger.warning("Telegram listener error: %s", type(exc).__name__)
                 stopping.wait(5)
     thread = threading.Thread(target=runner, name="telegram-commands", daemon=True)
     thread.start()

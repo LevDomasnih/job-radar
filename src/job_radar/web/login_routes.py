@@ -112,6 +112,6 @@ def install(app, auth, db_path, forms, read_page, render, secure_cookies, sessio
         password = str(data.get("password", ""))
         encoded = password_hash(password)
         with Store(db_path) as store:
-            uid,_=accounts.local_signup(store,exists['email'],encoded,digest(token))
+            uid,_=accounts.local_signup(store,exists['email'],encoded,digest(token),timezone=data.get('timezone'))
         with Store(db_path) as store:
             return session_response(request,store,uid,data.get('remember')=='on','/how-it-works')

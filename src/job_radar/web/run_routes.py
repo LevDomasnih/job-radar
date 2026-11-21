@@ -47,7 +47,7 @@ def install(app, auth, db_path, forms, read_page, render):
             setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
             if setup and not setup[0]:
                 return RedirectResponse('/overview',303)
-            if target and not store.db.execute("SELECT 1 FROM jobs WHERE id=?", (target,)).fetchone():
+            if target and not discovery.in_scope(store, user["id"], target):
                 raise HTTPException(404, "Vacancy not found")
             try:
                 run_id=store.enqueue(user["id"], str(data.get("mode", "evaluate")), target, retry_ai=data.get("retry_ai")=="on")

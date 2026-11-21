@@ -72,8 +72,15 @@ class Baselines:
 class Inputs:
     """One owner's current inputs, discarded at the end of the read operation."""
     def __init__(self, store, owner):
+        from job_radar.platform.discovery import scope
         self.owner = owner
-        self.companies = {r['id']: dict(r) for r in store.db.execute('SELECT * FROM companies')}
+        self.companies = {
+            r['id']: dict(r)
+            for r in store.db.execute(
+                'SELECT DISTINCT c.* FROM companies c WHERE EXISTS (SELECT 1 FROM jobs j WHERE j.company=c.source_name AND ' + scope('j') + ')',
+                (owner,) * 6,
+            )
+        }
         self.names = {r['source_name']: r['id'] for r in self.companies.values()}
         self.attempts = defaultdict(list)
         for r in store.db.execute('''SELECT a.job_id,a.stage,a.semantic_key,a.created_at,l.charged_usd

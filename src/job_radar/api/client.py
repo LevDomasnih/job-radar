@@ -152,6 +152,8 @@ class FreehireClient:
         cap = 2 * 1024 * 1024
         with http_deadline(min(SOURCE_REQUEST_SECONDS, self.deadline-time.monotonic())):
             with self.http.stream("GET", "agent/jobs/search", params=params, follow_redirects=False) as response:
+                if response.status_code in {429, 500, 502, 503, 504}:
+                    return httpx.Response(response.status_code, content=b"", headers={'Retry-After': response.headers.get('Retry-After','')}, request=response.request)
                 body = bytearray()
                 encoding = response.headers.get('Content-Encoding', 'identity').strip().lower()
                 if encoding not in {'identity', 'gzip', 'deflate'}:
@@ -161,7 +163,6 @@ class FreehireClient:
                 try:
                     chunks = response.iter_bytes() if response.is_stream_consumed else response.iter_raw()
                     for chunk in chunks:
-                        self._check()
                         wire += len(chunk)
                         if wire > cap:raise APIError('too_large', 'search response exceeds size limit')
                         body.extend(decoder.decompress(chunk, cap-len(body)+1) if decoder else chunk)

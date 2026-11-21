@@ -104,11 +104,11 @@ def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,par
         page.get_by_role('button', name='Save queue priorities', exact=True).click()
         expect(page.get_by_text('Posting age limit: 90 days', exact=False)).to_be_visible()
         page.goto(origin + '/connections?section=telegram')
-        page.get_by_label("Enable /run, /links, /history and /help", exact=True).check()
+        page.get_by_label("Enable /run, /track, /links, /history and /help", exact=True).check()
         page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
         page.get_by_label("Private controller ID (optional)", exact=True).fill("123456")
         page.get_by_role('button', name='Save Telegram preferences', exact=True).click()
-        assert page.get_by_label("Enable /run, /links, /history and /help", exact=True).is_checked()
+        assert page.get_by_label("Enable /run, /track, /links, /history and /help", exact=True).is_checked()
         page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
         assert page.get_by_label("Private controller ID (optional)", exact=True).input_value() == "123456"
         page.set_viewport_size({"width": 390, "height": 844})
@@ -175,8 +175,7 @@ def test_dashboard_responsive_surfaces(browser_factory, browser_artifacts, platf
             store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?", (run_id,))
             ledger = store.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,charged_usd,status,created_at) VALUES (?,?,'openrouter:text:synthetic',.04,.009,'complete','2026-11-10')", (alice,run_id)).lastrowid
         store.provider_diagnostic(alice,run_id,ledger,{'scope':'text','code':'answer_json','http_status':200,
-            'response_id':'gen-12345-'+'A'*100,'finish':'stop','content_chars':47,'citation_count':3,'citation_content_count':0,
-            'search_count':1})
+            'response_id':'gen-12345-'+'A'*100,'finish':'stop','content_chars':47})
 
     directory = browser_artifacts
     directory.mkdir(exist_ok=True)

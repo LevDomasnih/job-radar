@@ -1,5 +1,6 @@
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
+from job_radar.platform.models import TIMEZONES, valid_timezone
 from job_radar.platform.security import password_hash, password_matches
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
@@ -11,7 +12,21 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render):
         user = auth(request)
         with Store(db_path) as store:
             devices=sessions.devices(store,user['id'])
-        return render(request, "account.html",devices=devices)
+            settings=store.settings(user['id'])
+        return render(request, "account.html", devices=devices, timezone=settings.timezone, timezones=TIMEZONES)
+
+    @app.post("/account/timezone")
+    def change_timezone(request: Request, data=Depends(forms.authenticated)):
+        user = auth(request)
+        try:
+            tz = valid_timezone(data.get("timezone"))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        with Store(db_path) as store, store.transaction():
+            settings = store.settings(user["id"])
+            settings.timezone = tz
+            store.save_settings(user["id"], settings)
+        return RedirectResponse("/account?saved=1", 303)
 
     @app.post('/account/sessions/revoke')
     def revoke_session(request: Request, data=Depends(forms.authenticated_password)):

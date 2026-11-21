@@ -317,7 +317,7 @@ def test_overview_month_matches_utc_budget_even_when_application_calendar_differ
         with store.db:
             store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(run_id,))
             store.db.execute("INSERT INTO usage_ledger(user_id,run_id,provider,reserved_usd,charged_usd,created_at) VALUES (?,?,'text',.1,.1234,?)",(alice,run_id,now()))
-    monkeypatch.setattr(applications,'today',lambda:'2099-01-01')
+    monkeypatch.setattr(applications,'today',lambda *_args,**_kwargs:'2099-01-01')
     with TestClient(create_app(db,key)) as client:
         sign_in(client)
         assert '$0.1234 reported this month' in client.get('/overview').text

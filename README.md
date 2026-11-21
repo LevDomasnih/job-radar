@@ -30,4 +30,4 @@ See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md) or [operati
 
 For a separate test account and OpenRouter/Telegram credentials from `.env`, see [development credentials](docs/development-credentials.md).
 
-Set an optional [pipeline schedule](docs/scheduling.md) to run every few days.
+Set an optional [pipeline schedule](docs/scheduling.md) to run automatically every few hours or days.

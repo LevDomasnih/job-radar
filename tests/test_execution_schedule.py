@@ -167,7 +167,7 @@ def test_forward_migration_preserves_enabled_cadence_and_never_opts_in_manual_ac
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('CREATE TABLE schema_migrations(version TEXT PRIMARY KEY,applied_at TEXT NOT NULL)')
         for migration in sorted(source.glob('*.sql')):
-            if migration.name.startswith('005_'):continue
+            if migration.name >= '005_':break
             db.executescript(migration.read_text())
             db.execute('INSERT INTO schema_migrations VALUES (?,?)',(migration.name,'before'))
         for owner,enabled in [('automatic',1),('manual',0),('held',1)]:

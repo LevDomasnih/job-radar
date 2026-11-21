@@ -25,7 +25,7 @@ After submitting an application yourself, choose **Mark applied** in Want to App
 - **Dates & next action** edits dates, an optional next action and follow-up date.
   Unknown dates may stay blank. Follow-up dates are shown without sending messages.
 - **Timeline** records optional notes; the most recent 100 events appear on screen.
-  Export workspace includes the complete application history.
+  **Settings → Export** (`Download jobs (JSON)`) includes the complete application history.
 
 Ghosting is recorded manually, never inferred from elapsed time or a source
 vacancy disappearing. Choosing an earlier **Correct stage** removes later
@@ -44,9 +44,7 @@ rejection, ghosting and your own decisions at the last stage reached.
 Applied-from/through filters select an application-date cohort, including its
 later outcomes. Applications still active remain unresolved. Legacy Applied
 records start with an unknown application date and appear in Applied; date filters
-exclude them with an explicit count until you supply a date. Timing statistics
-use only recorded dates and display the sample size. Quick-action dates default
-to the current Europe/Berlin date and can be corrected.
+exclude them with an explicit count until you supply a date. Timing statistics use only recorded dates and display the sample size. Quick-action dates default to your configured account timezone (derived from your browser on registration and editable under **Account → Timezone**; fallback `Europe/Berlin`) and can be corrected.
 
 Your application history is private to your account. Tracking requires no AI
 key, creates no pipeline run and sends no messages. Applied jobs remain outside

@@ -10,6 +10,7 @@ from fastapi.responses import RedirectResponse
 from fastapi.concurrency import run_in_threadpool
 
 from job_radar.platform import accounts, google_auth, sessions, mail, operations, email_verification as verification
+from job_radar.platform.models import normalize_timezone
 from job_radar.platform.security import digest, password_hash
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -71,7 +72,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
         try:
             email=accounts.email_address(data.get('email',''))
             with Store(db_path) as store:
-                verification.request(store,vault,email)
+                verification.request(store,vault,email,timezone=data.get('timezone'))
         except ValueError as error:
             messages={'Enter a valid email address'}
             message=str(error) if str(error) in messages else 'If you already registered, sign in with your existing credentials. Otherwise contact an administrator.'
@@ -123,7 +124,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
             return password_page(request,'Use a password of 12–256 characters')
         try:
             with Store(db_path) as store:
-                verification.complete(store,request.cookies.get('jr_email_setup',''),encoded)
+                verification.complete(store,request.cookies.get('jr_email_setup',''),encoded,timezone=data.get('timezone'))
         except ValueError:
             return invalid_verification(request)
         response=RedirectResponse('/register/done',303)
@@ -158,6 +159,9 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
             url,name,browser=google_auth.start(store,vault,config,action,next_url,data.get('remember')=='on',user,invite_hash)
         response=RedirectResponse(url,303)
         response.set_cookie(name,browser,httponly=True,secure=app.state.secure_cookies,samesite='lax',max_age=600,path=google_auth.CALLBACK)
+        reg_tz = normalize_timezone(data.get('timezone'), default='') if action == 'signin' else ''
+        if reg_tz:
+            response.set_cookie('jr_reg_tz', reg_tz, httponly=True, secure=app.state.secure_cookies, samesite='lax', max_age=600, path=google_auth.CALLBACK)
         return response
 
     @app.get(google_auth.CALLBACK)
@@ -210,13 +214,13 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
                             existing=store.db.execute('SELECT 1 FROM users WHERE email=? AND password_enabled=1 AND email_verified_at IS NOT NULL',(identity['email'],)).fetchone()
                             if existing:
                                 raise google_auth.GoogleError('Sign in with your password once, then connect Google in Account to use this Google account.')
-                            verification.request(store,vault,identity['email'])
+                            verification.request(store,vault,identity['email'],timezone=request.cookies.get('jr_reg_tz'))
                             response=registration_received(request,identity['email'])
                         else:
-                            uid,active=accounts.google_signin(store,identity,transaction['invite_hash'])
+                            uid,active=accounts.google_signin(store,identity,transaction['invite_hash'],timezone=request.cookies.get('jr_reg_tz'))
                             owner=store.db.execute('SELECT email_verified_at FROM users WHERE id=?',(uid,)).fetchone()
                             if not active and not owner['email_verified_at']:
-                                verification.request(store,vault,identity['email'])
+                                verification.request(store,vault,identity['email'],timezone=request.cookies.get('jr_reg_tz'))
                                 response=registration_received(request,identity['email'])
                             elif not active:
                                 response=render(request,'auth_result.html',heading='Waiting for approval',message='We’ll email you when your account is approved.')
@@ -230,6 +234,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
             response=await run_in_threadpool(render,request,'auth_result.html',heading='Sign-in could not be completed',message=message)
             response.status_code=400
         response.delete_cookie(name,path=google_auth.CALLBACK)
+        response.delete_cookie('jr_reg_tz',path=google_auth.CALLBACK)
         return response
 
     @read_page('/account/confirm')

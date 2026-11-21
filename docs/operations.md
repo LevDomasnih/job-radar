@@ -48,9 +48,10 @@ To restore, stop web and worker and close CLI writers and preserve the current d
 uv sync --frozen
 uv run --offline --frozen pytest -q
 uv build
-# Optional local browser check:
+# Optional local browser checks (run benchmark separately):
 uv run playwright install chromium webkit
-RUN_BROWSER=1 uv run pytest -q -m browser
+RUN_BROWSER=1 uv run pytest -q -m 'browser and not benchmark'
+RUN_BROWSER=1 uv run pytest -q -m benchmark
 ```
 
 CI uses prepared, version/digest-pinned browser images and four duration-balanced functional shards; offline Python tests use two process workers. The timing check (`-m benchmark`) stays on a separate runner. Run timing checks without competing test processes. See [0084](0084-prepared-and-parallel-ci.md) for local parallel commands, timing refreshes and shard/image verification.

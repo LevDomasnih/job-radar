@@ -3,7 +3,7 @@ import re
 import time
 import uuid
 
-from job_radar.platform.models import Settings
+from job_radar.platform.models import Settings, normalize_timezone
 from job_radar.platform.security import DUMMY_HASH, digest
 from job_radar.storage.repository import now
 
@@ -32,29 +32,42 @@ def has_admin(store):
     return bool(store.db.execute('SELECT 1 FROM users WHERE is_admin=1 LIMIT 1').fetchone())
 
 
-def invitation(store,token_hash=None,email=None):
+def invitation(store,token_hash=None):
     # Retain the operator's one-time bootstrap link. Archived ordinary invitations
     # and email matches never grant access, including through Google sign-in.
     if not token_hash or has_admin(store):return None
     row=store.db.execute('SELECT * FROM bootstrap_invitations WHERE token_hash=? AND expires_at>? AND used_at IS NULL',
                          (token_hash,time.time())).fetchone()
-    return dict(row)|{'table':'bootstrap_invitations','admin':True} if row else None
+    return dict(row)|{'admin':True} if row else None
 
 
 def consume(store,invite):
-    store.db.execute(f"UPDATE {invite['table']} SET used_at=? WHERE token_hash=? AND used_at IS NULL",(now(),invite['token_hash']))
+    store.db.execute("UPDATE bootstrap_invitations SET used_at=? WHERE token_hash=? AND used_at IS NULL",(now(),invite['token_hash']))
 
 
-def create(store,email,encoded=DUMMY_HASH,password_enabled=False,approved=False,admin=False,verified=False):
+def _apply_initial_timezone(store, uid, timezone):
+    if not timezone:
+        return
+    tz = normalize_timezone(timezone, default="")
+    if not tz:
+        return
+    settings = store.settings(uid)
+    if settings.timezone != tz:
+        settings.timezone = tz
+        store.save_settings(uid, settings)
+
+
+def create(store,email,encoded=DUMMY_HASH,password_enabled=False,approved=False,admin=False,verified=False,timezone=None):
     uid=str(uuid.uuid4())
+    tz = normalize_timezone(timezone)
     store.db.execute('INSERT INTO users (id,email,password_hash,is_admin,active,created_at,approval_status,password_enabled,email_verified_at) VALUES (?,?,?,?,?,?,?,?,?)',
                      (uid,email,encoded,int(admin),int(approved),now(),'approved' if approved else 'pending',int(password_enabled),now() if verified else None))
-    store.db.execute('INSERT INTO user_settings (user_id,settings_json,updated_at) VALUES (?,?,?)',(uid,Settings().model_dump_json(),now()))
+    store.db.execute('INSERT INTO user_settings (user_id,settings_json,updated_at) VALUES (?,?,?)',(uid,Settings(timezone=tz).model_dump_json(),now()))
     store.db.execute('INSERT INTO workspace_state (user_id,setup_complete) VALUES (?,0)',(uid,))
     return uid
 
 
-def local_signup(store,email,encoded,invite_hash=None):
+def local_signup(store,email,encoded,invite_hash=None,timezone=None):
     # Public registration must use email_verification and choose its password
     # after mailbox proof. This path is only the private operator bootstrap.
     if not invite_hash:
@@ -75,15 +88,17 @@ def local_signup(store,email,encoded,invite_hash=None):
             store.db.execute('DELETE FROM google_identities WHERE user_id=?',(uid,))
             store.db.execute('DELETE FROM sessions WHERE user_id=?',(uid,))
             store.db.execute('DELETE FROM session_devices WHERE user_id=?',(uid,))
+            if row['approval_status']=='pending':
+                _apply_initial_timezone(store, uid, timezone)
         else:
-            uid=create(store,email,encoded,True,bool(invite),bool(invite and invite['admin']),bool(invite))
+            uid=create(store,email,encoded,True,bool(invite),bool(invite and invite['admin']),bool(invite),timezone=timezone)
         if invite:consume(store,invite)
         from job_radar.platform.email_verification import cancel
         cancel(store,uid)
         return uid,bool(invite)
 
 
-def google_signin(store,identity,invite_hash=None):
+def google_signin(store,identity,invite_hash=None,timezone=None):
     email,subject=identity['email'],identity['sub']
     with store.transaction():
 
@@ -121,10 +136,11 @@ def google_signin(store,identity,invite_hash=None):
                     uid=existing['id']
                     store.db.execute('DELETE FROM google_identities WHERE user_id=?',(uid,))
                     store.db.execute("UPDATE users SET password_hash=?,password_enabled=0,email_verified_at=?,active=?,approval_status=?,is_admin=? WHERE id=?",(DUMMY_HASH,now(),int(bool(invite)),'approved' if invite else 'pending',int(bool(invite and invite['admin'])),uid))
+                    _apply_initial_timezone(store, uid, timezone)
                 else:
                     raise ValueError('An account already uses this email. Sign in with its password and connect Google in Account, or contact an administrator.')
             else:
-                uid=create(store,email,approved=bool(invite),admin=bool(invite and invite['admin']),verified=bool(invite) or identity['authoritative'])
+                uid=create(store,email,approved=bool(invite),admin=bool(invite and invite['admin']),verified=bool(invite) or identity['authoritative'],timezone=timezone)
             store.db.execute('INSERT INTO google_identities VALUES (?,?,?,?)',(subject,uid,email,now()))
             if invite:consume(store,invite)
             owner=store.db.execute('SELECT active,approval_status FROM users WHERE id=?',(uid,)).fetchone()

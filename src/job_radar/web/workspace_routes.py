@@ -159,23 +159,26 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                             countries=search_preferences.split_values(val('countries')),cities=search_preferences.split_values(val('cities')),
                             employment_types=data.getlist(f'{i}_employment_types'),posting_languages=settings.search_preferences.languages))
                         if not set(entries[-1].employment_types)<=search_preferences.EMPLOYMENT.keys():raise ValueError('Choose available employment types.')
-                    entries=discovery.role_searches(entries)
                     if action=='add':
                         if count>=10:raise ValueError('Keep between 1 and 10 searches.')
+                        entries=discovery.role_searches(entries)
                         entries.append(discovery.preset('custom',settings.country)[0])
                     elif action.startswith('remove:'):
                         index=int(action.split(':')[1])
                         if not 0<=index<count or count<=1:raise ValueError('Keep at least one search.')
                         entries.pop(index)
+                        entries=discovery.role_searches(entries)
                     elif action=='review':
+                        entries=discovery.role_searches(entries)
                         version=str(data.get('plan_version',''))
                         if version and version!=search_presets.plan_version(settings):
                             raise ValueError('Active searches changed. Reload before reviewing.')
                         return search_page(request,store,user['id'],entries=entries,search_view='review',
                             review_kind='manual',draft_version=version)
                     elif action=='edit_review':
-                        pass  # Return the validated draft to Advanced without saving.
+                        entries=discovery.role_searches(entries)  # Return the validated draft to Advanced without saving.
                     elif action in {'save','save_preset','update_preset'}:
+                        entries=discovery.role_searches(entries)
                         updated=Settings.model_validate(settings.model_dump()|{'searches':[e.model_dump() for e in entries]})
                         with store.transaction():
 
@@ -226,15 +229,15 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
     def overview(request:Request):
         user=auth(request)
         today=time.strftime('%Y-%m-%d',time.gmtime())
-        application_day=applications.today()
         with Store(db_path) as store:
             settings=store.settings(user['id'])
+            application_day=applications.today(settings.timezone)
             search_initialized=store.search_initialized(user['id'])
             jobs=inbox(store,user['id'],settings,baselines=app.state.baselines,full=False)
             waiting=[j for j in jobs if awaiting_decision(j)]
             match_count=sum(processing_result(j)=='match' for j in waiting)
             review_count=sum(processing_result(j)=='review' for j in waiting)
-            active=[a for a in applications.records(store,user['id']) if not a['outcome']]
+            active=[a for a in applications.records(store,user['id'],tz=settings.timezone) if not a['outcome']]
             followups=applications.followups_due(active,application_day)
             stages=[{'id':ident, 'label':label, 'count':sum(a['stage']==ident for a in active)}
                     for ident,label in applications.STAGES.items()]

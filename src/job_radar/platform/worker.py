@@ -52,7 +52,7 @@ def mail_loop(db_path,key_path,config,stopping,send_lock):
             if not processed:stopping.wait(2)
 
 
-def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
+def worker(db_path, key_path, once=False):
     Path(db_path).parent.mkdir(parents=True, exist_ok=True)
     with open(str(db_path) + ".worker.lock", "a") as lock:
         try:
@@ -107,7 +107,7 @@ def worker(db_path, key_path, search_config="config/searches.yaml", once=False):
                     scheduling.tick(store)
                     run = store.claim()
                     if run:
-                        execute_run(store, vault, run, search_config)
+                        execute_run(store, vault, run)
                     elif once:
                         return
                     else:

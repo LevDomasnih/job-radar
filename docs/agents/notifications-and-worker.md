@@ -39,16 +39,16 @@ Read this guide before changing the background worker, schedules/execution choic
 
 ## Telegram linking, digests and private bot commands
 
-- Telegram linking uses a hashed one-use 10-minute nonce bound to the account and current bot. Accept only fresh genuine private `/start` messages, reject controller collisions and commit cursor, binding and reply intent atomically. Expired, replayed, inactive or changed-token links never bind.
+- Telegram linking ([0095](../0095-managed-telegram-bot-lifecycle.md)): saving a Telegram bot token runs a read-only `getMe` check, creates a hashed one-use 10-minute nonce bound to the account and current bot, and surfaces the one-click Start link immediately (also available on the Connections card and Telegram tab). Accept only fresh genuine private `/start` messages, reject controller collisions, enable both `telegram_commands_enabled` and `telegram_enabled`, and commit cursor, binding and welcome reply intent atomically. Expired, replayed, inactive or changed-token links never bind. Refresh `setMyCommands` once per listener startup and omit non-HTTPS URL buttons on localhost dev origins.
 - Telegram digests (`platform/telegram.py`, [telegram-digests.md](../telegram-digests.md)): render escaped Telegram HTML and complete summaries across bounded pages; checkpoint accepted pages; mark jobs notified only at their final page. Retry the original delivery explicitly without generating another digest; preserve old plain-text payloads; never replay uncertain sends without acknowledgement.
 - Web command links and worker digests must use the same deployment origin (`JOB_RADAR_PUBLIC_ORIGIN`); development IDs must never link to production.
 - Private bot commands (`platform/bot.py`, [telegram-commands.md](../telegram-commands.md)):
   - Opt-in; authorize current active accounts by bot token + positive private controller ID; fail closed on ambiguous routing. Never enable polling for the same bot in multiple deployments; preserve existing webhooks.
-  - Persist offset, command, run and reply intent atomically; enforce active-run and cooldown guards; ignore stale, forwarded, group and edited commands. Recheck binding before replies; never replay uncertain replies.
+  - Persist offset, command, run and reply intent atomically; enforce active-run and cooldown guards; ignore stale, forwarded, group and edited commands (tolerating up to 5s NTP clock skew while preserving strict `activated_at` backlog rejection). Recheck binding before replies; never replay uncertain replies.
   - The listener runs under `job-radar serve` (not `worker`) with a separate connection and exclusive `.telegram.lock`, joined completely before releasing the lock. During deployment, stop `web` before checking active work, then stop `worker` so command acceptance drains first.
 
 ## Actionable run failure alerts
 
 - Follow [0075](../0075-actionable-run-failure-alerts.md): emit credential-free actionable failure guidance with revision-bound key status.
-- Send at most once-per-run Telegram alerts (Telegram also reports quiet/failed evaluation runs) and owner-global rolling 7-day failure emails through the existing opt-in outbox (without requiring selected jobs).
+- Send at most once-per-run Telegram alerts (Telegram also reports quiet/failed evaluation runs) and owner-global rolling 7-day failure emails through the existing opt-in outbox (without requiring selected jobs). When the 7-day failure-email cap is active on a partial run that also produced qualifying matches, strip `failure_code` and still deliver the match digest.
 - Reserve pending mail and persist transport-attempt time before SMTP; preserve uncertainty, unsubscribe, live admission and owner erasure guards. Expected app limits (e.g., budget caps) and cancellations do not alert; never start implicit work or paid retries.

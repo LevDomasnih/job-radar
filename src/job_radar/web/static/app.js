@@ -4,6 +4,14 @@ import {saveCriterion} from './criterion-switch.js';
 import {updateLiveRegions} from './live-regions.js';
 
 document.documentElement.classList.add('enhanced');
+try {
+  const detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (detectedTimezone) {
+    document.querySelectorAll('[data-browser-timezone]').forEach(input => {
+      if (!input.value) input.value = detectedTimezone;
+    });
+  }
+} catch (_) {}
 const menu = document.querySelector('[data-menu]');
 const navigationGroups = [...document.querySelectorAll('#main-navigation [data-navigation-group]')];
 const navigationStorageKey = 'jr-navigation-v1';
@@ -342,6 +350,10 @@ async function navigate(value, options = {}) {
     if (options.pop) historyIndex = options.index;
     else history.pushState({jrIndex: ++historyIndex, scroll: [0, 0]}, '', target.href);
     renderedURL = target; viewEpoch++; dirtyForms.clear(); submitting = false;
+    if (!(prefetched && !prefetched.full) && target.pathname === '/' && target.search) {
+      const csrfInput = document.querySelector('input[name="csrf"]');
+      if (csrfInput) fetch('/navigation/context', {method: 'POST', cache: 'no-store', keepalive: true, body: new URLSearchParams({csrf: csrfInput.value, destination: route(target)})}).catch(() => {});
+    }
     main.focus({preventScroll: true}); initializeView(); scrollView(target, options.scroll);
   } catch (error) {
     if (sequence !== navigationSequence || controller.signal.aborted && error.name === 'AbortError' && navigationController !== controller) return true;

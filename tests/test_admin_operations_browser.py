@@ -65,10 +65,10 @@ def test_admin_statistics_pause_cancel_and_revoke_access(browser_factory, browse
         with Store(db) as store:
             with store.db:store.db.execute("UPDATE app_runs SET status='cancelled' WHERE id=?",(identity,))
         expect(card.get_by_text('No active run',exact=True)).to_be_visible(timeout=10000)
-        card.get_by_role('button',name='Release schedule pause',exact=True).click()
+        submit_native(page, card.get_by_role('button',name='Release schedule pause',exact=True))
         with Store(db) as store:assert scheduling.get(store,bob)['next_run_at']>time.time()+2*86400-15
         card=page.locator(f'[data-account="{bob}"]')
-        card.get_by_role('button',name='Pause schedule',exact=True).click()
+        submit_native(page, card.get_by_role('button',name='Pause schedule',exact=True))
         user_context=browser.new_context(viewport={'width':width,'height':1000})
         user_context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
         user=user_context.new_page();user.goto(origin+'/login')
@@ -78,9 +78,9 @@ def test_admin_statistics_pause_cancel_and_revoke_access(browser_factory, browse
         user.goto(origin+'/connections?section=schedule')
         expect(user.get_by_text('Scheduled runs are paused by an administrator.',exact=False)).to_be_visible()
         user.get_by_label('Run every',exact=True).fill('1')
-        user.get_by_role('button',name='Save schedule',exact=True).click()
+        submit_native(user, user.get_by_role('button',name='Save schedule',exact=True))
         with Store(db) as store:assert scheduling.get(store,bob)['admin_paused']
-        page.locator(f'[data-account="{bob}"]').get_by_role('button',name='Disable account',exact=True).click()
+        submit_native(page, page.locator(f'[data-account="{bob}"]').get_by_role('button',name='Disable account',exact=True))
         with Store(db) as store:
             assert not store.db.execute('SELECT active FROM users WHERE id=?',(bob,)).fetchone()[0]
             assert scheduling.get(store,bob)['admin_paused']

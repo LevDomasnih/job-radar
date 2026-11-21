@@ -1,6 +1,6 @@
 # Telegram commands
 
-In **Connections & budget → Connections**, save your own bot token. Open the **Telegram** tab, choose **Link my Telegram chat**, follow the private link and press Start. The one-time link expires in ten minutes, sets your private controller/chat automatically and enables commands. Choose automatic digests under **Notifications**; linking preserves that preference. Changing a saved connection needs password confirmation after 15 minutes. You can also enable **Private bot commands** and enter manual IDs under Advanced. Start a private conversation with that bot. Your positive personal chat ID is also your Telegram user ID and controls command access by default. For group digests, keep the negative group chat ID as the destination and enter your own positive user ID as the private controller.
+In **Connections & budget → Connections**, save your BotFather bot token. Job Radar verifies the bot automatically, starts listening, and shows a one-click **Open Telegram and press Start** link (also available anytime from the Connections card or **Telegram** tab). The single-use link expires in ten minutes; pressing Start binds your private chat, sends a confirmation message, enables commands (`/run`, `/track`, `/cancel`, `/links`, `/history`, `/help`), and enables Telegram pipeline run notifications. You can adjust digest filters or pause Telegram digests anytime under **Notifications**. Changing a saved connection needs password confirmation after 15 minutes. You can also enable **Private bot commands** and enter manual IDs under Advanced. Start a private conversation with that bot. Your positive personal chat ID is also your Telegram user ID and controls command access by default. For group digests, keep the negative group chat ID as the destination and enter your own positive user ID as the private controller.
 
 | Command | Result |
 | --- | --- |
@@ -18,7 +18,7 @@ is unavailable. The shortcut `/track Platform Engineer | Acme | https://example.
 opens the same preview; the link is optional. Nothing is saved until you choose
 **Save application**. **Change details** restarts entry; **Cancel** or `/cancel`
 discards it. Drafts expire after 15 minutes and survive a listener restart.
-The preview uses Applied and today's Europe/Berlin date; correct the date, stage
+The preview uses Applied and today's date in your account timezone; correct the date, stage
 and other details on the website afterward. Creation requires no CV, search setup
 or AI key and never starts a run. Duplicate links open the existing application
 without changing progress. If a known source position has not been tracked yet,

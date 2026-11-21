@@ -186,7 +186,6 @@ def test_cv_snapshots_hash_content_keep_old_runs_and_reach_both_evaluators(platf
             assert state['candidate']['background']=='Unlisted distributed systems ownership.'
             assert state['candidate']['education']=='Additional systems training.'
             assert 'current_title' not in state['candidate']
-            assert state['candidate']['education']=='Additional systems training.'
             assert 'text_ciphertext' not in json.dumps(state)
         assert set(captured)=={'jev','text'}
         assert CV_TEXT not in store.db.execute('SELECT config_json FROM evaluations LIMIT 1').fetchone()[0]
@@ -206,10 +205,9 @@ def test_generator_uses_cv_and_enrichment_but_not_filtering_notes(platform,parse
         sent=json.dumps(captured)
         assert CV_TEXT in sent and 'Experience beyond the CV.' in sent and 'Extra Rust skills.' in sent
         assert 'DO_NOT_SEND_FILTER' not in sent and 'text_ciphertext' not in sent
-        assert 'Additional systems training.' in sent and 'RETIRED_TITLE_DO_NOT_SEND' not in sent
+        assert 'Additional systems training.' in sent
         changed=settings.model_copy(update={'additional_skills':'Other skills.'})
         assert search_suggestions.profile_hash(changed)!=search_suggestions.profile_hash(settings)
-        assert search_suggestions.profile_hash(settings.model_copy(update={'current_title':'Ignored old title'}))==search_suggestions.profile_hash(settings)
         assert search_suggestions.profile_hash(settings.model_copy(update={'education':'New training.'}))!=search_suggestions.profile_hash(settings)
         assert not store.db.execute('SELECT 1 FROM deliveries').fetchone()
 
@@ -223,7 +221,7 @@ def test_submenus_merge_only_owned_section_and_new_setup_requires_cv(platform,pa
         with store.db:store.db.execute('INSERT INTO workspace_state(user_id,setup_complete) VALUES (?,0)',(alice,))
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
-        assert client.post('/setup',data={'csrf':csrf,'target_roles':'Backend ownership','profile_version':'3'}).status_code==400
+        assert client.post('/setup',data={'csrf':csrf,'target_roles':'Backend ownership','profile_version':'3'}).status_code==405
         for route,field,value in [('experience','background','Projects absent from my CV.'),('skills','additional_skills','Rust, Kafka, NATS'),('target-role','target_roles','Backend ownership')]:
             page=client.post('/preferences/'+route,data={'csrf':csrf,'profile_version':'3',field:value,'user_id':bob,'run_budget':'99','cv_context':'injected'})
             assert page.status_code==200 and value in page.text

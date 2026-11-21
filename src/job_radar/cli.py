@@ -118,7 +118,7 @@ def main(argv=None):
                 with Store(args.db) as store:
                     row = store.db.execute("SELECT heartbeat FROM worker_state WHERE id=1").fetchone()
                 return int(not row or time.time()-row[0] > 180)
-            worker(args.db, args.master_key_file, args.search_config, args.once)
+            worker(args.db, args.master_key_file, once=args.once)
             return 0
         if args.command in {"create-user", "reset-password"}:
             import getpass
