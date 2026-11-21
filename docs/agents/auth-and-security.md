@@ -1,0 +1,67 @@
+# Auth, security, accounts and administration
+
+Read this guide before changing authentication, sessions, Google OAuth, password recovery, account erasure, encrypted secrets, request bounds, `.env` dev bootstrap, or admin operations.
+
+## Key modules
+
+- `src/job_radar/platform/security.py` — Argon2 passwords, token digests, tenant/purpose-bound Fernet credentials.
+- `src/job_radar/platform/accounts.py` — administrator admission, private first-admin bootstrap, deliberate identity linking.
+- `src/job_radar/platform/email_verification.py` — email-first ownership proofs, encrypted delivery payloads, atomic password setup.
+- `src/job_radar/platform/google_auth.py` — optional Google authorization-code identity, PKCE/state/nonce, bounded JWT/JWK verification.
+- `src/job_radar/platform/sessions.py` — logical browser devices, idle/absolute limits, hashed token rotation, family revocation.
+- `src/job_radar/platform/password_recovery.py` — hashed single-use mailbox recovery, encrypted bounded outbox, session revocation.
+- `src/job_radar/platform/account_deletion.py` — immediate stop and exclusive-worker private-data erasure after senders drain.
+- `src/job_radar/platform/operations.py` — admin-only operational aggregates, persistent schedule holds, cancellation, audit records.
+- `src/job_radar/platform/development.py` — opt-in `.env` test-account bootstrap.
+- `src/job_radar/web/requests.py`, `auth_routes.py`, `login_routes.py`, `account_routes.py` — bounded synchronous form/password admission and auth routes.
+
+## Registration, verification and admission
+
+- Every dashboard mutation requires CSRF and an allowed origin. Disable API docs and access logs that could expose secret URLs. Use `Secure` cookies and configured `Host`/public-origin values behind public HTTPS.
+- Enforce actual streamed byte/time form bounds, field counts and bounded password admission on synchronous routes (`web/requests.py`).
+- Email-first registration ([0034](../0034-email-first-registration-and-verification.md)): accepts email only and creates an inactive pending account. Read-only `GET /verify-email` transfers the proof into a `Secure`/`HttpOnly`/`SameSite=Lax`, path-scoped 30-minute cookie and redirects to clean `/register/complete`. `POST` with anonymous CSRF sets the owner-chosen password and verifies email atomically, invalidating all proofs and preclaimed credentials/sessions/Google links. Verification alone grants no session or access.
+- Hash verification tokens for lookup; encrypt outgoing delivery payloads until delivery, then erase them on terminal or uncertain outcomes. Keep bearer URLs out of logs, referrers and HTML.
+- Resend cooldown is 60 seconds, bounded to 5 intents/account/day, with duplicate suppression for queued/in-flight mail and IP/global limits.
+- All normal signups — including Google — require explicit administrator approval ([0028](../0028-open-signup-and-approval-email.md)). Approval/re-enabling requires verified email plus a password or Google identity; unverified disabled accounts may only reopen signup. Never reactivate disabled accounts during sign-in. Ordinary invitations are removed ([0068](../0068-prelaunch-current-contract-and-schema.md)).
+- Approval/enabling and the unique `approval_emails` intent commit together; disabling cancels queued notices. See [signup-and-email.md](../signup-and-email.md).
+- First administrator setup uses a hashed one-time invitation before any administrator exists; pending registrations cannot block it. Write its URL to a new private file, never logs or Git. Only this private operator proof bypasses normal approval (Google also requires its explicit bearer token).
+
+## Optional Google identity
+
+- Uses operator `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` on `web` only (never `worker`), a fixed origin and `openid email` scopes ([0027](../0027-google-sign-in-and-account-approval.md), [google-sign-in.md](../google-sign-in.md)).
+- Keep ID/access/refresh tokens out of storage and logs; encrypt transient PKCE verifiers and hash browser/state/nonce proofs. Preserve CSRF, no redirects, total time/size bounds, RS256 issuer/audience/nonce validation, email authority checks and stable subject identity.
+- Only authoritative new Google email claims skip mailbox verification; other unlinked claims enter email/password signup without implicit Google binding. Public signup cannot grant admin, activate by matching an email, or access private routes; status transitions and admission are transactional.
+- Existing verified password accounts may sign in directly with a previously unbound Google subject only with authoritative matching Google email proof, preserved workspace/password/admission and no competing subject ([0044](../0044-google-sign-in-for-password-accounts.md)). Other established password accounts must connect Google explicitly after recent authentication.
+
+## Sessions and recent authentication
+
+- Trusted sessions: 30-day idle / 90-day absolute limits; shared devices: browser-session cookies with 12-hour idle / 1-day absolute limits ([0025](../0025-persistent-sessions-and-account-setup.md)).
+- Logical devices own hashed tokens rotating daily with a 60-second previous-token grace. Serialize renewal and revocation; never renew previous tokens or resurrect revoked families. Progress and static requests do not renew activity.
+- Password change, reset or disabling revokes affected tokens/devices.
+- Sensitive changes require authentication within 15 minutes, rate-limited password confirmation, or a session-bound Google round trip to the already linked subject for Google-only accounts.
+
+## Password recovery
+
+- Only for active, approved, verified password accounts ([personal-workspace.md](../personal-workspace.md)).
+- Use uniform responses, throttles, encrypted bounded outbox, hashed 30-minute/password-version-bound tokens, scanner-safe clean-URL proof cookies and CSRF/origin-checked single-use `POST`.
+- Recheck admission and password hash under a write lock; invalidate other proofs and revoke sessions/linked OAuth state; never auto-login, admit or reactivate.
+- Explicit recovery bypasses automatic-mail opt-out but still includes an unsubscribe action. Reset ciphertext participates in missing-key guards and uncertain-mail recovery.
+
+## Account erasure
+
+- Requires recent auth plus email confirmation, and protects the last active administrator.
+- Immediately stops admission, schedules and queued work; pending erasure cannot be re-enabled by an admin.
+- Only the exclusive worker purges private data, between runs, after mail and bot senders drain. Hold the shared mail-send lock while purging (including proofs invalidated during SMTP), and serialize Telegram synchronization with access rechecks.
+- Validate all private FK deletions atomically (including `user_cvs`, `company_notes`, personal discovery/presets/audits, applications and exports); preserve other tenants, shared public vacancies and operator snapshots. See [schema-inventory.md](../schema-inventory.md).
+
+## Credentials, master key and dev bootstrap
+
+- Dashboard credentials are write-only, stored encrypted with authenticated owner/purpose binding. Saved keys remain unverified until an explicit bounded metadata check (`platform/connections.py`), which never generates text or sends messages.
+- Keep `data/master.key` persistent, mode `0600` and out of Git/images/logs; publish complete private master keys atomically without replacing existing keys ([0069](../0069-current-results-and-recoverable-briefs.md)). Back up `master.key` with the SQLite database. Database encryption does not protect against a full VM/key compromise.
+- Development `.env` credentials are imported only by the opt-in bootstrap tools container/CLI (`platform/development.py`), never normal startup or production ([development-credentials.md](../development-credentials.md)). Require private development mode, `.development` DB/key paths, mode `0600`, ownership mapping and no active work; never overwrite/adopt normal users, source `.env` as shell code or pass `TEST_*` credentials into normal services.
+
+## Administrator operations
+
+- Administrators manage accounts/shared identity and may view bounded per-user operational aggregates (counts, reported charges kept separate from unconfirmed reservations, tokens, schedule/current-run metadata) — never another user's private workspace, prompts, job content, tracking stages/outcomes or credentials ([0040](../0040-admin-operations-and-cooperative-stop.md)).
+- Admin schedule holds are separate from user opt-in and survive user saves and account re-enabling; releasing a hold preserves manual-only mode or restarts after one interval.
+- Admin mutations require admin + CSRF/origin + recent auth, exact owner/state checks and same-transaction audit (`admin_operation_events`). Disabling an account requests running cancellation and pauses automation atomically.

@@ -1,0 +1,54 @@
+# Worker, scheduling, email, Telegram and failure alerts
+
+Read this guide before changing the background worker, schedules/execution choice, SMTP/email digests, unsubscribe proofs, Telegram digests/bot commands, or run failure alerts.
+
+## Key modules
+
+- `src/job_radar/platform/worker.py` — exclusive single-worker lock, heartbeat, run execution, independent single mail thread, interruption handling.
+- `src/job_radar/platform/scheduling.py`, `readiness.py` — explicit execution choice, hourly/daily schedules, shared saved-setup readiness, atomic enqueue and overlap guards.
+- `src/job_radar/platform/mail.py`, `email_digests.py`, `unsubscribe.py` — operator SMTP/TLS transport, verified-address digest outbox, multipart MIME, access-free opt-out proofs.
+- `src/job_radar/platform/telegram.py`, `telegram_transport.py`, `notifications.py` — escaped Telegram HTML, bounded pages, byte/time-bounded transport, notification selection/delivery.
+- `src/job_radar/platform/bot.py` — opt-in private command authorization, per-bot polling/cursors, atomic run/reply intents, web-entrypoint listener lifecycle.
+- `src/job_radar/platform/run_alerts.py` — credential-free actionable run failures and rolling 7-day failure email alerts.
+
+## Durable single worker
+
+- Own exactly one durable worker per database (`worker.py`). On restart, interrupt active runs rather than replaying them.
+- Collection callbacks check access and run cancellation state between requests, pages and segments and interrupt retry/pacing waits while preserving committed results and charges; in-flight requests may finish ([0040](../0040-admin-operations-and-cooperative-stop.md)).
+- Keep delivery intent and status durable; never automatically replay uncertain SMTP or Telegram sends without explicit duplicate acknowledgement.
+
+## Explicit execution choice and scheduling
+
+- Overview setup requires an explicit manual-only or automatic execution choice ([0083](../0083-explicit-execution-choice-and-setup-ready-start.md)). Suggest "Automatic every 1 day" without `GET` writes; an explicit owner save authorizes setup-ready first-run startup and integer hourly or daily recurrence.
+- Schedules (`pipeline_schedules`, [0039](../0039-scheduled-pipelines-and-email-opt-out.md), [0083](../0083-explicit-execution-choice-and-setup-ready-start.md)):
+  - Serviced by the exclusive worker; atomically enqueue one owner pipeline with current settings and advance cadence.
+  - Guard admission, search initialization/setup readiness, AI credentials, admin holds, live spending limits and active-run overlap. Delay blocked users and never replay missed intervals (no catch-up or paid retries).
+  - Preserve unchanged cadence on edits; disabling cancels only queued scheduled work. Sensitive schedule edits respect exact-unit recent-auth checks.
+
+## Email transport, digests and opt-out
+
+- Only the single `worker` receives SMTP credentials (never `web`); its single mail thread owns a separate `Store`/`Vault`, runs independently of job runs and is joined before releasing the worker lock ([signup-and-email.md](../signup-and-email.md)).
+- Require verified implicit TLS or STARTTLS; never log SMTP replies or credentials. Missing SMTP config retains queued mail. Bound definite transient retries to 3; mark interrupted `DATA`/sending uncertain and require explicit duplicate acknowledgement before retry. Provider acceptance is not inbox delivery.
+- Email digests (`email_digests`, `email_notified_jobs`, [0038](../0038-independent-email-and-telegram-digests.md)):
+  - Default off; target only the active approved account's current verified sign-in address.
+  - Keep opt-in/address rechecks, independent Telegram vs email deduplication and material-version reservations for queued/sending/uncertain mail.
+  - Commit run completion and the email intent together (no nested commit inside enqueue). Claim mail after terminal runs, checkpoint acceptance and notifications together and never replay uncertain SMTP.
+  - Opt-out or disabling cancels queued email; retries preserve the original payload and require uncertainty acknowledgement. Bound fresh digest attempts to 24/account/day and explicit retries to 5/15 minutes.
+  - Notification preferences must never enter AI cache keys.
+- Unsubscribe (`platform/unsubscribe.py`, [0039](../0039-scheduled-pipelines-and-email-opt-out.md)): every outgoing email includes a visible unsubscribe action with a purpose/account/address-bound, access-free proof. `GET` is read-only and strips the proof into an `HttpOnly` scoped cookie; `POST` validates anonymous CSRF/origin and cancels queued mail without changing Telegram, schedules or sessions. Public registration requests cannot clear suppression.
+
+## Telegram linking, digests and private bot commands
+
+- Telegram linking uses a hashed one-use 10-minute nonce bound to the account and current bot. Accept only fresh genuine private `/start` messages, reject controller collisions and commit cursor, binding and reply intent atomically. Expired, replayed, inactive or changed-token links never bind.
+- Telegram digests (`platform/telegram.py`, [telegram-digests.md](../telegram-digests.md)): render escaped Telegram HTML and complete summaries across bounded pages; checkpoint accepted pages; mark jobs notified only at their final page. Retry the original delivery explicitly without generating another digest; preserve old plain-text payloads; never replay uncertain sends without acknowledgement.
+- Web command links and worker digests must use the same deployment origin (`JOB_RADAR_PUBLIC_ORIGIN`); development IDs must never link to production.
+- Private bot commands (`platform/bot.py`, [telegram-commands.md](../telegram-commands.md)):
+  - Opt-in; authorize current active accounts by bot token + positive private controller ID; fail closed on ambiguous routing. Never enable polling for the same bot in multiple deployments; preserve existing webhooks.
+  - Persist offset, command, run and reply intent atomically; enforce active-run and cooldown guards; ignore stale, forwarded, group and edited commands. Recheck binding before replies; never replay uncertain replies.
+  - The listener runs under `job-radar serve` (not `worker`) with a separate connection and exclusive `.telegram.lock`, joined completely before releasing the lock. During deployment, stop `web` before checking active work, then stop `worker` so command acceptance drains first.
+
+## Actionable run failure alerts
+
+- Follow [0075](../0075-actionable-run-failure-alerts.md): emit credential-free actionable failure guidance with revision-bound key status.
+- Send at most once-per-run Telegram alerts (Telegram also reports quiet/failed evaluation runs) and owner-global rolling 7-day failure emails through the existing opt-in outbox (without requiring selected jobs).
+- Reserve pending mail and persist transport-attempt time before SMTP; preserve uncertainty, unsubscribe, live admission and owner erasure guards. Expected app limits (e.g., budget caps) and cancellations do not alert; never start implicit work or paid retries.

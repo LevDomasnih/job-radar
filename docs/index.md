@@ -1,5 +1,6 @@
 # Documentation
 
+- [0092: Modular agent instructions and size guardrails](0092-modular-agent-instructions.md): slim root `AGENTS.md` (<= 16 KiB), six current-state `docs/agents/` subsystem guides, tiny subdirectory pointers and automated link/size checks.
 - [0091: Agent reviews from Codex and Antigravity](0091-agent-reviews-codex-and-antigravity.md): allow honest exact-head `agent-review` records from Codex or Antigravity while preserving legacy `codex-review` compatibility.
 - [0090: Jev → Luna default and assessment contracts](0090-jev-luna-default-and-assessment-contracts.md): audited shared context, typed criteria, compact references and preserved saved choices.
 - [Jev → Luna context/contract audit](../reports/jev-luna-default-audit-2026-11-19.md): input inventory, request/schema findings and offline verification.
@@ -119,7 +120,7 @@
 - [Functionality plan](functionality-plan.md): original scope and implementation status, including later extensions.
 - [Usage](usage.md): installation, CLI commands, configuration and public API behavior.
 - [Operations](operations.md): persistence, migrations, backups, tests, packaging and GitHub setup.
-- [Project guide for agents](../AGENTS.md): module map, data flow, entities and maintenance invariants.
+- [Project guide for agents](../AGENTS.md): slim root workflow, cross-cutting invariants and routing to modular `docs/agents/` subsystem guides.
 
 ## Design decisions
 

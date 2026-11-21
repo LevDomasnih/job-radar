@@ -1,0 +1,62 @@
+# Profile, CV, locations and search setup
+
+Read this guide before changing CV uploads/parsing, profile tabs, destination/language preferences, search setup subpages, starter presets, Sol search generation, or personal discovery.
+
+## Key modules
+
+- `src/job_radar/platform/profile.py` — single CV-backed profile contract and bounded section field/path allowlists.
+- `src/job_radar/platform/cv.py`, `cv_contract.py` — encrypted current CV storage/revisions, bounded parser IPC, encrypted frozen text snapshots.
+- `src/job_radar/platform/cv_parser.py`, `cv_extract.py`, `cv_sandbox.py` — isolated networkless, data-less Compose service with fresh-child PDF/DOCX extraction and Linux seccomp restrictions.
+- `src/job_radar/platform/locations.py`, `destination_locations.py`, `countries.json` — simple destinations/attendance model, country exclusions, offline names.
+- `src/job_radar/platform/search_preferences.py` — bounded geography/attendance, employment/language preferences and posting-age/freshness section parsing.
+- `src/job_radar/platform/discovery.py`, `search_presets.py` — personal search plans (1–10 queries), starter groups, private preset library and owner/query backfill cursors.
+- `src/job_radar/platform/search_suggestions.py` — explicit budgeted GPT-6.2 Sol profile-to-search drafts and read-only source previews.
+- `src/job_radar/web/cv_routes.py`, `location_routes.py`, `preference_routes.py`, `search_suggestion_routes.py`, `search_setup.py`, `workspace_routes.py` — routes and read-only checklists.
+
+## CV-backed profile and preferences
+
+- Single CV-backed profile contract ([0056](../0056-private-cv-and-profile-enrichment.md), [0057](../0057-simple-cv-profile-and-navigation.md), [0068](../0068-prelaunch-current-contract-and-schema.md)): requires CV + target roles for profile completion, with separate optional free-form additions — never require years of experience, a career ladder/grade picker, a current-title editor, or structured education fields.
+- Profile tabs are: **CV**, **Target role**, **Additional experience** (`background` key), **Additional skills**, **Additional education** (6,000-char `education` text), and **Filtering notes**.
+- Search customization has separate section links (**Your profile**, **Location preferences**, **Search preferences**, **Compensation**, **Product preferences**, **Ranking weights**) before criteria/searches ([0052](../0052-focused-preferences-and-education.md)). Each owner-bound `POST` merges only its allowed section fields under a short write lock, preserves omitted values, never starts work and never rewrites active queries.
+- `search_notes` reaches only search generation; `filtering_notes` reaches only vacancy evaluation ([0055](../0055-explicit-discovery-preferences-and-split-notes.md)).
+- Freeze tenant/purpose-bound encrypted CV text in queued run settings; expose only a content hash in evaluation configuration (invalidating only changed CV semantics, not filenames/nonces) and include CV bytes in offline estimates. Never write CV ciphertext or plaintext into evaluation config, history, exports of config, or logs.
+- Profile completion/CV removal updates setup admission; manual/bot/scheduled runs recheck readiness.
+
+## CV upload and parser isolation
+
+- Validate bounded PDF/DOCX structure, never MIME claims ([0056](../0056-private-cv-and-profile-enrichment.md)). Enforce actual streamed bytes/time, authenticated CSRF/origin, 2-upload web admission and per-owner attempt limits (`cv_upload_attempts`). Close multipart temporary files on every path.
+- Never parse documents inside `web` or `worker`, and never introduce an unsafe host fallback.
+- The `cv-parser` Compose service has `network_mode: none`, no account-data mount or secrets, read-only root, strict resource/PID limits and a private tmpfs Unix socket shared only with `web`. Each document enters a fresh child process with Linux seccomp restrictions blocking new sockets, processes, exec, process memory access, parent signals and alternate ABIs.
+- Keep fixed bounded IPC/errors, reject active/embedded/encrypted/archive/XML hazards and never follow links. Original files stay encrypted in `user_cvs` and are never served back.
+- Replace/remove requires live owner + exact revision under a transaction; failures retain the previous CV. Account erasure purges all owner CV records.
+
+## Locations, destinations and languages
+
+- Current `simple_destinations` contract ([0062](../0062-location-fit-without-relocation-or-visa.md), [0068](../0068-prelaunch-current-contract-and-schema.md)): separate current residence from complete destination alternatives (country, optional city, work modes) plus country exclusions; destinations imply willingness to work there, with no relocation or visa-sponsorship controls.
+- Bounds on Location forms: up to 101 destinations, 50 physical places per mode, 50 exclusions, 900 fields and 128,000 actual streamed bytes.
+- Compile saved role queries with frozen snapshot arrangement groups into at most 30 source searches ([0058](../0058-shared-location-arrangements.md)); country/city/region alternatives intentionally OR (never add a city qualifier as a country-wide alternative). Adopted shared places govern collection/review — search setup and presets cannot override them.
+- Authenticated city suggestions (`web/location_routes.py`): bounded public-source lookup with no keys, redirects, retries or raw upstream errors, per-owner/global concurrency & rate limits and a total deadline. Outages or empty suggestions must never block offline country selection or manual city entry, and must never widen a query.
+- Shared working/posting languages ([0061](../0061-shared-working-and-posting-languages.md)): one owner-private multi-select (`None` preserves legacy behavior; `[]` clears the filter) governs source postings, generated drafts and CV-aware review. Canonicalize bounded catalog codes; never infer human-language fluency from posting/CV language, nationality or residence; reject retired `fellowship` form values.
+
+## Search setup, explicit choice and Sol generation
+
+- New dashboard accounts have no assigned queries ([0073](../0073-explicit-search-choice.md)). Activation requires explicit owner **Use** / **Save** / **Apply** via one of three subpages under Search setup ([0074](../0074-focused-search-setup-subpages.md)):
+  - **Presets (Quick start)**: 10 unselected starter groups; preview/edit never saves, calls upstream sources or starts paid work.
+  - **From your profile (Tailored for you)**: explicit `suggest_searches` flow (`Generate/Regenerate → Preview → Use this search`).
+  - **Advanced**: manual queries, private saved presets (`search_presets`) and generated API/JSON, closed on ordinary visits and opened for manual drafts/errors/actions.
+- Search initialization gates manual, scheduled, bot and worker collection/pipelines (while existing-position review and notifications keep their own rules). Explicit manual Save, preset Apply or generated Use sets initialization atomically; generation, preview or profile edits alone do not ([0071](../0071-automatic-search-setup-checklist.md)).
+- Automatic search setup checklist (`web/search_setup.py`): required and optional entries are read-only and linked; keep required entries visible and optional context collapsed. Compare section changes against the latest usable successful generation (CV diffs use text hashes). Posting age and freshness live in Search preferences; queue allocation stays in Connections with a read-only age summary.
+- Profile-to-search generation ([0055](../0055-explicit-discovery-preferences-and-split-notes.md), [0072](../0072-sol-search-generation.md)):
+  - Enqueued only by the dedicated CSRF-protected user action (`suggest_searches`), reusing worker admission, cancellation, interruption and owner budget reservations. Never schedule suggestions or send digests for them.
+  - Uses the owner's OpenRouter key and the reviewed search-only GPT-6.2 Sol route at medium reasoning (independent of vacancy-review models/keys) to generate strict role groups only. Server code compiles title OR queries and combines them with explicit location/attendance and employment/language preferences (1–10 queries); never infer preferences from existing queries or allow model-supplied parameters/URLs.
+  - Exclude pay, equity, product and career-grade filters from generation; additional education may inform title context, never credential filters.
+  - Preview fetches at most 3 positions/query through the bounded agent client without ingesting into `jobs`. Distinguish preview overlap from actual per-query unique contribution recorded on ingestion page commits.
+  - Apply rechecks admission and original profile/plan hashes.
+
+## Personal discovery and cursors
+
+- Personal discovery uses 1–10 validated searches against the fixed freehire origin with ignored-filter and pagination guards ([0042](../0042-personal-discovery-and-workspace-completion.md), [0043](../0043-reliable-discovery-and-private-presets.md)).
+- Snapshot plans with run settings; keep personal queries, audits and search matches owner-associated.
+- Owner/query backfill cursors (`discovery_cursors`) commit only with ingestion pages, refresh newest plus bounded backfill, and survive query rename/pause.
+- Private preset mutations are owner/revision-bound and never start work.
+- Source/AI HTTP wall-clock timers (`platform/deadlines.py`) run only on the Linux worker/CLI main thread, never across DB transactions.
