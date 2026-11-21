@@ -120,7 +120,7 @@ function initializeLanguages() {
     filter.hidden = false;
     const update = () => {
       const selected = options.filter(row => row.querySelector('input').checked);
-      picker.querySelector('[data-language-summary]').textContent = selected.map(row => row.textContent.trim()).join(', ') || 'Choose languages';
+      picker.querySelector('[data-language-summary]').textContent = selected.map(row => row.textContent.trim()).join(', ') || 'All languages (default · no posting-language filter)';
       const term = filter.value.trim().toLocaleLowerCase();
       options.forEach(row => {row.hidden = !row.textContent.toLocaleLowerCase().includes(term);});
       picker.querySelector('[data-language-empty]').hidden = options.some(row => !row.hidden);
@@ -458,7 +458,11 @@ async function navigate(value, options = {}) {
 }
 document.addEventListener('click', event => {
   if (event.target.matches('input[readonly]')) event.target.select();
-  const link = event.target.closest('a');
+  let link = event.target.closest('a');
+  if (!link && !event.target.closest('button, input, select, textarea, label, summary, .quick-status')) {
+    const card = event.target.closest('.job-card');
+    if (card && !String(window.getSelection?.())) link = card.querySelector('a.job-title');
+  }
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || !link?.hasAttribute('href') || link.hasAttribute('download') || link.target && link.target !== '_self' || link.hasAttribute('data-full-navigation')) return;
   const url = workspaceURL(link.href);
   if (!url || route(url) === route(renderedURL) && url.hash) return;

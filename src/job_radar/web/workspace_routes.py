@@ -237,6 +237,19 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             waiting=[j for j in jobs if awaiting_decision(j)]
             match_count=sum(processing_result(j)=='match' for j in waiting)
             review_count=sum(processing_result(j)=='review' for j in waiting)
+            active_eval_run=store.db.execute("SELECT id,progress_json,target_job_id FROM app_runs WHERE user_id=? AND mode IN ('pipeline','evaluate') AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1",(user['id'],)).fetchone()
+            processing_now_count=0
+            processing_now_url='/?view=pending'
+            if active_eval_run:
+                processing_now_url='/runs/'+active_eval_run['id']
+                progress=json.loads(active_eval_run['progress_json'])
+                processing_now_count=int(progress.get('pending',0))
+                if not processing_now_count and not store.db.execute('SELECT 1 FROM run_results WHERE run_id=? LIMIT 1',(active_eval_run['id'],)).fetchone():
+                    target_id=active_eval_run['target_job_id']
+                    if target_id is not None:
+                        processing_now_count=sum(j['id']==target_id and (j['pending'] or j['stale']) and not j['review_stopped'] for j in jobs)
+                    else:
+                        processing_now_count=sum((j['pending'] or j['stale']) and not j['queue']['deferred'] for j in jobs)
             active=[a for a in applications.records(store,user['id'],tz=settings.timezone) if not a['outcome']]
             followups=applications.followups_due(active,application_day)
             stages=[{'id':ident, 'label':label, 'count':sum(a['stage']==ident for a in active)}
@@ -256,6 +269,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             schedule=scheduling.get(store,user['id'])
             configuration=configuration_checklist(store,user['id'],settings)
         return render(request,'overview.html',today=today,match_count=match_count,review_count=review_count,
+            processing_now_count=processing_now_count,processing_now_url=processing_now_url,
             search_initialized=search_initialized,failure_alert=failure_alert,configuration=configuration,
             active_count=len(active),application_stages_summary=stages,followup_count=len(followups),
             overdue_count=sum(a['follow_up_on']<application_day for a in followups),

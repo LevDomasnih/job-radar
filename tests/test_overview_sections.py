@@ -68,6 +68,22 @@ def test_decision_counts_match_lists_and_only_explicit_choices_clear_them(platfo
         page = client.get('/overview')
         assert page.context['match_count'] == 2  # Includes an older completed match, independent of paid-work age policy.
         assert page.context['review_count'] == 1 and page.context['shortlist_count'] == 1
+        assert page.context['processing_now_count'] == 0 and page.context['processing_now_url'] == '/?view=pending'
+        assert 'In processing now' in page.text and 'No evaluations running right now.' in page.text
+        with Store(db) as store:
+            run_id = store.enqueue(alice, 'evaluate')
+        queued_page = client.get('/overview')
+        assert queued_page.context['processing_now_count'] == 3  # seed job + preliminary-match + stale-match are pending & not deferred
+        assert queued_page.context['processing_now_url'] == '/runs/' + run_id
+        with Store(db) as store:
+            store.claim()
+            store.progress(run_id, {'pending': 1, 'evaluated': 1})
+        running_page = client.get('/overview')
+        assert running_page.context['processing_now_count'] == 1
+        assert running_page.context['processing_now_url'] == '/runs/' + run_id
+        assert 'Being evaluated in your active run.' in running_page.text
+        with Store(db) as store, store.transaction():
+            store.db.execute('DELETE FROM app_runs WHERE id=?', (run_id,))
         target = '/?view=match&decision=waiting'
         assert set(cards(client.get(target))) == {'selected-position', 'old-match'}
         assert cards(client.get('/?view=review&decision=waiting')) == ['review-position']

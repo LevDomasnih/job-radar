@@ -36,8 +36,11 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         assert summary.locator('h2').all_text_contents() == ['Inbox', 'Want to Apply', 'Tracking']
         selected = summary.locator('a[href="/?view=match&decision=waiting"]')
         review = summary.locator('a[href="/?view=review&decision=waiting"]')
+        processing = summary.locator('a[href="/?view=pending"]')
         expect(selected.locator('strong')).to_have_text('2')
         expect(review.locator('strong')).to_have_text('1')
+        expect(processing.locator('strong')).to_have_text('0')
+        expect(processing).to_contain_text('In processing now')
         assert selected.locator('strong').evaluate('e => getComputedStyle(e).color') == 'rgb(151, 199, 123)'
         assert review.locator('strong').evaluate('e => getComputedStyle(e).color') == 'rgb(231, 156, 112)'
         for scale in ['100%', '200%']:

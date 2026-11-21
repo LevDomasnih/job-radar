@@ -1,16 +1,17 @@
 <p class="small muted">Employment types guide suggested searches. Languages apply to every query from your next run.</p>
+<p class="small muted">Defaults: all employment types · all posting languages (no language filter; AI review reads languages from your CV) · 60-day age limit · 14-day fresh window · balanced breadth.</p>
 <input type="hidden" name="search_options_present" value="1">
-<fieldset class="collection-employment"><legend>Employment types to collect</legend><div class="search-options">{% for value,label in employment_types.items() %}<label class="checkbox"><input type="checkbox" name="employment_types" value="{{ value }}" {{ 'checked' if value in collection.employment_types else '' }}>{{ label }}</label>{% endfor %}</div></fieldset>
+<fieldset class="collection-employment"><legend>Employment types to collect · none selected means all (default)</legend><div class="search-options">{% for value,label in employment_types.items() %}<label class="checkbox"><input type="checkbox" name="employment_types" value="{{ value }}" {{ 'checked' if value in collection.employment_types else '' }}>{{ label }}</label>{% endfor %}</div></fieldset>
 {% from '_language_picker.html' import language_picker %}
 <input type="hidden" name="language_selector_present" value="1">
 {{ language_picker(posting_languages, collection.selected_languages) }}
-<p class="small muted">Collect postings in these languages and use them in AI review alongside your CV. Unclear mandatory languages need human review. None selected means no posting-language filter.</p>
+<p class="small muted">Default: none selected (collects postings in any language and checks mandatory language requirements against your CV and profile). Select languages to filter source postings and add explicit working languages to AI review. Unclear mandatory languages need human review.</p>
 <p class="small muted">Source language and employment filters may omit postings with missing tags.</p>
 <div class="form-grid" id="posting-age">
 <label>Posting age limit, days<input type="number" name="queue_max_age_days" min="1" max="365" required value="{{ settings.queue_max_age_days }}"></label>
 <label>Fresh posting window, days<input type="number" name="queue_fresh_days" min="1" max="365" required value="{{ settings.queue_fresh_days }}"></label>
 </div>
-<p class="small muted">Age limits apply to collection and automatic evaluation. Want to apply can bypass evaluation age limits. The fresh window prioritizes newer postings and must fit within the age limit.</p>
-<label>Search breadth<select name="breadth" aria-label="Search breadth">{% for value,label in [('focused','Focused · target roles'),('balanced','Balanced · closely related roles'),('exploratory','Exploratory · adjacent work')] %}<option value="{{ value }}" {{ 'selected' if collection.breadth==value else '' }}>{{ label }}</option>{% endfor %}</select></label>
+<p class="small muted">Age limits apply to collection and automatic evaluation (default: 60-day limit, 14-day fresh window). Want to apply can bypass evaluation age limits. The fresh window prioritizes newer postings and must fit within the age limit.</p>
+<label>Search breadth<select name="breadth" aria-label="Search breadth">{% for value,label in [('focused','Focused · target roles'),('balanced','Balanced · closely related roles (default)'),('exploratory','Exploratory · adjacent work')] %}<option value="{{ value }}" {{ 'selected' if collection.breadth==value else '' }}>{{ label }}</option>{% endfor %}</select></label>
 <label>Search notes (optional)<textarea name="search_notes" rows="3" maxlength="2000" placeholder="Additional guidance for query generation">{{ settings.search_notes }}</textarea></label>
 <p class="small muted">Search notes guide the generator. Add job-review guidance as Filtering notes in Your profile.</p>
