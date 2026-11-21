@@ -474,3 +474,108 @@ def test_inbox_search_dropdown_excludes_cli_segments_and_cli_still_classifies(pl
         )
         ingest(store, client, cfg, Profile())
         assert store.db.execute("SELECT count(*) FROM job_classifications").fetchone()[0] == 1
+
+
+def test_telegram_managed_lifecycle_auto_verifies_links_enables_digests_and_refreshes_commands(platform):
+    import asyncio
+
+    db, key, alice, _ = platform
+    fake_bot = "123456:" + ("c" * 35)
+    bot_key = digest(fake_bot)
+    app = create_app(db, key)
+
+    # 1) Invalid bot token: stays on Connections with check status 'invalid' and no pending link.
+    app.state.connection_transport = httpx.MockTransport(lambda _: httpx.Response(401, json={"ok": False, "error_code": 401}))
+    with TestClient(app) as client:
+        csrf = sign_in(client)
+        bad = client.post("/connections/credentials/telegram", data={"csrf": csrf, "token": fake_bot}, follow_redirects=False)
+        assert bad.status_code == 303 and bad.headers["location"] == "/connections?section=keys&saved=1"
+        keys_page = client.get("/connections?section=keys").text
+        assert "Key not accepted" in keys_page and "Connect Telegram chat" in keys_page
+    with Store(db) as store:
+        assert not store.db.execute("SELECT 1 FROM telegram_links WHERE user_id=?", (alice,)).fetchone()
+
+    # 2) Valid bot token: immediately verifies, creates link, renders 1-click Start page, and starts polling.
+    app.state.connection_transport = httpx.MockTransport(
+        lambda _: httpx.Response(200, json={"ok": True, "result": {"id": 999, "is_bot": True, "username": "JobRadarTestBot"}})
+    )
+    with TestClient(app) as client:
+        csrf = sign_in(client)
+        ok = client.post("/connections/credentials/telegram", data={"csrf": csrf, "token": fake_bot})
+        assert ok.status_code == 200 and "@JobRadarTestBot" in ok.text
+        code = re.search(r"https://t\.me/JobRadarTestBot\?start=([A-Za-z0-9_-]+)", ok.text)[1]
+        assert fake_bot not in ok.text
+        assert "Waiting for Start in Telegram" in client.get("/connections?section=keys").text
+
+    # 3) Tapping Start activates commands + pipeline notifications and replies cleanly even on localhost origin.
+    clock = int(time.time())
+    with Store(db) as store:
+        vault = Vault(key)
+        check = store.db.execute("SELECT status FROM connection_checks WHERE user_id=? AND kind='telegram'", (alice,)).fetchone()
+        assert check["status"] == "valid"
+        enabled = bot.enabled_accounts(store, vault)
+        assert len(enabled) == 1
+        bot.synchronize(store, enabled, clock)
+        start_msg = {
+            "update_id": 1,
+            "message": {
+                "date": clock,
+                "chat": {"id": 777, "type": "private"},
+                "from": {"id": 777, "is_bot": False},
+                "text": "/start " + code,
+                "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+            },
+        }
+        bot.accept_update(store, vault, bot_key, start_msg, "http://localhost:8805", clock)
+        settings = store.settings(alice)
+        assert settings.telegram_chat == "777"
+        assert settings.telegram_command_user == "777"
+        assert settings.telegram_commands_enabled is True
+        assert settings.telegram_enabled is True
+        welcome = json.loads(store.db.execute("SELECT reply_json FROM telegram_command_updates WHERE update_id=1").fetchone()[0])
+        assert "Telegram connected." in welcome["text"]
+        assert "reply_markup" not in welcome  # Non-HTTPS localhost buttons omitted safely.
+
+        # Subsequent /help and /track work immediately!
+        for uid, text, length in [(2, "/help", 5), (3, "/track", 6)]:
+            msg = {
+                "update_id": uid,
+                "message": {
+                    "date": clock + uid,
+                    "chat": {"id": 777, "type": "private"},
+                    "from": {"id": 777, "is_bot": False},
+                    "text": text,
+                    "entities": [{"type": "bot_command", "offset": 0, "length": length}],
+                },
+            }
+            bot.accept_update(store, vault, bot_key, msg, "https://jobs.example.test", clock + uid)
+        assert store.db.execute("SELECT count(*) FROM telegram_command_updates").fetchone()[0] == 3
+
+        # 4) Already-initialized bot refreshes setMyCommands once per listener process start.
+        with store.transaction():
+            store.db.execute("UPDATE telegram_bot_state SET initialized=1, bot_id=999, username='JobRadarTestBot' WHERE bot_key=?", (bot_key,))
+        methods = []
+
+        def tg_api(request):
+            method = request.url.path.rsplit("/", 1)[-1]
+            methods.append(method)
+            if method == "getUpdates":
+                return httpx.Response(200, json={"ok": True, "result": []})
+            if method == "sendMessage":
+                return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})
+            return httpx.Response(200, json={"ok": True, "result": True})
+
+        async def run_polls():
+            synced = set()
+            async with httpx.AsyncClient(transport=httpx.MockTransport(tg_api)) as client:
+                await bot.poll_bot(store, vault, bot_key, fake_bot, client, "https://jobs.example.test", clock=clock + 10, synced_commands=synced)
+                await bot.poll_bot(store, vault, bot_key, fake_bot, client, "https://jobs.example.test", clock=clock + 15, synced_commands=synced)
+
+        asyncio.run(run_polls())
+        assert methods.count("setMyCommands") == 1
+
+    # 5) Connections page now reflects the connected state cleanly.
+    with TestClient(app) as client:
+        sign_in(client)
+        keys_page = client.get("/connections?section=keys").text
+        assert "Chat connected" in keys_page and "Pipeline notifications on" in keys_page

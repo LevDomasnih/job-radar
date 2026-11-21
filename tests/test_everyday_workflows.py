@@ -100,7 +100,8 @@ def test_telegram_private_link_is_hashed_single_use_and_creates_no_run(platform,
     app.state.connection_transport=httpx.MockTransport(lambda r:httpx.Response(200,json={'ok':True,'result':{'id':123456,'is_bot':True,'username':'ReviewBot'}}))
     with TestClient(app) as client:
         csrf=sign_in(client)
-        client.post('/connections/credentials/telegram',data={'csrf':csrf,'token':FAKE_BOT})
+        saved=client.post('/connections/credentials/telegram',data={'csrf':csrf,'token':FAKE_BOT})
+        assert saved.status_code==200 and 'https://t.me/ReviewBot?start=' in saved.text
         response=client.post('/connections/telegram/link',data={'csrf':csrf})
         assert response.status_code==200
         code=re.search(r'https://t.me/ReviewBot\?start=([A-Za-z0-9_-]+)',response.text)[1]
@@ -116,7 +117,7 @@ def test_telegram_private_link_is_hashed_single_use_and_creates_no_run(platform,
         bot.accept_update(store,app.state.vault,digest(FAKE_BOT),incoming,'https://jobs.example.test',clock)
         settings=store.settings(alice)
         assert settings.telegram_chat=='123' and settings.telegram_command_user=='123' and settings.telegram_commands_enabled
-        assert settings.telegram_enabled==digest_enabled
+        assert settings.telegram_enabled is True
         assert not store.settings(bob).telegram_chat
         assert not store.db.execute('SELECT 1 FROM telegram_links').fetchone()
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()

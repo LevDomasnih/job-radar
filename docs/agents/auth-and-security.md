@@ -57,7 +57,7 @@ Read this guide before changing authentication, sessions, Google OAuth, password
 
 ## Credentials, master key and dev bootstrap
 
-- Dashboard credentials are write-only, stored encrypted with authenticated owner/purpose binding. Saved keys remain unverified until an explicit bounded metadata check (`platform/connections.py`), which never generates text or sends messages.
+- Dashboard credentials are write-only, stored encrypted with authenticated owner/purpose binding. OpenRouter keys remain unverified until an explicit bounded metadata check (`platform/connections.py`), which never generates text or sends messages; saving a Telegram bot token immediately runs the free read-only `getMe` check and opens the single-use Start linking flow ([0095](../0095-managed-telegram-bot-lifecycle.md)).
 - Keep `data/master.key` persistent, mode `0600` and out of Git/images/logs; publish complete private master keys atomically without replacing existing keys ([0069](../0069-current-results-and-recoverable-briefs.md)). Back up `master.key` with the SQLite database. Database encryption does not protect against a full VM/key compromise.
 - Development `.env` credentials are imported only by the opt-in bootstrap tools container/CLI (`platform/development.py`), never normal startup or production ([development-credentials.md](../development-credentials.md)). Require private development mode, `.development` DB/key paths, mode `0600`, ownership mapping and no active work; never overwrite/adopt normal users, source `.env` as shell code or pass `TEST_*` credentials into normal services.
 

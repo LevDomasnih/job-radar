@@ -36,7 +36,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 elif pending_link:
                     command_status='Waiting for Start in your private chat'
                 elif binding and binding["last_poll"] and time.time()-binding["last_poll"] < 90:
-                    command_status = "Listening · /run /links /history /help"
+                    command_status = "Listening · /run /track /links /history /help"
                 else:
                     command_status = "Waiting for the web listener"
             owner=store.db.execute('SELECT email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
@@ -65,25 +65,57 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             schedule['draft_mode']=draft.get('mode', 'automatic' if draft.get('enabled')=='on' else 'manual')
             schedule['interval_value']=draft.get('interval_value',draft.get('interval_days',schedule['interval_value']))
             schedule['interval_unit']=draft.get('interval_unit','days')
-        return render(request, "connections.html", settings=values,schedule=schedule,schedule_reasons=scheduling.REASONS, credentials=credentials,checks=checks,pending_link=pending_link,section=section,command_status=command_status,email_verified=email_verified,email_available=email_available, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
+        return render(request, "connections.html", settings=values,schedule=schedule,schedule_reasons=scheduling.REASONS, credentials=credentials,checks=checks,pending_link=pending_link,telegram_linked=bool(settings.telegram_command_user or settings.telegram_chat),section=section,command_status=command_status,email_verified=email_verified,email_available=email_available, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
 
     @app.post("/connections/credentials/{kind}")
-    def credential(request: Request, kind: str, data=Depends(forms.authenticated_password)):
+    async def credential(request: Request, kind: str, data=Depends(forms.authenticated_password)):
         user = auth(request)
         if kind not in SECRET_KINDS:
             raise HTTPException(404, "Connection not found")
-        recent_auth(request,data)
-        with Store(db_path) as store:
-            if data.get("action") == "delete":
-                with store.transaction():
-                    store.db.execute("DELETE FROM user_secrets WHERE user_id=? AND kind=?", (user["id"], kind))
-            elif str(data.get("token", "")).strip():
-                store.save_secret(user["id"], kind, str(data["token"]).strip(), vault)
-            if data.get('action')=='delete' or str(data.get('token','')).strip():
-                with store.transaction():
-                    store.db.execute('DELETE FROM connection_checks WHERE user_id=? AND kind=?',(user['id'],kind))
-                    if kind=='telegram':
-                        store.db.execute('DELETE FROM telegram_links WHERE user_id=?',(user['id'],))
+        token = str(data.get("token", "")).strip()
+        deleting = data.get("action") == "delete"
+        def save_credential():
+            recent_auth(request, data)
+            with Store(db_path) as store:
+                if deleting:
+                    with store.transaction():
+                        store.db.execute("DELETE FROM user_secrets WHERE user_id=? AND kind=?", (user["id"], kind))
+                elif token:
+                    store.save_secret(user["id"], kind, token, vault)
+                if deleting or token:
+                    with store.transaction():
+                        store.db.execute('DELETE FROM connection_checks WHERE user_id=? AND kind=?', (user['id'], kind))
+                        if kind == 'telegram':
+                            store.db.execute('DELETE FROM telegram_links WHERE user_id=?', (user['id'],))
+                return store.secret_status(user['id']).get(kind)
+        updated = await run_in_threadpool(save_credential)
+        if kind == 'telegram' and not deleting and token:
+            result = await connection_api.check('telegram', token, app.state.connection_transport)
+            code = secrets.token_urlsafe(32) if result['status'] == 'valid' else None
+            stamp = time.time()
+            def finish_telegram():
+                with Store(db_path) as store, store.transaction():
+                    if store.secret_status(user['id']).get('telegram') != updated:
+                        return False
+                    store.db.execute(
+                        'INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',
+                        (user['id'], 'telegram', updated, result['status'], now()),
+                    )
+                    if code:
+                        store.db.execute(
+                            'INSERT INTO telegram_links VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at',
+                            (user['id'], digest(token), digest(code), stamp, stamp + 600),
+                        )
+                        return True
+                    return False
+            if await run_in_threadpool(finish_telegram):
+                return await run_in_threadpool(
+                    render,
+                    request,
+                    'telegram_link.html',
+                    telegram_url='https://t.me/' + result['username'] + '?start=' + code,
+                    bot_username=result['username'],
+                )
         return RedirectResponse("/connections?section=keys&saved=1", 303)
 
     @app.post('/connections/check/{kind}')
@@ -128,9 +160,12 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             with Store(db_path) as store,store.transaction():
                 if store.secret(user['id'],'telegram',vault)!=token:
                     raise HTTPException(409,'The bot token changed. Start linking again.')
+                updated=store.secret_status(user['id']).get('telegram')
+                if updated:
+                    store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],'telegram',updated,'valid',now()))
                 store.db.execute('INSERT INTO telegram_links VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at',(user['id'],digest(token),digest(code),stamp,stamp+600))
         await run_in_threadpool(save)
-        return await run_in_threadpool(render,request,'telegram_link.html',telegram_url='https://t.me/'+result['username']+'?start='+code)
+        return await run_in_threadpool(render,request,'telegram_link.html',telegram_url='https://t.me/'+result['username']+'?start='+code,bot_username=result['username'])
 
     @app.post('/connections/telegram/link/cancel')
     def cancel_telegram_link(request:Request, data=Depends(forms.authenticated)):
