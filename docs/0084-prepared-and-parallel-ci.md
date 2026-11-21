@@ -1,6 +1,6 @@
 # 0084: Prepared and parallel CI
 
-Status: Accepted (extended by [0093](0093-faster-and-outlier-resilient-ci.md))  
+Status: Accepted (extended by [0093](0093-faster-and-outlier-resilient-ci.md) and [0098](0098-lean-ci-minute-budget.md))  
 Date: 2026-11-19
 
 ## Context

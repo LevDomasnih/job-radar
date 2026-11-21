@@ -32,10 +32,9 @@ def main():
     jobs = workflow['jobs']
     lock = tomllib.loads((ROOT / 'uv.lock').read_text())
     version = next(p['version'] for p in lock['package'] if p['name'] == 'playwright')
-    for name in ('browser-workflows', 'browser-benchmark'):
-        image = jobs[name]['container']['image']
-        if not re.fullmatch(rf'mcr\.microsoft\.com/playwright/python:v{re.escape(version)}-noble@sha256:[a-f0-9]{{64}}', image):
-            raise ValueError(f'{name} image must match locked Playwright and pin a digest')
+    image = jobs['browser-workflows']['container']['image']
+    if not re.fullmatch(rf'mcr\.microsoft\.com/playwright/python:v{re.escape(version)}-noble@sha256:[a-f0-9]{{64}}', image):
+        raise ValueError('browser-workflows image must match locked Playwright and pin a digest')
     shards = jobs['browser-workflows']['strategy']['matrix']['shard']
     if shards != list(range(1, len(shards) + 1)):
         raise ValueError('Shards must be consecutive starting at 1')
@@ -47,6 +46,12 @@ def main():
     command = step['run']
     if '--splits ' + str(len(shards)) + ' ' not in command:
         raise ValueError('Browser command split count must match matrix')
+    benchmark_step = next(
+        (s for s in jobs['browser-workflows']['steps'] if s.get('name') == 'Isolated browser timing check'),
+        None,
+    )
+    if not benchmark_step or '-m benchmark' not in benchmark_step.get('run', ''):
+        raise ValueError('Browser workflow must include the isolated benchmark check')
     expected = Counter(collect('-m', 'browser and not benchmark'))
     if any(count != 1 for count in expected.values()):
         raise ValueError('Duplicate browser case identifiers collected')

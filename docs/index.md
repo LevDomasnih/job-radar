@@ -1,5 +1,6 @@
 # Documentation
 
+- [0098: Lean CI minute budget and consolidated PR jobs](0098-lean-ci-minute-budget.md): fold change classification into `tests`, run two balanced Playwright shards with sequential isolated benchmark in shard 1, and drop duplicate post-merge `main` test runs.
 - [0097: Clean location sanitization, structured fallbacks and card omission](0097-clean-location-display-and-fallbacks.md): strip comma/placeholder location artifacts, fall back to structured countries/regions/work mode, omit unknown location lines on cards, and show `Location not specified` only on detail headers.
 - [0096: Modal re-authentication for high-impact actions only](0096-modal-reauth-for-sensitive-actions.md): remove step-up re-auth from routine Connections and session-revoke controls, and present re-auth in a `<dialog>` popup (with 428 no-JS fallback) instead of inline menu fields.
 - [0095: Managed Telegram bot lifecycle and one-click chat activation](0095-managed-telegram-bot-lifecycle.md): saving a Telegram bot token verifies it, starts the listener and opens the one-click Start link; pressing Start activates commands, confirmation reply and pipeline run notifications together.
