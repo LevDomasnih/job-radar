@@ -205,14 +205,19 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         if section=='telegram':
             allowed |= (groups['notifications']-{'email_enabled'}) if 'notification_min' in data else (groups['notifications']-{'email_enabled'}) & set(data)
 
-        with Store(db_path) as store,store.transaction():
-            before=store.settings(user['id']).model_dump()
+        def merge(current):
+            before=current.model_dump()
             values=dict(before)
             for key in allowed:
                 if key=='email_enabled' and section!='notifications' and key not in data:continue
                 if section=='telegram' and key in {'telegram_chat','telegram_command_user'} and data.get('update_destination')!='on':continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
-            settings=Settings.model_validate(values)
+            return Settings.model_validate(values)
+
+        with Store(db_path) as store:
+            merge(store.settings(user['id']))
+        with Store(db_path) as store,store.transaction():
+            settings=merge(store.settings(user['id']))
             if settings.email_enabled:
                 owner=store.db.execute('SELECT email,email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
                 if not owner or not owner['email_verified_at']:
