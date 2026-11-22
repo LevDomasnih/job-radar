@@ -57,6 +57,7 @@ def test_ai_tabs_use_current_results_and_processed_includes_all_position_activit
         match_page = client.get('/?view=match')
         assert set(cards(match_page))=={'approved-role','stale-role'}
         assert '>Posting has updates<' in match_page.text
+        assert 'budget-pill' not in match_page.text and 'This month' not in match_page.text
         assert cards(client.get('/?view=review'))==['review-role']
         processed=client.get('/?view=processed')
         assert set(cards(processed))=={'approved-role','review-role','mismatch-role','manual-role','stale-role','screened-role'}
@@ -108,7 +109,13 @@ def test_manual_selection_applied_and_ignore_are_owner_scoped_and_preserve_track
         with Store(db) as store:
             record=store.db.execute('SELECT * FROM applications WHERE user_id=? AND job_id=?',(alice,job)).fetchone()
             assert not record['tracked'] and store.db.execute('SELECT 1 FROM application_events WHERE user_id=? AND application_id=?',(alice,record['id'])).fetchone()
-        assert set(cards(client.get('/?view=match')))=={'approved-role','stale-role'}  # Manual decisions do not rewrite AI results.
+        # Default AI tabs show only undecided positions; decision=all reveals previously decided AI results.
+        assert set(cards(client.get('/?view=match')))=={'stale-role'}
+        assert set(cards(client.get('/?view=match&decision=all')))=={'approved-role','stale-role'}  # Manual decisions do not rewrite AI results.
+        review_job=evaluated_pool['review-role']
+        assert client.post(f'/jobs/{review_job}/state',data={'csrf':csrf,'state':'want_to_apply','expected':'new','return_to':'/?view=review'}).status_code==200
+        assert cards(client.get('/?view=review'))==[]
+        assert cards(client.get('/?view=review&decision=all'))==['review-role']
         sign_in(client,'bob@example.test')
         for view in ['want_to_apply','applied','ignore']:
             assert cards(client.get('/matches?view='+view))==[]

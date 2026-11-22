@@ -31,8 +31,8 @@
     <h2 id="overview-inbox-heading">Inbox</h2>
     <p class="small muted overview-description">Awaiting your decision.</p>
     {{ summary_link(processing_now_count, 'In processing now', 'Being evaluated in your active run.' if processing_now_count else 'No evaluations running right now.', processing_now_url) }}
-    {{ summary_link(match_count, 'Selected for you by AI', 'Matches to consider.', '/?view=match&decision=waiting', 'match') }}
-    {{ summary_link(review_count, 'Needs human review', 'Uncertain requirements to check.', '/?view=review&decision=waiting', 'review') }}
+    {{ summary_link(match_count, 'Selected for you by AI', 'Matches to consider.', '/?view=match', 'match') }}
+    {{ summary_link(review_count, 'Needs human review', 'Uncertain requirements to check.', '/?view=review', 'review') }}
     {% if not match_count and not review_count %}<p class="small muted">No selections or reviews waiting.</p>{% endif %}
   </section>
   <section class="overview-section" aria-labelledby="overview-shortlist-heading">
@@ -51,8 +51,8 @@
   </section>
 </div>
 <div class="overview-grid spacing-top">
-<section class="panel" aria-labelledby="pipeline-budget-heading" data-pipeline-summary>
-  <h2 id="pipeline-budget-heading">Pipeline &amp; budget</h2>
+<section class="panel" aria-labelledby="pipeline-heading" data-pipeline-summary>
+  <h2 id="pipeline-heading">Pipeline</h2>
   {% set pipeline_state = 'automatic' %}{% set pipeline_label = schedule.interval_label %}
   {% set pipeline_action = 'Manage schedule' %}{% set pipeline_url = '/connections?section=schedule' %}
   {% if not configuration.ready %}
@@ -82,8 +82,17 @@
   {% elif pipeline_state == 'waiting' %}<p>{{ schedule_reasons.get(schedule.blocked_reason, 'Check your execution settings.') }}</p>
   {% elif pipeline_state == 'first' %}<p>Waiting for your confirmation to start the first run, then {{ schedule.interval_label|lower }}.</p>
   {% elif pipeline_state == 'automatic' and schedule.next_run_at %}<p>Next run {{ schedule.next_run_at|int|datetime }}.</p>{% endif %}
-  <p>${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.monthly_budget) }} limit</p>
   <a class="text-button" href="{{ pipeline_url }}">{{ pipeline_action }} →</a>
+  <div class="overview-subsection">
+    <h3>Latest runs</h3>
+    {% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run.status|replace('_',' ') }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}
+    {% if runs %}<a class="text-button" href="/runs?view=runs">Complete history →</a>{% endif %}
+  </div>
 </section>
-<section class="panel"><h2>Latest runs</h2>{% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run.status|replace('_',' ') }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}{% if runs %}<a class="text-button" href="/runs?view=runs">Complete history →</a>{% endif %}</section></div>
+<section class="panel" aria-labelledby="budget-heading" data-budget-summary>
+  <h2 id="budget-heading">Budget</h2>
+  <p class="budget-headline">This month <strong>${{ '%.3f'|format(spending) }}</strong> / ${{ '%.2f'|format(settings.monthly_budget) }}</p>
+  <p class="small muted">${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.run_budget) }} per-run limit</p>
+  <div class="overview-card-actions"><a class="text-button" href="/connections?section=ai">AI &amp; spending →</a><a class="text-button" href="/runs?view=usage">Usage history →</a></div>
+</section></div>
 {% endblock %}

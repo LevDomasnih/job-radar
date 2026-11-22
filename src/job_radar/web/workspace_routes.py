@@ -287,6 +287,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             costs=dict(store.db.execute('''SELECT COALESCE(SUM(charged_usd),0) AS charged,
                 COALESCE(SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END),0) AS held
                 FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?''',(user['id'],today[:7])).fetchone())
+            spending=costs['charged']+costs['held']
             day=store.db.execute('SELECT count(*) FROM app_runs WHERE user_id=? AND substr(created_at,1,10)=?',(user['id'],today)).fetchone()[0]
             schedule=scheduling.get(store,user['id'])
             configuration=configuration_checklist(store,user['id'],settings)
@@ -296,7 +297,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             active_count=len(active),application_stages_summary=stages,followup_count=len(followups),
             overdue_count=sum(a['follow_up_on']<application_day for a in followups),
             due_today_count=sum(a['follow_up_on']==application_day for a in followups),
-            shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,settings=settings,
+            shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,spending=spending,settings=settings,
             today_runs=day,schedule=schedule,schedule_reasons=scheduling.REASONS)
 
     def recovery_page(request,**context):

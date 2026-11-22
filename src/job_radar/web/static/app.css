@@ -84,8 +84,6 @@ p { margin: 8px 0 16px; }
 .metric small { color: var(--muted); font-size: var(--text-meta); }
 .section-bar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .section-bar h2 { margin-bottom: 3px; }
-.budget-pill { font-size: var(--text-meta); color: var(--muted); }
-.budget-pill strong { color: var(--ink); font-weight: 400; }
 .tabs { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-top: 22px; border-bottom: 1px solid var(--line); }
 .tabs a { display: flex; align-items: center; min-height: var(--control-size); padding: var(--control-padding-y) 0; font: var(--control-font); white-space: normal; color: var(--muted); border-bottom: 2px solid transparent; }
 .tabs a:hover { color: var(--ink); }
@@ -513,6 +511,11 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 
 .overview-grid{align-items:start}
 .overview-row{padding:.5rem 0}
+.overview-subsection{border-top:1px solid var(--line);margin-top:1.25rem;padding-top:1.25rem}
+.overview-subsection h3{margin:0 0 .5rem}
+.overview-card-actions{display:flex;flex-wrap:wrap;gap:.25rem .75rem;margin-top:.5rem}
+.budget-headline{margin:.5rem 0 .25rem;font-size:var(--text-body);color:var(--secondary);font-variant-numeric:tabular-nums}
+.budget-headline strong{color:var(--ink);font-size:1.5rem;font-weight:400}
 
 .preset-row{padding:1rem 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 .preset-row>.actions{margin:.75rem 0;flex-wrap:wrap}

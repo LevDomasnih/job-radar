@@ -26,7 +26,7 @@ def destination(value, default='/'):
         return default
     if any(k=='suggestion' and not re.fullmatch(uuid,v) or path=='/searches' and k in {'advanced','choose'} and v!='1' for k,v in pairs):
         return default
-    if any(k=='decision' and v!='waiting' for k,v in pairs):
+    if any(k=='decision' and v not in {'waiting', 'all'} for k,v in pairs):
         return default
     if any(k=='from' and not list_destination(v, '') for k,v in pairs):
         return default

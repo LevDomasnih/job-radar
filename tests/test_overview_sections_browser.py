@@ -34,8 +34,11 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         page.goto(origin + '/overview')
         summary = page.locator('.overview-workspace')
         assert summary.locator('h2').all_text_contents() == ['Inbox', 'Want to Apply', 'Tracking']
-        selected = summary.locator('a[href="/?view=match&decision=waiting"]')
-        review = summary.locator('a[href="/?view=review&decision=waiting"]')
+        assert page.locator('.overview-grid > section > h2').all_text_contents() == ['Pipeline', 'Budget']
+        expect(page.locator('[data-pipeline-summary]').get_by_role('heading', name='Latest runs', exact=True)).to_be_visible()
+        expect(page.locator('[data-budget-summary]')).to_contain_text('This month $0.000 / $5.00')
+        selected = summary.locator('a[href="/?view=match"]')
+        review = summary.locator('a[href="/?view=review"]')
         processing = summary.locator('a[href="/?view=pending"]')
         expect(selected.locator('strong')).to_have_text('3')
         expect(review.locator('strong')).to_have_text('1')
@@ -50,8 +53,9 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         page.screenshot(path=str(captures / f'populated-{width}.png'), full_page=True)
         selected.click()
         expect(page.locator('.job-card')).to_have_count(3)
-        expect(page.get_by_label('Awaiting my decision')).to_be_checked()
-        # A native filter submit keeps the scope even when More remains collapsed.
+        expect(page.locator('.budget-pill')).to_have_count(0)
+        expect(page.get_by_label('Include decided positions')).not_to_be_checked()
+        # A native filter submit keeps the undecided scope even when More remains collapsed.
         page.get_by_role('button', name='Filter', exact=True).click()
         page.wait_for_url(lambda url: 'sort=match' in url)
         expect(page.locator('.job-card')).to_have_count(3)
