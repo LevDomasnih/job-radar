@@ -54,7 +54,9 @@ def test_ai_tabs_use_current_results_and_processed_includes_all_position_activit
     db,key,alice,_=platform
     with TestClient(create_app(db,key)) as client:
         sign_in(client)
-        assert cards(client.get('/?view=match'))==['approved-role']
+        match_page = client.get('/?view=match')
+        assert set(cards(match_page))=={'approved-role','stale-role'}
+        assert '>Posting has updates<' in match_page.text
         assert cards(client.get('/?view=review'))==['review-role']
         processed=client.get('/?view=processed')
         assert set(cards(processed))=={'approved-role','review-role','mismatch-role','manual-role','stale-role','screened-role'}
@@ -100,7 +102,7 @@ def test_manual_selection_applied_and_ignore_are_owner_scoped_and_preserve_track
         with Store(db) as store:
             record=store.db.execute('SELECT * FROM applications WHERE user_id=? AND job_id=?',(alice,job)).fetchone()
             assert not record['tracked'] and store.db.execute('SELECT 1 FROM application_events WHERE user_id=? AND application_id=?',(alice,record['id'])).fetchone()
-        assert cards(client.get('/?view=match'))==['approved-role']  # Manual decisions do not rewrite AI results.
+        assert set(cards(client.get('/?view=match')))=={'approved-role','stale-role'}  # Manual decisions do not rewrite AI results.
         sign_in(client,'bob@example.test')
         for view in ['want_to_apply','applied','ignore']:
             assert cards(client.get('/matches?view='+view))==[]

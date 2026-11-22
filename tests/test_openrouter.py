@@ -150,18 +150,18 @@ def test_text_model_changes_reuse_screening_but_criterion_changes_do_not(platfor
         settings.openrouter_model = "z-ai/glm-5.3-flash"
         store.save_settings(alice, settings)
         assert screening_key(job, settings) == original_key
-        assert run_job(store, vault, alice, client)[0] == "complete"
+        assert run_job(store, vault, alice, client, refresh_scope="old_settings")[0] == "complete"
         assert calls.count("/api/v1/systemone") == 1 and calls.count("/api/v1/chat/completions") == 2
         assert store.db.execute("SELECT count(*) FROM evaluations WHERE user_id=? AND json_extract(result_json,'$.stage')='screened'", (alice,)).fetchone()[0] == 1
         settings.reject_threshold = .99
         store.save_settings(alice, settings)
         assert screening_key(job, settings) == original_key
-        assert run_job(store, vault, alice, client)[0] == "complete"
+        assert run_job(store, vault, alice, client, refresh_scope="old_settings")[0] == "complete"
         assert calls.count("/api/v1/systemone") == 1 and calls.count("/api/v1/chat/completions") == 3
         settings.criteria[2].instructions += " Prioritize distributed storage."
         store.save_settings(alice, settings)
         assert screening_key(job, settings) != original_key
-        assert run_job(store, vault, alice, client)[0] == "complete"
+        assert run_job(store, vault, alice, client, refresh_scope="old_settings")[0] == "complete"
         assert calls.count("/api/v1/systemone") == 2
         store.save_settings(bob, Settings.model_validate(settings.model_dump() | {'cv_context':store.settings(bob).cv_context}))
         store.save_secret(bob, "openrouter", "fake-openrouter-only", vault)

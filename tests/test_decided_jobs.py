@@ -36,10 +36,11 @@ def test_decided_job_hides_actions_and_rejects_old_target_forms_for_its_owner(pl
         assert 'Mark applied' not in evaluated_page and 'href="#position-notes"' not in evaluated_page and 'href="#company-notes"' not in evaluated_page
         with Store(db) as store:
             updated=store.settings(alice); updated.filtering_notes='Trigger stale check'; store.save_settings(alice,updated)
-        assert 'Evaluate this job' in web.get('/jobs/1').text
+        stale_page=web.get('/jobs/1').text
+        assert 'Evaluate with current settings' in stale_page and 'Evaluated with old settings' in stale_page
         assert web.post('/jobs/1/state',data={'csrf':csrf,'state':decision,'expected':'new','return_to':'/matches'}).status_code==200
         page=web.get('/jobs/1').text
-        assert 'Evaluate this job' not in page and 'Retry evaluation' not in page and 'Evaluation pending' not in page
+        assert 'Evaluate this job' not in page and 'Evaluate with current settings' not in page and 'Retry evaluation' not in page and 'Evaluation pending' not in page and 'Evaluated with old settings' not in page
         assert 'Original posting' in page and 'Position notes' in page
         assert 'Pending AI' not in web.get('/matches').text
         data={'csrf':csrf,'mode':'evaluate','job_id':'1'}
