@@ -37,7 +37,7 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, b
         assert page.get_by_text('Evaluation pending',exact=True).count()==0
         expect(page.get_by_role('link',name='Original posting',exact=False)).to_be_visible()
         reveal_navigation(page,'/matches').click()
-        page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True).click()
+        submit_native(page, page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True))
         page.goto(origin+'/tracking?view=applied&q=backend')
         page.get_by_role('link',name='Senior Backend Engineer',exact=True).click()
         page.wait_for_load_state('networkidle')
@@ -94,8 +94,11 @@ def test_settings_unsaved_guard_inline_errors_and_direct_active_run(browser_fact
         assert page.locator('[name=salary_min]').input_value()=='-1'
         page.goto(origin+'/runs')
         submit_native(page, page.get_by_role('button',name='Evaluate stored jobs',exact=True))
-        assert '/runs/' in page.url
-        assert page.get_by_role('button',name='Cancel run',exact=True).is_visible()
+        assert page.url == origin + '/runs'
+        assert page.get_by_text('Run in progress',exact=True).is_visible()
+        page.locator('a[href^="/runs/"]:visible').first.click()
+        expect(page).to_have_url(__import__('re').compile('/runs/[0-9a-f-]{36}$'))
+        expect(page.get_by_role('button',name='Cancel run',exact=True)).to_be_visible()
         browser_artifacts.mkdir(exist_ok=True)
         page.screenshot(path=str(browser_artifacts / f'active-run-mobile.png'),full_page=True)
 
