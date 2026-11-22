@@ -42,6 +42,8 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             items = workspace_inbox(store, user["id"], settings)
             spending = store.spending(user["id"])
             activities = activity_ids(store,user['id']) if params.get('view')=='processed' else set()
+            from job_radar.web.setup import configuration_checklist
+            configuration_ready = configuration_checklist(store, user['id'], settings)['ready'] if not shortlist else True
         counts = {"total": len(items), "matches": sum(processing_result(j) == "match" for j in items), "review": sum(processing_result(j) == "review" for j in items), "pending": sum((j["pending"] or j["stale"]) and not j['queue']['deferred'] for j in items)}
         q = params.get("q", "").lower()[:200]
         view = params.get("view", "want_to_apply" if shortlist else "all")
@@ -85,8 +87,9 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         page = max(1, min(int(params.get("page", "1")) if params.get("page", "1").isdigit() else 1, 10000))
         total = len(items)
         page=min(page,max(1,(total+23)//24))
+        has_filters = bool(q or label or segment or after or decision or (not shortlist and view != 'all'))
         response = render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
-                      decision=decision,clear_decision=opportunities_url(path,query_string,decision='',page=''),segments=segments,return_to=opportunities_url(path,query_string,view=view if shortlist else None),view_links={v:opportunities_url(path,query_string,view=v,page='') for v in views},views=views,shortlist=shortlist,active='matches' if shortlist else 'inbox')
+                      decision=decision,clear_decision=opportunities_url(path,query_string,decision='',page=''),segments=segments,return_to=opportunities_url(path,query_string,view=view if shortlist else None),view_links={v:opportunities_url(path,query_string,view=v,page='') for v in views},views=views,shortlist=shortlist,configuration_ready=configuration_ready,has_filters=has_filters,active='matches' if shortlist else 'inbox')
         if canonical:
             response.headers['X-Job-Radar-URL'] = canonical
         return response

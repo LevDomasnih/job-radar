@@ -24,13 +24,13 @@
       <button class="button primary">{{ 'Save outcome' if app_record.outcome else 'Close application' }}</button>
     </form>
   </details>
-  <details class="application-disclosure" {{ 'open' if draft.get('action')=='details' else '' }}><summary>Dates & next action</summary>
+  <details class="application-disclosure" {{ 'open' if draft.get('action')=='details' else '' }}><summary>{{ 'Dates' if app_record.outcome else 'Dates & next action' }}</summary>
     {% set details_draft=draft if draft.get('action')=='details' else {} %}
     <form action="{{ action_url }}" method="post">{{ proof('details') }}<div class="form-grid">
       <label>Applied on<input type="date" name="applied_on" max="{{ today }}" value="{{ details_draft.get('applied_on',app_record.applied_on) or '' }}"></label>
       {% for key,label in application_stages.items() if key!='applied' and key in app_record.milestones %}<label>{{ label }} on<input type="date" name="date_{{ key }}" max="{{ today }}" value="{{ details_draft.get('date_'+key,app_record.milestones[key]) or '' }}"></label>{% endfor %}
-      {% if app_record.outcome %}<label>Closed on<input type="date" name="closed_on" max="{{ today }}" value="{{ details_draft.get('closed_on',app_record.closed_on) or '' }}"></label>{% endif %}
-      <label>Next action (optional)<input name="next_action" maxlength="500" value="{{ details_draft.get('next_action',app_record.next_action) }}"></label><label>Follow-up date (optional)<input type="date" name="follow_up_on" value="{{ details_draft.get('follow_up_on',app_record.follow_up_on) or '' }}"></label>
+      {% if app_record.outcome %}<label>Closed on<input type="date" name="closed_on" max="{{ today }}" value="{{ details_draft.get('closed_on',app_record.closed_on) or '' }}"></label>{% else %}
+      <label>Next action (optional)<input name="next_action" maxlength="500" value="{{ details_draft.get('next_action',app_record.next_action) }}"></label><label>Follow-up date (optional)<input type="date" name="follow_up_on" value="{{ details_draft.get('follow_up_on',app_record.follow_up_on) or '' }}"></label>{% endif %}
     </div><button class="button">Save application details</button></form>
   </details>
   {% if not app_record.outcome %}<details class="application-disclosure" {{ 'open' if draft.get('action')=='progress' else '' }}><summary>Correct stage</summary>

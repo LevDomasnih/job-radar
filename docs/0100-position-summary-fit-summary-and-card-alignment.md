@@ -24,7 +24,10 @@
 4. **Decluttered posting detail header**:
    - Move AI and personal/application status tags into `.detail-tags` directly beneath the position title and location (above the buttons).
    - Remove `Position notes` and `Company notes` anchor jump buttons, remove `Mark applied` on undecided (`new`) positions, omit duplicate `Update application →` / disabled current-state buttons on `detail.html`, and show only `Want to apply` + `Ignore` (or `Mark applied` + `Ignore` + `Back to inbox` when `want_to_apply`) above `Original posting ↗`.
-   - Move `Evaluate this job ↻` / `Retry evaluation` into the **Posting summary** panel footer (`.assessment-meta`) and render it only when `not job.review_stopped and (job.pending or job.stale or job.retry_reason)` so already-evaluated positions never show a redundant no-op evaluation button.
+   - Move `Evaluate this job ↻` / `Retry evaluation` into the **Posting summary** panel footer (`.assessment-meta`) and render it only when `not job.review_stopped and (job.pending or job.stale or job.retry_reason)` (or `View active run →` while another run is active) so already-evaluated positions never show a redundant no-op evaluation button.
+5. **UI interaction coherence cleanup**:
+   - Hide disabled current-state buttons on Inbox cards (`_job_actions.html`), gate Inbox `Run job radar` on `configuration_ready` (`inbox.html`, `opportunity_routes.py`), gate `Runs` buttons on pending work / enabled notifications / profile readiness (`runs.html`, `run_routes.py`), hide `Cancel task` while already cancelling (`_search_suggestions.html`), and move inactive-account `Manage access →` outside the re-auth `<form>` (`admin_operations.html`).
+   - Hide no-op filter/navigation controls: `Clear filters` on empty Inbox/Want to Apply without active filters (`inbox.html`), `Clear` on Runs history without active filters (`runs.html`), `All closed →` when already on `closed` and duplicate `All stages` (`applications.html`), `Complete history →` when Overview has no runs (`overview.html`), `Next action`/`Follow-up date` on closed applications (`_application_panel.html`), disabled `Disconnect Google` form when no password is set (`account.html`), dependent AI/Notification controls (`connections.html`, `app.js`), and single-page `Page 1 of 1` pagination bars across list views.
 
 ## Consequences
 

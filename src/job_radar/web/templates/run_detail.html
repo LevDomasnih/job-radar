@@ -43,5 +43,5 @@
 </article>
 {% else %}<div class="panel empty-state"><h2>No saved assessments for this run.</h2><p class="muted">Collection-only runs do not create assessments.</p><a class="button" href="/">Opportunity inbox {{ icon('arrow') }}</a></div>{% endfor %}
 </div>
-<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page > 1 %}<a class="button" href="?page={{ page-1 }}">← Previous</a>{% endif %}{% if page < pages %}<a class="button" href="?page={{ page+1 }}">Next →</a>{% endif %}</div>
+{% if pages > 1 %}<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page > 1 %}<a class="button" href="?page={{ page-1 }}">← Previous</a>{% endif %}{% if page < pages %}<a class="button" href="?page={{ page+1 }}">Next →</a>{% endif %}</div>{% endif %}
 {% endblock %}
