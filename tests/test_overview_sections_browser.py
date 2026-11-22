@@ -34,7 +34,7 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         page.goto(origin + '/overview')
         summary = page.locator('.overview-workspace')
         assert summary.locator('h2').all_text_contents() == ['Inbox', 'Want to Apply', 'Tracking']
-        assert page.locator('.overview-grid > section > h2').all_text_contents() == ['Pipeline', 'Budget']
+        assert page.locator('.overview-grid > section h2').all_text_contents() == ['Pipeline', 'Budget']
         expect(page.locator('[data-pipeline-summary]').get_by_role('heading', name='Latest runs', exact=True)).to_be_visible()
         expect(page.locator('[data-budget-summary]')).to_contain_text('This month $0.000 / $5.00')
         selected = summary.locator('a[href="/?view=match"]')
@@ -55,7 +55,7 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         expect(page.locator('.job-card')).to_have_count(3)
         expect(page.locator('.budget-pill')).to_have_count(0)
         expect(page.get_by_role('button', name='Run job radar')).to_have_count(0)
-        expect(page.get_by_label('Include decided positions')).not_to_be_checked()
+        expect(page.locator('.filter-more')).to_have_count(0)
         if javascript:
             expect(page.get_by_role('button', name='Filter', exact=True)).to_be_hidden()
             # Reactive sort keeps the undecided scope immediately without clicking Filter.
