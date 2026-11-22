@@ -24,10 +24,32 @@ class Store(Repository):
         row = self.db.execute('SELECT search_initialized FROM workspace_state WHERE user_id=?', (user_id,)).fetchone()
         return bool(row and row[0])
 
-    def initialize_search(self, user_id: str):
+    def search_source(self, user_id: str) -> dict:
+        row = self.db.execute(
+            'SELECT search_initialized,search_source,search_source_label FROM workspace_state WHERE user_id=?',
+            (user_id,),
+        ).fetchone()
+        if not row or not row['search_initialized']:
+            return {'kind': None, 'label': ''}
+        return {'kind': row['search_source'] or 'manual', 'label': row['search_source_label'] or ''}
+
+    def initialize_search(self, user_id: str, *, source: str = 'manual', label: str = ''):
         """Record an explicit active-plan save inside its caller's transaction."""
-        self.db.execute('''INSERT INTO workspace_state(user_id,search_initialized) VALUES (?,1)
-            ON CONFLICT(user_id) DO UPDATE SET search_initialized=1''', (user_id,))
+        if source not in {'starter', 'generated', 'preset', 'manual'}:
+            raise ValueError('Unknown search source')
+        cleaned = str(label or '').strip()[:200]
+        self.db.execute('''INSERT INTO workspace_state(user_id,search_initialized,search_source,search_source_label) VALUES (?,1,?,?)
+            ON CONFLICT(user_id) DO UPDATE SET search_initialized=1,search_source=excluded.search_source,
+            search_source_label=excluded.search_source_label''', (user_id, source, cleaned))
+
+    def clear_search(self, user_id: str):
+        """Remove active collection queries without deleting discovered jobs, notes or saved presets."""
+        with self.transaction():
+            current = self.settings(user_id)
+            updated = Settings.model_validate(current.model_dump() | {'searches': []})
+            self.save_settings(user_id, updated)
+            self.db.execute('''INSERT INTO workspace_state(user_id,search_initialized,search_source,search_source_label) VALUES (?,0,NULL,'')
+                ON CONFLICT(user_id) DO UPDATE SET search_initialized=0,search_source=NULL,search_source_label='' ''', (user_id,))
 
     def save_settings(self, user_id: str, settings: Settings, *, expected_revision=None):
         """Section edits merge live settings under the outer write transaction.

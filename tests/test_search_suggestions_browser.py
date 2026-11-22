@@ -243,7 +243,6 @@ def test_suggestion_generate_preview_edit_and_apply(browser_factory, browser_art
             active_queries=store.settings(alice).searches
         reveal_navigation(page,'/searches').click()
         expect(page).to_have_url(origin+'/searches')
-        page.get_by_role('link',name='Change search',exact=True).click()
         page.get_by_role('link',name='Open checklist',exact=False).click()
         page.locator('main').screenshot(path=str(captures/f'setup-{width}.png'))
         page.get_by_role('button', name=re.compile('Generate from profile|Regenerate from profile'), exact=True).click()

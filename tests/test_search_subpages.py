@@ -83,8 +83,9 @@ def test_native_manual_review_edit_and_use_preserve_filters_and_owner(empty_plat
         assert 'name="0_include_unspecified" checked' not in editor.text
         used = web.post('/searches', data=posted | {'action': 'save'})
         assert used.status_code == 200 and '>Active</span>' in used.text
-        assert 'search-methods' not in used.text  # A chosen plan leads with its summary.
-        assert 'Tailored for you' in web.get('/searches?choose=1').text
+        assert 'data-search-source="manual"' in used.text and '>Manual</span>' in used.text
+        assert 'search-methods' in used.text and 'Tailored for you' in used.text
+        assert 'Remove search' in used.text
     with Store(db) as store:
         saved = store.settings(alice).searches
         assert saved[0].seniority == ['junior', 'senior']
@@ -184,3 +185,48 @@ def test_collection_limit_rejects_a_stale_form_and_preserves_other_edits(empty_p
     with Store(db) as store:
         assert store.settings(alice).collection_limit==20
         assert store.settings(alice).target_roles=='A newer saved role'
+
+
+def test_search_origin_provenance_and_safe_remove_search(empty_platform):
+    from job_radar.platform import search_presets
+    db, key, alice, _ = empty_platform
+    with Store(db) as store, store.transaction():
+        store.db.execute("INSERT OR IGNORE INTO user_discoveries VALUES (?,1,'fixture')", (alice,))
+    with TestClient(create_app(db, key)) as web:
+        csrf = sign_in(web)
+        # Apply starter preset and verify provenance pill and label.
+        preview = web.post('/searches', data={'csrf': csrf, 'action': 'starter', 'starter': ['backend']})
+        assert preview.status_code == 200
+        posted = fields(preview.text)
+        used = web.post('/searches', data=posted | {'action': 'use_starters'})
+        assert used.status_code == 200
+        assert 'data-search-source="starter"' in used.text and '>Starter preset</span>' in used.text
+        assert 'Backend engineering' in used.text
+        assert 'Change presets' in used.text and 'Remove search' in used.text
+
+        # Save a private preset and apply it -> provenance becomes Saved preset.
+        with Store(db) as store, store.transaction():
+            preset_id = search_presets.insert(store, alice, 'My custom backend preset', store.settings(alice).searches)
+            version = search_presets.plan_version(store.settings(alice))
+        applied = web.post(f'/searches/presets/{preset_id}', data={'csrf': csrf, 'revision': '1', 'action': 'apply', 'plan_version': version})
+        assert applied.status_code == 200
+        home = web.get('/searches').text
+        assert 'data-search-source="preset"' in home and '>Saved preset</span>' in home
+        assert 'My custom backend preset' in home
+
+        # Remove search rejects missing CSRF and stale plan_version, then clears safely.
+        assert web.post('/searches/clear', data={'plan_version': version}).status_code == 403
+        assert web.post('/searches/clear', data={'csrf': csrf, 'plan_version': 'stale'}).status_code == 409
+        with Store(db) as store:
+            current_version = search_presets.plan_version(store.settings(alice))
+        cleared = web.post('/searches/clear', data={'csrf': csrf, 'plan_version': current_version})
+        assert cleared.status_code == 200
+        assert 'No search selected' in cleared.text and 'data-search-source=' not in cleared.text
+    with Store(db) as store:
+        assert not store.search_initialized(alice)
+        assert store.search_source(alice) == {'kind': None, 'label': ''}
+        assert store.settings(alice).searches == []
+        # Discovered jobs and private presets remain untouched.
+        assert store.db.execute('SELECT count(*) FROM user_discoveries WHERE user_id=?', (alice,)).fetchone()[0] == 1
+        assert len(search_presets.listing(store, alice)) == 1
+

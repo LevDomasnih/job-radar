@@ -40,7 +40,7 @@ Read this guide before changing CV uploads/parsing, profile tabs, destination/la
 
 ## Search setup, explicit choice and Sol generation
 
-- New dashboard accounts have no assigned queries ([0073](../0073-explicit-search-choice.md)). Activation requires explicit owner **Use** / **Save** / **Apply** via one of three subpages under Search setup ([0074](../0074-focused-search-setup-subpages.md)):
+- New dashboard accounts have no assigned queries ([0073](../0073-explicit-search-choice.md)). Activation requires explicit owner **Use** / **Save** / **Apply** via one of three subpages under Search setup ([0074](../0074-focused-search-setup-subpages.md)), recording provenance in `workspace_state.search_source` (`starter`, `generated`, `preset`, `manual`) and `search_source_label` (shown on `Current search` alongside the always-visible method cards with a `Current` highlight). Users can explicitly remove their active search via CSRF-protected `POST /searches/clear`, returning to `No search active` without deleting discovered positions, notes, evaluations or private saved presets:
   - **Presets (Quick start)**: 10 unselected starter groups; preview/edit never saves, calls upstream sources or starts paid work.
   - **From your profile (Tailored for you)**: explicit `suggest_searches` flow (`Generate/Regenerate → Preview → Use this search`).
   - **Advanced**: manual queries, private saved presets (`search_presets`) and generated API/JSON, closed on ordinary visits and opened for manual drafts/errors/actions.
