@@ -48,7 +48,7 @@ def test_channels_and_live_delivery_status_with_formatted_email(browser_factory,
         page.evaluate('document.documentElement.style.fontSize="100%"')
         page.screenshot(path=str(output/f'notifications-{width}.png'),full_page=True)
         page.goto(origin+'/runs')
-        page.get_by_role('button',name='Evaluate stored jobs',exact=True).click()
+        page.get_by_role('button',name='Send available digest',exact=True).click()
         expect(page).to_have_url(__import__('re').compile('/runs/[0-9a-f-]{36}$'))
         with Store(db) as store:
             assert execute_run(store,Vault(key),store.claim())=='complete'

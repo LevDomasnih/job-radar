@@ -108,6 +108,9 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
         # (visible text, HTML wrapper). User/model data is escaped only here.
         segments = [(score_line, "b", "\n\n"), (caption(job["title"], 500), "b", "\n"), (" · ".join(scope), "", "\n"),
                     (job["summary"] or "No summary available. Open the assessment for evidence.", "", "\n\n")]
+        fit_summary = job.get("fit_summary") or (job.get("assessment") or {}).get("fit_summary") or ""
+        if fit_summary:
+            segments.append(("Fit: " + fit_summary, "", "\n\n"))
         if rating_line:
             segments.append((rating_line, "i", "\n\n"))
         assessment = job.get('assessment') or {}

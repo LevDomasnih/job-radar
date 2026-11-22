@@ -87,10 +87,43 @@ function initializeView() {
     initialized.add(select);
     const update = () => {
       if (select.matches('[data-criterion-kind]')) select.form.querySelectorAll('[data-kind-fields]').forEach(group => { group.hidden = group.dataset.kindFields !== select.value; });
-      if (select.name === 'screening') document.querySelectorAll('[data-screening-details]').forEach(group => { group.hidden = select.value !== 'jev'; });
+      if (select.name === 'screening') {
+        const form = select.form;
+        const summaries = form?.querySelector('[name="summaries"]');
+        form?.querySelectorAll('[data-screening-details]').forEach(group => { group.hidden = select.value !== 'jev'; });
+        form?.querySelectorAll('[data-summaries-field]').forEach(group => { group.hidden = select.value === 'llm'; });
+        form?.querySelectorAll('[data-text-model-field]').forEach(group => { group.hidden = select.value === 'rules' && !summaries?.checked; });
+      }
       if (select.matches('[data-application-outcome]') && ['offer_accepted','offer_declined'].includes(select.value)) select.form.querySelector('[data-closing-stage]').value = 'offer';
     };
     select.addEventListener('change', update); update();
+  });
+  document.querySelectorAll('form[action="/connections/ai"]').forEach(form => {
+    if (initialized.has(form)) return;
+    initialized.add(form);
+    const screening = form.querySelector('[name="screening"]');
+    const summaries = form.querySelector('[name="summaries"]');
+    const autoReject = form.querySelector('[name="auto_reject"]');
+    const update = () => {
+      form.querySelectorAll('[data-text-model-field]').forEach(group => { group.hidden = screening?.value === 'rules' && !summaries?.checked; });
+      form.querySelectorAll('[data-reject-threshold-field]').forEach(group => { group.hidden = !autoReject?.checked; });
+    };
+    summaries?.addEventListener('change', update);
+    autoReject?.addEventListener('change', update);
+    update();
+  });
+  document.querySelectorAll('form[action="/connections/notifications"]').forEach(form => {
+    if (initialized.has(form)) return;
+    initialized.add(form);
+    const email = form.querySelector('[name="email_enabled"]');
+    const telegram = form.querySelector('[name="telegram_enabled"]');
+    const update = () => {
+      const any = Boolean(email?.checked || telegram?.checked);
+      form.querySelectorAll('[data-digest-selection]').forEach(group => { group.hidden = !any; });
+    };
+    email?.addEventListener('change', update);
+    telegram?.addEventListener('change', update);
+    update();
   });
   document.querySelectorAll('form[action="/connections/schedule"]').forEach(form => {
     if (initialized.has(form)) return;

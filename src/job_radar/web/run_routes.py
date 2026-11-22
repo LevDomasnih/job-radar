@@ -20,12 +20,16 @@ def install(app, auth, db_path, forms, read_page, render):
         page_value=request.query_params.get('page','1')
         page=int(page_value) if page_value.isascii() and page_value.isdigit() and len(page_value)<10 else 1
         with Store(db_path) as store:
+            settings=store.settings(user['id'])
             histories={kind:history.browse(store,user['id'],kind,selection,page) for kind in ('runs','email','telegram','usage') if selection['view'] in {'all',kind}}
             search_initialized=store.search_initialized(user['id'])
             heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
-            estimate=estimate_work(store,user['id'],store.settings(user['id']),baselines=app.state.baselines)
+            estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines)
+            from job_radar.platform.profile import needs_cv as profile_needs_cv
+            missing_profile=profile_needs_cv(settings)
+            notifications_enabled=bool(settings.email_enabled or settings.telegram_enabled)
         return render(request,'runs.html',runs=histories.get('runs',{}).get('rows',[]),
-            search_initialized=search_initialized,
+            search_initialized=search_initialized,missing_profile=missing_profile,notifications_enabled=notifications_enabled,
             deliveries=histories.get('telegram',{}).get('rows',[]),email_deliveries=histories.get('email',{}).get('rows',[]),
             usage=histories.get('usage',{}).get('rows',[]),histories=histories,selection=selection,
             history_views=history.VIEWS,history_statuses=history.STATUSES.get(selection['view'],()),

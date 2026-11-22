@@ -75,6 +75,7 @@ def test_notes_from_positions_private_library_and_tracking(browser_factory, brow
         page.screenshot(path=str(directory/f'company-{width}-{javascript}.png'),full_page=True)
         page.get_by_role('link',name='Senior Backend Engineer',exact=True).click()
         expect(page.locator('.back-link')).to_contain_text('Company notes')
+        submit_native(page, page.get_by_role('button',name='Want to apply',exact=True))
         submit_native(page, page.get_by_role('button',name='Mark applied',exact=True))
         expect(page.get_by_label('Private notes',exact=True)).to_have_value('Ask about on-call coverage.\nMy position-specific question.')
         reveal_navigation(page,'/tracking').click()

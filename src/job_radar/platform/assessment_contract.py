@@ -43,6 +43,7 @@ def assessment_schema(settings, passages):
     }
     if not settings.product_anti_interests.strip():
         schema['properties'].pop('product_caution')
+    schema['properties'].pop('summary', None)
     return strict_schema(schema)
 
 

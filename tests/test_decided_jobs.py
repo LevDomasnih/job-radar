@@ -30,6 +30,12 @@ def test_decided_job_hides_actions_and_rejects_old_target_forms_for_its_owner(pl
         original=store.db.execute('SELECT result_json FROM evaluations WHERE user_id=?',(alice,)).fetchone()[0]
     with TestClient(create_app(db,key)) as web:
         csrf=sign_in(web)
+        # Already-evaluated jobs hide the redundant Evaluate button; stale/pending jobs show it.
+        evaluated_page=web.get('/jobs/1').text
+        assert 'Evaluate this job' not in evaluated_page
+        assert 'Mark applied' not in evaluated_page and 'href="#position-notes"' not in evaluated_page and 'href="#company-notes"' not in evaluated_page
+        with Store(db) as store:
+            updated=store.settings(alice); updated.filtering_notes='Trigger stale check'; store.save_settings(alice,updated)
         assert 'Evaluate this job' in web.get('/jobs/1').text
         assert web.post('/jobs/1/state',data={'csrf':csrf,'state':decision,'expected':'new','return_to':'/matches'}).status_code==200
         page=web.get('/jobs/1').text

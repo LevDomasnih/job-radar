@@ -1,5 +1,6 @@
 # Documentation
 
+- [0100: Split Posting summary (position_summary) and Posting fit (fit_summary) plus subgrid tag-row alignment](0100-position-summary-fit-summary-and-card-alignment.md): separate concise `position_summary` and personalized `fit_summary` in text assessments (`EVALUATOR_VERSION` 4.4.0), display Posting summary & Posting fit across UI/digests, and align card tag rows via CSS `subgrid`.
 - [0099: Search preference defaults, Overview in-processing metric and cleaner position cards](0099-search-defaults-overview-processing-and-card-ux.md): explicit Search preference and language defaults, Overview `In processing now` metric, positive-only `Bonuses`/`Equity` card tags, full-card click opening, and streamlined card status buttons.
 - [0098: Lean CI minute budget and consolidated PR jobs](0098-lean-ci-minute-budget.md): fold change classification into `tests`, run two balanced Playwright shards with sequential isolated benchmark in shard 1, and drop duplicate post-merge `main` test runs.
 - [0097: Clean location sanitization, structured fallbacks and card omission](0097-clean-location-display-and-fallbacks.md): strip comma/placeholder location artifacts, fall back to structured countries/regions/work mode, omit unknown location lines on cards, and show `Location not specified` only on detail headers.

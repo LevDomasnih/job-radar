@@ -196,6 +196,8 @@ class Assessment(BaseModel):
     model_config = ConfigDict(extra="forbid")
     findings: list[Finding] = Field(default_factory=list, max_length=30)
     summary: str = Field(default="", max_length=3000)
+    position_summary: str = Field(default="", max_length=600)
+    fit_summary: str = Field(default="", max_length=2000)
     concerns: list[str] = Field(default_factory=list, max_length=10)
     questions: list[str] = Field(default_factory=list, max_length=10)
     bonus: BenefitFlag = Field(default_factory=BenefitFlag)

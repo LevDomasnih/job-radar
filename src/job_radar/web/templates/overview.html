@@ -80,5 +80,5 @@
   <p>${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.monthly_budget) }} limit</p>
   <a class="text-button" href="{{ pipeline_url }}">{{ pipeline_action }} →</a>
 </section>
-<section class="panel"><h2>Latest runs</h2>{% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run.status|replace('_',' ') }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}<a class="text-button" href="/runs?view=runs">Complete history →</a></section></div>
+<section class="panel"><h2>Latest runs</h2>{% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run.status|replace('_',' ') }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}{% if runs %}<a class="text-button" href="/runs?view=runs">Complete history →</a>{% endif %}</section></div>
 {% endblock %}

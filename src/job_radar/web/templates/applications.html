@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-heading application-heading"><h1>Tracking<span class="heading-dot">.</span></h1><div class="application-stage-actions"><a class="button primary" href="/tracking/new">Add application</a><a class="button" href="/matches?view=want_to_apply">Want to apply →</a></div></div>
 <nav class="tabs" aria-label="Tracking views">{% for key,label in tracking_views.items() %}<a href="{{ view_links[key] }}" class="{{ 'active' if view==key else '' }}" {{ 'aria-current=page' if view==key else '' }}>{{ label }}{% if key=='applied' %} · {{ stats.total }}{% elif key=='active' %} · {{ progress_count }}{% elif key=='offer' %} · {{ offer_count }}{% elif key in ['rejected','ghosted'] %} · {{ stats.outcomes[key] }}{% endif %}</a>{% endfor %}</nav>
-{% if stats.total>stats.active %}<a class="text-button" href="{{ view_links.closed }}">All closed · {{ stats.total-stats.active }} →</a>{% endif %}
+{% if stats.total>stats.active and view!='closed' %}<a class="text-button" href="{{ view_links.closed }}">All closed · {{ stats.total-stats.active }} →</a>{% endif %}
 <form class="filters" action="/tracking" method="get">
   <input type="hidden" name="view" value="{{ view }}">{% if stage %}<input type="hidden" name="stage" value="{{ stage }}">{% endif %}
   <label class="search-field">Role or company<input name="q" value="{{ q }}" maxlength="200"></label>
@@ -38,8 +38,8 @@
 {% if progress_count %}<div class="application-board">{% for column in board %}<section class="application-column" aria-label="{{ column.label }} applications"><div class="section-bar"><h2>{{ column.label }}</h2><span class="tag">{{ column.count }}</span></div>{% for item in column['items'] %}{{ application_card(item,return_to) }}{% else %}<p class="small muted">No active applications</p>{% endfor %}{% if column.count>12 %}<a class="button" href="{{ column.url }}">View all {{ column.count }} →</a>{% endif %}</section>{% endfor %}</div>
 {% else %}<div class="panel empty-state"><h2>No active applications.</h2><a class="button" href="/">Browse opportunities →</a></div>{% endif %}
 {% else %}
-<div class="section-bar"><h2>{{ application_stages[stage] if stage else selection_label or tracking_views.get(view,'All closed') }} · {{ filtered }}</h2>{% if stage %}<a class="button" href="{{ clear_stage }}">All stages</a>{% endif %}</div>
+<div class="section-bar"><h2>{{ application_stages[stage] if stage else selection_label or tracking_views.get(view,'All closed') }} · {{ filtered }}</h2>{% if stage and (q or after or before) %}<a class="button" href="{{ clear_stage }}">All stages</a>{% endif %}</div>
 <div class="job-grid">{% for item in items %}{{ application_card(item,return_to) }}{% else %}<div class="panel empty-state"><h2>No applications in this view.</h2></div>{% endfor %}</div>
-<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="{{ previous }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="{{ following }}">Next →</a>{% endif %}</div>
+{% if pages>1 %}<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="{{ previous }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="{{ following }}">Next →</a>{% endif %}</div>{% endif %}
 {% endif %}
 {% endblock %}
