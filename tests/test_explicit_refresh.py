@@ -44,7 +44,7 @@ def test_evaluator_version_bump_is_transparent_to_users_digests_and_queue(platfo
         job = dict(store.db.execute("SELECT * FROM jobs WHERE id=1").fetchone())
         save_evaluation(store, alice, job, evaluation_key(job, settings), _approved_assessment(settings, "Evaluated on 4.4."), settings)
 
-    monkeypatch.setattr(evaluation, "EVALUATOR_VERSION", "4.5.0")
+    monkeypatch.setattr(evaluation, "EVALUATOR_VERSION", "4.6.0")
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda req: calls.append(req) or fake_text(req))) as client:
         store.save_secret(alice, "openrouter", "fake-key", vault)
         item = inbox(store, alice)[0]

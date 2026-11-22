@@ -69,7 +69,7 @@ def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, pa
         value = json.loads(request.content)
         assert value['model'] == suggestions.MODEL and value['provider']['require_parameters']
         assert value['reasoning'] == {'effort': 'medium', 'exclude': True}
-        assert value['max_tokens'] == MAX_OUTPUT
+        assert value['max_tokens'] == suggestions.SOL_MAX_OUTPUT
         assert value['provider']['max_price'] == {'prompt': 2.0, 'completion': 10.0, 'request': 0}
         assert 'synthetic-openrouter-credential' not in request.content.decode()
         context = json.loads(value['messages'][1]['content'])
@@ -124,9 +124,11 @@ def test_manual_draft_one_call_read_only_preview_and_explicit_apply(platform, pa
 def test_generation_schema_examples_and_multilingual_compilation():
     settings = Settings(search_generation_model=suggestions.MODEL)
     request = suggestions.payload(settings)
-    role = request['response_format']['json_schema']['schema']['$defs']['RoleQuery']
+    schema = request['response_format']['json_schema']['schema']
+    role = schema['$defs']['RoleQuery']
     term = role['properties']['terms']['items']
-    assert (term['minLength'], term['maxLength'], term['pattern']) == (2, 80, suggestions.TERM_PATTERN)
+    assert term == {'type': 'string'}
+    assert '"pattern"' not in json.dumps(schema) and '"minLength"' not in json.dumps(schema)
     assert set(role['properties']['categories']['items']['enum']) == suggestions.CATEGORIES
     for example in suggestions.EXAMPLES:
         draft = suggestions.compile_plan(example['output'], settings)
@@ -136,6 +138,22 @@ def test_generation_schema_examples_and_multilingual_compilation():
     multilingual['roles'][0]['terms'] = ['Développeur backend', '软件工程师', 'C++ developer', '.NET Entwickler']
     draft = suggestions.compile_plan(multilingual, settings)
     assert '"Développeur backend" OR 软件工程师 OR "C++ developer" OR ".NET Entwickler"' == draft.searches[0].search('DE').query
+    # Harmless formatting quirks normalize cleanly while operators and invalid categories stay rejected.
+    messy = {
+        'summary': '  Platform and backend roles.  ',
+        'roles': [
+            {'name': '  Platform  Engineering ', 'purpose': ' Core platform roles. ',
+             'terms': ['UX/UI Designer', 'Site Reliability Engineer (SRE)', 'Research and Development Engineer', 'sre'],
+             'categories': ['backend', 'backend']},
+            {'name': 'Duplicate role', 'purpose': 'Same terms.',
+             'terms': ['UX Designer', 'UI Designer', 'Site Reliability Engineer', 'SRE', 'Research and Development Engineer'],
+             'categories': ['backend']},
+        ],
+    }
+    normalized = suggestions.compile_plan(messy, settings)
+    assert len(normalized.searches) == 1
+    assert normalized.searches[0].terms == ['UX Designer', 'UI Designer', 'Site Reliability Engineer', 'SRE', 'Research and Development Engineer']
+    assert normalized.searches[0].categories == ['backend']
     assert not {'tools', 'plugins', 'web_search_options'} & request.keys()
     with pytest.raises(ValueError):
         Settings(openrouter_model=suggestions.MODEL)  # Sol is search-only.
@@ -223,6 +241,13 @@ def test_invalid_model_response_or_uncertain_charge_never_retried(platform, fail
         assert suggestions.execute(store, Vault(key), store.claim(), client=client, source_factory=no_source) == 'failed'
         row = suggestions.get(store, alice, ident)
         assert row['result_json'] is None and 'private body' not in row['error']
+        if failure == 'truncated':
+            assert 'output limit' in row['error']
+            diag = json.loads(store.db.execute('SELECT diagnostics_json FROM usage_ledger WHERE run_id=?', (ident,)).fetchone()[0])
+            assert diag['code'] == 'finish'
+        if failure == 'invalid_category':
+            diag = json.loads(store.db.execute('SELECT diagnostics_json FROM usage_ledger WHERE run_id=?', (ident,)).fetchone()[0])
+            assert diag['code'] == 'schema' and 'categories' in diag['schema_fields']
         assert len(calls) == 1 and store.spending(alice) > 0
         assert store.settings(alice).searches == saved_searches()
         assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1

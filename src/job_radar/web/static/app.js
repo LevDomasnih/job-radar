@@ -74,7 +74,7 @@ function registerForms() {
   });
 }
 function trackForm(form) {
-  if (!form || form.hasAttribute('data-note-autosave')) return;
+  if (!form || form.hasAttribute('data-note-autosave') || form.hasAttribute('data-auto-filter')) return;
   const original = originals.get(form);
   if (original && (editable(form).length !== original.size || editable(form).some(input => !original.has(input) || valueOf(input) !== original.get(input)))) dirtyForms.add(form);
   else dirtyForms.delete(form);
@@ -84,6 +84,7 @@ function initializeView() {
   initializeLocations();
   initializeLanguages();
   initializeNotes();
+  initializeAutoFilters();
   document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-application-outcome]').forEach(select => {
     if (initialized.has(select)) return;
     initialized.add(select);
@@ -105,13 +106,10 @@ function initializeView() {
     initialized.add(form);
     const screening = form.querySelector('[name="screening"]');
     const summaries = form.querySelector('[name="summaries"]');
-    const autoReject = form.querySelector('[name="auto_reject"]');
     const update = () => {
       form.querySelectorAll('[data-text-model-field]').forEach(group => { group.hidden = screening?.value === 'rules' && !summaries?.checked; });
-      form.querySelectorAll('[data-reject-threshold-field]').forEach(group => { group.hidden = !autoReject?.checked; });
     };
     summaries?.addEventListener('change', update);
-    autoReject?.addEventListener('change', update);
     update();
   });
   document.querySelectorAll('form[action="/connections/notifications"]').forEach(form => {
@@ -172,6 +170,29 @@ function initializeLanguages() {
 
 function initializeLocations() {
   window.initializeDestinationLocations?.(form => {trackForm(form); editVersion++;});
+}
+
+function initializeAutoFilters() {
+  document.querySelectorAll('form[data-auto-filter]').forEach(form => {
+    if (initialized.has(form)) return;
+    initialized.add(form);
+    const isTextControl = target => target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="date"])');
+    const schedule = delay => {
+      clearTimeout(filterTimer);
+      if (!delay) { applyAutoFilter(form); return; }
+      filterTimer = setTimeout(() => applyAutoFilter(form), delay);
+    };
+    form.addEventListener('input', event => {
+      if (event.isComposing || !isTextControl(event.target)) return;
+      schedule(200);
+    });
+    form.addEventListener('compositionend', event => {
+      if (isTextControl(event.target)) schedule(200);
+    });
+    form.addEventListener('change', event => {
+      if (event.target.matches('select, input[type="checkbox"], input[type="radio"], input[type="date"]')) schedule(0);
+    });
+  });
 }
 
 document.addEventListener('click', async event => {
@@ -438,6 +459,10 @@ document.addEventListener('submit', event => {
   if (form.matches('[data-cv-upload]') && form.dataset.uploading) { event.preventDefault(); return; }
   const method = (event.submitter?.formMethod || form.method).toLowerCase();
   if (method === 'get') {
+    if (form.hasAttribute('data-auto-filter')) {
+      const url = filterFormURL(form);
+      if (url) { event.preventDefault(); applyAutoFilter(form); return; }
+    }
     const url = new URL(event.submitter?.getAttribute('formaction') || form.action, location.href);
     url.search = new URLSearchParams(new FormData(form)).toString();
     if (workspaceURL(url)) { event.preventDefault(); navigate(url, {ignoreForm: form}); return; }
@@ -477,11 +502,72 @@ const prefetches = new Map();
 let prefetchTimer;
 let navigationController;
 let navigationSequence = 0;
+let filterTimer;
+let filterController;
+let filterSequence = 0;
 let viewEpoch = 0;
 let renderedURL = new URL(location.href);
 let historyIndex = 0;
 let restoringHistory = false;
 let scrollTimer;
+function cancelAutoFilter() {
+  clearTimeout(filterTimer);
+  filterController?.abort();
+  filterController = null;
+}
+function filterFormURL(form) {
+  const url = new URL(form.getAttribute('action') || location.pathname, location.href);
+  const params = new URLSearchParams();
+  for (const [key, value] of new FormData(form)) {
+    const text = String(value);
+    if (text) params.append(key, text);
+  }
+  url.search = params.toString();
+  return workspaceURL(url);
+}
+async function applyAutoFilter(form) {
+  const url = filterFormURL(form);
+  if (!url || route(url) === route(renderedURL)) return;
+  const epoch = viewEpoch;
+  const sequence = ++filterSequence;
+  clearTimeout(filterTimer);
+  filterController?.abort();
+  const controller = new AbortController();
+  filterController = controller;
+  const results = document.querySelector('[data-filter-sync="results"]');
+  status.replaceChildren(); status.hidden = true;
+  results?.setAttribute('aria-busy', 'true');
+  try {
+    const result = await loadView(url, controller);
+    if (epoch !== viewEpoch || sequence !== filterSequence || controller.signal.aborted) return;
+    if (result.full) { location.assign(result.full); return; }
+    const next = new DOMParser().parseFromString(result.html, 'text/html');
+    if (!currentWorkspace(next)) { location.assign(result.url.href); return; }
+    const target = new URL(result.url);
+    document.querySelectorAll('[data-filter-sync]').forEach(node => {
+      const replacement = next.querySelector(`[data-filter-sync="${node.dataset.filterSync}"]`);
+      if (replacement) node.replaceChildren(...replacement.childNodes);
+    });
+    document.title = next.title;
+    history.replaceState({...history.state, jrIndex: historyIndex, scroll: [scrollX, scrollY]}, '', target.href);
+    renderedURL = target;
+    clearPrefetches();
+    registerForms();
+    if (target.pathname === '/' && target.search) {
+      const csrfInput = document.querySelector('input[name="csrf"]');
+      if (csrfInput) fetch('/navigation/context', {method: 'POST', cache: 'no-store', keepalive: true, body: new URLSearchParams({csrf: csrfInput.value, destination: route(target)})}).catch(() => {});
+    }
+  } catch (error) {
+    if (epoch !== viewEpoch || sequence !== filterSequence || controller.signal.aborted && error.name === 'AbortError' && filterController !== controller) return;
+    status.textContent = 'Couldn’t update filters. Your current list is still here. ';
+    const retry = document.createElement('a'); retry.href = url.href; retry.textContent = 'Try again'; status.append(retry); status.hidden = false;
+  } finally {
+    if (sequence === filterSequence) {
+      filterController = null;
+      results?.removeAttribute('aria-busy');
+    }
+  }
+}
 function saveScroll() {
   if (owner) history.replaceState({...history.state, jrIndex: historyIndex, scroll: [scrollX, scrollY]}, '', location.href);
 }
@@ -503,6 +589,7 @@ function saveCriterionSwitch(form) {
         restoringHistory = true; history.go(historyIndex - pendingIndex);
     }
     navigationSequence++; navigationController?.abort(); navigationController = null;
+    cancelAutoFilter();
     refreshController?.abort(); clearPrefetches();
     document.getElementById('main-content').removeAttribute('aria-busy');
     status.replaceChildren(); status.hidden = true;
@@ -568,6 +655,7 @@ async function navigate(value, options = {}) {
   const acceptedEdits = editVersion;
   const sequence = ++navigationSequence;
   navigationController?.abort();
+  cancelAutoFilter();
   refreshController?.abort(); clearTimeout(refreshTimer); clearTimeout(scrollTimer);
   if (!options.pop) saveScroll();
   const controller = new AbortController(); navigationController = controller;
@@ -665,7 +753,7 @@ window.addEventListener('popstate', async event => {
   const accepted = await navigate(url, {pop: true, index: event.state.jrIndex, scroll: event.state.scroll});
   if (!accepted && !restoringHistory) { restoringHistory = true; history.go(historyIndex - event.state.jrIndex); }
 });
-window.addEventListener('pagehide', () => { flushNotes({keepalive: true}); clearPrefetches(); navigationController?.abort(); refreshController?.abort(); });
+window.addEventListener('pagehide', () => { flushNotes({keepalive: true}); clearPrefetches(); cancelAutoFilter(); navigationController?.abort(); refreshController?.abort(); });
 window.addEventListener('pageshow', event => { if (event.persisted && owner) location.reload(); });
 
 let refreshTimer;

@@ -129,7 +129,7 @@ def command_reply(store, user_id, command, origin, clock, sender):
         active = store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1", (user_id,)).fetchone()
         recent = store.db.execute("SELECT 1 FROM telegram_command_updates WHERE user_id=? AND command='run' AND run_id IS NOT NULL AND received_at>? LIMIT 1", (user_id, clock-RUN_COOLDOWN)).fetchone()
         if active:
-            return "<b>A run is already active.</b> You can follow its progress below.", [[button("View active run →", run_url(origin, active[0]))]], None
+            return "<b>A run is already active.</b> You can follow its progress in Overview.", [[button("Open Overview →", root + "/overview")]], None
         if recent:
             return "Please wait one minute between /run requests. Use /history to check your latest results.", links[:1], None
         settings = store.settings(user_id).model_copy(update={"telegram_enabled": True, "telegram_chat": str(sender)})
@@ -138,7 +138,7 @@ def command_reply(store, user_id, command, origin, clock, sender):
         from .scheduling import record_manual_pipeline
         record_manual_pipeline(store, user_id)
         text = f"<b>Pipeline queued.</b>\nUp to {settings.max_jobs} new or changed vacancies · ${settings.run_budget:.2f} run limit.\n\nYou will receive a completion digest here, including when there are no new matches."
-        return text, [[button("View run →", run_url(origin, run_id))]], run_id
+        return text, [[button("Open Overview →", root + "/overview")]], run_id
     if command == "links":
         return "<b>Your Job Radar workspace</b>\nSign in with your Job Radar account to open your dashboard, runs and settings.", links, None
     if command == "history":
@@ -150,10 +150,10 @@ def command_reply(store, user_id, command, origin, clock, sender):
             stamp = datetime.fromisoformat(row["created_at"]).astimezone(UTC).strftime("%d %b · %H:%M UTC")
             progress = json.loads(row["progress_json"])
             counts = " · ".join(f"{progress.get(k,0)} {k}" for k in ("collected", "evaluated", "cached", "pending", "deferred", "failed") if progress.get(k))
-            lines.append(f'<a href="{escape(run_url(origin,row["id"]),quote=True)}">{escape(stamp)} · {escape(row["mode"])}</a>\n<b>{escape(row["status"].capitalize())}</b> · ${row["cost"]:.4f} spent/reserved' + ("\n" + escape(counts) if counts else ""))
+            lines.append(f'<a href="{escape(root + "/overview", quote=True)}">{escape(stamp)} · {escape(row["mode"])}</a>\n<b>{escape(row["status"].capitalize())}</b> · ${row["cost"]:.4f} spent/reserved' + ("\n" + escape(counts) if counts else ""))
         if not rows:
             lines.append("No runs yet. Send /run to start your first pipeline.")
-        return "\n\n".join(lines), links[:1], None
+        return "\n\n".join(lines), [[button("Open Overview →", root + "/overview")]], None
     return ("<b>Job Radar commands</b>\n\n/run — collect vacancies, evaluate within your limits and send a digest\n/track — add an application to Tracking\n/cancel — discard an application draft\n/links — open your dashboard and settings\n/history — show your last five runs\n/help — show this message\n\nCommands work in this authorized private conversation. Your profile, criteria and spending limits come from the dashboard.", links[:1], None)
 
 

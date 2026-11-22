@@ -254,7 +254,8 @@ def test_mail_rendering_escapes_source_preserves_full_summary_and_uses_safe_run_
     assert 'javascript:' not in html and 'javascript:' not in plain
     assert 'Germany · Remote · remote' not in plain
     for part in [plain,html]:
-        assert config.origin+'/runs/'+identity in part and '?job=1' in part and 'Notification preferences' in part
+        assert config.origin+'/overview' in part and config.origin+'/jobs/1' in part and 'Notification preferences' in part
+        assert '/runs/' not in part
         assert '/login?token=' not in part and 'private-smtp-secret' not in part
     assert 'Based on unverified posting claims.' in html and 'Consolas' in html and 'role="presentation"' in html
     assert msg['To']=='alice@example.test' and msg['Message-ID']==f"<digest-{row['id']}@example.test>"

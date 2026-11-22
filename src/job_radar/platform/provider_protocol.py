@@ -24,9 +24,25 @@ CODES = {
     'accepted': 'Validated result',
 }
 SCOPES = {'jev': 'Preliminary screening', 'text': 'Job evaluation', 'search': 'Search suggestions'}
+LIMIT_SOURCES = {
+    'openrouter_credits': 'Account credits',
+    'openrouter_key_limit': 'Key spending limit',
+    'openrouter_in_flight_budget': 'In-flight budget',
+    'openrouter_guardrail_budget': 'Guardrail budget',
+    'openrouter_workspace_budget': 'Workspace budget',
+    'byok': 'BYOK provider',
+    'other': 'Other limit',
+}
+ERROR_REASONS = {
+    'in_flight_budget_exhausted': 'In-flight budget exhausted',
+    'insufficient_credits': 'Insufficient credits',
+    'weight_exceeds_budget': 'Request exceeds available credits',
+    'key_limit_exceeded': 'Key limit exceeded',
+    'other': 'Other reason',
+}
 SCHEMA_FIELDS = set(('value scope status findings criterion_id confidence evidence '
-    'reason summary concerns questions provider model stage bonus equity product_caution '
-    'roles name query purpose categories fields seniority employment_types').split())
+    'reason summary position_summary fit_summary concerns questions provider model stage bonus equity product_caution '
+    'roles name query terms purpose categories fields seniority employment_types').split())
 
 
 class Diagnostic(BaseModel):
@@ -42,6 +58,8 @@ class Diagnostic(BaseModel):
     schema_hash: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
     response_id: str | None = Field(default=None, pattern=r'^gen-[0-9]{1,20}-[A-Za-z0-9]{1,100}$')
     retry_after_seconds: int | None = Field(default=None, ge=0, le=86400)
+    limit_source: Literal['openrouter_credits', 'openrouter_key_limit', 'openrouter_in_flight_budget', 'openrouter_guardrail_budget', 'openrouter_workspace_budget', 'byok', 'other'] | None = None
+    error_reason: Literal['in_flight_budget_exhausted', 'insufficient_credits', 'weight_exceeds_budget', 'key_limit_exceeded', 'other'] | None = None
     # Only fixed adapter codes and source names; never exception messages,
     # unknown JSON keys, headers, prompts, source bodies or generated prose.
 
@@ -89,6 +107,16 @@ def metadata(data):
             content = message.get('content')
             if isinstance(content, str):
                 result['content_chars'] = min(len(content), MAX_RESPONSE_BYTES)
+    error = data.get('error')
+    if isinstance(error, dict):
+        err_meta = error.get('metadata')
+        if isinstance(err_meta, dict):
+            source = err_meta.get('limit_source')
+            if isinstance(source, str) and source.strip():
+                result['limit_source'] = source if source in LIMIT_SOURCES else 'other'
+            reason = err_meta.get('reason')
+            if isinstance(reason, str) and reason.strip():
+                result['error_reason'] = reason if reason in ERROR_REASONS else 'other'
     return result
 
 

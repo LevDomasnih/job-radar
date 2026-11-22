@@ -24,7 +24,7 @@
 <div data-screening-details><label>Screening model<select name="openrouter_jev_model" aria-label="Screening model">{% for model in openrouter_jev_models %}<option value="{{ model }}" {{ 'selected' if settings.openrouter_jev_model==model else '' }}>{{ model }}</option>{% endfor %}</select></label></div>
 <div data-summaries-field><label class="checkbox"><input type="checkbox" name="summaries" {{ 'checked' if settings.summaries else '' }}> Review criteria and write summaries with text model</label></div>
 <p class="small muted">Changing models or evaluation settings may require reevaluation.</p>
-<h3>Automatic exclusion</h3><label class="checkbox"><input type="checkbox" name="auto_reject" {{ 'checked' if settings.auto_reject else '' }}> Enable automatic exclusion for evidenced requirement failures</label><div data-reject-threshold-field><label>Minimum confidence for exclusion<input type="number" name="reject_threshold" min="0.5" max="1" step="0.01" value="{{ settings.reject_threshold }}"></label></div><p class="small muted">Failed evaluations stay pending.</p>
+<h3>AI mismatch threshold</h3><div data-reject-threshold-field><label>Minimum confidence for AI mismatch<input type="number" name="reject_threshold" min="0.5" max="1" step="0.01" value="{{ settings.reject_threshold }}"></label></div><p class="small muted">Evidenced requirement failures at or above this confidence land in AI mismatch; lower-confidence or unknown checks stay in Needs human review. Failed evaluations stay pending.</p>
 </details>
 <p class="small muted">Unconfirmed charges keep their reservation.</p>
 <div class="form-footer sticky-save"><button class="button primary">Save AI & spending</button></div></section></form>

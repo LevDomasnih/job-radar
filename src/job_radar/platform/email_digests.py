@@ -25,7 +25,9 @@ FAILURE_INTERVAL = 7 * 24 * 3600
 
 def content(payload, origin, unsubscribe_url=None):
     """Complete summaries, local assessment links, inline styles, no remote assets."""
-    url = run_url(origin, str(uuid.UUID(payload['run_id'])))
+    run_url(origin, str(uuid.UUID(payload['run_id'])))
+    root = origin.rstrip('/')
+    overview_url = root + '/overview'
     from job_radar.platform.run_alerts import MESSAGES, message
     failure = payload.get('failure_code')
     if failure is not None and failure not in MESSAGES:
@@ -40,23 +42,23 @@ def content(payload, origin, unsubscribe_url=None):
     status = {'complete':'Complete','partial':'Partially complete','failed':'Failed','interrupted':'Interrupted'}.get(payload['status'],'Run results')
     color = '#216c3b' if payload['status']=='complete' else '#a12e2e' if payload['status']=='failed' else '#856600'
     activity = ' · '.join(f'{int(payload.get("progress",{}).get(k,0))} {label}' for k,label in [('new','new'),('evaluated','evaluated'),('cached','cached'),('pending','pending'),('failed','failed')] if payload.get('progress',{}).get(k))
-    plain = [f'JOB RADAR — {heading}',f'{status} · {stamp}',activity,'Based on unverified posting claims.',f'Run results: {url}']
+    plain = [f'JOB RADAR — {heading}',f'{status} · {stamp}',activity,'Based on unverified posting claims.',f'Overview: {overview_url}']
     cards = []
     if failure:
         heading = 'Your run needs attention'
         plain = [f'JOB RADAR — {heading}', f'{status} · {stamp}', message(failure),
-                 'Completed work is retained. No automatic paid retry was made.', f'Run details: {url}',
-                 'Connections: '+origin.rstrip('/')+'/connections?section=keys',
+                 'Completed work is retained. No automatic paid retry was made.', f'Overview: {overview_url}',
+                 'Connections: '+root+'/connections?section=keys',
                  'Failure emails are limited to once every seven days. Each failed run remains visible in Job Radar.']
         cards.append('<tr><td style="padding:24px 0;border-bottom:1px solid #dedede">'
                      +'<p>'+escape(message(failure))+'</p>'
                      +'<p>Completed work is retained. No automatic paid retry was made.</p>'
-                     +'<p><a href="'+escape(origin.rstrip('/')+'/connections?section=keys',quote=True)+'">Review Connections →</a></p>'
+                     +'<p><a href="'+escape(root+'/connections?section=keys',quote=True)+'">Review Connections →</a></p>'
                      +'<p style="color:#555;font-size:14px">Failure emails are limited to once every seven days. Each failed run remains visible in Job Radar.</p></td></tr>')
     for job in jobs:
         identity = int(job['id'])
         if identity<=0:raise ValueError('Invalid vacancy')
-        detail = url+f'?job={identity}#job-{identity}'
+        detail = f'{root}/jobs/{identity}'
         match = float(job['match'])
         if not 0<=match<=10:raise ValueError('Invalid score')
         label = 'Needs review' if job.get('review') else 'Provisional match' if job['ranking'].get('provisional') else 'Match'
@@ -102,7 +104,7 @@ def content(payload, origin, unsubscribe_url=None):
         f'<tr><td style="padding:24px 24px 0"><p style="margin:0 0 8px;color:{color};font-size:14px">{escape(status)} · {escape(stamp)}</p>'
         f'<h1 style="margin:0 0 12px;font-size:30px;line-height:1.2">{escape(heading)}</h1>'
         +(f'<p style="margin:0 0 16px;color:#555;font-size:14px">{escape(activity)}</p>' if activity else '')
-        +f'<a href="{escape(url,quote=True)}" style="display:inline-block;background:#111;color:#fff;padding:14px 20px;text-decoration:none;border-radius:4px">Open run results →</a>'
+        +f'<a href="{escape(overview_url,quote=True)}" style="display:inline-block;background:#111;color:#fff;padding:14px 20px;text-decoration:none;border-radius:4px">Open Overview →</a>'
         '<p style="margin:16px 0 0;color:#555;font-size:14px">Based on unverified posting claims.</p>'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0">'+''.join(cards)+'</table></td></tr>'
         f'<tr><td style="padding:24px;color:#555;font-size:14px"><a href="{escape(settings_url,quote=True)}" style="color:#555">Notification preferences</a>{optout_html}</td></tr>'
@@ -130,10 +132,12 @@ def enqueue(store,user_id,run_id,settings,progress,status):
         return
     existing = store.db.execute('SELECT id FROM email_deliveries WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone()
     if existing:return existing[0]
-    from job_radar.platform.run_alerts import MESSAGES
+    from job_radar.platform.run_alerts import MESSAGES, should_email
     failure = progress.get('failure_code')
     if failure is not None and failure not in MESSAGES:
         raise ValueError('Invalid failure code')
+    if failure and not should_email(failure):
+        failure = None
     if failure and failure_reserved(store, user_id):
         # Suppress duplicate failure alerts within the rolling 7-day window
         # without dropping qualifying match digests from partial runs.

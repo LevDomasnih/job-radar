@@ -16,13 +16,26 @@ OPENROUTER_SEARCH_MODELS = {
 UNAVAILABLE_TEXT_MODELS = {"z-ai/glm-5.3-flash"}
 
 
+STRICT_UNSUPPORTED_KEYS = frozenset({
+    'default', 'title', 'pattern', 'minLength', 'maxLength',
+    'minItems', 'maxItems', 'minimum', 'maximum',
+})
+
+
 def strict_schema(schema):
-    """Make Pydantic defaults explicit for strict JSON-schema providers."""
+    """Make Pydantic JSON schemas strictly portable across OpenRouter providers."""
     if isinstance(schema, list):
         return [strict_schema(item) for item in schema]
     if not isinstance(schema, dict):
         return schema
-    result = {key: strict_schema(value) for key, value in schema.items()}
+    result = {}
+    for key, value in schema.items():
+        if key in STRICT_UNSUPPORTED_KEYS:
+            continue
+        if key in {'properties', '$defs'} and isinstance(value, dict):
+            result[key] = {name: strict_schema(sub) for name, sub in value.items()}
+        else:
+            result[key] = strict_schema(value)
     if result.get("type") == "object":
         result["additionalProperties"] = False
         result["required"] = list(result.get("properties", {}))

@@ -24,18 +24,20 @@ Run from the repository root with `uv` (`/home/agent/.local/bin/uv` on this VM):
 
 ```bash
 uv sync --frozen
-uv run --offline --frozen pytest -q
+uv run --offline --frozen pytest -q -n auto --dist worksteal -m 'not browser'
 uv run --frozen python scripts/schema_inventory.py --check
 uv run --frozen python scripts/check_browser_ci.py
 uv build
-# Required before creating a PR (except pure docs-only changes):
-RUN_BROWSER=1 uv run --frozen pytest -q -m 'browser and not benchmark'
+# Browser checks (focused files on local commits; full parallel suite when shared UI/shell/auth/JS changed before PR):
+RUN_BROWSER=1 uv run --frozen pytest -q -n 3 --dist worksteal -m 'browser and not benchmark'
 # Optional isolated timing / live API checks:
 RUN_BROWSER=1 uv run --frozen pytest -q -m benchmark
 RUN_LIVE_API=1 uv run pytest -q -m live
 ```
 
-- **Local-first pre-PR verification (CI is last line of defence)** ([0024](docs/0024-focused-reviews-and-proportional-verification.md), [0084](docs/0084-prepared-and-parallel-ci.md), [0093](docs/0093-faster-and-outlier-resilient-ci.md), [0098](docs/0098-lean-ci-minute-budget.md)): focused tests are fine while iterating, but **before creating a PR** the agent must run **all tests locally** (full offline `pytest`, `schema_inventory.py --check`, `check_browser_ci.py`, `uv build`, and local Playwright browser tests `RUN_BROWSER=1 uv run --frozen pytest -q -m 'browser and not benchmark'`; run `-m benchmark` too when rendering/performance changed). GitHub Actions runs are expensive — never use PR CI as a "push → test fails → fix → push" loop. Treat `.github/workflows/checks.yml` (offline suite, 2 balanced Playwright shards, sequential outlier-resilient benchmark, packaging, Compose validation; pure docs-only PRs take the fail-closed fast path via `scripts/classify_ci_changes.py`) as the **last line of defence**.
+- **Two-tier local-first verification (CI is last line of defence)** ([0024](docs/0024-focused-reviews-and-proportional-verification.md), [0084](docs/0084-prepared-and-parallel-ci.md), [0093](docs/0093-faster-and-outlier-resilient-ci.md), [0098](docs/0098-lean-ci-minute-budget.md)):
+  - **Local commits (iterating before deploy approval)**: run only the affected offline + browser test files (fast feedback, ~1 min), plus `schema_inventory.py --check` if schema/docs changed.
+  - **Before creating a PR** (except pure docs-only changes): run the parallel offline suite (`-n auto --dist worksteal -m 'not browser'`), `schema_inventory.py --check`, `check_browser_ci.py`, `uv build`, and affected Playwright browser tests — or the full parallel browser suite (`-n 3 --dist worksteal -m 'browser and not benchmark'`) when touching shared layout/CSS/JS/navigation/auth (and `-m benchmark` alone when rendering/performance changed). Never use PR CI as a "push → test fails → fix → push" loop; `.github/workflows/checks.yml` (offline suite, 2 balanced Playwright shards, sequential outlier-resilient benchmark, packaging, Compose validation; pure docs-only PRs take the fail-closed fast path via `scripts/classify_ci_changes.py`) is the **last line of defence**.
 - AI and Telegram tests use mock transports; never spend real account credits, send real messages or run live ingestion (`job-radar ingest`) as a routine test. Run `-m benchmark` without competing test processes; refresh `.github/browser-durations.json` after substantial browser test changes, and update the image pin when Playwright changes.
 
 ## Core cross-cutting invariants

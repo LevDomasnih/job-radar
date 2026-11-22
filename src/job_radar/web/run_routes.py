@@ -2,12 +2,15 @@ import json
 import time
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
-from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES as PROVIDER_SCOPES
+from job_radar.platform.provider_protocol import (
+    CODES as PROVIDER_CODES, ERROR_REASONS as PROVIDER_ERROR_REASONS,
+    LIMIT_SOURCES as PROVIDER_LIMIT_SOURCES, SCOPES as PROVIDER_SCOPES)
 from job_radar.platform.run_execution import estimate_work
 from job_radar.platform.store import Store
 from job_radar.platform.job_states import DECIDED_JOB_MESSAGE
 from job_radar.platform import accounts, email_digests, discovery, exports
 from job_radar.storage.repository import now
+from job_radar.web.navigation import destination
 
 
 def install(app, auth, db_path, forms, read_page, render):
@@ -73,7 +76,8 @@ def install(app, auth, db_path, forms, read_page, render):
                 if not active:
                     raise
                 run_id=active[0]
-        return RedirectResponse('/runs/'+run_id,303)
+        fallback = f'/jobs/{target}' if target else '/overview'
+        return RedirectResponse(destination(str(data.get('return_to', '')), fallback), 303)
 
     @read_page("/runs/{run_id}")
     def run_detail(request: Request, run_id: str):
@@ -111,6 +115,7 @@ def install(app, auth, db_path, forms, read_page, render):
         return render(request, "run_detail.html", run=run, results=results[(page-1)*24:page*24], total=len(results), page=page,
                       pages=max(1, (len(results)+23)//24), deliveries=deliveries,email_deliveries=email_deliveries,email_errors=email_digests.ERRORS,emailing=any(d["status"] in {"queued","sending"} for d in email_deliveries), original_run=original_run,
                       collection=collection, provider_requests=provider_requests, provider_codes=PROVIDER_CODES, provider_scopes=PROVIDER_SCOPES,
+                      provider_limit_sources=PROVIDER_LIMIT_SOURCES, provider_error_reasons=PROVIDER_ERROR_REASONS,
                       criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
 
     @read_page("/runs/{run_id}/export")
@@ -129,7 +134,7 @@ def install(app, auth, db_path, forms, read_page, render):
         user = auth(request)
         with Store(db_path) as store, store.transaction():
             store.db.execute("UPDATE app_runs SET status=CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancel_requested' END,ended_at=CASE WHEN status='queued' THEN ? ELSE ended_at END WHERE id=? AND user_id=? AND status IN ('queued','running')", (now(),run_id,user["id"]))
-        return RedirectResponse("/runs", 303)
+        return RedirectResponse(destination(str(data.get('return_to', '')), '/runs'), 303)
 
     @app.post("/deliveries/{delivery_id}/retry")
     def retry_delivery(request: Request, delivery_id: int, data=Depends(forms.authenticated)):
@@ -150,4 +155,4 @@ def install(app, auth, db_path, forms, read_page, render):
             if not row:raise HTTPException(404,'Email delivery not found')
             accounts.throttle(store,[(f'digest-retry:{user["id"]}',5)])
             email_digests.retry(store,user['id'],identity,data.get('expected'),data.get('accept_duplicate')=='on')
-        return RedirectResponse('/runs/'+row['run_id'],303)
+        return RedirectResponse(destination(str(data.get('return_to', '')), '/runs?view=email'), 303)

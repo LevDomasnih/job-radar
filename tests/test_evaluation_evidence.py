@@ -57,9 +57,14 @@ def test_matching_annual_base_pay_can_be_rated(row):
 
 def test_metadata_alone_cannot_confirm_hiring_eligibility(row):
     settings = Settings(salary_min=105000)
-    for value, refs, expected in [("met", ["p0"], "unknown"), ("unmet", ["p0"], "unknown"), ("met", ["p1"], "met")]:
+    # Structured discovery location metadata may support positive location fit,
+    # but p0 alone can never establish a location mismatch (unmet).
+    for value, refs, expected in [("met", ["p0"], "met"), ("unmet", ["p0"], "unknown"), ("met", ["p1"], "met")]:
         result = validated(Assessment(findings=[Finding(criterion_id="location", value=value, confidence=.99, evidence=refs)]), settings, context(row, settings)["passages"])
         assert next(f for f in result.findings if f.criterion_id == "location").value == expected
+    without_location = row | {"location": "", "countries": []}
+    result = validated(Assessment(findings=[Finding(criterion_id="location", value="met", confidence=.99, evidence=["p0"])]), settings, context(without_location, settings)["passages"])
+    assert next(f for f in result.findings if f.criterion_id == "location").value == "unknown"
 
 
 def test_unconfigured_product_interest_is_dormant_but_manual_override_counts():

@@ -56,19 +56,26 @@ def test_unknown_zero_and_review_have_distinct_presentation(components):
 
 def test_high_score_never_overrides_review_or_stale_state(platform, evaluated_pool):
     db, key, alice, _ = platform
+    with Store(db) as store:
+        state(store, alice, evaluated_pool['mismatch-role'], 'new')
     with TestClient(create_app(db, key)) as client:
         sign_in(client)
         response = client.get('/?view=all')
         cards = re.findall(r'<article class="job-card">(.*?)</article>', response.text, re.S)
         review = next(card for card in cards if '>review-role</a>' in card)
+        mismatch = next(card for card in cards if '>mismatch-role</a>' in card)
         stale = next(card for card in cards if '>stale-role</a>' in card)
         match = next(card for card in cards if '>approved-role</a>' in card)
         assert 'class="tag tone-review">Needs human review' in review
+        assert 'class="tag tone-negative">AI mismatch' in mismatch
         assert 'match-number score tone-neutral">8.0' in review
+        assert 'match-number score tone-neutral">8.0' in mismatch
         assert 'match-number score tone-neutral">' in stale
         assert 'match-number score tone-positive">8.0' in match
         detail = client.get(f'/jobs/{evaluated_pool["review-role"]}').text
         assert '<strong class="score tone-neutral">8.0</strong>' in detail
+        mismatch_detail = client.get(f'/jobs/{evaluated_pool["mismatch-role"]}').text
+        assert '<strong class="score tone-neutral">8.0</strong>' in mismatch_detail
         assert client.get('/export').status_code == 200
     with Store(db) as store:
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()

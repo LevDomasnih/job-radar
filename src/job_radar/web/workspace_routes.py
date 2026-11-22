@@ -258,7 +258,6 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             processing_now_count=0
             processing_now_url='/?view=pending'
             if active_eval_run:
-                processing_now_url='/runs/'+active_eval_run['id']
                 progress=json.loads(active_eval_run['progress_json'])
                 processing_now_count=int(progress.get('pending',0))
                 if not processing_now_count and not store.db.execute('SELECT 1 FROM run_results WHERE run_id=? LIMIT 1',(active_eval_run['id'],)).fetchone():
@@ -278,15 +277,17 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                     for ident,label in applications.STAGES.items()]
             runs=[dict(r) for r in store.db.execute('SELECT id,mode,status,created_at,progress_json,error FROM app_runs WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 5',(user['id'],))]
             from job_radar.platform.run_alerts import message as failure_message
-            latest = store.db.execute("SELECT id,progress_json FROM app_runs WHERE user_id=? AND mode IN ('pipeline','evaluate','collect') AND status IN ('complete','partial','failed') ORDER BY ended_at DESC,created_at DESC,id DESC LIMIT 1",(user['id'],)).fetchone()
+            latest = store.db.execute("SELECT id,status,ended_at,created_at,progress_json FROM app_runs WHERE user_id=? AND mode IN ('pipeline','evaluate','collect') AND status IN ('complete','partial','failed','cancelled','interrupted') ORDER BY COALESCE(ended_at,created_at) DESC,created_at DESC,id DESC LIMIT 1",(user['id'],)).fetchone()
             failure_alert = None
-            if latest:
+            if latest and latest['status'] in {'partial', 'failed'}:
                 code = json.loads(latest['progress_json']).get('failure_code')
                 if code:
-                    failure_alert = {'run_id':latest['id'], 'message':failure_message(code)}
+                    stamp = (latest['ended_at'] or latest['created_at'] or '')[:16].replace('T', ' ')
+                    failure_alert = {'run_id':latest['id'], 'message':failure_message(code), 'at': stamp}
             costs=dict(store.db.execute('''SELECT COALESCE(SUM(charged_usd),0) AS charged,
                 COALESCE(SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END),0) AS held
                 FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?''',(user['id'],today[:7])).fetchone())
+            spending=costs['charged']+costs['held']
             day=store.db.execute('SELECT count(*) FROM app_runs WHERE user_id=? AND substr(created_at,1,10)=?',(user['id'],today)).fetchone()[0]
             schedule=scheduling.get(store,user['id'])
             configuration=configuration_checklist(store,user['id'],settings)
@@ -296,7 +297,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             active_count=len(active),application_stages_summary=stages,followup_count=len(followups),
             overdue_count=sum(a['follow_up_on']<application_day for a in followups),
             due_today_count=sum(a['follow_up_on']==application_day for a in followups),
-            shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,settings=settings,
+            shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,spending=spending,settings=settings,
             today_runs=day,schedule=schedule,schedule_reasons=scheduling.REASONS)
 
     def recovery_page(request,**context):

@@ -170,7 +170,8 @@ def test_confirmed_ai_retry_and_coverage_on_phone(browser_factory, platform):
         with Store(db) as store:assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
         check.check()
         page.get_by_role('button',name='Retry evaluation',exact=True).click()
-        expect(page.get_by_role('heading',name='Run results.')).to_be_visible()
+        expect(page).to_have_url(origin+'/jobs/1')
+        expect(page.get_by_text('Evaluation in progress…',exact=True)).to_be_visible()
         with Store(db) as store:
             queued=store.db.execute("SELECT retry_ai,target_job_id FROM app_runs WHERE status='queued'").fetchone()
             assert queued['retry_ai']==1 and queued['target_job_id']==1

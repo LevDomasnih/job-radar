@@ -75,34 +75,38 @@ def test_decision_counts_match_lists_and_only_explicit_choices_clear_them(platfo
             run_id = store.enqueue(alice, 'evaluate')
         queued_page = client.get('/overview')
         assert queued_page.context['processing_now_count'] == 2  # seed job + preliminary-match are pending; stale-match is not auto-requeued
-        assert queued_page.context['processing_now_url'] == '/runs/' + run_id
+        assert queued_page.context['processing_now_url'] == '/?view=pending'
         with Store(db) as store:
             store.claim()
             store.progress(run_id, {'pending': 1, 'evaluated': 1})
         running_page = client.get('/overview')
         assert running_page.context['processing_now_count'] == 1
-        assert running_page.context['processing_now_url'] == '/runs/' + run_id
+        assert running_page.context['processing_now_url'] == '/?view=pending'
         assert 'Being evaluated in your active run.' in running_page.text
         with Store(db) as store, store.transaction():
             store.db.execute('DELETE FROM app_runs WHERE id=?', (run_id,))
-        target = '/?view=match&decision=waiting'
+        target = '/?view=match'
         assert set(cards(client.get(target))) == {'selected-position', 'old-match', 'stale-match'}
+        assert set(cards(client.get('/?view=match&decision=waiting'))) == {'selected-position', 'old-match', 'stale-match'}
+        assert cards(client.get('/?view=review')) == ['review-position']
         assert cards(client.get('/?view=review&decision=waiting')) == ['review-position']
         assert cards(client.get('/matches')) == ['saved-position']
         # Merely opening a position, including one already in Processed, makes no decision.
         client.get(f'/jobs/{selected}')
         assert client.get('/overview').context['match_count'] == 3
         assert client.get(target).context['decision']
-        assert client.post('/navigation/context', data={'csrf': csrf, 'destination': target}).status_code == 200
+        assert client.post('/navigation/context', data={'csrf': csrf, 'destination': '/?view=match&decision=waiting'}).status_code == 200
         assert parse_qs(urlsplit(str(client.get('/').url)).query)['decision'] == ['waiting']
         response = client.post(f'/jobs/{selected}/state', data={
             'csrf': csrf, 'state': 'want_to_apply', 'expected': 'new', 'return_to': target})
         assert response.status_code == 200 and set(cards(response)) == {'old-match', 'stale-match'}
         page = client.get('/overview')
         assert page.context['match_count'] == 2 and page.context['shortlist_count'] == 2
-        # Existing AI-result views continue to include previously decided positions.
-        assert 'selected-position' in cards(client.get('/?view=match'))
+        # Default AI tabs exclude decided positions; decision=all opts into showing all decisions.
+        assert 'selected-position' not in cards(client.get('/?view=match'))
+        assert 'selected-position' in cards(client.get('/?view=match&decision=all'))
         assert destination(target) == target
+        assert destination('/?view=match&decision=all') == '/?view=match&decision=all'
         assert destination('/?decision=invalid', '') == ''
         assert client.get('/?decision=invalid').status_code == 400
     with Store(db) as store:

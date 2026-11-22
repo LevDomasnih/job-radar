@@ -17,7 +17,11 @@ from test_scheduling_and_unsubscribe import ready
 
 
 def pipeline_panel(html):
-    return re.search(r'<section[^>]*data-pipeline-summary>(.*?)</section>', html, re.S)[1]
+    return re.search(r'<section[^>]*data-pipeline-summary[^>]*>(.*?)</section>', html, re.S)[1]
+
+
+def budget_panel(html):
+    return re.search(r'<section[^>]*data-budget-summary>(.*?)</section>', html, re.S)[1]
 
 
 def test_online_worker_does_not_imply_owner_setup_or_provider_readiness(empty_platform):
@@ -33,10 +37,16 @@ def test_online_worker_does_not_imply_owner_setup_or_provider_readiness(empty_pl
         for _ in range(2):
             page = client.get('/overview')
             panel = pipeline_panel(page.text)
-            assert 'Pipeline &amp; budget' in panel
+            budget = budget_panel(page.text)
+            assert '<h2 id="pipeline-heading">Pipeline</h2>' in panel
+            assert '<h3>Latest runs</h3>' in panel and 'No runs yet.' in panel
+            assert 'Pipeline &amp; budget' not in page.text
             assert 'data-pipeline-state="setup"' in panel and 'tone-notice' in panel
             assert '5 settings left.' in panel and 'Finish setup' in panel
             assert 'href="#overview-configuration-heading"' in panel
+            assert '<h2 id="budget-heading">Budget</h2>' in budget
+            assert 'This month <strong>$0.000</strong> / $5.00' in budget
+            assert 'href="/connections?section=ai"' in budget and 'href="/runs?view=usage"' in budget
             assert 'Worker online' not in page.text and 'Worker offline' not in page.text
             assert 'bob-private-key' not in page.text
             assert 'Run pipeline' not in page.text

@@ -210,16 +210,18 @@ def test_criteria_and_weights_edit_through_dashboard(platform):
 
 def test_unknown_coverage_and_requirement_gates():
     settings = Settings(criteria=[Criterion(id="eligible", name="Eligible", kind="requirement", instructions="The role is eligible"), Criterion(id="fit", name="Fit", kind="rating", instructions="Rate skill fit", weight=2), Criterion(id="growth", name="Growth", kind="rating", instructions="Rate learning opportunities", weight=2)])
-    assessment = Assessment(findings=[Finding(criterion_id="eligible", value="unmet", confidence=.99, evidence=["source"]), Finding(criterion_id="fit", value=10, evidence=["source"])])
-    result = score(assessment.model_dump(), settings)
-    assert result["match"] == 10 and result["coverage"] == .5 and result["status"] == "review"
-    settings.auto_reject = True
-    assert score(assessment.model_dump(), settings)["status"] == "excluded"
-    assert score(assessment.model_dump(), settings)["match"] is None
+    confirmed = Assessment(findings=[Finding(criterion_id="eligible", value="unmet", confidence=.99, evidence=["source"]), Finding(criterion_id="fit", value=10, evidence=["source"])])
+    result = score(confirmed.model_dump(), settings)
+    assert result["match"] == 10 and result["coverage"] == .5 and result["status"] == "excluded"
+    # Legacy auto_reject=False still routes confirmed requirement failures to AI mismatch while keeping the score.
     settings.auto_reject = False
-    assert score(assessment.model_dump(), settings)["match"] == 10
-    result = score(assessment.model_dump(), settings, {"eligible": "met", "growth": 0})
-    assert result["match"] == 5 and result["coverage"] == 1
+    assert score(confirmed.model_dump(), settings)["status"] == "excluded"
+    assert score(confirmed.model_dump(), settings)["match"] == 10
+    uncertain = Assessment(findings=[Finding(criterion_id="eligible", value="unmet", confidence=.60, evidence=["source"]), Finding(criterion_id="fit", value=10, evidence=["source"])])
+    assert score(uncertain.model_dump(), settings)["status"] == "review"
+    assert score(uncertain.model_dump(), settings)["match"] == 10
+    result = score(confirmed.model_dump(), settings, {"eligible": "met", "growth": 0})
+    assert result["match"] == 5 and result["coverage"] == 1 and result["status"] == "match"
 
 
 def test_evidence_references_are_validated_and_product_needs_preferences(row):

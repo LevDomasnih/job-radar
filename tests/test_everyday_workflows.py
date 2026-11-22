@@ -162,10 +162,12 @@ def test_web_run_goes_directly_to_one_active_run(platform):
     with TestClient(create_app(db,key)) as client:
         csrf=sign_in(client)
         response=client.post('/runs',data={'csrf':csrf,'mode':'evaluate'},follow_redirects=False)
-        target=response.headers['location']
-        assert re.fullmatch('/runs/[0-9a-f-]{36}',target)
-        duplicate=client.post('/runs',data={'csrf':csrf,'mode':'pipeline'},follow_redirects=False)
-        assert duplicate.headers['location']==target
+        assert response.headers['location']=='/overview'
+        duplicate=client.post('/runs',data={'csrf':csrf,'mode':'pipeline','return_to':'/runs'},follow_redirects=False)
+        assert duplicate.headers['location']=='/runs'
+        # Unsafe return_to falls back safely to /overview.
+        unsafe=client.post('/runs',data={'csrf':csrf,'mode':'pipeline','return_to':'https://evil.example/'},follow_redirects=False)
+        assert unsafe.headers['location']=='/overview'
         with Store(db) as store:
             assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
 

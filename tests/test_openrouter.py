@@ -118,16 +118,17 @@ def test_evidenced_requirement_failure_skips_paid_brief_and_stays_reviewable(pla
         data = response.json()
         data["answers"]["location"] = {"choice": "unmet", "confidence": .99}
         data["answers"]["location__evidence"] = {"choice": "p1", "confidence": .99}
+        data["answers"]["technical_fit__evidence"] = {"choice": "p1", "confidence": .99}
         return httpx.Response(200, json=data)
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(transport)) as client:
         settings = store.settings(alice)
         settings.screening = "jev"
-        assert settings.auto_reject is False
+        settings.auto_reject = False
         store.save_settings(alice, settings)
         store.save_secret(alice, "openrouter", "fake-openrouter-only", vault)
         assert run_job(store, vault, alice, client)[0] == "complete"
         job = inbox(store, alice)[0]
-        assert job["ranking"]["status"] == "review" and not job["pending"]
+        assert job["ranking"]["status"] == "excluded" and job["ranking"]["match"] == 8.0 and not job["pending"]
         assert "paid brief was skipped" in job["assessment"]["summary"]
         assert calls == ["/api/v1/systemone"]
 
@@ -202,7 +203,7 @@ def test_rules_failure_keeps_text_verification_independent_of_jev_threshold(plat
 
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(transport)) as client:
         settings = store.settings(alice)
-        assert settings.screening == "rules" and settings.summaries and not settings.auto_reject
+        assert settings.screening == "rules" and settings.summaries
         with store.db:
             store.db.execute("UPDATE jobs SET title='Principal Software Engineer'")
         store.save_secret(alice, "openrouter", "fake-openrouter-only", vault)

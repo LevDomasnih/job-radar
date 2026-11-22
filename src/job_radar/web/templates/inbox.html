@@ -5,7 +5,7 @@
 {% block content %}
 <div class="page-heading">
   <div><h1>{{ 'Want to Apply' if shortlist else 'Inbox' }}<span class="heading-dot">.</span></h1></div>
-  {% if not shortlist %}{% if active_run %}<a class="button primary" href="/runs/{{ active_run }}">View active run →</a>{% elif configuration_ready %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">{{ icon('radar') }} Run job radar</button></form>{% else %}<a class="button" href="/overview">Finish setup →</a>{% endif %}{% endif %}
+  {% if not shortlist and not configuration_ready %}<a class="button" href="/overview">Finish setup →</a>{% endif %}
 </div>
 {% if not shortlist %}{% include "_posting_notice.html" %}
 <details class="pool-summary"><summary>Pool summary · {{ counts.total }} positions · {{ counts.matches }} assessed matches{% if counts.old_settings %} · {{ counts.old_settings }} evaluated with old settings{% endif %}{% if counts.posting_updated %} · {{ counts.posting_updated }} with posting updates{% endif %}</summary><section class="metrics" aria-label="Pool summary">
@@ -14,22 +14,23 @@
   <div class="metric"><span>Needs human review</span><strong class="signal-text tone-review">{{ counts.review }}</strong></div>
   <div class="metric"><span>Pending evaluation</span><strong>{{ counts.pending }}</strong></div>
 </section>{% if counts.old_settings or counts.posting_updated %}<p class="small muted">{% if counts.old_settings %}{{ counts.old_settings }} evaluated with old settings{% endif %}{% if counts.old_settings and counts.posting_updated %} · {% endif %}{% if counts.posting_updated %}{{ counts.posting_updated }} with posting updates{% endif %} · <a href="/runs">Re-evaluate in Runs →</a></p>{% endif %}</details>{% endif %}
-<div class="section-bar"><div>{% if not shortlist %}<h2>{{ views.get(view,'Positions') }}</h2>{% endif %}<span class="small muted">{{ filtered }} positions</span></div>{% if not shortlist %}<span class="budget-pill">This month <strong>${{ '%.3f'|format(spending) }}</strong> / ${{ settings.monthly_budget }}</span>{% endif %}</div>
-{% if not shortlist %}<label class="mobile-view-picker">Opportunity view<select aria-label="Opportunity view" data-destination-select>{% for value,name in views.items() %}<option value="{{ view_links[value] }}" {{ 'selected' if view==value else '' }}>{{ name }}</option>{% endfor %}</select></label>
+<div class="section-bar"><div>{% if not shortlist %}<h2>{{ views.get(view,'Positions') }}</h2>{% endif %}<span class="small muted" data-filter-sync="count" aria-live="polite">{{ filtered }} positions</span></div></div>
+{% if not shortlist %}<div data-filter-sync="views"><label class="mobile-view-picker">Opportunity view<select aria-label="Opportunity view" data-destination-select>{% for value,name in views.items() %}<option value="{{ view_links[value] }}" {{ 'selected' if view==value else '' }}>{{ name }}</option>{% endfor %}</select></label>
 <nav class="tabs opportunity-tabs" aria-label="Inbox views">
 {% for value,name in views.items() %}
   <a class="{{ 'active' if view == value else '' }}" {{ 'aria-current=page' if view == value else '' }} href="{{ view_links[value] }}">{{ name }}</a>
 {% endfor %}
-</nav>{% endif %}
-{% if decision %}<p class="small muted">Awaiting your decision. <a href="{{ clear_decision }}">Show all decisions →</a></p>{% endif %}
-<form class="filters opportunity-filters" method="get" action="{{ '/matches' if shortlist else '/' }}">
+</nav></div>{% endif %}
+<div data-filter-sync="scope">{% if ai_triage_view and show_all_decisions %}<p class="small muted">Including decided positions. <a href="{{ clear_decision }}">Show awaiting decision only →</a></p>{% elif not ai_triage_view and decision %}<p class="small muted">Awaiting your decision. <a href="{{ clear_decision }}">Show all decisions →</a></p>{% endif %}</div>
+<form class="filters opportunity-filters" method="get" action="{{ '/matches' if shortlist else '/' }}" data-auto-filter>
   <input type="hidden" name="view" value="{{ view }}">
   <label class="search-field"><span class="sr-only">Search role or company</span>{{ icon('search') }}<input name="q" value="{{ q }}" placeholder="Search role, company or notes"></label>
   <label><span class="sr-only">Label</span><input name="label" value="{{ label }}" placeholder="Filter by label"></label>
-  <label class="sort-field"><span class="sr-only">Sort</span><select name="sort"><option value="match">Best match first</option><option value="newest" {{ 'selected' if sort == 'newest' else '' }}>Newest first</option>{% for c in settings.criteria if c.kind == 'rating' and c.enabled %}<option value="{{ c.id }}" {{ 'selected' if sort == c.id else '' }}>{{ c.name }}</option>{% endfor %}</select></label>
-  <button class="button">Filter</button>
-  <details class="filter-more" {{ 'open' if segment or after else '' }}><summary class="button">More</summary><div class="filter-options"><label>Discovery search<select name="segment"><option value="">All searches</option>{% for s in segments %}<option value="{{ s.id }}" {{ 'selected' if segment==s.id else '' }}>{{ s.name }}</option>{% endfor %}</select></label><label>First seen from<input type="date" name="after" value="{{ after }}"></label>{% if not shortlist %}<label class="checkbox"><input type="checkbox" name="decision" value="waiting" {{ 'checked' if decision else '' }}>Awaiting my decision</label>{% endif %}</div></details>
+  <label class="sort-field"><span class="sr-only">Sort</span><select name="sort" aria-label="Sort"><option value="match">Best match first</option><option value="newest" {{ 'selected' if sort == 'newest' else '' }}>Newest first</option>{% for c in settings.criteria if c.kind == 'rating' and c.enabled %}<option value="{{ c.id }}" {{ 'selected' if sort == c.id else '' }}>{{ c.name }}</option>{% endfor %}</select></label>
+  <button class="button native-only">Filter</button>
+  <details class="filter-more" {{ 'open' if segment or after or show_all_decisions or (not ai_triage_view and decision) else '' }}><summary class="button">More</summary><div class="filter-options"><label>Discovery search<select name="segment"><option value="">All searches</option>{% for s in segments %}<option value="{{ s.id }}" {{ 'selected' if segment==s.id else '' }}>{{ s.name }}</option>{% endfor %}</select></label><label>First seen from<input type="date" name="after" value="{{ after }}"></label>{% if ai_triage_view %}<label class="checkbox"><input type="checkbox" name="decision" value="all" {{ 'checked' if show_all_decisions else '' }}>Include decided positions</label>{% elif not shortlist and view != 'ignore' %}<label class="checkbox"><input type="checkbox" name="decision" value="waiting" {{ 'checked' if decision else '' }}>Awaiting my decision</label>{% endif %}</div></details>
 </form>
+<div data-filter-sync="results">
 <div class="job-grid">
 {% for job in jobs %}
   <article class="job-card">
@@ -40,9 +41,10 @@
       <p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} days {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since discovery · posting date unknown' }}{% endif %}{% if job.queue.deferred and job.queue.deferred not in ('ignore', 'applied', 'want_to_apply') %} · {{ queue_reasons[job.queue.deferred] }}{% endif %}</p>
       {% set card_summary = job.assessment.get('position_summary') or job.assessment.summary %}
       <p class="job-excerpt">{{ card_summary if job.assessment.get('position_summary') else card_summary[:190] ~ ('…' if card_summary|length > 190 else '') }}</p>
+      {% if job.triage_reasons %}<div class="triage-note {{ 'tone-negative' if job.ranking.status == 'excluded' else 'tone-review' }}" data-triage-note>{% for item in job.triage_reasons[:2] %}<span><strong>{{ item.label }}:</strong> {{ item.detail }}</span>{% if not loop.last %} · {% endif %}{% endfor %}{% if job.triage_reasons|length > 2 %} (+{{ job.triage_reasons|length - 2 }} more){% endif %}</div>{% endif %}
     </div>
     <div class="job-tags">{{ benefit_tags(job.assessment) }}{% if job.stale and not job.review_stopped %}<span class="tag tone-review">{{ 'Evaluated with old settings' if job.old_settings else 'Posting has updates' }}</span>{% endif %}{% if job.ranking.get('cautions') %}<span class="tag tone-review">Product review</span>{% endif %}{% for f in job.assessment.findings if f.value and f.criterion_id in ['specialization','work_mode','product_category'] %}<span class="tag">{{ f.value }}</span>{% endfor %}{% for label in job.labels[:3] %}<span class="tag">{{ label }}</span>{% endfor %}</div>
-    <div class="card-bottom"><div class="match-number {{ score_class(job.ranking.match, job.pending or job.stale or job.ranking.status == 'review') }}">{{ job.ranking.match if job.ranking.match is not none else '—' }}<span>/ 10 <small>match</small></span></div><div class="coverage">{{ (job.ranking.coverage*100)|round|int }}% evidence{% if job.ranking.provisional %}<small>Provisional</small>{% endif %}</div><a class="card-arrow" href="{{ job_url(job.id,return_to) }}" aria-label="Open {{ job.title }}">{{ icon('arrow') }}</a></div>
+    <div class="card-bottom"><div class="match-number {{ score_class(job.ranking.match, job.pending or job.stale or job.ranking.status in ['review', 'excluded']) }}">{{ job.ranking.match if job.ranking.match is not none else '—' }}<span>/ 10 <small>match</small></span></div><span class="match-evidence">{{ (job.ranking.coverage*100)|round|int }}% evidence</span></div>
     {{ status_actions(job,csrf,return_to,'matches' if shortlist else 'inbox') }}
   </article>
 {% else %}
@@ -50,4 +52,5 @@
 {% endfor %}
 </div>
 {% if pages > 1 %}<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page > 1 %}<a class="button" href="{{ request.url.include_query_params(page=page-1).path }}?{{ request.url.include_query_params(page=page-1).query }}">← Previous</a>{% endif %}{% if page < pages %}<a class="button" href="{{ request.url.include_query_params(page=page+1).path }}?{{ request.url.include_query_params(page=page+1).query }}">Next →</a>{% endif %}</div>{% endif %}
+</div>
 {% endblock %}

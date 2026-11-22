@@ -10,7 +10,7 @@ from job_radar.platform import discovery, notes
 from job_radar.platform.store import Store
 from job_radar.platform import applications
 from job_radar.web.navigation import destination, inbox_url, opportunities_url, list_destination, job_url, detail_destination
-from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, processing_result, legacy_shortlist, activity_ids, position_state, effective_state, awaiting_decision
+from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, processing_result, legacy_shortlist, activity_ids, position_state, effective_state, awaiting_decision, triage_reasons
 from job_radar.storage.repository import now
 
 
@@ -36,18 +36,17 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
                     return RedirectResponse(canonical,303)
                 query_string = canonical.partition('?')[2]
                 params = QueryParams(query_string)
-            if params.get('decision', '') not in {'', 'waiting'}:
+            if params.get('decision', '') not in {'', 'waiting', 'all'}:
                 raise HTTPException(400, 'Choose a valid decision filter.')
             settings = store.settings(user["id"])
             items = workspace_inbox(store, user["id"], settings)
-            spending = store.spending(user["id"])
             activities = activity_ids(store,user['id']) if params.get('view')=='processed' else set()
             from job_radar.web.setup import configuration_checklist
             configuration_ready = configuration_checklist(store, user['id'], settings)['ready'] if not shortlist else True
         counts = {
             "total": len(items),
-            "matches": sum(processing_result(j) == "match" for j in items),
-            "review": sum(processing_result(j) == "review" for j in items),
+            "matches": sum(processing_result(j) == "match" and awaiting_decision(j) for j in items),
+            "review": sum(processing_result(j) == "review" and awaiting_decision(j) for j in items),
             "pending": sum(j["pending"] and not j['queue']['deferred'] for j in items),
             "old_settings": sum(j["old_settings"] and not j["review_stopped"] and not j['queue']['deferred'] for j in items),
             "posting_updated": sum(j["posting_updated"] and not j["review_stopped"] and not j['queue']['deferred'] for j in items),
@@ -60,7 +59,10 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         if not shortlist and view in {"new","hybrid"}:
             view="all"
         order = params.get("sort", "match")
-        decision = not shortlist and params.get('decision') == 'waiting'
+        decision_param = '' if shortlist else params.get('decision', '')
+        ai_triage_view = not shortlist and view in {'match', 'review', 'excluded'}
+        show_all_decisions = ai_triage_view and decision_param == 'all'
+        decision = (ai_triage_view and not show_all_decisions) or (not ai_triage_view and not shortlist and decision_param == 'waiting')
         label = params.get("label", "").lower()[:100]
         segment = params.get("segment", "")[:80]
         with Store(db_path) as store:
@@ -84,7 +86,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             items=[j for j in items if processing_result(j)==view]
         if decision:
             items=[j for j in items if awaiting_decision(j)]
-        items=[dict(j, processing=processing_result(j), position_state=position_state(j), effective_state=effective_state(j)) for j in items]
+        items=[dict(j, processing=processing_result(j), position_state=position_state(j), effective_state=effective_state(j), triage_reasons=triage_reasons(j, settings)) for j in items]
         def sort_key(job):
             if order == "newest":
                 return -(job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000)
@@ -94,9 +96,9 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         page = max(1, min(int(params.get("page", "1")) if params.get("page", "1").isdigit() else 1, 10000))
         total = len(items)
         page=min(page,max(1,(total+23)//24))
-        has_filters = bool(q or label or segment or after or decision or (not shortlist and view != 'all'))
-        response = render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, spending=spending, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
-                      decision=decision,clear_decision=opportunities_url(path,query_string,decision='',page=''),segments=segments,return_to=opportunities_url(path,query_string,view=view if shortlist else None),view_links={v:opportunities_url(path,query_string,view=v,page='') for v in views},views=views,shortlist=shortlist,configuration_ready=configuration_ready,has_filters=has_filters,active='matches' if shortlist else 'inbox')
+        has_filters = bool(q or label or segment or after or decision_param or (not shortlist and view != 'all'))
+        response = render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
+                      decision=decision,ai_triage_view=ai_triage_view,show_all_decisions=show_all_decisions,clear_decision=opportunities_url(path,query_string,decision='',page=''),segments=segments,return_to=opportunities_url(path,query_string,view=view if shortlist else None),view_links={v:opportunities_url(path,query_string,view=v,decision='',page='') for v in views},views=views,shortlist=shortlist,configuration_ready=configuration_ready,has_filters=has_filters,active='matches' if shortlist else 'inbox')
         if canonical:
             response.headers['X-Job-Radar-URL'] = canonical
         return response
@@ -150,7 +152,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             job = next(iter(workspace_inbox(store, user["id"], settings, full=True, target_job_id=job_id)), None)
             if not job:
                 raise HTTPException(404, "Vacancy not found")
-            job = dict(job, processing=processing_result(job), position_state=position_state(job), effective_state=effective_state(job))
+            job = dict(job, processing=processing_result(job), position_state=position_state(job), effective_state=effective_state(job), triage_reasons=triage_reasons(job, settings))
             company_id=job['company_record']['id'] if job['company_record'] else None
             company_notes=notes.company_notes(store,user['id'],company_id) if company_id else []
             company_note=notes.company_note_text(store,user['id'],company_id) if company_id else {'text':'','note_id':None,'revision':0,'updated_at':None}
