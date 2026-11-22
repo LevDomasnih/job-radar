@@ -57,7 +57,7 @@ def customization_values(settings):
         'posting-age': (settings.queue_max_age_days, settings.queue_fresh_days),
         'search-notes': settings.search_notes, 'filtering': settings.filtering_notes.strip(),
         'compensation': (settings.salary_min, settings.currency, settings.equity_expected),
-        'products': (settings.product_interests.strip(), settings.product_anti_interests.strip()),
+        'products': (settings.product_anti_interests.strip(),),
         'weights': (sorted((c.id, c.weight) for c in settings.criteria if c.kind == 'rating'), settings.equity_weight),
         'criteria': sorted((c.model_dump(exclude={'weight'}) for c in settings.criteria), key=lambda c: c['id']),
     }

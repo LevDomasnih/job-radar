@@ -330,9 +330,10 @@ def test_ai_mismatch_tab_triage_explanations_and_dormant_product_interest(platfo
         ratings_section = re.search(r'<h2>Ratings & supporting evidence</h2>(.*?)</section>', detail_html, re.S)[1]
         assert 'Product interest' not in ratings_section
 
-        # Preferences page explains Product interests is optional.
+        # Preferences products page shows Product anti-interests only (Product interest rating is retired).
         prefs_html = client.get('/preferences/products').text
-        assert 'Optional. Used to score Product interest (0–10); leave blank to skip this rating.' in prefs_html
+        assert 'Product anti-interests' in prefs_html
+        assert 'name="product_interests"' not in prefs_html
 
         # Marking Want to apply hides triage explanation on both Inbox and Detail and clears default AI mismatch tab.
         assert client.post(f'/jobs/{mismatch_id}/state', data={'csrf': csrf, 'state': 'want_to_apply', 'expected': 'new', 'return_to': '/?view=excluded'}).status_code == 200
@@ -350,14 +351,5 @@ def test_ai_mismatch_tab_triage_explanations_and_dormant_product_interest(platfo
         assert cards(review_all) == ['insurance-review']
         assert 'data-triage-note' not in review_all.text
         assert 'data-triage-note' not in client.get(f'/jobs/{caution_id}').text
-
-        # Enabling product_interests brings the Product interest row back in Ratings & supporting evidence.
-        with Store(db) as store:
-            settings = store.settings(alice)
-            settings.product_interests = 'Developer tools'
-            store.save_settings(alice, settings)
-        detail_with_products = client.get(f'/jobs/{mismatch_id}').text
-        ratings_section = re.search(r'<h2>Ratings & supporting evidence</h2>(.*?)</section>', detail_with_products, re.S)[1]
-        assert 'Product interest' in ratings_section
 
 

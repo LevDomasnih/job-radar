@@ -42,7 +42,7 @@ def configuration_checklist(store, user_id, settings):
         row('compensation', 'Compensation', '/preferences/compensation',
             state=f'{settings.currency} {settings.salary_min:,} annual base target' if settings.salary_min else 'Optional · no base target'),
         row('products', 'Product preferences', '/preferences/products',
-            state='Saved' if settings.product_interests.strip() or settings.product_anti_interests.strip() else 'Optional · not added'),
+            state='Saved' if settings.product_anti_interests.strip() else 'Optional · not added'),
         row('filtering', 'Filtering notes', '/preferences/filtering',
             state='Saved' if settings.filtering_notes.strip() else 'Optional · not added'),
     ]

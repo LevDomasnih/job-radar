@@ -3,7 +3,6 @@ from job_radar.platform.models import default_criteria, PROFILE_ROLE_INSTRUCTION
 
 _DESCRIPTIONS = {
     'technical_fit':'Compares advertised technologies and responsibilities with your experience.',
-    'product_interest':'Compares the product or problem with your product interests.',
     'compensation_fit':'Compares disclosed annual base pay with your minimum salary target.',
     'specialization':'Identifies the main type of work from the advertised responsibilities.',
     'product_category':'Identifies the advertised product or business area.',

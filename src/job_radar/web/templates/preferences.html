@@ -29,8 +29,6 @@
 <input type="hidden" name="equity_expected_present" value="1"><label class="checkbox"><input type="checkbox" name="equity_expected" {{ 'checked' if settings.equity_expected else '' }}>Equity expected</label>
 <p class="small muted">Adds equity availability to Match. Undisclosed equity stays unknown.</p>
 {% elif section == 'products' %}
-<label>Product interests<textarea aria-label="Product interests" name="product_interests" rows="3" maxlength="3000" placeholder="e.g. developer tools, infrastructure">{{ settings.product_interests }}</textarea></label>
-<p class="small muted">Optional. Used to score Product interest (0–10); leave blank to skip this rating.</p>
 <label>Product anti-interests<textarea aria-label="Product anti-interests" name="product_anti_interests" rows="3" maxlength="3000" placeholder="e.g. gambling, advertising technology">{{ settings.product_anti_interests }}</textarea></label>
 <p class="small muted">Overlaps are flagged for human review, without automatic exclusion.</p>
 {% elif section == 'weights' %}

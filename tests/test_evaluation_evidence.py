@@ -67,16 +67,19 @@ def test_metadata_alone_cannot_confirm_hiring_eligibility(row):
     assert next(f for f in result.findings if f.criterion_id == "location").value == "unknown"
 
 
-def test_unconfigured_product_interest_is_dormant_but_manual_override_counts():
-    settings = Settings(salary_min=105000)
-    assessment = Assessment(findings=[Finding(criterion_id="technical_fit", value=8), Finding(criterion_id="career_growth", value=6)])
+def test_retired_product_interest_and_career_growth_are_excluded_from_match_and_legacy_settings():
+    legacy = Settings(salary_min=105000).model_dump()
+    legacy["criteria"].append({"id": "product_interest", "name": "Product interest", "kind": "rating", "weight": 1, "instructions": "Legacy product interest rating."})
+    settings = Settings.model_validate(legacy)
+    assert "product_interest" not in {c.id for c in settings.criteria}
+    assessment = Assessment(findings=[
+        Finding(criterion_id="technical_fit", value=8),
+        Finding(criterion_id="product_interest", value=2),
+        Finding(criterion_id="career_growth", value=6),
+    ])
     result = score(assessment.model_dump(), settings)
     assert result["match"] == 8 and result["coverage"] == .667
-    settings.product_interests = "Databases"
-    assert score(assessment.model_dump(), settings)["match"] == 8
-    settings.product_interests = ""
-    assert score(assessment.model_dump(), settings, {"product_interest": 10})["match"] == 8.4
-    assert score(assessment.model_dump(), settings, {"product_interest": "unknown"})["match"] == 8
+    assert score(assessment.model_dump(), settings, {"product_interest": 10})["match"] == 8
 
 
 def test_long_evidence_lists_and_oversized_prose_normalize_without_discarding_assessment(row):

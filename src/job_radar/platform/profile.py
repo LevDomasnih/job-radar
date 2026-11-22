@@ -7,7 +7,7 @@ PREFERENCE_FIELDS = {
     'location': ('country', 'work_preferences'),
     'search': ('search_notes', 'queue_max_age_days', 'queue_fresh_days'),
     'compensation': ('currency', 'salary_min', 'equity_expected'),
-    'products': ('product_interests', 'product_anti_interests'),
+    'products': ('product_anti_interests',),
     'weights': ('equity_weight',),
     'cv': (),
     'experience': ('background',),

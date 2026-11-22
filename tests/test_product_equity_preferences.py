@@ -99,7 +99,7 @@ def test_anti_only_profile_gets_review_without_enabling_positive_interest_or_cha
             assert evaluation_key(job,settings)!=old
             assert settings.run_budget==before.run_budget and store.settings(bob).model_dump_json()==other
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
-        bad=client.post('/preferences/products',data={'csrf':csrf,'product_interests':'Preserved draft','product_anti_interests':'x'*3001})
+        bad=client.post('/preferences/products',data={'csrf':csrf,'product_anti_interests':'Preserved draft ' + ('x'*3001)})
         assert bad.status_code==400 and 'Preserved draft' in bad.text
 
 
