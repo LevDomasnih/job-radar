@@ -386,3 +386,32 @@ def test_unconfirmed_402_maps_unknown_metadata_safely_and_does_not_email_or_pois
         assert diag['limit_source'] == 'other' and diag['error_reason'] == 'other'
         assert not store.db.execute('SELECT 1 FROM email_deliveries WHERE user_id=?', (alice,)).fetchone()
         assert not store.db.execute("SELECT 1 FROM connection_checks WHERE user_id=? AND kind='openrouter'", (alice,)).fetchone()
+
+
+def test_overview_failure_alert_can_be_dismissed_per_run_and_reappears_on_newer_failure(platform):
+    db, key, alice, bob = platform
+    with Store(db) as store:
+        setup(store, key, alice, telegram=False)
+        first_run, _, _ = fail_run(store, key, alice)
+    with TestClient(create_app(db, key)) as client:
+        # Bob cannot dismiss Alice's run alert.
+        bob_csrf = sign_in(client, 'bob@example.test')
+        assert client.post('/overview/dismiss-alert', data={'csrf': bob_csrf, 'run_id': first_run}).status_code == 404
+        # Alice sees the banner with a Dismiss button, dismisses it, and it stays gone.
+        csrf = sign_in(client)
+        overview = client.get('/overview')
+        assert 'Your last run needs attention' in overview.text
+        assert '/overview/dismiss-alert' in overview.text and 'Dismiss' in overview.text
+        dismiss = client.post('/overview/dismiss-alert', data={'csrf': csrf, 'run_id': first_run}, follow_redirects=False)
+        assert dismiss.status_code == 303 and dismiss.headers['location'] == '/overview'
+        assert 'Your last run needs attention' not in client.get('/overview').text
+        # Run history remains intact.
+        assert first_run in client.get('/runs').text
+    # A newer failed run re-triggers the Overview alert.
+    with Store(db) as store:
+        second_run, _, _ = fail_run(store, key, alice)
+        assert second_run != first_run
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        overview = client.get('/overview')
+        assert 'Your last run needs attention' in overview.text and second_run in overview.text

@@ -26,7 +26,8 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             return RedirectResponse(legacy_shortlist(request.url.query),303)
         params, query_string, canonical = request.query_params, request.url.query, None
         with Store(db_path) as store:
-            remembered=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
+            remembered=store.db.execute('SELECT inbox_query,inbox_sort FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
+            remembered_sort = ''
             if not shortlist and params.get('reset')=='1':
                 query_string = ''
                 params = QueryParams('')
@@ -36,6 +37,9 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
                     return RedirectResponse(canonical,303)
                 query_string = canonical.partition('?')[2]
                 params = QueryParams(query_string)
+                remembered_sort = remembered[1] or ''
+            elif not shortlist and remembered:
+                remembered_sort = remembered[1] or ''
             if params.get('decision', '') not in {'', 'waiting', 'all'}:
                 raise HTTPException(400, 'Choose a valid decision filter.')
             settings = store.settings(user["id"])
@@ -58,7 +62,9 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             view="want_to_apply" if shortlist else "all"
         if not shortlist and view in {"new","hybrid"}:
             view="all"
-        order = params.get("sort", "match")
+        raw_order = params.get("sort") or (remembered_sort if not shortlist else "") or "match"
+        valid_sorts = {"match", "newest", "newest_evaluations"} | {c.id for c in settings.criteria if c.kind == "rating" and c.enabled}
+        order = raw_order if raw_order in valid_sorts else "match"
         decision_param = '' if shortlist else params.get('decision', '')
         ai_triage_view = not shortlist and view in {'match', 'review', 'excluded'}
         show_all_decisions = ai_triage_view and decision_param == 'all'
@@ -89,9 +95,14 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         items=[dict(j, processing=processing_result(j), position_state=position_state(j), effective_state=effective_state(j), triage_reasons=triage_reasons(j, settings)) for j in items]
         def sort_key(job):
             if order == "newest":
-                return -(job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000)
+                age = job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000
+                stamp = (job.get("posted_at") if job["queue"].get("age_basis") == "posted_at" else job.get("first_seen_at")) or ""
+                return (-age, stamp, job["id"])
+            if order == "newest_evaluations":
+                evaluated_at = job.get("evaluated_at") or ""
+                return (1 if evaluated_at else 0, evaluated_at, job["id"])
             value = job["ranking"]["match"] if order == "match" else job["effective_overrides"].get(order, job["criterion_values"].get(order))
-            return value if isinstance(value, (int, float)) else -1
+            return (value if isinstance(value, (int, float)) else -1, job["id"])
         items.sort(key=sort_key, reverse=True)
         page = max(1, min(int(params.get("page", "1")) if params.get("page", "1").isdigit() else 1, 10000))
         total = len(items)

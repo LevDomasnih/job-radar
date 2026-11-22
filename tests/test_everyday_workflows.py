@@ -331,3 +331,50 @@ def test_criterion_auto_ids_do_not_reorder_or_reset_existing_weights(platform):
             assert len({c.id for c in added})==2
             assert all(c.id.startswith('custom_') and len(c.id)<=40 for c in added)
             assert [c.name for c in added]==['Learning opportunities','Learning opportunities']
+
+
+def test_inbox_sort_splits_postings_and_evaluations_and_remembers_last_choice(platform):
+    db, key, alice, _ = platform
+    from job_radar.platform.evaluation import evaluation_key
+    from job_radar.platform.models import Assessment, Finding
+    from job_radar.platform.results import save_evaluation
+    with Store(db) as store, store.transaction():
+        settings = store.settings(alice)
+        # Job 1 is an older posting (20 days ago) evaluated most recently.
+        store.db.execute("UPDATE jobs SET title='Older Posting New Eval', posted_at='2026-11-01T10:00:00Z', first_seen_at='2026-11-01T10:00:00Z' WHERE id=1")
+        base_job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        base_job.pop('id')
+        for slug, title, stamp, chash in [
+            ('slug-2', 'Newer Posting Old Eval', '2026-11-21T10:00:00Z', 'hash-2'),
+            ('slug-3', 'Newest Posting Pending', '2026-11-22T10:00:00Z', 'hash-3'),
+        ]:
+            clone = base_job | {'source_job_id': slug, 'public_slug': slug, 'title': title,
+                                'posted_at': stamp, 'first_seen_at': stamp, 'last_seen_at': stamp,
+                                'last_updated_at': stamp, 'content_hash': chash}
+            cols = ','.join(clone)
+            store.db.execute(f"INSERT INTO jobs ({cols}) VALUES ({','.join('?' for _ in clone)})", tuple(clone.values()))
+        store.db.execute("INSERT OR IGNORE INTO user_jobs (user_id,job_id,state,updated_at) VALUES (?,3,'new','2026-11-22T10:00:00Z')", (alice,))
+        j1 = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        j2 = dict(store.db.execute('SELECT * FROM jobs WHERE id=2').fetchone())
+        eval_obj = Assessment(findings=[Finding(criterion_id='technical_fit', value=8, confidence=0.9, evidence=['p1'])], position_summary='Backend role', stage='complete')
+        save_evaluation(store, alice, j2, evaluation_key(j2, settings), eval_obj, settings)
+        store.db.execute("UPDATE evaluations SET created_at='2026-11-20T09:00:00Z' WHERE user_id=? AND job_id=2", (alice,))
+        save_evaluation(store, alice, j1, evaluation_key(j1, settings), eval_obj, settings)
+        store.db.execute("UPDATE evaluations SET created_at='2026-11-22T18:00:00Z' WHERE user_id=? AND job_id=1", (alice,))
+
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        page = client.get('/?view=all&sort=newest')
+        assert 'Newest postings first' in page.text and 'Newest evaluations first' in page.text
+        pos = lambda html, title: html.index(title)
+        # Newest postings first: Job 3 -> Job 2 -> Job 1.
+        assert pos(page.text, 'Newest Posting Pending') < pos(page.text, 'Newer Posting Old Eval') < pos(page.text, 'Older Posting New Eval')
+        # Newest evaluations first: Job 1 (Nov 22) -> Job 2 (Nov 20) -> Job 3 (unevaluated).
+        eval_page = client.get('/?view=all&sort=newest_evaluations')
+        assert pos(eval_page.text, 'Older Posting New Eval') < pos(eval_page.text, 'Newer Posting Old Eval') < pos(eval_page.text, 'Newest Posting Pending')
+        # Persist sort via /navigation/context; navigating to a view without ?sort= still remembers it.
+        assert client.post('/navigation/context', data={'csrf': csrf, 'destination': '/?view=all&sort=newest_evaluations'}).status_code == 200
+        assert client.post('/navigation/context', data={'csrf': csrf, 'destination': '/?view=all'}).status_code == 200
+        reopened = client.get('/?view=all')
+        assert 'value="newest_evaluations" selected' in reopened.text
+        assert pos(reopened.text, 'Older Posting New Eval') < pos(reopened.text, 'Newer Posting Old Eval') < pos(reopened.text, 'Newest Posting Pending')

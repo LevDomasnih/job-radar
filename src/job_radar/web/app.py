@@ -6,7 +6,7 @@ import time
 from datetime import UTC, datetime
 from functools import wraps
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -296,8 +296,16 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raise HTTPException(400, 'Invalid destination')
         if target == '/' or target.startswith('/?'):
             query = inbox_url(target.partition('?')[2].partition('#')[0]).partition('?')[2]
+            sort_value = dict(parse_qsl(query)).get('sort')
             with Store(db_path) as store, store.transaction():
-                store.db.execute('INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query', (user['id'], query))
+                if sort_value:
+                    store.db.execute(
+                        'INSERT INTO workspace_state (user_id,inbox_query,inbox_sort) VALUES (?,?,?) '
+                        'ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query,inbox_sort=excluded.inbox_sort',
+                        (user['id'], query, sort_value[:40]),
+                    )
+                else:
+                    store.db.execute('INSERT INTO workspace_state (user_id,inbox_query) VALUES (?,?) ON CONFLICT(user_id) DO UPDATE SET inbox_query=excluded.inbox_query', (user['id'], query))
         return JSONResponse({'owner': user['id'], 'ui': templates.env.globals['ui_version']})
 
     @read_page("/healthz")

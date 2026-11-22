@@ -278,8 +278,10 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             runs=[dict(r) for r in store.db.execute('SELECT id,mode,status,created_at,progress_json,error FROM app_runs WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT 5',(user['id'],))]
             from job_radar.platform.run_alerts import message as failure_message
             latest = store.db.execute("SELECT id,status,ended_at,created_at,progress_json FROM app_runs WHERE user_id=? AND mode IN ('pipeline','evaluate','collect') AND status IN ('complete','partial','failed','cancelled','interrupted') ORDER BY COALESCE(ended_at,created_at) DESC,created_at DESC,id DESC LIMIT 1",(user['id'],)).fetchone()
+            dismissed_row = store.db.execute('SELECT dismissed_failure_run_id FROM workspace_state WHERE user_id=?', (user['id'],)).fetchone()
+            dismissed_run_id = dismissed_row[0] if dismissed_row else None
             failure_alert = None
-            if latest and latest['status'] in {'partial', 'failed'}:
+            if latest and latest['status'] in {'partial', 'failed'} and latest['id'] != dismissed_run_id:
                 code = json.loads(latest['progress_json']).get('failure_code')
                 if code:
                     stamp = (latest['ended_at'] or latest['created_at'] or '')[:16].replace('T', ' ')
@@ -299,6 +301,23 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             due_today_count=sum(a['follow_up_on']==application_day for a in followups),
             shortlist_count=sum(j['state']=='want_to_apply' for j in jobs),runs=runs,costs=costs,spending=spending,settings=settings,
             today_runs=day,schedule=schedule,schedule_reasons=scheduling.REASONS)
+
+    @app.post('/overview/dismiss-alert')
+    def dismiss_overview_alert(request:Request, data=Depends(forms.authenticated)):
+        user=auth(request)
+        run_id=str(data.get('run_id','')).strip()
+        if not re.fullmatch(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}', run_id):
+            raise HTTPException(400, 'Choose a valid run to dismiss.')
+        with Store(db_path) as store, store.transaction():
+            owned=store.db.execute('SELECT 1 FROM app_runs WHERE id=? AND user_id=?', (run_id, user['id'])).fetchone()
+            if not owned:
+                raise HTTPException(404, 'Run not found')
+            store.db.execute(
+                'INSERT INTO workspace_state (user_id,dismissed_failure_run_id) VALUES (?,?) '
+                'ON CONFLICT(user_id) DO UPDATE SET dismissed_failure_run_id=excluded.dismissed_failure_run_id',
+                (user['id'], run_id),
+            )
+        return RedirectResponse('/overview', 303)
 
     def recovery_page(request,**context):
         token=request.cookies.get('jr_login_csrf','')
