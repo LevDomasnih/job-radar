@@ -1,0 +1,146 @@
+/* Editable notes without buttons: save on blur, navigation, or page close — never per keystroke. */
+const states = new WeakMap();
+const activeForms = new Set();
+
+function renderHistory(card, versions) {
+  const container = card?.querySelector('[data-note-history-list]');
+  if (!container) return;
+  container.replaceChildren();
+  if (!Array.isArray(versions) || !versions.length) {
+    const empty = document.createElement('p');
+    empty.className = 'small muted';
+    empty.textContent = 'No previous versions yet.';
+    container.append(empty);
+    return;
+  }
+  for (const version of versions) {
+    const entry = document.createElement('div');
+    entry.className = 'note-version';
+    const meta = document.createElement('div');
+    meta.className = 'note-version-meta';
+    const stamp = document.createElement('span');
+    stamp.className = 'small muted';
+    stamp.textContent = `${String(version.created_at || '').slice(0, 16).replace('T', ' ')} UTC`;
+    const restore = document.createElement('button');
+    restore.type = 'button';
+    restore.className = 'text-button note-restore';
+    restore.dataset.noteRestore = version.text || '';
+    restore.textContent = 'Restore';
+    meta.append(stamp, restore);
+    const body = document.createElement('p');
+    body.className = 'note-text';
+    body.textContent = version.text || '';
+    entry.append(meta, body);
+    container.append(entry);
+  }
+}
+
+export async function saveNote(form, {keepalive = false} = {}) {
+  const state = states.get(form);
+  if (!state) return;
+  const textarea = form.querySelector('[data-note-editor]');
+  const hashInput = form.querySelector('input[name="notes_hash"]');
+  const csrfInput = form.querySelector('input[name="csrf"]');
+  const card = form.closest('.note-card');
+  const status = card?.querySelector('[data-note-status]');
+  if (!textarea || !csrfInput) return;
+  const value = textarea.value;
+  if (value === state.lastSaved) return;
+  if (state.inFlight && !keepalive) {
+    state.queued = true;
+    return state.inFlight;
+  }
+  const body = new URLSearchParams({
+    csrf: csrfInput.value,
+    notes_hash: hashInput?.value || '',
+    text: value,
+  });
+  if (keepalive) {
+    state.lastSaved = value;
+    try {
+      fetch(form.action, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        keepalive: true,
+        headers: {'Accept': 'application/json'},
+        body,
+      }).catch(() => {});
+    } catch (_) {}
+    return;
+  }
+  if (status) status.textContent = 'Saving…';
+  const task = (async () => {
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: {'Accept': 'application/json'},
+        body,
+      });
+      if (response.status === 409) {
+        if (status) status.textContent = 'Changed in another tab — reload';
+        return;
+      }
+      if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+        if (status) status.textContent = 'Could not save';
+        return;
+      }
+      const data = await response.json();
+      state.lastSaved = value;
+      if (hashInput && typeof data.notes_hash === 'string') hashInput.value = data.notes_hash;
+      renderHistory(card, data.versions);
+      if (status) status.textContent = 'Saved';
+    } catch (_) {
+      if (status) status.textContent = 'Could not save';
+    } finally {
+      state.inFlight = null;
+      if (state.queued) {
+        state.queued = false;
+        saveNote(form);
+      }
+    }
+  })();
+  state.inFlight = task;
+  return task;
+}
+
+export async function flushNotes({keepalive = false} = {}) {
+  const tasks = [];
+  for (const form of [...activeForms]) {
+    if (!form.isConnected) {
+      activeForms.delete(form);
+      continue;
+    }
+    tasks.push(saveNote(form, {keepalive}));
+  }
+  if (!keepalive) await Promise.allSettled(tasks);
+}
+
+export function initializeNotes() {
+  for (const form of [...activeForms]) {
+    if (!form.isConnected) activeForms.delete(form);
+  }
+  document.querySelectorAll('form[data-note-autosave]').forEach(form => {
+    if (states.has(form)) {
+      activeForms.add(form);
+      return;
+    }
+    const textarea = form.querySelector('[data-note-editor]');
+    if (!textarea) return;
+    states.set(form, {lastSaved: textarea.value, inFlight: null, queued: false});
+    activeForms.add(form);
+    textarea.addEventListener('blur', () => { saveNote(form); });
+    const card = form.closest('.note-card');
+    card?.addEventListener('click', event => {
+      const restore = event.target.closest('[data-note-restore]');
+      if (!restore) return;
+      textarea.value = restore.dataset.noteRestore || '';
+      const details = card.querySelector('[data-note-history]');
+      if (details) details.open = false;
+      saveNote(form);
+      textarea.focus();
+    });
+  });
+}

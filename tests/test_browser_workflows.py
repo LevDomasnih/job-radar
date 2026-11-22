@@ -42,12 +42,12 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, b
         page.get_by_role('link',name='Senior Backend Engineer',exact=True).click()
         page.wait_for_load_state('networkidle')
         assert page.locator('.application-actions').bounding_box()['y']<900
-        page.get_by_label('Private notes',exact=True).fill('An unsaved note must stay here.')
+        page.get_by_label('Personal labels',exact=True).fill('unsaved-label')
         page.once('dialog',lambda dialog:dialog.dismiss())
         page.locator('#application').get_by_role('button',name='Screening',exact=True).click()
-        assert page.get_by_label('Private notes',exact=True).input_value()=='An unsaved note must stay here.'
+        assert page.get_by_label('Personal labels',exact=True).input_value()=='unsaved-label'
         assert page.get_by_label('Status',exact=True).input_value()=='applied'
-        page.get_by_role('button',name='Save your notes',exact=False).click()
+        page.get_by_role('button',name='Save changes',exact=True).click()
         page.locator('.back-link').click()
         expect(page).to_have_url(re.compile(r'/tracking\?view=applied'))
         assert 'view=applied' in page.url and 'q=backend' in page.url

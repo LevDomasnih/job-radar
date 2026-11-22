@@ -72,7 +72,11 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         expect(page.locator('.back-link')).to_contain_text('Want to Apply')
         expect(page.locator('#main-navigation a[aria-current="page"]')).to_have_attribute('href','/matches')
         page.get_by_label('Private notes',exact=True).fill('Check product scope before applying.')
-        submit_native(page, page.get_by_role('button',name='Save your notes',exact=False))
+        if javascript:
+            page.get_by_label('Private notes',exact=True).blur()
+            expect(page.locator('#position-notes [data-note-status]')).to_have_text('Saved')
+        else:
+            submit_native(page, page.get_by_role('button',name='Save position note',exact=True))
         page.locator('.back-link').click()
         expect(page.get_by_label('Search role or company',exact=True)).to_have_value('approved')
         submit_native(page, page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True))
@@ -100,7 +104,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         reveal_navigation(page,'/tracking').click()
         page.get_by_role('link',name='approved-role',exact=True).click()
         page.get_by_label('Status',exact=True).select_option('ignore')
-        submit_native(page, page.get_by_role('button',name='Save your notes',exact=False))
+        submit_native(page, page.get_by_role('button',name='Save changes',exact=True))
         reveal_navigation(page,'/matches').click()
         reveal_navigation(page,'/').click()
         choose(page,'Inbox','Ignored',width,javascript)

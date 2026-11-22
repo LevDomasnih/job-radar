@@ -44,7 +44,8 @@ def test_company_notes_are_private_lists_with_revision_csrf_and_safe_returns(pla
         assert client.post(path,data=edit|{'csrf':sign_in(client,'bob@example.test'),'revision':'2','action':'delete'}).status_code==404
         csrf=sign_in(client)
         assert client.post(path,data={'csrf':csrf,'revision':'2','action':'delete'}).status_code==200
-        assert 'Edited fact' not in client.get('/companies/1').text
+        editor = re.search(r'<textarea[^>]*data-note-editor>(.*?)</textarea>', client.get('/companies/1').text, re.S)[1]
+        assert 'Edited fact' not in editor and 'second fact' in editor
         for text in ['', ' '*4, 'x'*20001]:
             assert client.post('/companies/1/notes',data={'csrf':csrf,'text':text}).status_code==400
         assert client.post('/companies/1/notes',data={'csrf':csrf,'action':'delete'}).status_code==400
@@ -116,4 +117,49 @@ def test_account_erasure_removes_only_that_owners_new_notes(platform):
         assert account_deletion.purge_one(store)
         assert [n['text'] for n in notes.company_notes(store,alice)]==['Keep my note']
         assert notes.company_notes(store,bob)==[]
+        assert len(notes.versions(store,alice,'company',1))==1
+        assert notes.versions(store,bob,'company',1)==[]
         assert not store.db.execute('PRAGMA foreign_key_check').fetchall()
+
+
+def test_autosave_note_endpoints_record_version_history_and_enforce_owner_conflicts(platform):
+    db, key, alice, bob = platform
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        page = client.get('/jobs/1').text
+        pos_hash = re.search(r'action="/jobs/1/note".*?name="notes_hash" value="([^"]+)"', page, re.S)[1]
+        comp_hash = re.search(r'action="/companies/1/note".*?name="notes_hash" value="([^"]+)"', page, re.S)[1]
+
+        # Save position note twice (plus a no-op save that should not create a duplicate version).
+        r1 = client.post('/jobs/1/note', data={'csrf': csrf, 'notes_hash': pos_hash, 'text': 'First draft'}, headers={'accept': 'application/json'})
+        assert r1.status_code == 200
+        d1 = r1.json()
+        assert d1['text'] == 'First draft' and len(d1['versions']) == 1
+        noop = client.post('/jobs/1/note', data={'csrf': csrf, 'notes_hash': d1['notes_hash'], 'text': 'First draft'}, headers={'accept': 'application/json'})
+        assert noop.status_code == 200 and len(noop.json()['versions']) == 1
+        r2 = client.post('/jobs/1/note', data={'csrf': csrf, 'notes_hash': d1['notes_hash'], 'text': 'Second draft'}, headers={'accept': 'application/json'})
+        assert r2.status_code == 200
+        assert [v['text'] for v in r2.json()['versions']] == ['Second draft', 'First draft']
+        # Stale hash is rejected with 409.
+        assert client.post('/jobs/1/note', data={'csrf': csrf, 'notes_hash': pos_hash, 'text': 'Stale'}, headers={'accept': 'application/json'}).status_code == 409
+
+        # Save company note twice and clear it while keeping history.
+        c1 = client.post('/companies/1/note', data={'csrf': csrf, 'notes_hash': comp_hash, 'text': 'Company v1'}, headers={'accept': 'application/json'})
+        assert c1.status_code == 200 and len(c1.json()['versions']) == 1
+        c2 = client.post('/companies/1/note', data={'csrf': csrf, 'notes_hash': c1.json()['notes_hash'], 'text': 'Company v2'}, headers={'accept': 'application/json'})
+        assert c2.status_code == 200 and [v['text'] for v in c2.json()['versions']] == ['Company v2', 'Company v1']
+        c3 = client.post('/companies/1/note', data={'csrf': csrf, 'notes_hash': c2.json()['notes_hash'], 'text': ''}, headers={'accept': 'application/json'})
+        assert c3.status_code == 200 and c3.json()['text'] == '' and len(c3.json()['versions']) == 2
+        assert client.post('/companies/1/note', data={'csrf': csrf, 'notes_hash': c1.json()['notes_hash'], 'text': 'Stale'}, headers={'accept': 'application/json'}).status_code == 409
+
+        # Saving labels/status in #position-details preserves position note.
+        assert client.post('/jobs/1', data={'csrf': csrf, 'state': 'want_to_apply', 'expected': 'new', 'labels': 'top-pick'}).status_code == 200
+        assert 'Second draft' in client.get('/jobs/1').text
+
+        # Tenant isolation: Bob sees none of Alice's notes or history.
+        bob_csrf = sign_in(client, 'bob@example.test')
+        bob_page = client.get('/jobs/1').text
+        assert 'Second draft' not in bob_page and 'First draft' not in bob_page
+        assert 'Company v2' not in bob_page and 'Company v1' not in bob_page
+        assert client.post('/companies/999999/note', data={'csrf': bob_csrf, 'text': 'nope'}).status_code == 404
+

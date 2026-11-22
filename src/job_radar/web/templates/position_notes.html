@@ -1,9 +1,14 @@
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% from '_components.html' import score_class %}
 {% block title %}Position notes · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>Position notes<span class="heading-dot">.</span></h1></div>
 <form class="filters" method="get" action="/position-notes"><label class="search-field"><span class="sr-only">Search position notes</span><input name="q" value="{{ query }}" placeholder="Search positions, companies or notes" maxlength="200"></label><button class="button">Search</button></form>
-<p class="small muted">{{ total }} positions with notes</p>
-<div class="position-list">{% for job in jobs %}{% set show_notes=true %}{% include '_position_row.html' %}{% else %}<section class="panel empty-state"><h2>No position notes yet.</h2><p class="muted">Add a private note on any position.</p></section>{% endfor %}</div>
+<p class="small muted">{{ total }} position{{ '' if total==1 else 's' }} with notes</p>
+<div class="position-list">{% for job in jobs %}
+<article class="position-row note-list-card">
+  <div class="position-row-body"><a class="position-row-title" href="{{ job_url(job.id,return_to) }}#position-notes">{{ job.title }}</a><p class="small muted">{{ job.company }}{% if job.location %} · {{ job.location }}{% endif %}</p><p class="note-preview">{{ job.notes }}</p></div>
+  <div class="position-row-status"><span class="small {{ score_class(job.ranking.match if not job.pending else none, job.stale or job.ranking.status == 'review') }}">{{ job.ranking.match|string + '/10 match' if job.ranking.match is not none and not job.pending else 'Not evaluated' }}</span><a class="button" href="{{ job_url(job.id,return_to) }}#position-notes">Open note →</a></div>
+</article>
+{% else %}<section class="panel empty-state"><h2>No position notes yet.</h2><p class="muted">Add a private note on any position.</p></section>{% endfor %}</div>
 {% if pages>1 %}<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="?q={{ query|urlencode }}&page={{ page-1 }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="?q={{ query|urlencode }}&page={{ page+1 }}">Next →</a>{% endif %}</div>{% endif %}
 {% endblock %}

@@ -32,33 +32,50 @@ def test_notes_from_positions_private_library_and_tracking(browser_factory, brow
         expect(page.get_by_role('heading',name='No company notes yet.',exact=True)).to_be_visible()
         page.goto(origin+'/jobs/1')
         page.get_by_label('Private notes',exact=True).fill('Ask about on-call coverage.\nMy position-specific question.')
-        submit_native(page, page.get_by_role('button',name='Save your notes',exact=False))
-        page.get_by_label('New company note',exact=True).fill('The company builds infrastructure tools.')
-        submit_native(page, page.get_by_role('button',name='Add note',exact=True))
-        expect(page.locator('#company-notes .note-entry')).to_have_count(1)
-        page.get_by_label('New company note',exact=True).fill('Ask the recruiter about remote contracts.')
-        submit_native(page, page.get_by_role('button',name='Add note',exact=True))
-        expect(page.locator('#company-notes .note-entry')).to_have_count(2)
+        if javascript:
+            page.get_by_label('Private notes',exact=True).blur()
+            expect(page.locator('#position-notes [data-note-status]')).to_have_text('Saved')
+            expect(page.locator('#position-notes .note-fallback-save')).to_be_hidden()
+        else:
+            submit_native(page, page.get_by_role('button',name='Save position note',exact=True))
+        page.get_by_label('Company note',exact=True).fill('The company builds infrastructure tools.')
+        if javascript:
+            page.get_by_label('Company note',exact=True).blur()
+            expect(page.locator('#company-notes [data-note-status]')).to_have_text('Saved')
+            expect(page.locator('#company-notes .note-fallback-save')).to_be_hidden()
+        else:
+            submit_native(page, page.get_by_role('button',name='Save company note',exact=True))
+        page.get_by_label('Company note',exact=True).fill('Ask the recruiter about remote contracts.')
+        if javascript:
+            page.get_by_label('Company note',exact=True).blur()
+            expect(page.locator('#company-notes [data-note-status]')).to_have_text('Saved')
+        else:
+            submit_native(page, page.get_by_role('button',name='Save company note',exact=True))
         assert page.get_by_label('Private notes',exact=True).input_value().startswith('Ask about on-call')
         if javascript:page.evaluate('window.notesNavigationMarker=1')
         reveal_navigation(page,'/position-notes').click()
         expect(page.locator('.position-row')).to_have_count(1)
         if javascript:assert page.evaluate('window.notesNavigationMarker')==1
         expect(page.locator('#main-navigation a[aria-current="page"]')).to_have_attribute('href','/position-notes')
-        page.get_by_role('link',name='Edit note',exact=False).click()
+        page.get_by_role('link',name='Open note',exact=False).click()
         expect(page.locator('.back-link')).to_contain_text('Position notes')
         page.locator('.back-link').click()
         reveal_navigation(page,'/companies').click()
         expect(page.locator('.position-row')).to_have_count(1)
-        page.get_by_role('link',name='Open notes',exact=False).click()
+        page.get_by_role('link',name='Open note',exact=False).click()
         expect(page.get_by_role('heading',name='Positions',exact=True)).to_be_visible()
         expect(page.locator('.position-row')).to_have_count(2)
-        expect(page.locator('.note-entry')).to_have_count(2)
-        first=page.locator('.note-entry').first
-        first.get_by_text('Edit note',exact=True).click()
-        first.get_by_label('Company note',exact=True).fill('Recruiter confirmed remote contracts.')
-        submit_native(page, first.get_by_role('button',name='Save note',exact=True))
-        expect(page.locator('.note-entry').first).to_contain_text('Recruiter confirmed')
+        expect(page.locator('#company-notes .note-history-trigger')).to_be_visible()
+        page.locator('#company-notes .note-history-trigger').click()
+        expect(page.locator('#company-notes .note-version')).to_have_count(2)
+        page.locator('#company-notes .note-history-trigger').click()
+        page.get_by_label('Company note',exact=True).fill('Recruiter confirmed remote contracts.')
+        if javascript:
+            page.get_by_label('Company note',exact=True).blur()
+            expect(page.locator('#company-notes [data-note-status]')).to_have_text('Saved')
+        else:
+            submit_native(page, page.get_by_role('button',name='Save company note',exact=True))
+        expect(page.get_by_label('Company note',exact=True)).to_have_value('Recruiter confirmed remote contracts.')
         assert page.locator('[name=parent_id],[name=alias_id],[data-company-selector],[name=rating_company_engineering],[name=source_kind]').count()==0
         for scale in ['100%','200%']:
             page.evaluate('scale=>document.documentElement.style.fontSize=scale',scale)

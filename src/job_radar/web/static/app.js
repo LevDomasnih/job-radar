@@ -2,6 +2,7 @@ import {owner, uiVersion, workspaceURL, route, currentWorkspace, deadline} from 
 import {validateCV} from './cv-upload.js';
 import {saveCriterion} from './criterion-switch.js';
 import {updateLiveRegions} from './live-regions.js';
+import {initializeNotes, flushNotes} from './note-editor.js';
 
 document.documentElement.classList.add('enhanced');
 try {
@@ -73,7 +74,7 @@ function registerForms() {
   });
 }
 function trackForm(form) {
-  if (!form) return;
+  if (!form || form.hasAttribute('data-note-autosave')) return;
   const original = originals.get(form);
   if (original && (editable(form).length !== original.size || editable(form).some(input => !original.has(input) || valueOf(input) !== original.get(input)))) dirtyForms.add(form);
   else dirtyForms.delete(form);
@@ -82,6 +83,7 @@ function initializeView() {
   registerForms();
   initializeLocations();
   initializeLanguages();
+  initializeNotes();
   document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-application-outcome]').forEach(select => {
     if (initialized.has(select)) return;
     initialized.add(select);
@@ -422,9 +424,9 @@ async function navigate(value, options = {}) {
   status.replaceChildren(); status.hidden = true;
   main.setAttribute('aria-busy', 'true');
   try {
-    // Read the next screen only after submitted switches finish, so a return
-    // to Criteria cannot render the state from before its last save.
-    await Promise.allSettled([...criterionSaves]);
+    // Read the next screen only after submitted switches and edited notes finish, so a return
+    // cannot render the state from before its last save.
+    await Promise.allSettled([...criterionSaves, flushNotes()]);
     if (sequence !== navigationSequence || controller.signal.aborted) return true;
     const entry = prefetches.get(route(url)); prefetches.delete(route(url)); clearPrefetches();
     if (entry) { clearTimeout(entry.expiry); controller.signal.addEventListener('abort', () => entry.controller.abort(), {once: true}); }
@@ -511,7 +513,7 @@ window.addEventListener('popstate', async event => {
   const accepted = await navigate(url, {pop: true, index: event.state.jrIndex, scroll: event.state.scroll});
   if (!accepted && !restoringHistory) { restoringHistory = true; history.go(historyIndex - event.state.jrIndex); }
 });
-window.addEventListener('pagehide', () => { clearPrefetches(); navigationController?.abort(); refreshController?.abort(); });
+window.addEventListener('pagehide', () => { flushNotes({keepalive: true}); clearPrefetches(); navigationController?.abort(); refreshController?.abort(); });
 window.addEventListener('pageshow', event => { if (event.persisted && owner) location.reload(); });
 
 let refreshTimer;
@@ -546,6 +548,6 @@ async function refreshProgress() {
 }
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) scheduleRefresh(0);
-  else { clearTimeout(refreshTimer); clearPrefetches(); }
+  else { flushNotes({keepalive: true}); clearTimeout(refreshTimer); clearPrefetches(); }
 });
 scheduleRefresh();
