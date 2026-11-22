@@ -69,6 +69,54 @@ class Baselines:
                 if key[0] == owner: self.size -= len(self.entries.pop(key))
 
 
+def _config_fingerprint(raw):
+    if not raw:
+        return None
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return fingerprint(parsed) if isinstance(parsed, dict) else None
+
+
+def is_final_evaluation(result_json):
+    if not result_json:
+        return False
+    try:
+        return json.loads(result_json).get('stage') != 'screened'
+    except (TypeError, ValueError):
+        return False
+
+
+def resolve_evaluation(rows, content_hash, final_key, config_fp):
+    """Resolve the newest completed evaluation, treating evaluator-version bumps as transparent."""
+    exact = None
+    transparent = None
+    latest_final = None
+    for row in rows:
+        if not is_final_evaluation(row.get('result_json')):
+            continue
+        if latest_final is None:
+            latest_final = row
+        if row['evaluation_key'] == final_key:
+            exact = row
+            break
+        if transparent is None and row.get('input_hash') == content_hash and _config_fingerprint(row.get('config_json')) == config_fp:
+            transparent = row
+    if exact is not None:
+        return {'row': exact, 'exact': True, 'old_settings': False, 'posting_updated': False}
+    if transparent is not None:
+        return {'row': transparent, 'exact': False, 'old_settings': False, 'posting_updated': False}
+    if latest_final is not None:
+        return {
+            'row': latest_final,
+            'exact': False,
+            'old_settings': _config_fingerprint(latest_final.get('config_json')) != config_fp,
+            'posting_updated': latest_final.get('input_hash') != content_hash,
+        }
+    return {'row': None, 'exact': False, 'old_settings': False, 'posting_updated': False}
+
+
 class Inputs:
     """One owner's current inputs, discarded at the end of the read operation."""
     def __init__(self, store, owner):
@@ -87,15 +135,25 @@ class Inputs:
             FROM ai_attempts a JOIN usage_ledger l ON l.id=a.ledger_id AND l.user_id=a.user_id
             WHERE a.user_id=? ORDER BY a.ledger_id DESC''', (owner,)):
             self.attempts[(r['job_id'], r['stage'], r['semantic_key'])].append(dict(r))
-        evaluations = list(store.db.execute('SELECT job_id,evaluation_key,result_json,created_at FROM evaluations WHERE user_id=?', (owner,)))
+        evaluations = [
+            dict(r)
+            for r in store.db.execute(
+                'SELECT id,job_id,evaluation_key,input_hash,result_json,config_json,created_at FROM evaluations WHERE user_id=? ORDER BY created_at DESC,id DESC',
+                (owner,),
+            )
+        ]
         self.results = {(r['job_id'],r['evaluation_key']):r['result_json'] for r in evaluations}
         self.evaluated_at = {(r['job_id'],r['evaluation_key']):r['created_at'] for r in evaluations}
         self.cached = set(self.results)
+        self.evaluations_by_job = defaultdict(list)
+        for r in evaluations:
+            self.evaluations_by_job[r['job_id']].append(r)
+
     def signature(self, settings, rows, applications):
         # Actual row values catch edits/deletes/in-place assessment updates;
         # no TTL, MAX(timestamp), worker heartbeat or session-write heuristic.
         return fingerprint([settings.model_dump(),[list(r.values()) for r in rows],applications,
-            self.companies, sorted(self.attempts.items()), sorted(self.cached)])
+            self.companies, sorted(self.attempts.items()), sorted(self.results.items()), sorted(self.evaluated_at.items())])
 
     def company(self, job):
         return self.companies.get(self.names.get(job['company']))

@@ -15,12 +15,18 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
             raise HTTPException(404, 'Preferences section not found')
         return section
 
+    def outdated_count(store, user_id, settings):
+        from job_radar.platform.inbox import inbox
+        jobs = inbox(store, user_id, settings, baselines=app.state.baselines, full=False)
+        return sum(j['old_settings'] and not j['review_stopped'] and not j['queue']['deferred'] for j in jobs)
+
     def preference_page(request, *, force_section=None):
         user = auth(request)
         section = force_section or preference_section(request)
         with Store(db_path) as store:
             stored = store.settings(user["id"])
             settings = stored.model_dump()
+            old_settings_count = outdated_count(store, user["id"], stored) if request.query_params.get('saved') else 0
         from job_radar.platform import search_preferences
         preference_data=getattr(request.state,'preference_form',{})
         collection=getattr(request.state,'collection_draft',None) or search_preferences.form_draft(stored,preference_data,section)
@@ -48,6 +54,7 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
             location_editor=destination_locations.draft(stored,preference_data) if section=='location' else None,
             collection=collection,employment_types=search_preferences.EMPLOYMENT,
             posting_languages=search_preferences.LANGUAGES | {v:v for v in collection['languages'] if v not in search_preferences.LANGUAGES},
+            old_settings_count=old_settings_count,
             active='preferences' if section=='profile' or section in PROFILE_SECTIONS else 'preferences_'+section)
 
     @app.get('/weights')
@@ -134,6 +141,7 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
         user = auth(request)
         with Store(db_path) as store:
             settings = store.settings(user["id"])
+            old_settings_count = outdated_count(store, user["id"], settings) if request.query_params.get('saved') else 0
         editing_id=request.url.path.rsplit('/',1)[-1] if request.method=='POST' else None
         draft=getattr(request.state,'safe_form',{})
         criterion_draft=dict(draft)
@@ -145,7 +153,7 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
         defaults=[current.get(cid,template.model_copy(update={'enabled':False})) for cid,template in catalog.items()]
         custom=[c for c in settings.criteria if c.id not in catalog]
         return render(request, "criteria.html", settings=settings,default_criteria=defaults,custom_criteria=custom,
-                      editing_id=editing_id,criterion_draft=criterion_draft)
+                      editing_id=editing_id,criterion_draft=criterion_draft,old_settings_count=old_settings_count)
 
     @app.post('/criteria/{criterion_id}/toggle')
     def toggle_criterion(request:Request,criterion_id:str, data=Depends(forms.authenticated)):

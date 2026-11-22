@@ -25,6 +25,8 @@ def install(app, auth, db_path, forms, read_page, render):
             search_initialized=store.search_initialized(user['id'])
             heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
             estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines)
+            old_settings_estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines,refresh_scope='old_settings')
+            posting_updated_estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines,refresh_scope='posting_updated')
             from job_radar.platform.profile import needs_cv as profile_needs_cv
             missing_profile=profile_needs_cv(settings)
             notifications_enabled=bool(settings.email_enabled or settings.telegram_enabled)
@@ -35,7 +37,8 @@ def install(app, auth, db_path, forms, read_page, render):
             history_views=history.VIEWS,history_statuses=history.STATUSES.get(selection['view'],()),
             email_errors=email_digests.ERRORS,emailing=any(d['status'] in {'queued','sending'} for d in histories.get('email',{}).get('rows',[])),
             delivering=any(d['status'] in {'queued','sending'} for d in histories.get('telegram',{}).get('rows',[])),
-            estimate=estimate,worker_online=bool(heartbeat and time.time()-heartbeat[0]<180),
+            estimate=estimate,old_settings_estimate=old_settings_estimate,posting_updated_estimate=posting_updated_estimate,
+            worker_online=bool(heartbeat and time.time()-heartbeat[0]<180),
             running=any(r['status'] in {'queued','running','cancel_requested'} for r in histories.get('runs',{}).get('rows',[])))
 
     @app.post("/runs")
@@ -45,6 +48,10 @@ def install(app, auth, db_path, forms, read_page, render):
         if target_text and (not target_text.isascii() or not target_text.isdigit() or len(target_text)>10):
             raise HTTPException(400,'Invalid vacancy')
         target=int(target_text) if target_text else None
+        refresh_scope=str(data.get('refresh_scope','')).strip() or None
+        if refresh_scope is not None:
+            if refresh_scope not in {'old_settings','posting_updated'} or str(data.get('mode','evaluate'))!='evaluate' or target is not None:
+                raise HTTPException(400,'Invalid refresh scope')
         if data.get('retry_ai')=='on' and (not target or data.get('mode')!='evaluate'):
             raise HTTPException(400,'Confirm retries for a single vacancy')
         with Store(db_path) as store:
@@ -54,7 +61,7 @@ def install(app, auth, db_path, forms, read_page, render):
             if target and not discovery.in_scope(store, user["id"], target):
                 raise HTTPException(404, "Vacancy not found")
             try:
-                run_id=store.enqueue(user["id"], str(data.get("mode", "evaluate")), target, retry_ai=data.get("retry_ai")=="on")
+                run_id=store.enqueue(user["id"], str(data.get("mode", "evaluate")), target, retry_ai=data.get("retry_ai")=="on", refresh_scope=refresh_scope)
             except ValueError as exc:
                 if str(exc)==DECIDED_JOB_MESSAGE:
                     raise HTTPException(400,DECIDED_JOB_MESSAGE) from None

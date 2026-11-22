@@ -29,7 +29,7 @@ def position_state(job):
 
 
 def processing_result(job):
-    if job['pending'] or job['stale']:
+    if job['pending']:
         return None
     return job['ranking']['status']
 

@@ -89,8 +89,8 @@ def fake_text(request):
     return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(result)}}], "usage": {"prompt_tokens": 1000, "completion_tokens": 350, "completion_tokens_details": {"reasoning_tokens": 50}, "cost": .0002}})
 
 
-def run_job(store, vault, user, client=None):
-    store.enqueue(user, "evaluate")
+def run_job(store, vault, user, client=None, *, refresh_scope=None):
+    store.enqueue(user, "evaluate", refresh_scope=refresh_scope)
     run = store.claim()
     result = execute_run(store, vault, run, client=client)
     return result, run
@@ -255,8 +255,13 @@ def test_text_evaluation_cache_and_feedback_survive(platform):
         assert store.spending(alice) == pytest.approx(.0002)
         settings.product_interests = "Infrastructure tools"
         store.save_settings(alice, settings)
+        assert inbox(store, alice)[0]["stale"] and inbox(store, alice)[0]["old_settings"]
+        # Routine evaluate does not auto-re-evaluate already-assessed jobs.
+        assert run_job(store, vault, alice, client)[0] == "complete" and len(calls) == 1
         assert inbox(store, alice)[0]["stale"]
-        assert run_job(store, vault, alice, client)[0] == "complete" and len(calls) == 2
+        # Explicit old-settings refresh re-evaluates under the new settings.
+        assert run_job(store, vault, alice, client, refresh_scope="old_settings")[0] == "complete" and len(calls) == 2
+        assert not inbox(store, alice)[0]["stale"]
         settings.product_interests = ""
         store.save_settings(alice, settings)
         run_job(store, vault, alice, client)
@@ -392,7 +397,8 @@ def test_no_ai_mode_and_missing_key_do_not_reject_jobs(platform):
         assert store.spending(alice) == 0
         settings.summaries = True
         store.save_settings(alice, settings)
-        assert run_job(store, vault, alice)[0] == "partial"
+        assert run_job(store, vault, alice)[0] == "complete"  # Routine run does not auto-re-evaluate.
+        assert run_job(store, vault, alice, refresh_scope="old_settings")[0] == "partial"
         assert inbox(store, alice)[0]["ranking"]["status"] != "excluded"
 
 

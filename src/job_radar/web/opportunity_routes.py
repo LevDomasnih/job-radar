@@ -44,7 +44,14 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             activities = activity_ids(store,user['id']) if params.get('view')=='processed' else set()
             from job_radar.web.setup import configuration_checklist
             configuration_ready = configuration_checklist(store, user['id'], settings)['ready'] if not shortlist else True
-        counts = {"total": len(items), "matches": sum(processing_result(j) == "match" for j in items), "review": sum(processing_result(j) == "review" for j in items), "pending": sum((j["pending"] or j["stale"]) and not j['queue']['deferred'] for j in items)}
+        counts = {
+            "total": len(items),
+            "matches": sum(processing_result(j) == "match" for j in items),
+            "review": sum(processing_result(j) == "review" for j in items),
+            "pending": sum(j["pending"] and not j['queue']['deferred'] for j in items),
+            "old_settings": sum(j["old_settings"] and not j["review_stopped"] and not j['queue']['deferred'] for j in items),
+            "posting_updated": sum(j["posting_updated"] and not j["review_stopped"] and not j['queue']['deferred'] for j in items),
+        }
         q = params.get("q", "").lower()[:200]
         view = params.get("view", "want_to_apply" if shortlist else "all")
         view = LEGACY_VIEWS.get(view, view)
@@ -72,7 +79,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         elif view=='ignore':
             items=[j for j in items if j['state']=='ignore']
         elif view=='pending':
-            items=[j for j in items if (j['pending'] or j['stale']) and not j['queue']['deferred']]
+            items=[j for j in items if j['pending'] and not j['queue']['deferred']]
         elif view in {'match','review','excluded'}:
             items=[j for j in items if processing_result(j)==view]
         if decision:

@@ -15,11 +15,11 @@ from job_radar.platform.results import record_result, save_evaluation
 from job_radar.platform.notifications import notify, send_delivery
 
 
-def estimate_work(store, user_id, settings, *, baselines=None):
+def estimate_work(store, user_id, settings, *, baselines=None, refresh_scope=None):
     """Offline planning estimate; the exact atomic reservation still happens before each call."""
     from job_radar.platform.workspace import Inputs
     inputs = Inputs(store, user_id) if baselines is not None else None
-    plan, estimate = plan_queue(store, user_id, settings, inputs=inputs, baselines=baselines), 0.0
+    plan, estimate = plan_queue(store, user_id, settings, inputs=inputs, baselines=baselines, refresh_scope=refresh_scope), 0.0
     criteria_size = len(json.dumps(settings.evaluation_config()["criteria"]).encode())
     screen_key = key_builder(settings, screening=True)
     for item in plan.selected:
@@ -73,13 +73,17 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                 status, error = "partial", "Some collection segments failed; available jobs were retained."
                 failure_code = 'collection_error'
         if run["mode"] in {"evaluate", "pipeline"}:
-            plan = plan_queue(store, user_id, settings, run["target_job_id"], run_id)
+            refresh_scope = run["refresh_scope"] if "refresh_scope" in run.keys() else None
+            plan = plan_queue(store, user_id, settings, run["target_job_id"], run_id, refresh_scope=refresh_scope)
             selected_ids = {item.job["id"] for item in plan.selected}
             for item in plan.items:
                 if cancelled():raise CollectionCancelled
                 item.queue["selected"] = item.job["id"] in selected_ids
                 if item.complete:
-                    save_evaluation(store, user_id, item.job, item.key, item.assessment, settings, run_id)
+                    if refresh_scope is not None:
+                        continue
+                    if item.cached:
+                        save_evaluation(store, user_id, item.job, item.key, item.assessment, settings, run_id)
                     progress["cached"] += 1
                 record_result(store, user_id, run_id, item.job, item.assessment, settings, pending=not item.complete, queue=item.queue)
             progress["pending"], progress["deferred"] = plan.pending, plan.deferred

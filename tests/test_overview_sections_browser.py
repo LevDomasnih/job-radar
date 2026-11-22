@@ -37,7 +37,7 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         selected = summary.locator('a[href="/?view=match&decision=waiting"]')
         review = summary.locator('a[href="/?view=review&decision=waiting"]')
         processing = summary.locator('a[href="/?view=pending"]')
-        expect(selected.locator('strong')).to_have_text('2')
+        expect(selected.locator('strong')).to_have_text('3')
         expect(review.locator('strong')).to_have_text('1')
         expect(processing.locator('strong')).to_have_text('0')
         expect(processing).to_contain_text('In processing now')
@@ -49,17 +49,17 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         page.evaluate('document.documentElement.style.fontSize = "100%"')
         page.screenshot(path=str(captures / f'populated-{width}.png'), full_page=True)
         selected.click()
-        expect(page.locator('.job-card')).to_have_count(2)
+        expect(page.locator('.job-card')).to_have_count(3)
         expect(page.get_by_label('Awaiting my decision')).to_be_checked()
         # A native filter submit keeps the scope even when More remains collapsed.
         page.get_by_role('button', name='Filter', exact=True).click()
         page.wait_for_url(lambda url: 'sort=match' in url)
-        expect(page.locator('.job-card')).to_have_count(2)
+        expect(page.locator('.job-card')).to_have_count(3)
         card = page.locator('.job-card').filter(has=page.get_by_role('link', name='selected-position', exact=True))
         submit_native(page, card.get_by_role('button', name='Want to apply', exact=True))
-        expect(page.locator('.job-card')).to_have_count(1)
+        expect(page.locator('.job-card')).to_have_count(2)
         reveal_navigation(page, '/overview').click()
-        expect(selected.locator('strong')).to_have_text('1')
+        expect(selected.locator('strong')).to_have_text('2')
         expect(summary.locator('a[href="/matches"] strong')).to_have_text('2')
         summary.locator('a[href="/tracking?view=open&stage=offer"]').click()
         expect(page.get_by_role('heading', name='Offer · 1', exact=True)).to_be_visible()
@@ -70,9 +70,9 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         assert page.locator('.application-title').all_text_contents() == ['applied-position', 'screening-position']
         page.locator('.application-title').first.click()
         expect(page.locator('.back-link')).to_have_attribute('href', '/tracking?view=followups')
-        # Removing all remaining decisions mutes zeros; preliminary/stale jobs do not turn into selections.
+        # Removing all remaining decisions mutes zeros; preliminary jobs do not turn into selections.
         with Store(db) as store:
-            for name in ['old-match', 'review-position']:
+            for name in ['old-match', 'stale-match', 'review-position']:
                 state(store, alice, overview_pool[name], 'ignore')
         page.goto(origin + '/overview')
         expect(selected.locator('strong')).to_have_text('0')

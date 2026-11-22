@@ -85,11 +85,16 @@ class Store(Repository):
         with self.transaction():
             self.db.execute("INSERT INTO user_secrets VALUES (?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at", (user_id, kind, encrypted, now()))
 
-    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False, retry_ai: bool = False):
+    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False, retry_ai: bool = False, refresh_scope: str | None = None):
         if mode not in {"evaluate", "collect", "pipeline", "notify"}:
             raise ValueError("Unknown run mode")
         if retry_ai and (mode!="evaluate" or target_job_id is None):
             raise ValueError("AI retry confirmation requires a single vacancy")
+        if refresh_scope is not None:
+            if refresh_scope not in {"old_settings", "posting_updated"}:
+                raise ValueError("Unknown refresh scope")
+            if mode != "evaluate" or target_job_id is not None:
+                raise ValueError("Refresh scope requires a batch evaluate run")
         run_id = str(uuid.uuid4())
         with self.transaction():
 
@@ -115,7 +120,7 @@ class Store(Repository):
                 raise ValueError("An active run is already queued for your account")
             if retry_delivery_id is not None:
                 self.db.execute("UPDATE deliveries SET status='queued',updated_at=? WHERE id=? AND user_id=?", (now(), retry_delivery_id, user_id))
-            self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at,retry_delivery_id) VALUES (?,?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now(), retry_delivery_id))
+            self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at,retry_delivery_id,refresh_scope) VALUES (?,?,?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now(), retry_delivery_id, refresh_scope))
             if mode == 'pipeline':
                 from .scheduling import record_manual_pipeline
                 record_manual_pipeline(self, user_id)
