@@ -163,7 +163,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             job = next(iter(workspace_inbox(store, user["id"], settings, full=True, target_job_id=job_id)), None)
             if not job:
                 raise HTTPException(404, "Vacancy not found")
-            job = dict(job, processing=processing_result(job), position_state=position_state(job), effective_state=effective_state(job), triage_reasons=triage_reasons(job, settings))
+            job = dict(job, processing=processing_result(job), position_state=position_state(job), effective_state=effective_state(job), triage_reasons=triage_reasons(job, settings, brief=False))
             company_id=job['company_record']['id'] if job['company_record'] else None
             company_notes=notes.company_notes(store,user['id'],company_id) if company_id else []
             company_note=notes.company_note_text(store,user['id'],company_id) if company_id else {'text':'','note_id':None,'revision':0,'updated_at':None}
