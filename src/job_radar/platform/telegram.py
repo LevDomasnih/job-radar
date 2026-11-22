@@ -62,6 +62,8 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
     A job is attached to the page containing its last paragraph. Only acceptance
     of that page marks it notified. Every page has its own run-results button.
     """
+    root = url.rsplit("/runs/", 1)[0]
+    overview_url = root + "/overview"
     matches = sum(not j.get("review") for j in jobs)
     reviews = len(jobs) - matches
     counts = []
@@ -126,7 +128,7 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
                 if len(issues) > 3:
                     text += f" and {len(issues)-3} more"
                 segments.append((text, "i", "\n"))
-        detail = url + "?job=" + str(job["id"]) + "#job-" + str(job["id"])
+        detail = f"{root}/jobs/{job['id']}"
         links = f'<a href="{escape(detail, quote=True)}">View assessment</a>'
         link_length = units("View assessment")
         original = http_url(job.get("url"))
@@ -161,5 +163,5 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
     for i, page in enumerate(pages, 1):
         part = f"\n<i>Part {i} of {len(pages)}</i>" if len(pages) > 1 else ""
         messages.append({"text": header + part + "\n\n" + "".join(page["body"]),
-                         "parse_mode": "HTML", "reply_markup": {"inline_keyboard": [[{"text": "Open run results →", "url": url}]]}, "jobs": page["jobs"]})
+                         "parse_mode": "HTML", "reply_markup": {"inline_keyboard": [[{"text": "Open Overview →", "url": overview_url}]]}, "jobs": page["jobs"]})
     return messages

@@ -75,13 +75,13 @@ def test_decision_counts_match_lists_and_only_explicit_choices_clear_them(platfo
             run_id = store.enqueue(alice, 'evaluate')
         queued_page = client.get('/overview')
         assert queued_page.context['processing_now_count'] == 2  # seed job + preliminary-match are pending; stale-match is not auto-requeued
-        assert queued_page.context['processing_now_url'] == '/runs/' + run_id
+        assert queued_page.context['processing_now_url'] == '/?view=pending'
         with Store(db) as store:
             store.claim()
             store.progress(run_id, {'pending': 1, 'evaluated': 1})
         running_page = client.get('/overview')
         assert running_page.context['processing_now_count'] == 1
-        assert running_page.context['processing_now_url'] == '/runs/' + run_id
+        assert running_page.context['processing_now_url'] == '/?view=pending'
         assert 'Being evaluated in your active run.' in running_page.text
         with Store(db) as store, store.transaction():
             store.db.execute('DELETE FROM app_runs WHERE id=?', (run_id,))

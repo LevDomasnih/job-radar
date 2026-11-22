@@ -17,7 +17,7 @@ from test_scheduling_and_unsubscribe import ready
 
 
 def pipeline_panel(html):
-    return re.search(r'<section[^>]*data-pipeline-summary>(.*?)</section>', html, re.S)[1]
+    return re.search(r'<section[^>]*data-pipeline-summary[^>]*>(.*?)</section>', html, re.S)[1]
 
 
 def budget_panel(html):

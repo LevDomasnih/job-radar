@@ -93,8 +93,8 @@ def test_first_run_waits_for_the_same_saved_setup_as_overview_and_starts_once(pl
         overview=web.get('/overview').text
         assert 'Ready to start your first pipeline' in overview
         assert 'Start first pipeline &amp; activate schedule' in overview
-        started=web.post('/runs',data={'csrf':csrf,'mode':'pipeline'},follow_redirects=False)
-        assert started.status_code==303 and started.headers['location'].startswith('/runs/')
+        started=web.post('/runs',data={'csrf':csrf,'mode':'pipeline','return_to':'/overview'},follow_redirects=False)
+        assert started.status_code==303 and started.headers['location']=='/overview'
     with Store(db) as store:
         schedule=scheduling.get(store,alice)
         assert not schedule['first_run_pending']

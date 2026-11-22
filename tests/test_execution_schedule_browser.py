@@ -62,19 +62,21 @@ def test_execution_choice_and_setup_ready_first_run(browser_factory, browser_art
         expect(page.locator('.overview-configuration')).to_have_count(0)
         expect(page.get_by_role('heading',name='Ready to start your first pipeline',exact=True)).to_be_visible()
         submit_native(page,page.get_by_role('button',name='Start first pipeline & activate schedule',exact=True))
+        expect(page).to_have_url(origin+'/overview')
         expect(page.get_by_role('button',name='Cancel run',exact=True)).to_be_visible()
         with Store(db) as store:
             run=store.db.execute("SELECT id FROM app_runs WHERE status='queued'").fetchone()[0]
             schedule=scheduling.get(store,alice)
             assert not schedule['first_run_pending']
             assert schedule['next_run_at'] is not None and schedule['next_run_at'] > time.time()+2.5*3600
-        reveal_navigation(page,'/overview').click()
-        expect(page.get_by_role('link',name='View active run',exact=False)).to_have_attribute('href','/runs/'+run)
+        expect(page.locator('[data-pipeline-summary] [data-pipeline-state="running"]')).to_have_text('Run in progress')
+        expect(page.locator(f'[data-pipeline-summary] a[href="/runs/{run}"]')).to_be_visible()
         with Store(db) as store:
             with store.transaction():store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(run,))
         page.reload()
         # A ready user can still run manually while Automatic is selected.
         submit_native(page,page.get_by_role('button',name='Run pipeline',exact=True))
+        expect(page).to_have_url(origin+'/overview')
         expect(page.get_by_role('button',name='Cancel run',exact=True)).to_be_visible()
         with Store(db) as store:
             manual=store.db.execute("SELECT id FROM app_runs WHERE status='queued'").fetchone()[0]

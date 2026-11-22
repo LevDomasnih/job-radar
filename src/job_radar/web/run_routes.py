@@ -10,6 +10,7 @@ from job_radar.platform.store import Store
 from job_radar.platform.job_states import DECIDED_JOB_MESSAGE
 from job_radar.platform import accounts, email_digests, discovery, exports
 from job_radar.storage.repository import now
+from job_radar.web.navigation import destination
 
 
 def install(app, auth, db_path, forms, read_page, render):
@@ -75,7 +76,8 @@ def install(app, auth, db_path, forms, read_page, render):
                 if not active:
                     raise
                 run_id=active[0]
-        return RedirectResponse('/runs/'+run_id,303)
+        fallback = f'/jobs/{target}' if target else '/overview'
+        return RedirectResponse(destination(str(data.get('return_to', '')), fallback), 303)
 
     @read_page("/runs/{run_id}")
     def run_detail(request: Request, run_id: str):
@@ -132,7 +134,7 @@ def install(app, auth, db_path, forms, read_page, render):
         user = auth(request)
         with Store(db_path) as store, store.transaction():
             store.db.execute("UPDATE app_runs SET status=CASE WHEN status='queued' THEN 'cancelled' ELSE 'cancel_requested' END,ended_at=CASE WHEN status='queued' THEN ? ELSE ended_at END WHERE id=? AND user_id=? AND status IN ('queued','running')", (now(),run_id,user["id"]))
-        return RedirectResponse("/runs", 303)
+        return RedirectResponse(destination(str(data.get('return_to', '')), '/runs'), 303)
 
     @app.post("/deliveries/{delivery_id}/retry")
     def retry_delivery(request: Request, delivery_id: int, data=Depends(forms.authenticated)):
@@ -153,4 +155,4 @@ def install(app, auth, db_path, forms, read_page, render):
             if not row:raise HTTPException(404,'Email delivery not found')
             accounts.throttle(store,[(f'digest-retry:{user["id"]}',5)])
             email_digests.retry(store,user['id'],identity,data.get('expected'),data.get('accept_duplicate')=='on')
-        return RedirectResponse('/runs/'+row['run_id'],303)
+        return RedirectResponse(destination(str(data.get('return_to', '')), '/runs?view=email'), 303)

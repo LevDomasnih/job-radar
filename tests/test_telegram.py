@@ -63,8 +63,9 @@ def test_digest_has_full_summary_escaped_formatting_and_specific_run_links():
     assert summary in plain and job["title"] in plain
     assert "<b><b>Untrusted" not in message["text"]
     assert 'href="https://example.test/jobs?a=1&amp;b=2"' in message["text"]
-    assert URL + "?job=1#job-1" in message["text"]
-    assert message["reply_markup"]["inline_keyboard"][0][0]["url"] == URL
+    assert "https://jobs.example.test/jobs/1" in message["text"]
+    assert "/runs/" not in message["text"]
+    assert message["reply_markup"]["inline_keyboard"][0][0]["url"] == "https://jobs.example.test/overview"
     assert message["parse_mode"] == "HTML" and "Provisional match" in plain
     assert "0 evaluated" not in plain and "Digest complete" in plain
     assert "Based on unverified posting claims." in plain
@@ -85,7 +86,7 @@ def test_long_unicode_digests_keep_all_text_and_checkpoint_jobs_only_at_the_end(
         for job in message["jobs"]:
             assert f"END-{job['id']}" in "".join(all_text)
             completions.append(job["id"])
-        assert message["reply_markup"]["inline_keyboard"][0][0]["url"] == URL
+        assert message["reply_markup"]["inline_keyboard"][0][0]["url"] == "https://jobs.example.test/overview"
     assert completions == [1, 2, 3, 4, 5]
     assert sum(text.count("Own platforms & APIs.") for text in all_text) == 550
     assert "Part 1 of" in all_text[0]

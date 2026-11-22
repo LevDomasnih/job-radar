@@ -234,7 +234,7 @@ def test_pipeline_failure_each_run_but_failure_email_only_weekly(platform, monke
         for _ in range(3):
             identity,calls,telegram=fail_run(store,key,alice,mode='pipeline')
             assert len(calls)==len(telegram)==1
-            assert identity in telegram[0]['reply_markup']['inline_keyboard'][0][0]['url']
+            assert telegram[0]['reply_markup']['inline_keyboard'][0][0]['url'].endswith('/overview')
         assert store.db.execute('SELECT count(*) FROM deliveries').fetchone()[0]==3
         assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0]==1
 

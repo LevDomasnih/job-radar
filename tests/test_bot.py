@@ -84,7 +84,7 @@ def test_run_is_atomic_durable_idempotent_and_preserves_preferences(platform):
         assert store.db.execute("SELECT next_update FROM telegram_bot_state").fetchone()[0] == 2
         payload = json.loads(commands(store)[0]["reply_json"])
         assert payload["chat_id"] == "123" and payload["parse_mode"] == "HTML"
-        assert payload["reply_markup"]["inline_keyboard"][0][0]["url"] == ORIGIN+"/runs/"+run["id"]
+        assert payload["reply_markup"]["inline_keyboard"][0][0]["url"] == ORIGIN+"/overview"
 
 
 def test_run_insert_and_offset_roll_back_if_reply_intent_fails(platform):
@@ -167,8 +167,10 @@ def test_history_links_help_and_start_are_private_and_do_not_queue_work(platform
         for i, name in enumerate(["history", "links", "help", "start", "unknown", "help@mockbot"], 1):
             bot.accept_update(store, vault, KEY, update(i, name), ORIGIN, CLOCK)
         history = json.loads(commands(store)[0]["reply_json"])
-        assert other not in history["text"] and own[0] not in history["text"] and own[1] not in history["text"]
-        assert all(run in history["text"] for run in own[2:])
+        assert other not in history["text"] and "/runs/" not in history["text"]
+        assert history["text"].count(ORIGIN + "/overview") == 5
+        assert history["reply_markup"]["inline_keyboard"][0][0]["url"] == ORIGIN + "/overview"
+        assert "00:00 UTC" not in history["text"] and "01:00 UTC" not in history["text"]
         assert "UTC" in history["text"] and "6 evaluated" in history["text"]
         links = json.loads(commands(store)[1]["reply_json"])
         assert {b["url"] for row in links["reply_markup"]["inline_keyboard"] for b in row} == {ORIGIN+path for path in ["/", "/runs", "/preferences", "/connections", "/companies", "/tracking"]}
@@ -342,7 +344,7 @@ def test_command_pipeline_uses_normal_worker_and_sends_quiet_digest(platform, mo
         with httpx.Client(transport=httpx.MockTransport(transport)) as client:
             assert execute_run(store, vault, run, telegram_client=client) == "complete"
         assert len(sent) == 1 and sent[0]["chat_id"] == "123"
-        assert run["id"] in sent[0]["reply_markup"]["inline_keyboard"][0][0]["url"]
+        assert sent[0]["reply_markup"]["inline_keyboard"][0][0]["url"].endswith("/overview")
         assert not store.settings(alice).telegram_enabled and not store.settings(alice).notify_quiet
         assert not store.db.execute("SELECT 1 FROM usage_ledger").fetchone()
 

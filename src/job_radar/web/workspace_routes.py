@@ -258,7 +258,6 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             processing_now_count=0
             processing_now_url='/?view=pending'
             if active_eval_run:
-                processing_now_url='/runs/'+active_eval_run['id']
                 progress=json.loads(active_eval_run['progress_json'])
                 processing_now_count=int(progress.get('pending',0))
                 if not processing_now_count and not store.db.execute('SELECT 1 FROM run_results WHERE run_id=? LIMIT 1',(active_eval_run['id'],)).fetchone():
