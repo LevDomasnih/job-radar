@@ -15,6 +15,7 @@ def assessment_schema(settings, passages):
     finding = schema['$defs'].pop('Finding')
     schema['$defs']['PassageReferences'] = {
         'type': 'array', 'maxItems': 5,
+        'description': 'At most 5 unique passage IDs supporting this finding. For not_applicable, cite 1 representative posting passage (e.g. p1).',
         'items': {'type': 'string', 'enum': list(passages)},
     }
     variants = []
@@ -39,6 +40,7 @@ def assessment_schema(settings, passages):
     posting_refs = [ref for ref in passages if re.fullmatch(r'p[1-9][0-9]*', ref)]
     schema['$defs']['BenefitFlag']['properties']['evidence'] = {
         'type': 'array', 'maxItems': 3,
+        'description': 'At most 3 unique posting passage IDs (p1+); use [] when value is unknown.',
         'items': {'type': 'string', 'enum': posting_refs or ['none']},
     }
     if not settings.product_anti_interests.strip():

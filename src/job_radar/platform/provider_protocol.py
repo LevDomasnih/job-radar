@@ -40,6 +40,15 @@ ERROR_REASONS = {
     'key_limit_exceeded': 'Key limit exceeded',
     'other': 'Other reason',
 }
+PARSE_ERRORS = {
+    'invalid_text': 'Answer text was missing or exceeded the size limit',
+    'duplicate_key': 'Answer contained duplicate JSON keys',
+    'non_finite': 'Answer contained a non-finite JSON number',
+    'nesting': 'Answer exceeded the JSON nesting limit',
+    'trailing_data': 'Answer contained extra data outside the JSON object',
+    'json_syntax': 'Answer was not valid JSON',
+    'non_object': 'Answer JSON was not an object',
+}
 SCHEMA_FIELDS = set(('value scope status findings criterion_id confidence evidence '
     'reason summary position_summary fit_summary concerns questions provider model stage bonus equity product_caution '
     'roles name query terms purpose categories fields seniority employment_types').split())
@@ -60,6 +69,7 @@ class Diagnostic(BaseModel):
     retry_after_seconds: int | None = Field(default=None, ge=0, le=86400)
     limit_source: Literal['openrouter_credits', 'openrouter_key_limit', 'openrouter_in_flight_budget', 'openrouter_guardrail_budget', 'openrouter_workspace_budget', 'byok', 'other'] | None = None
     error_reason: Literal['in_flight_budget_exhausted', 'insufficient_credits', 'weight_exceeds_budget', 'key_limit_exceeded', 'other'] | None = None
+    parse_error: Literal['invalid_text', 'duplicate_key', 'non_finite', 'nesting', 'trailing_data', 'json_syntax', 'non_object'] | None = None
     # Only fixed adapter codes and source names; never exception messages,
     # unknown JSON keys, headers, prompts, source bodies or generated prose.
 
@@ -136,6 +146,12 @@ def schema_metadata(exc):
                 'type': item['type'] if item['type'] in SCHEMA_ERROR_TYPES else 'other'} for item in errors[:12]]}
 
 
+class ObjectJSONError(ValueError):
+    def __init__(self, message, *, reason='json_syntax'):
+        super().__init__(message)
+        self.reason = reason if reason in PARSE_ERRORS else 'json_syntax'
+
+
 def object_json(content):
     """Parse a complete object, including a harmless standalone JSON fence.
 
@@ -146,20 +162,20 @@ def object_json(content):
         result = {}
         for key, value in items:
             if key in result:
-                raise ValueError('Duplicate JSON key')
+                raise ObjectJSONError('Duplicate JSON key', reason='duplicate_key')
             result[key] = value
         return result
     def constant(_):
-        raise ValueError('Non-finite JSON number')
+        raise ObjectJSONError('Non-finite JSON number', reason='non_finite')
     def number(value):
         result = float(value)
         if not math.isfinite(result):
-            raise ValueError('Non-finite JSON number')
+            raise ObjectJSONError('Non-finite JSON number', reason='non_finite')
         return result
     if not isinstance(content, str) or len(content.encode()) > MAX_RESPONSE_BYTES:
-        raise ValueError('Invalid answer text')
+        raise ObjectJSONError('Invalid answer text', reason='invalid_text')
     content = content.lstrip('\ufeff').strip()
-    fenced = re.fullmatch(r'```(?:json)?\s*\n(.*)\n```', content, re.S | re.I)
+    fenced = re.fullmatch(r'```(?:json)?[ \t]*\r?\n(.*?)\r?\n?[ \t]*```', content, re.S | re.I)
     if fenced:
         content = fenced[1].strip()
     depth, quoted, escaped = 0, False, False
@@ -176,15 +192,20 @@ def object_json(content):
         elif char in '{[':
             depth += 1
             if depth > 64:
-                raise ValueError('JSON nesting exceeds the parser limit')
+                raise ObjectJSONError('JSON nesting exceeds the parser limit', reason='nesting')
         elif char in '}]':
             depth -= 1
     try:
-        result = json.loads(content, object_pairs_hook=pairs, parse_constant=constant, parse_float=number)
+        result = json.loads(content, strict=False, object_pairs_hook=pairs, parse_constant=constant, parse_float=number)
+    except ObjectJSONError:
+        raise
+    except json.JSONDecodeError as exc:
+        reason = 'trailing_data' if exc.msg == 'Extra data' else 'json_syntax'
+        raise ObjectJSONError('Invalid JSON answer', reason=reason) from None
     except RecursionError:
-        raise ValueError('JSON nesting exceeds the parser limit') from None
+        raise ObjectJSONError('JSON nesting exceeds the parser limit', reason='nesting') from None
     if not isinstance(result, dict):
-        raise ValueError('Expected a JSON object')
+        raise ObjectJSONError('Expected a JSON object', reason='non_object')
     return result
 
 

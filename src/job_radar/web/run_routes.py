@@ -4,7 +4,8 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from job_radar.platform.provider_protocol import (
     CODES as PROVIDER_CODES, ERROR_REASONS as PROVIDER_ERROR_REASONS,
-    LIMIT_SOURCES as PROVIDER_LIMIT_SOURCES, SCOPES as PROVIDER_SCOPES)
+    LIMIT_SOURCES as PROVIDER_LIMIT_SOURCES, PARSE_ERRORS as PROVIDER_PARSE_ERRORS,
+    SCOPES as PROVIDER_SCOPES)
 from job_radar.platform.run_execution import estimate_work
 from job_radar.platform.store import Store
 from job_radar.platform.job_states import DECIDED_JOB_MESSAGE
@@ -116,6 +117,7 @@ def install(app, auth, db_path, forms, read_page, render):
                       pages=max(1, (len(results)+23)//24), deliveries=deliveries,email_deliveries=email_deliveries,email_errors=email_digests.ERRORS,emailing=any(d["status"] in {"queued","sending"} for d in email_deliveries), original_run=original_run,
                       collection=collection, provider_requests=provider_requests, provider_codes=PROVIDER_CODES, provider_scopes=PROVIDER_SCOPES,
                       provider_limit_sources=PROVIDER_LIMIT_SOURCES, provider_error_reasons=PROVIDER_ERROR_REASONS,
+                      provider_parse_errors=PROVIDER_PARSE_ERRORS,
                       criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
 
     @read_page("/runs/{run_id}/export")

@@ -11,11 +11,11 @@ from job_radar.filtering.attendance import work_mode
 from job_radar.platform.models import Assessment, BenefitFlag, Finding, Settings, fingerprint, neutral_requirement
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS, target_with_evidence
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_SEARCH_MODELS
-from job_radar.platform.provider_protocol import bounded_response, metadata, object_json, schema_metadata, ResponseTooLarge, ResponseEncodingError
+from job_radar.platform.provider_protocol import bounded_response, metadata, object_json, schema_metadata, ObjectJSONError, ResponseTooLarge, ResponseEncodingError
 from job_radar.platform.assessment_contract import (assessment_schema, compact_prior,
     criterion_evidence_keys, posting_incomplete, validate_findings)
 
-EVALUATOR_VERSION = "4.5.0"
+EVALUATOR_VERSION = "4.5.1"
 SCREENING_VERSION = "3.3.0"
 RULES_VERSION = "1.0.0"
 MAX_OUTPUT = 6000
@@ -145,6 +145,84 @@ def rule_assessment(job: dict, settings: Settings) -> Assessment:
     if len(description) < 1000 and re.search(r'(?:…|\.\.\.)$', description):
         concerns.append("The source description may be incomplete.")
     return Assessment(findings=findings, summary=f"Advertised role: {level}. {work} Open the posting to review responsibilities and employment details.", concerns=concerns)
+
+
+def _truncate_text(text: str, limit: int) -> str:
+    cleaned = ' '.join(re.sub(r'[\x00-\x1f]+', ' ', text).split())
+    if len(cleaned) <= limit:
+        return cleaned
+    if limit <= 1:
+        return cleaned[:limit]
+    cut = cleaned[:limit - 1]
+    space = cut.rfind(' ')
+    if space >= max(0, limit - 40):
+        cut = cut[:space]
+    return cut.rstrip(' ,;:-') + '…'
+
+
+def _normalize_evidence(refs, passages, *, limit: int, posting_only: bool = False, clear_when_unknown: bool = False, value=None):
+    if not isinstance(refs, list) or any(not isinstance(ref, str) for ref in refs):
+        return refs
+    if clear_when_unknown and value == 'unknown':
+        return []
+    valid = set(passages)
+    filtered = [
+        ref for ref in refs
+        if ref in valid and (not posting_only or re.fullmatch(r'p[1-9][0-9]*', ref))
+    ]
+    deduped = list(dict.fromkeys(filtered))
+    if len(deduped) > limit:
+        posting = [ref for ref in deduped if re.fullmatch(r'p[1-9][0-9]*', ref)]
+        other = [ref for ref in deduped if ref not in posting]
+        deduped = (posting + other)[:limit]
+    return deduped
+
+
+def _normalize_assessment(parsed, passages):
+    """Normalize harmless model formatting quirks before strict Pydantic validation.
+
+    Deduplicates and filters evidence lists to valid passage references within
+    schema caps, cleans control characters, and only trims prose as a last
+    resort when a field still exceeds the hard model ceiling. Never fabricates
+    missing criteria or alters finding values, confidences or criterion IDs.
+    """
+    if not isinstance(parsed, dict):
+        return parsed
+    result = dict(parsed)
+    if isinstance(result.get('findings'), list):
+        findings = []
+        for item in result['findings']:
+            if not isinstance(item, dict):
+                findings.append(item)
+                continue
+            entry = dict(item)
+            if 'evidence' in entry:
+                entry['evidence'] = _normalize_evidence(entry['evidence'], passages, limit=5)
+            if isinstance(entry.get('reason'), str):
+                entry['reason'] = _truncate_text(entry['reason'], 1000)
+            findings.append(entry)
+        result['findings'] = findings
+    for name in ('bonus', 'equity', 'product_caution'):
+        flag = result.get(name)
+        if isinstance(flag, dict):
+            entry = dict(flag)
+            if 'evidence' in entry:
+                entry['evidence'] = _normalize_evidence(
+                    entry['evidence'], passages, limit=3, posting_only=True,
+                    clear_when_unknown=True, value=entry.get('value'),
+                )
+            if isinstance(entry.get('reason'), str):
+                entry['reason'] = _truncate_text(entry['reason'], 500)
+            result[name] = entry
+    for field, limit in (('position_summary', 600), ('fit_summary', 2000), ('summary', 3000)):
+        if isinstance(result.get(field), str):
+            result[field] = _truncate_text(result[field], limit)
+    for field in ('concerns', 'questions'):
+        items = result.get(field)
+        if isinstance(items, list) and all(isinstance(x, str) for x in items):
+            cleaned = [text for text in (' '.join(re.sub(r'[\x00-\x1f]+', ' ', x).split()) for x in items) if text]
+            result[field] = list(dict.fromkeys(cleaned))[:10]
+    return result
 
 
 def validated(assessment: Assessment, settings: Settings, passages: dict) -> Assessment:
@@ -492,10 +570,10 @@ class Evaluator:
     def text(self, state, prior: Assessment | None = None):
         schema = assessment_schema(self.settings, state['passages'])
         instructions = state["instructions"] + " Return a concise English brief, concerns and questions. "
-        instructions += "Return exactly one finding for every enabled criterion, with its exact criterion_id and the value type in the schema. Ratings are 0–10 or null, requirements met/unmet/unknown (never null), labels one configured option or null. Unknown requirements use unknown; unsupported ratings and labels use null. Evidence must contain supplied passage IDs only, never copied source text. Keep each reason below 200 characters, and at most three concerns and three questions. Confidence describes extraction/interpretation uncertainty, not whether the employer tells the truth. Write position_summary as one crisp, direct 1–2 sentence overview of the advertised role, product and core stack (below 200 characters / ~30 words) so it fits cleanly on a card without truncation; start directly with the work/product and never use filler lead-ins like 'The posting describes...' or 'This role is...'; never include candidate fit commentary or culture/growth promises in position_summary. Write fit_summary as a concise 2–3 sentence assessment (below 70 words) of how the advertised role fits the candidate's CV, target roles, preferences and any notable gaps or conflicts, attributing employer claims and avoiding endorsing growth, learning, team or culture promises. Use interview questions to verify material claims."
+        instructions += "Return exactly one finding for every enabled criterion, with its exact criterion_id and the value type in the schema. Ratings are 0–10 or null, requirements met/unmet/unknown (never null), labels one configured option or null. Unknown requirements use unknown; unsupported ratings and labels use null. Evidence must contain supplied passage IDs only, never copied source text. Cite at most 5 unique passage IDs in each finding's evidence and at most 3 unique posting passage IDs in bonus, equity, or product_caution evidence. For not_applicable requirements, cite 1 representative posting passage (such as p1), never every passage in the posting. Keep each reason below 200 characters, and at most three concerns and three questions. Confidence describes extraction/interpretation uncertainty, not whether the employer tells the truth. Write position_summary as one crisp, direct 1–2 sentence overview of the advertised role, product and core stack (below 200 characters / ~30 words) so it fits cleanly on a card without truncation; start directly with the work/product and never use filler lead-ins like 'The posting describes...' or 'This role is...'; never include candidate fit commentary or culture/growth promises in position_summary. Write fit_summary as a concise 2–3 sentence assessment (below 70 words) of how the advertised role fits the candidate's CV, target roles, preferences and any notable gaps or conflicts, attributing employer claims and avoiding endorsing growth, learning, team or culture promises. Use interview questions to verify material claims."
         if any(neutral_requirement(c, self.settings) for c in self.settings.active_criteria()):
             instructions += ' For stock education_fit/language_fit checks only, not_applicable is also allowed when the complete supplied posting states no mandatory requirement of that kind; otherwise use unknown for missing or ambiguous evidence.'
-        instructions += ' Return separate bonus and equity flags, each yes/no/unknown with confidence, reason and posting passage IDs. Unknown is the default when not established; no requires an explicit negative. ' + ' '.join(BENEFIT_INSTRUCTIONS.values())
+        instructions += ' Return separate bonus and equity flags, each yes/no/unknown with confidence, reason and posting passage IDs (use an empty evidence array [] when value is unknown). Unknown is the default when not established; no requires an explicit negative. ' + ' '.join(BENEFIT_INSTRUCTIONS.values())
         if prior:
             instructions += " The prior assessment is preliminary screening, not ground truth. Verify each finding against the source passages and correct unsupported or mistaken judgments."
         prompt = {"task": instructions, "state": state, "criteria": self.settings.evaluation_config()["criteria"]}
@@ -521,9 +599,11 @@ class Evaluator:
             text = candidate["message"]["content"]
             model = self.settings.openrouter_model
             phase = 'empty_content' if not text.strip() else 'answer_json'
+            if not text.strip():
+                raise ValueError
             parsed = object_json(text)
             phase = 'schema'
-            result = Assessment.model_validate(parsed)
+            result = Assessment.model_validate(_normalize_assessment(parsed, state["passages"]))
             if not result.position_summary and result.summary:
                 result.position_summary = result.summary[:600]
             if not result.summary and result.position_summary:
@@ -535,12 +615,15 @@ class Evaluator:
             result = validated(result, self.settings, state["passages"])
             self.diagnostic('accepted')
             return result
+        except ObjectJSONError as exc:
+            self.diagnostic('answer_json', parse_error=exc.reason)
+            raise JobAssessmentError("Text model returned an incomplete or invalid assessment; no result was accepted.") from None
         except ValidationError as exc:
             self.diagnostic('schema', **schema_metadata(exc))
             # Types and schema-owned field names aid diagnosis without echoing
             # upstream content, input values, validator context or URLs.
             error = exc.errors(include_input=False, include_url=False, include_context=False)[0]
-            fields = {"findings", "criterion_id", "value", "confidence", "evidence", "reason", "summary", "position_summary", "fit_summary", "concerns", "questions", "provider", "model", "stage"}
+            fields = {"findings", "criterion_id", "value", "confidence", "evidence", "reason", "summary", "position_summary", "fit_summary", "concerns", "questions", "bonus", "equity", "product_caution", "provider", "model", "stage"}
             location = ".".join(str(x) for x in error["loc"] if type(x) is int or x in fields) or "response"
             code = error["type"] if re.fullmatch(r"[a-z_]{1,50}", error["type"]) else "schema_error"
             raise JobAssessmentError(f"Text model assessment failed validation ({code} at {location}); no result was accepted.") from None
