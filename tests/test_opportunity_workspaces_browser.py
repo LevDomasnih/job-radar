@@ -52,6 +52,11 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         stale_card=page.locator('.job-card').filter(has=page.get_by_role('link',name='stale-role',exact=True))
         expect(stale_card.locator('.job-tags').get_by_text('Posting has updates',exact=True)).to_be_visible()
         approved=page.locator('.job-card').filter(has=page.get_by_role('link',name='approved-role',exact=True))
+        expect(approved.locator('.card-arrow')).to_have_count(0)
+        expect(approved.locator('.match-evidence')).to_have_css('opacity','0')
+        if width>=1024:
+            approved.locator('.match-number').hover()
+            expect(approved.locator('.match-evidence')).to_have_css('opacity','1')
         expect(approved.get_by_role('button',name='Mark applied',exact=True)).to_have_count(0)
         page.screenshot(path=str(output/f'processed-{width}-{javascript}.png'),full_page=True)
         submit_native(page, approved.get_by_role('button',name='Want to apply',exact=True))

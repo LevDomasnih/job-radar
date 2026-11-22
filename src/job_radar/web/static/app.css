@@ -133,11 +133,8 @@ p { margin: 8px 0 16px; }
 .match-number { display: flex; align-items: baseline; gap: 7px; font-size: 1.5625rem; font-weight: 600; letter-spacing: -1px; white-space: nowrap; }
 .match-number > span { font-size: var(--text-meta); color: var(--muted); letter-spacing: 0; font-weight: 400; }
 .match-number small { font-size: var(--text-meta); }
-.coverage { margin-left: auto; color: var(--muted); font-size: var(--text-meta); text-align: right; }
-.coverage small { display: block; color: var(--muted); font-size: var(--text-meta); }
-.card-arrow { display: grid; place-items: center; width: var(--control-size); height: var(--control-size); flex: 0 0 auto; border: 1px solid var(--line); border-radius: var(--control-radius); }
-.card-arrow:hover { background: var(--hover); border-color: var(--hover-line); }
-.card-arrow .icon { width: 18px; height: 18px; }
+.match-evidence { margin-left: auto; color: var(--muted); font-size: var(--text-meta); text-align: right; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+.match-number:hover + .match-evidence { opacity: 1; }
 .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 13px; margin: 26px 0 0; color: var(--muted); font-size: var(--text-meta); }
 .panel { min-width: 0; padding: 26px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .two-column { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
@@ -336,8 +333,6 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
   .job-title { min-height: 0; }
   .job-excerpt { min-height: 0; }
   .card-bottom { gap: 12px; }
-  .coverage { font-size: var(--text-meta); }
-  .coverage small { font-size: var(--text-meta); }
   .match-number { font-size: 1.5rem; }
   .match-number > span { font-size: var(--text-meta); }
   .panel { padding: 21px; }
@@ -417,7 +412,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .run-mobile-card .tag { white-space: nowrap; }
 .small { font-size: var(--text-meta); }
 .job-excerpt, .brief-text, .run-summary { font-size: var(--text-reading); line-height: 1.75; }
-.job-location, .job-card .job-tags .tag, .coverage { font-size: var(--text-meta); }
+.job-location, .job-card .job-tags .tag, .match-evidence { font-size: var(--text-meta); }
 .job-tags { margin-block: 14px; }
 @media (max-width: 800px) {
   .enhanced .opportunity-tabs { display: none; }
@@ -427,7 +422,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
   .device-row { flex-direction: column; gap: 8px; }
   .device-row form { max-width: none; }
   .tabs { gap: 0 1rem; }
-  .coverage small, .match-number > span, .match-number small { font-size: var(--text-meta); }
+  .match-number > span, .match-number small { font-size: var(--text-meta); }
   .page-heading { padding-block: 22px 16px; }
   .job-card .card-top .tag { font-size: var(--text-meta); }
 }

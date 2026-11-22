@@ -20,9 +20,10 @@
    - Replace Overview's bottom **Pipeline & budget** and **Latest runs** cards with two cards:
      - **Pipeline** (`data-pipeline-summary`): combines account pipeline readiness/schedule status with the **Latest runs** subsection and history link.
      - **Budget** (`data-budget-summary`): highlights `This month $X.XXX / $Y.YY` (combined reported + held spend against monthly budget), displays the reported/held/per-run breakdown, and links to **AI & spending** (`/connections?section=ai`) and **Usage history** (`/runs?view=usage`).
-3. **Reactive Inbox / Want to Apply filtering**:
+3. **Reactive Inbox / Want to Apply filtering & cleaner card bottom**:
    - Mark Inbox/Want-to-Apply filter forms with `data-auto-filter` and hide the `Filter` button with `.native-only` when JS is active (keeping it as a native `GET` submit button when JS is disabled).
    - Select/date/checkbox controls (`sort`, `segment`, `after`, `decision`) trigger an immediate in-place update; text inputs (`q`, `label`) debounce (200 ms, IME-safe) and sync `[data-filter-sync]` regions (`count`, `views`, `scope`, `results`) without replacing the filter form or stealing input focus, aborting superseded requests and persisting Inbox context via `/navigation/context`.
+   - Remove the redundant `.card-arrow` button and `Provisional` sublabel from `.job-card` bottom rows (cards are already clickable and the title is a native link); keep `<span class="match-evidence">NN% evidence</span>` hidden at rest (`opacity: 0`) and reveal it on `.match-number:hover`. Full evidence coverage remains visible on detail pages.
 
 ## Consequences
 
