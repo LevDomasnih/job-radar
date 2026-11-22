@@ -376,6 +376,51 @@ function resolveUnsaved(forms, {other = false} = {}) {
   return unsavedPrompt;
 }
 
+const removeDialog = document.getElementById('remove-dialog');
+const removeForm = document.getElementById('remove-form');
+const removeTitle = removeDialog?.querySelector('[data-remove-title]');
+const removeCopy = removeDialog?.querySelector('[data-remove-copy]');
+const removeInbox = removeDialog?.querySelector('[data-remove-inbox]');
+const removeIgnore = removeDialog?.querySelector('[data-remove-ignore]');
+const removeDirect = removeDialog?.querySelector('[data-remove-direct]');
+const removeCancel = removeDialog?.querySelector('[data-remove-cancel]');
+
+removeCancel?.addEventListener('click', () => removeDialog?.close('cancel'));
+
+document.addEventListener('click', event => {
+  const trigger = event.target.closest('[data-remove-trigger]');
+  if (!trigger || !removeDialog?.showModal || !removeForm) return;
+  event.preventDefault();
+  const kind = trigger.dataset.removeKind;
+  removeForm.action = trigger.dataset.removeAction || '';
+  const liveCsrf = document.querySelector('#main-content input[name="csrf"]')?.value;
+  if (liveCsrf) removeForm.querySelector('input[name="csrf"]').value = liveCsrf;
+  removeForm.querySelector('input[name="return_to"]').value = trigger.dataset.removeReturn || '';
+  removeForm.querySelector('input[name="expected"]').value = trigger.dataset.removeExpected || '';
+  removeForm.querySelector('input[name="revision"]').value = trigger.dataset.removeRevision || '';
+  removeForm.querySelector('input[name="application_revision"]').value = trigger.dataset.removeAppRevision || '';
+  if (kind === 'shortlist') {
+    removeTitle.textContent = 'Remove from Want to Apply?';
+    removeCopy.textContent = 'Choose whether to return this position to your Inbox or move it to Ignored.';
+    removeInbox.hidden = false; removeInbox.name = 'state'; removeInbox.value = 'new'; removeInbox.textContent = 'Return to Inbox';
+    removeIgnore.hidden = false; removeIgnore.name = 'state'; removeIgnore.value = 'ignore'; removeIgnore.textContent = 'Move to Ignored';
+    removeDirect.hidden = true;
+  } else if (kind === 'tracked') {
+    removeTitle.textContent = 'Delete this application?';
+    removeCopy.textContent = 'This permanently deletes the application, milestones, and timeline from Tracking and Insights. Your notes and AI evaluation stay intact.';
+    removeInbox.hidden = false; removeInbox.name = 'target_state'; removeInbox.value = 'new'; removeInbox.textContent = 'Delete & return to Inbox';
+    removeIgnore.hidden = false; removeIgnore.name = 'target_state'; removeIgnore.value = 'ignore'; removeIgnore.textContent = 'Delete & ignore';
+    removeDirect.hidden = true;
+  } else {
+    removeTitle.textContent = 'Delete this application?';
+    removeCopy.textContent = 'This permanently deletes the application, milestones, and timeline from Tracking and Insights.';
+    removeInbox.hidden = true; removeInbox.removeAttribute('name');
+    removeIgnore.hidden = true; removeIgnore.removeAttribute('name');
+    removeDirect.hidden = false;
+  }
+  removeDialog.showModal();
+});
+
 document.addEventListener('submit', event => {
   const form = event.target;
   if (form === reauthForm || form === unsavedForm) return;

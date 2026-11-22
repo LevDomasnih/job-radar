@@ -72,7 +72,8 @@ def test_ai_tabs_use_current_results_and_processed_includes_all_position_activit
         assert cards(shortlist_page)==['manual-role']
         assert 'Back to inbox' not in shortlist_page.text
         assert 'name="state" value="want_to_apply"' not in shortlist_page.text
-        assert '>Mark applied</button>' in shortlist_page.text and '>Ignore</button>' in shortlist_page.text
+        assert '>Mark applied</button>' in shortlist_page.text and 'data-remove-kind="shortlist"' in shortlist_page.text
+        assert 'Return to Inbox' in shortlist_page.text and 'Move to Ignored' in shortlist_page.text
         assert 'Back to inbox' not in processed.text
         assert 'Back to inbox' in client.get(f'/jobs/{evaluated_pool["manual-role"]}').text
         nav=re.search(r'<nav class="tabs opportunity-tabs".*?</nav>',processed.text,re.S)[0]

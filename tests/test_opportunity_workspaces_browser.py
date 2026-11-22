@@ -64,7 +64,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         expect(shortlist_card.get_by_role('button',name='Back to inbox',exact=True)).to_have_count(0)
         expect(shortlist_card.get_by_role('button',name='Want to apply',exact=False)).to_have_count(0)
         expect(shortlist_card.get_by_role('button',name='Mark applied',exact=True)).to_be_visible()
-        expect(shortlist_card.get_by_role('button',name='Ignore',exact=True)).to_be_visible()
+        expect(shortlist_card.locator('[data-remove-trigger]')).to_be_visible()
         if javascript:
             shortlist_card.locator('.job-excerpt').click()
         else:

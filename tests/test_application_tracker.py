@@ -219,3 +219,54 @@ def test_old_status_undo_cannot_hide_new_application_progress(platform):
         with Store(path) as store:
             assert tracker.get(store, alice, 1)['tracked']
             assert tracker.get(store, alice, 1)['stage'] == 'interviewing'
+
+
+def test_delete_application_removes_record_and_returns_to_inbox_or_ignored(platform):
+    db, key, alice, bob = platform
+    with Store(db) as store:
+        state(store, alice, 1, 'applied')
+        with store.transaction():
+            store.db.execute("UPDATE user_jobs SET notes='Keep my position note' WHERE user_id=? AND job_id=1", (alice,))
+        app_rec = tracker.get(store, alice, 1)
+        manual_rec, _ = tracker.create_manual(store, alice, {'title': 'External Staff Role', 'company': 'Orbit', 'stage': 'applied'})
+    with TestClient(create_app(db, key)) as web:
+        csrf = sign_in(web)
+        tracking_html = web.get('/tracking').text
+        assert f'data-remove-action="/tracking/{app_rec["id"]}/delete"' in tracking_html
+        assert f'data-remove-action="/tracking/{manual_rec["id"]}/delete"' in tracking_html
+        assert 'id="remove-dialog"' in tracking_html
+
+        # Validation & safety checks.
+        assert web.post(f'/tracking/{app_rec["id"]}/delete', data={'revision': app_rec['revision'], 'target_state': 'new'}).status_code == 403
+        assert web.post(f'/tracking/{app_rec["id"]}/delete', data={'csrf': csrf, 'revision': '999', 'target_state': 'new'}).status_code == 409
+        assert web.post(f'/tracking/{app_rec["id"]}/delete', data={'csrf': csrf, 'revision': app_rec['revision']}).status_code == 400
+        bob_csrf = sign_in(web, 'bob@example.test')
+        assert web.post(f'/tracking/{app_rec["id"]}/delete', data={'csrf': bob_csrf, 'revision': app_rec['revision'], 'target_state': 'new'}).status_code == 404
+
+        # Delete source-linked application & return to Inbox.
+        csrf = sign_in(web)
+        deleted_inbox = web.post(f'/tracking/{app_rec["id"]}/delete', data={'csrf': csrf, 'revision': app_rec['revision'], 'target_state': 'new', 'return_to': '/tracking'})
+        assert deleted_inbox.status_code == 200
+        with Store(db) as store:
+            assert tracker.get(store, alice, 1) is None
+            assert store.db.execute('SELECT state,notes FROM user_jobs WHERE user_id=? AND job_id=1', (alice,)).fetchone()[:] == ('new', 'Keep my position note')
+            assert not store.db.execute('PRAGMA foreign_key_check').fetchall()
+
+        # Re-apply, then delete & move to Ignored.
+        with Store(db) as store:
+            state(store, alice, 1, 'applied')
+            app_rec2 = tracker.get(store, alice, 1)
+        deleted_ignore = web.post(f'/tracking/{app_rec2["id"]}/delete', data={'csrf': csrf, 'revision': app_rec2['revision'], 'target_state': 'ignore', 'return_to': '/tracking'})
+        assert deleted_ignore.status_code == 200
+        with Store(db) as store:
+            assert tracker.get(store, alice, 1) is None
+            assert store.db.execute('SELECT state FROM user_jobs WHERE user_id=? AND job_id=1', (alice,)).fetchone()[0] == 'ignore'
+
+        # Delete manually added external application from its detail page redirects cleanly to /tracking.
+        del_manual = web.post(f'/tracking/{manual_rec["id"]}/delete', data={'csrf': csrf, 'revision': manual_rec['revision'], 'return_to': f'/tracking/{manual_rec["id"]}'}, follow_redirects=False)
+        assert del_manual.status_code == 303 and del_manual.headers['location'] == '/tracking'
+        with Store(db) as store:
+            assert tracker.get_by_id(store, alice, manual_rec['id']) is None
+            assert tracker.records(store, alice) == []
+            assert not store.db.execute('PRAGMA foreign_key_check').fetchall()
+

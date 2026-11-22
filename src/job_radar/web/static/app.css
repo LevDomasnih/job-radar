@@ -708,6 +708,14 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .configuration-ready { margin-top: 1rem; border-top: 1px solid var(--line); }
 .configuration-ready > summary { cursor: pointer; }
 .configuration-ready > summary .small { white-space: normal; }
+.icon-button { min-width: var(--control-size); padding-inline: .75rem; justify-content: center; }
+.icon-button .icon { width: 1.05rem; height: 1.05rem; }
+.trash-disclosure { position: relative; display: inline-block; }
+.trash-disclosure > summary { list-style: none; }
+.trash-disclosure > summary::-webkit-details-marker { display: none; }
+.trash-fallback { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }
+.application-card-actions { display: flex; align-items: center; justify-content: space-between; gap: .5rem; margin-top: auto; }
+.application-card-actions > .button { flex: 1; }
 .reauth-dialog { width: min(28rem, calc(100vw - 2rem)); max-width: 100%; padding: 1.5rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--ink); }
 .reauth-dialog::backdrop { background: rgba(0, 0, 0, .72); }
 .reauth-dialog h2 { margin-top: 0; }
