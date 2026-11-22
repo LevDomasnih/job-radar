@@ -54,11 +54,19 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         selected.click()
         expect(page.locator('.job-card')).to_have_count(3)
         expect(page.locator('.budget-pill')).to_have_count(0)
+        expect(page.get_by_role('button', name='Run job radar')).to_have_count(0)
         expect(page.get_by_label('Include decided positions')).not_to_be_checked()
-        # A native filter submit keeps the undecided scope even when More remains collapsed.
-        page.get_by_role('button', name='Filter', exact=True).click()
-        page.wait_for_url(lambda url: 'sort=match' in url)
-        expect(page.locator('.job-card')).to_have_count(3)
+        if javascript:
+            expect(page.get_by_role('button', name='Filter', exact=True)).to_be_hidden()
+            # Reactive sort keeps the undecided scope immediately without clicking Filter.
+            page.get_by_label('Sort', exact=True).select_option('newest')
+            page.wait_for_url(lambda url: 'sort=newest' in url)
+            expect(page.locator('.job-card')).to_have_count(3)
+        else:
+            # A native filter submit keeps the undecided scope even when More remains collapsed.
+            page.get_by_role('button', name='Filter', exact=True).click()
+            page.wait_for_url(lambda url: 'sort=match' in url)
+            expect(page.locator('.job-card')).to_have_count(3)
         card = page.locator('.job-card').filter(has=page.get_by_role('link', name='selected-position', exact=True))
         submit_native(page, card.get_by_role('button', name='Want to apply', exact=True))
         expect(page.locator('.job-card')).to_have_count(2)

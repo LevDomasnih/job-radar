@@ -15,11 +15,14 @@
    - Existing `decision=waiting` links remain accepted and equivalent for compatibility; `decision=all` is now supported in `navigation.py` and `opportunity_routes.py` so users can opt into viewing already-decided positions in AI tabs via the **Include decided positions** checkbox under **More** (with a one-click **Show awaiting decision only →** link when active).
    - Switching Inbox tabs resets `decision` so scope filters do not leak across tabs (e.g., into **Ignored**).
    - Overview links directly to `/?view=match` and `/?view=review`.
-2. **Overview Pipeline and Budget cards (no budget pill in Inbox)**:
-   - Remove the `This month` budget pill (and unused `store.spending()` query) from Inbox.
+2. **Overview Pipeline and Budget cards (no budget pill or Run job radar button in Inbox)**:
+   - Remove the `This month` budget pill (and unused `store.spending()` query) and the `Run job radar` primary button from Inbox (keeping `View active run →` while a run is active and `Finish setup →` when setup is incomplete; pipeline execution stays on Overview and `/runs`).
    - Replace Overview's bottom **Pipeline & budget** and **Latest runs** cards with two cards:
      - **Pipeline** (`data-pipeline-summary`): combines account pipeline readiness/schedule status with the **Latest runs** subsection and history link.
      - **Budget** (`data-budget-summary`): highlights `This month $X.XXX / $Y.YY` (combined reported + held spend against monthly budget), displays the reported/held/per-run breakdown, and links to **AI & spending** (`/connections?section=ai`) and **Usage history** (`/runs?view=usage`).
+3. **Reactive Inbox / Want to Apply filtering**:
+   - Mark Inbox/Want-to-Apply filter forms with `data-auto-filter` and hide the `Filter` button with `.native-only` when JS is active (keeping it as a native `GET` submit button when JS is disabled).
+   - Select/date/checkbox controls (`sort`, `segment`, `after`, `decision`) trigger an immediate in-place update; text inputs (`q`, `label`) debounce (200 ms, IME-safe) and sync `[data-filter-sync]` regions (`count`, `views`, `scope`, `results`) without replacing the filter form or stealing input focus, aborting superseded requests and persisting Inbox context via `/navigation/context`.
 
 ## Consequences
 

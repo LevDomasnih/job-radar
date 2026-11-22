@@ -58,6 +58,7 @@ def test_ai_tabs_use_current_results_and_processed_includes_all_position_activit
         assert set(cards(match_page))=={'approved-role','stale-role'}
         assert '>Posting has updates<' in match_page.text
         assert 'budget-pill' not in match_page.text and 'This month' not in match_page.text
+        assert 'Run job radar' not in match_page.text
         assert cards(client.get('/?view=review'))==['review-role']
         processed=client.get('/?view=processed')
         assert set(cards(processed))=={'approved-role','review-role','mismatch-role','manual-role','stale-role','screened-role'}
