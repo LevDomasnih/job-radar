@@ -58,6 +58,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
     def cancelled():
         row=store.db.execute('SELECT r.status,u.active,u.approval_status FROM app_runs r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=?',(run_id,user_id)).fetchone()
         return not row or row['status'] in {'cancel_requested','cancelled','interrupted'} or not row['active'] or row['approval_status']!='approved'
+    evaluator.cancelled=cancelled
     try:
         if cancelled():raise CollectionCancelled
         if run["mode"] in {"collect", "pipeline"}:

@@ -130,10 +130,12 @@ def enqueue(store,user_id,run_id,settings,progress,status):
         return
     existing = store.db.execute('SELECT id FROM email_deliveries WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone()
     if existing:return existing[0]
-    from job_radar.platform.run_alerts import MESSAGES
+    from job_radar.platform.run_alerts import MESSAGES, should_email
     failure = progress.get('failure_code')
     if failure is not None and failure not in MESSAGES:
         raise ValueError('Invalid failure code')
+    if failure and not should_email(failure):
+        failure = None
     if failure and failure_reserved(store, user_id):
         # Suppress duplicate failure alerts within the rolling 7-day window
         # without dropping qualifying match digests from partial runs.

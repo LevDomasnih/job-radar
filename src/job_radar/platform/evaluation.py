@@ -2,6 +2,7 @@ import json
 import hashlib
 import math
 import re
+import time
 
 import httpx
 from pydantic import ValidationError
@@ -19,6 +20,9 @@ SCREENING_VERSION = "3.3.0"
 RULES_VERSION = "1.0.0"
 MAX_OUTPUT = 6000
 JEV_INPUT_PRICE = .042
+IN_FLIGHT_RETRY_DEFAULT_SECONDS = 2
+IN_FLIGHT_RETRY_MAX_SECONDS = 15
+sleep = time.sleep
 PRODUCT_CAUTION_INSTRUCTIONS = "Does the product or problem explicitly described for this position overlap the candidate's product_anti_interests? Return product_caution yes only for a supported overlap, no for an identified product clearly outside those concerns, otherwise unknown. Company names, reputation or unrelated products alone cannot establish this position's product. Cite direct product evidence. Anti-interests are a human-review signal, never an unmet requirement or a reason to skip the brief, reject or automatically exclude a position. Keep positive product-interest ratings separate."
 
 
@@ -222,6 +226,7 @@ class Evaluator:
         self.last_ledger = None
         self.job_attempt = None
         self.deadline = None
+        self.cancelled = None
         self.request_diagnostic = {}
 
     def diagnostic(self, code, **fields):
@@ -285,7 +290,6 @@ class Evaluator:
         provider = f"openrouter:{payload['model']}"
         from job_radar.platform.attempts import RetryBlocked
         from job_radar.platform.deadlines import AI_REQUEST_SECONDS
-        import time
         seconds=min(AI_REQUEST_SECONDS, self.deadline-time.monotonic()) if self.deadline is not None else AI_REQUEST_SECONDS
         if seconds<=0:raise ProviderError("Run time limit reached; remaining work is pending.")
         attempt=(self.job_attempt[0],stage,self.job_attempt[1][stage]) if self.job_attempt else None
@@ -300,33 +304,49 @@ class Evaluator:
         settled = False
         try:
             endpoint = "systemone" if stage == "jev" else "chat/completions"
-            response = bounded_response(self.client, f"https://openrouter.ai/api/v1/{endpoint}", secret, payload, seconds=seconds)
-            self.diagnostic('received', http_status=response.status_code, response_bytes=len(response.content))
-            retry_after = response.headers.get('Retry-After', '')
-            if re.fullmatch(r'[0-9]{1,5}', retry_after):
-                self.diagnostic('received', retry_after_seconds=min(int(retry_after), 86400))
-            if response.status_code != 200:
-                # Some failed requests still report billable usage. Parse only
-                # accounting data; upstream messages are never exposed.
-                try:
-                    failure = object_json(response.content.decode('utf-8'))
-                except (ValueError, RecursionError):
-                    failure = None
-                if isinstance(failure, dict):
-                    details = metadata(failure)
-                    if secret and secret in details.get('response_id', ''):
-                        details.pop('response_id')
-                    self.diagnostic('http_error', **details)
-                if isinstance(failure, dict) and isinstance(failure.get("usage"), dict):
-                    self.diagnostic('usage')
-                    self.settle_usage(ledger, stage, failure["usage"], input_price, output_price)
-                    settled = True
-                self.diagnostic('http_error')
-                if response.status_code in {400, 404, 422}:
-                    raise ProviderError(f"OpenRouter rejected this model request (HTTP {response.status_code}). Check model availability and structured-output support. No automatic paid retry was made.")
-                code = run_alerts.openrouter_failure(response.status_code, failure)
-                connections.record_failure(self.store, self.user_id, secret_revision, code)
-                raise ProviderError(run_alerts.message(code) + f" OpenRouter returned HTTP {response.status_code}. No automatic paid retry was made.", code=code)
+            in_flight_retried = False
+            while True:
+                seconds = min(AI_REQUEST_SECONDS, self.deadline - time.monotonic()) if self.deadline is not None else AI_REQUEST_SECONDS
+                if seconds <= 0:
+                    raise ProviderError("Run time limit reached; remaining work is pending.")
+                response = bounded_response(self.client, f"https://openrouter.ai/api/v1/{endpoint}", secret, payload, seconds=seconds)
+                self.diagnostic('received', http_status=response.status_code, response_bytes=len(response.content))
+                retry_after = response.headers.get('Retry-After', '')
+                retry_seconds = min(int(retry_after), 86400) if re.fullmatch(r'[0-9]{1,5}', retry_after) else None
+                if retry_seconds is not None:
+                    self.diagnostic('received', retry_after_seconds=retry_seconds)
+                if response.status_code != 200:
+                    # Some failed requests still report billable usage. Parse only
+                    # accounting data; upstream messages are never exposed.
+                    try:
+                        failure = object_json(response.content.decode('utf-8'))
+                    except (ValueError, RecursionError):
+                        failure = None
+                    if isinstance(failure, dict):
+                        details = metadata(failure)
+                        if secret and secret in details.get('response_id', ''):
+                            details.pop('response_id')
+                        self.diagnostic('http_error', **details)
+                    if isinstance(failure, dict) and isinstance(failure.get("usage"), dict):
+                        self.diagnostic('usage')
+                        self.settle_usage(ledger, stage, failure["usage"], input_price, output_price)
+                        settled = True
+                    self.diagnostic('http_error')
+                    if response.status_code in {400, 404, 422}:
+                        raise ProviderError(f"OpenRouter rejected this model request (HTTP {response.status_code}). Check model availability and structured-output support. No automatic paid retry was made.")
+                    code = run_alerts.openrouter_failure(response.status_code, failure)
+                    if response.status_code == 402 and code == 'openrouter_busy' and not settled and not in_flight_retried:
+                        wait = min(retry_seconds if retry_seconds is not None else IN_FLIGHT_RETRY_DEFAULT_SECONDS, IN_FLIGHT_RETRY_MAX_SECONDS)
+                        remaining = (self.deadline - time.monotonic()) if self.deadline is not None else AI_REQUEST_SECONDS
+                        if remaining > wait + 1 and not (self.cancelled and self.cancelled()):
+                            in_flight_retried = True
+                            if wait > 0:
+                                sleep(wait)
+                            if not (self.cancelled and self.cancelled()):
+                                continue
+                    connections.record_failure(self.store, self.user_id, secret_revision, code)
+                    raise ProviderError(run_alerts.message(code) + f" OpenRouter returned HTTP {response.status_code}. No automatic paid retry was made.", code=code)
+                break
             self.diagnostic('response_json')
             data = object_json(response.content.decode('utf-8'))
             details = metadata(data)

@@ -34,7 +34,7 @@ def setup(store, key, owner, *, email=True, telegram=True):
     return settings
 
 
-def fail_run(store, key, owner, *, status=402, body=None, mode='evaluate', telegram_status=200):
+def fail_run(store, key, owner, *, status=402, body=None, headers=None, mode='evaluate', telegram_status=200):
     # A new profile revision represents fresh authorized work, keeping the
     # persistent retry barrier for the previous failed context intact.
     settings = store.settings(owner)
@@ -43,9 +43,10 @@ def fail_run(store, key, owner, *, status=402, body=None, mode='evaluate', teleg
     store.save_settings(owner, settings)
     identity = store.enqueue(owner, mode)
     ai_calls, telegram_calls = [], []
+    default_body = {'error': {'message': SECRET, 'metadata': {'limit_source': 'openrouter_credits'}}} if status == 402 else {'error': {'message': SECRET}}
     def ai(request):
         ai_calls.append(request)
-        return httpx.Response(status, json=body or {'error': {'message': SECRET}})
+        return httpx.Response(status, headers=headers, json=default_body if body is None else body)
     def telegram(request):
         telegram_calls.append(json.loads(request.content))
         return httpx.Response(telegram_status, json={'ok': telegram_status==200, 'result': {'message_id': len(telegram_calls)+1}})
@@ -56,30 +57,39 @@ def fail_run(store, key, owner, *, status=402, body=None, mode='evaluate', teleg
         return identity, ai_calls, telegram_calls
 
 
-@pytest.mark.parametrize('status,body,expected', [
-    (401, {}, 'openrouter_invalid'),
-    (401, {'error': {'message': 'API key expired'}}, 'openrouter_expired'),
-    (402, {}, 'openrouter_credit'),
-    (403, {}, 'openrouter_forbidden'),
-    (403, {'error': {'metadata': {'limit_source': 'openrouter_key_limit'}}}, 'openrouter_limit'),
-    (402, {'error': {'metadata': {'limit_source': 'openrouter_in_flight_budget'}}}, 'openrouter_busy'),
-    (200, {'error': {'code': 401, 'message': 'API key expired'}}, 'openrouter_expired'),
+@pytest.mark.parametrize('status,body,expected,emails,expected_calls', [
+    (401, {}, 'openrouter_invalid', True, 1),
+    (401, {'error': {'message': 'API key expired'}}, 'openrouter_expired', True, 1),
+    (402, {'error': {'metadata': {'limit_source': 'openrouter_credits'}}}, 'openrouter_credit', True, 1),
+    (402, {'error': {'metadata': {'reason': 'weight_exceeds_budget'}}}, 'openrouter_credit', True, 1),
+    (402, {}, 'openrouter_payment_rejected', False, 1),
+    (403, {}, 'openrouter_forbidden', True, 1),
+    (403, {'error': {'metadata': {'limit_source': 'openrouter_key_limit'}}}, 'openrouter_limit', True, 1),
+    (402, {'error': {'metadata': {'limit_source': 'openrouter_workspace_budget'}}}, 'openrouter_limit', True, 1),
+    (402, {'error': {'metadata': {'limit_source': 'openrouter_in_flight_budget'}}}, 'openrouter_busy', False, 2),
+    (200, {'error': {'code': 401, 'message': 'API key expired'}}, 'openrouter_expired', True, 1),
 ])
-def test_paid_failures_are_actionable_private_and_do_not_repeat_requests(platform, status, body, expected):
+def test_paid_failures_are_actionable_private_and_do_not_repeat_requests(platform, monkeypatch, status, body, expected, emails, expected_calls):
+    from job_radar.platform import evaluation
+    monkeypatch.setattr(evaluation, 'sleep', lambda _: None)
     db, key, alice, bob = platform
     with Store(db) as store:
         setup(store, key, alice)
         identity, calls, telegram = fail_run(store, key, alice, status=status, body=body)
-        assert len(calls) == len(telegram) == 1
+        assert len(calls) == expected_calls and len(telegram) == 1
         row = store.db.execute('SELECT * FROM app_runs WHERE id=?', (identity,)).fetchone()
         assert json.loads(row['progress_json'])['failure_code'] == expected
         assert run_alerts.message(expected) in row['error']
         text = telegram[0]['text']
         assert run_alerts.message(expected) in text and SECRET not in text
-        outbox = dict(store.db.execute('SELECT * FROM email_deliveries').fetchone())
-        assert outbox['failure_code'] == expected and outbox['user_id'] == alice
-        assert not json.loads(outbox['payload_json'])['jobs']
-        assert SECRET not in outbox['payload_json'] and SECRET not in row['error']
+        outbox_row = store.db.execute('SELECT * FROM email_deliveries').fetchone()
+        if emails:
+            outbox = dict(outbox_row)
+            assert outbox['failure_code'] == expected and outbox['user_id'] == alice
+            assert not json.loads(outbox['payload_json'])['jobs']
+            assert SECRET not in outbox['payload_json'] and SECRET not in row['error']
+        else:
+            assert outbox_row is None
         assert not store.db.execute('SELECT 1 FROM email_deliveries WHERE user_id=?', (bob,)).fetchone()
         assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
         # Re-entering notification presentation never replays a sent run event.
@@ -88,7 +98,7 @@ def test_paid_failures_are_actionable_private_and_do_not_repeat_requests(platfor
             notify(store, Vault(key), alice, identity, settings, json.loads(row['progress_json']), row['status'], bot)
         with store.transaction():
             email_digests.enqueue(store, alice, identity, settings, json.loads(row['progress_json']), row['status'])
-        assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0] == 1
+        assert store.db.execute('SELECT count(*) FROM email_deliveries').fetchone()[0] == (1 if emails else 0)
 
 
 def test_rolling_email_cap_survives_restarts_uncertainty_and_new_cases(platform, config, monkeypatch):
@@ -171,7 +181,8 @@ def test_telegram_rejection_still_produces_email_and_owner_only_web_notice(platf
     (200,{'data':{'expires_at':'2020-01-01T00:00:00Z'}},'expired'),
     (200,{'data':{'effective_budget':{'remaining_usd':-1}}},'budget_exhausted'),
     (401,{'error':{'message':'API key expired'}},'expired'),
-    (402,{'error':{'message':SECRET}},'insufficient_funds'),
+    (402,{'error':{'message':SECRET,'metadata':{'limit_source':'openrouter_credits'}}},'insufficient_funds'),
+    (402,{'error':{'message':SECRET}},'unavailable'),
     (403,{'error':{'metadata':{'limit_source':'openrouter_key_limit'}}},'budget_exhausted'),
     (403,{'error':{'message':SECRET}},'blocked'),
 ])
@@ -295,3 +306,75 @@ def test_default_jev_stage_failures_trigger_alerts_without_retry(platform, statu
         assert outbox['failure_code'] == expected and outbox['user_id'] == alice
         assert SECRET not in outbox['payload_json'] and SECRET not in telegram[0]['text']
         assert not store.db.execute('SELECT 1 FROM email_deliveries WHERE user_id=?', (bob,)).fetchone()
+
+
+def test_in_flight_budget_402_retries_once_and_recovers_without_failure_email(platform, monkeypatch):
+    from job_radar.platform import evaluation
+    waits = []
+    monkeypatch.setattr(evaluation, 'sleep', waits.append)
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        settings = setup(store, key, alice, telegram=False)
+        identity = store.enqueue(alice, 'evaluate')
+        calls = []
+        valid_answer = {
+            'position_summary': 'Backend engineering role.',
+            'fit_summary': 'Good match.',
+            'summary': 'Backend engineering role.',
+            'findings': [{'criterion_id': c.id, 'value': 'met' if c.kind == 'requirement' else 8 if c.kind == 'rating' else None,
+                          'confidence': .9, 'evidence': ['p1'], 'reason': 'Supported.'} for c in settings.active_criteria()],
+            'concerns': [], 'questions': [],
+        }
+        def ai(request):
+            calls.append(request)
+            if len(calls) == 1:
+                return httpx.Response(402, headers={'Retry-After': '4'}, json={'error': {'message': SECRET, 'metadata': {'limit_source': 'openrouter_in_flight_budget', 'reason': 'in_flight_budget_exhausted'}}})
+            return httpx.Response(200, json={'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(valid_answer)}}], 'usage': {'prompt_tokens': 100, 'completion_tokens': 50, 'cost': .001}})
+        with httpx.Client(transport=httpx.MockTransport(ai)) as client:
+            status = execute_run(store, Vault(key), store.claim(), client=client)
+        assert status == 'complete' and len(calls) == 2 and waits == [4]
+        assert store.db.execute('SELECT count(*) FROM usage_ledger').fetchone()[0] == 1
+        assert store.db.execute('SELECT charged_usd FROM usage_ledger').fetchone()[0] == pytest.approx(.001)
+        assert not store.db.execute("SELECT 1 FROM connection_checks WHERE user_id=? AND kind='openrouter'", (alice,)).fetchone()
+        outbox = store.db.execute('SELECT failure_code FROM email_deliveries WHERE user_id=?', (alice,)).fetchall()
+        assert all(row['failure_code'] is None for row in outbox)
+
+
+def test_in_flight_budget_402_with_billable_usage_never_retries_and_records_safe_diagnostics(platform, monkeypatch):
+    from job_radar.platform import evaluation
+    monkeypatch.setattr(evaluation, 'sleep', lambda _: pytest.fail('Must not retry when usage was billed'))
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        setup(store, key, alice, telegram=False)
+        identity, calls, _ = fail_run(
+            store, key, alice, status=402, headers={'Retry-After': '7'},
+            body={'error': {'message': SECRET, 'metadata': {'limit_source': 'openrouter_in_flight_budget', 'reason': 'in_flight_budget_exhausted'}}, 'usage': {'cost': .002}})
+        assert len(calls) == 1
+        diag = json.loads(store.db.execute('SELECT diagnostics_json FROM usage_ledger WHERE run_id=?', (identity,)).fetchone()[0])
+        assert diag['http_status'] == 402 and diag['limit_source'] == 'openrouter_in_flight_budget'
+        assert diag['error_reason'] == 'in_flight_budget_exhausted' and diag['retry_after_seconds'] == 7
+        assert not store.db.execute('SELECT 1 FROM email_deliveries WHERE user_id=?', (alice,)).fetchone()
+        assert not store.db.execute("SELECT 1 FROM connection_checks WHERE user_id=? AND kind='openrouter'", (alice,)).fetchone()
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        detail = client.get('/runs/' + identity).text
+        assert 'In-flight budget' in detail and 'In-flight budget exhausted' in detail and SECRET not in detail
+
+
+def test_unconfirmed_402_maps_unknown_metadata_safely_and_does_not_email_or_poison_key(platform):
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        setup(store, key, alice, telegram=False)
+        identity, calls, _ = fail_run(
+            store, key, alice, status=402,
+            body={'error': {'message': SECRET, 'metadata': {'limit_source': SECRET, 'reason': SECRET}}})
+        assert len(calls) == 1
+        row = store.db.execute('SELECT progress_json, error FROM app_runs WHERE id=?', (identity,)).fetchone()
+        assert json.loads(row['progress_json'])['failure_code'] == 'openrouter_payment_rejected'
+        assert SECRET not in row['error']
+        diag_raw = store.db.execute('SELECT diagnostics_json FROM usage_ledger WHERE run_id=?', (identity,)).fetchone()[0]
+        assert SECRET not in diag_raw
+        diag = json.loads(diag_raw)
+        assert diag['limit_source'] == 'other' and diag['error_reason'] == 'other'
+        assert not store.db.execute('SELECT 1 FROM email_deliveries WHERE user_id=?', (alice,)).fetchone()
+        assert not store.db.execute("SELECT 1 FROM connection_checks WHERE user_id=? AND kind='openrouter'", (alice,)).fetchone()

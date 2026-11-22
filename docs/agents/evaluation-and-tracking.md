@@ -16,7 +16,7 @@ Read this guide before changing OpenRouter providers/protocols, Jev → Luna eva
 - OpenRouter is per account (no shared environment fallback, no AI provider selector, no direct-provider credential fallback). Screening modes are `rules`, `jev`, `llm`; new setups default to **Jev → Luna** while preserving saved modes and frozen history ([0090](../0090-jev-luna-default-and-assessment-contracts.md)).
 - Text routing requires supported parameters and price ceilings (`providers.py`). Real API calls require an explicit pilot, never routine tests.
 - Bounded provider protocol ([0019](../0019-provider-contracts-and-private-diagnostics.md)): cap wire and decoded responses at 2 MiB (enforcing gzip/deflate expansion inside the decoder before materialization). Request `identity` encoding; reject unsupported/truncated encodings, redirects, duplicate JSON keys, non-finite numbers, invalid UTF-8 and nesting > 64. Accept only a complete JSON object or standalone JSON fence; close streamed responses on every path.
-- Diagnostics store only fixed safe codes, schema paths/types, counts and restricted provider references — never raw answers, arbitrary exception strings, prompts, headers or credentials.
+- Diagnostics store only fixed safe codes, schema paths/types, counts, allowlisted OpenRouter `limit_source`/`error_reason` enums and restricted provider references — never raw answers, arbitrary exception strings, prompts, headers or credentials ([0103](../0103-confirmed-openrouter-402-diagnostics-and-email-gating.md)).
 
 ## Assessment contracts, evidence and semantic caching
 

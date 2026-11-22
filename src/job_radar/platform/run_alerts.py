@@ -8,6 +8,7 @@ MESSAGES = {
     'openrouter_limit': 'Your OpenRouter spending limit is exhausted. Check the key or workspace budget and its reset date.',
     'openrouter_rate': 'OpenRouter rate-limited this request. Wait before starting another run; no automatic paid retry was made.',
     'openrouter_busy': 'OpenRouter temporarily blocked spending while other requests settle. Wait before starting another run.',
+    'openrouter_payment_rejected': 'OpenRouter rejected this request (HTTP 402) without confirming an exhausted balance or spending limit. Check the run details before trying again.',
     'openrouter_forbidden': 'OpenRouter blocked this request. Check key permissions, workspace budgets and provider restrictions.',
     'provider_error': 'AI evaluation could not finish. Check Connections and the run details before trying again.',
     'collection_error': 'Some vacancy searches failed. Collected positions are retained; review the run details.',
@@ -21,8 +22,16 @@ MESSAGES = {
 }
 
 
+NON_EMAIL_FAILURES = {'openrouter_busy', 'openrouter_payment_rejected'}
+
+
 def message(code):
     return MESSAGES.get(code, MESSAGES['run_error'])
+
+
+def should_email(code):
+    """Suppress failure emails for transient or unconfirmed 402 responses."""
+    return code in MESSAGES and code not in NON_EMAIL_FAILURES
 
 
 def openrouter_failure(status, data=None):
@@ -34,10 +43,15 @@ def openrouter_failure(status, data=None):
     metadata = error.get('metadata')
     metadata = metadata if isinstance(metadata, dict) else {}
     source = metadata.get('limit_source')
-    if status in {402, 403} and source == 'openrouter_key_limit':
+    reason = metadata.get('reason')
+    if status in {402, 403} and (source in {'openrouter_key_limit', 'openrouter_guardrail_budget', 'openrouter_workspace_budget'} or reason == 'key_limit_exceeded'):
         return 'openrouter_limit'
     if status == 402:
-        return 'openrouter_busy' if source == 'openrouter_in_flight_budget' else 'openrouter_credit'
+        if source == 'openrouter_in_flight_budget' or reason == 'in_flight_budget_exhausted':
+            return 'openrouter_busy'
+        if source == 'openrouter_credits' or reason in {'insufficient_credits', 'weight_exceeds_budget'}:
+            return 'openrouter_credit'
+        return 'openrouter_payment_rejected'
     if status == 401:
         return 'openrouter_expired' if error.get('message') == 'API key expired' else 'openrouter_invalid'
     if status == 403:
