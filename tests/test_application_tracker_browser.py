@@ -113,6 +113,7 @@ def test_application_tracking_funnel_and_outcomes(browser_factory, browser_artif
         page.get_by_label('Password', exact=True).fill(PASSWORD)
         submit_native(page, page.get_by_role('button', name='Sign in', exact=True))
         page.goto(origin+'/jobs/1')
+        submit_native(page, page.get_by_role('button', name='Want to apply', exact=True))
         submit_native(page, page.get_by_role('button', name='Mark applied', exact=True))
         panel = page.locator('#application')
         expect(panel.get_by_role('heading', name='Application', exact=True)).to_be_visible()
