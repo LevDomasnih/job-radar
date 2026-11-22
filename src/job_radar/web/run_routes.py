@@ -1,12 +1,12 @@
 import json
 import time
 from fastapi import Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from job_radar.platform.provider_protocol import CODES as PROVIDER_CODES, SCOPES as PROVIDER_SCOPES
 from job_radar.platform.run_execution import estimate_work
 from job_radar.platform.store import Store
 from job_radar.platform.job_states import DECIDED_JOB_MESSAGE
-from job_radar.platform import accounts, email_digests, discovery
+from job_radar.platform import accounts, email_digests, discovery, exports
 from job_radar.storage.repository import now
 
 
@@ -112,6 +112,17 @@ def install(app, auth, db_path, forms, read_page, render):
                       pages=max(1, (len(results)+23)//24), deliveries=deliveries,email_deliveries=email_deliveries,email_errors=email_digests.ERRORS,emailing=any(d["status"] in {"queued","sending"} for d in email_deliveries), original_run=original_run,
                       collection=collection, provider_requests=provider_requests, provider_codes=PROVIDER_CODES, provider_scopes=PROVIDER_SCOPES,
                       criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})
+
+    @read_page("/runs/{run_id}/export")
+    def export_run(request: Request, run_id: str):
+        user = auth(request)
+        with Store(db_path) as store:
+            store.db.execute('BEGIN')
+            payload = exports.run_debug(store, user["id"], run_id)
+        if payload is None:
+            raise HTTPException(404, "Run not found")
+        safe_id = "".join(ch for ch in run_id[:12] if ch.isalnum() or ch == "-") or "run"
+        return JSONResponse(payload, headers={"Content-Disposition": f'attachment; filename="job-radar-run-{safe_id}.json"'})
 
     @app.post("/runs/{run_id}/cancel")
     def cancel_run(request: Request, run_id: str, data=Depends(forms.authenticated)):

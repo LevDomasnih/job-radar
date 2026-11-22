@@ -137,3 +137,29 @@ def test_admin_export_cannot_select_other_owners_jobs_or_private_history(platfor
         own = client.get('/exports/jobs').json()
         assert any(j['public_slug'] == 'only-bob-discovered-this' for j in own)
         assert 'Other owner exclusive timeline' in json.dumps(own)
+
+
+def test_per_run_debug_export_is_owner_scoped_and_omits_secrets(platform):
+    db, key, alice, bob = platform
+    with Store(db) as store:
+        own_run = seed_history(store, alice, 1)[0]
+        foreign_run = seed_history(store, bob, 1)[0]
+        with store.db:
+            store.db.execute("INSERT INTO usage_ledger(user_id,run_id,provider,reserved_usd,created_at) VALUES (?,?,'foreign-provider',99,'today')", (bob, own_run))
+    with TestClient(create_app(db, key)) as client:
+        assert client.get(f'/runs/{own_run}/export', follow_redirects=False).status_code == 303
+        sign_in(client)
+        detail = client.get(f'/runs/{own_run}')
+        assert detail.status_code == 200
+        assert f'href="/runs/{own_run}/export"' in detail.text and 'Download run JSON' in detail.text
+        exported = client.get(f'/runs/{own_run}/export')
+        assert exported.status_code == 200
+        assert f'attachment; filename="job-radar-run-{own_run[:12]}.json"' == exported.headers['content-disposition']
+        body = exported.json()
+        assert body['run']['id'] == own_run
+        assert 'settings_json' not in body['run']
+        assert 'foreign-provider' not in exported.text
+        assert set(body) == {'run', 'collection', 'provider_diagnostics', 'usage', 'results', 'deliveries'}
+        assert len(body['usage']) == 1 and body['run']['held_usd'] == .1
+        assert client.get(f'/runs/{foreign_run}/export').status_code == 404
+

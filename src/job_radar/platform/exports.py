@@ -66,7 +66,7 @@ def executions(store, owner):
     # Aggregate by this owner before joining, and keep reported cost separate
     # from unresolved holds. Never select settings_json or delivery payloads.
     rows = store.db.execute('''
-        SELECT r.id,r.mode,r.status,r.target_job_id,r.created_at,r.started_at,r.ended_at,r.error,r.progress_json,
+        SELECT r.id,r.mode,r.refresh_scope,r.status,r.target_job_id,r.created_at,r.started_at,r.ended_at,r.error,r.progress_json,
             COALESCE(l.reported_usd,0) AS reported_usd,COALESCE(l.held_usd,0) AS held_usd
         FROM app_runs r LEFT JOIN (
             SELECT run_id,SUM(COALESCE(charged_usd,0)) AS reported_usd,
@@ -80,3 +80,51 @@ def executions(store, owner):
         row['progress'] = json.loads(row.pop('progress_json'))
         result.append(row)
     return result
+
+
+def run_debug(store, owner, run_id):
+    """Owner-scoped debug export for one run; never includes frozen settings, prompts or secrets."""
+    raw = store.db.execute('''
+        SELECT r.id,r.mode,r.refresh_scope,r.status,r.target_job_id,r.created_at,r.started_at,r.ended_at,r.error,r.progress_json,
+            COALESCE(l.reported_usd,0) AS reported_usd,COALESCE(l.held_usd,0) AS held_usd
+        FROM app_runs r LEFT JOIN (
+            SELECT run_id,SUM(COALESCE(charged_usd,0)) AS reported_usd,
+                SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END) AS held_usd
+            FROM usage_ledger WHERE user_id=? GROUP BY run_id
+        ) l ON l.run_id=r.id
+        WHERE r.id=? AND r.user_id=?''', (owner, run_id, owner)).fetchone()
+    if not raw:
+        return None
+    run = dict(raw)
+    run['progress'] = json.loads(run.pop('progress_json'))
+    collection = []
+    for seg in store.db.execute('''
+        SELECT json_extract(i.config_json,'$.search.name') AS name,i.status,i.new_records,i.updated_records,
+            i.duplicate_records,i.records_retrieved,i.coverage_json,i.errors
+        FROM ingestion_runs i JOIN searches s ON s.id=i.search_id JOIN app_runs a ON a.id=i.app_run_id
+        WHERE a.id=? AND a.user_id=? ORDER BY i.started_at,i.id''', (run_id, owner)):
+        entry = dict(seg)
+        entry['coverage'] = json.loads(entry.pop('coverage_json'))
+        collection.append(entry)
+    usage = [dict(r) for r in store.db.execute('''
+        SELECT id,provider,status,input_tokens,output_tokens,reserved_usd,charged_usd,created_at
+        FROM usage_ledger WHERE user_id=? AND run_id=? ORDER BY id''', (owner, run_id))]
+    email = [dict(r) for r in store.db.execute('''
+        SELECT id,status,attempts,error_code,created_at,updated_at
+        FROM email_deliveries WHERE user_id=? AND run_id=? ORDER BY created_at,id''', (owner, run_id))]
+    telegram = []
+    for d in store.db.execute('SELECT id,status,payload_json,created_at FROM deliveries WHERE user_id=? AND run_id=? ORDER BY id', (owner, run_id)):
+        payload = json.loads(d['payload_json'])
+        telegram.append({
+            'id': d['id'], 'status': d['status'], 'created_at': d['created_at'],
+            'sent': payload.get('sent_count', 1 if d['status'] == 'sent' else 0),
+            'total': len(payload.get('messages') or [None]),
+        })
+    return {
+        'run': run,
+        'collection': collection,
+        'provider_diagnostics': store.provider_diagnostics(owner, run_id),
+        'usage': usage,
+        'results': store.run_results(owner, run_id),
+        'deliveries': {'email': email, 'telegram': telegram},
+    }

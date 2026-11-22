@@ -15,6 +15,10 @@
     </div>
   </details>
 </section>{% endif %}
+{% if configuration.ready and schedule.enabled and schedule.first_run_pending and not active_run and not schedule.admin_paused %}<section class="notice notice-info overview-setup" aria-labelledby="overview-first-run-heading">
+  <div><h2 id="overview-first-run-heading" tabindex="-1">Ready to start your first pipeline</h2><p>Everything is configured. Confirm to run your first pipeline now and activate your automatic schedule ({{ schedule.interval_label|lower }}).</p></div>
+  <form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">Start first pipeline &amp; activate schedule</button></form>
+</section>{% endif %}
 {% if failure_alert %}<section class="notice notice-error overview-setup" aria-labelledby="run-failure-heading">
   <div><h2 id="run-failure-heading">Your last run needs attention</h2><p>{{ failure_alert.message }}</p></div>
   <div class="connection-actions"><a class="button" href="/runs/{{ failure_alert.run_id }}">Review run →</a><a class="text-button" href="/connections?section=keys">Connections →</a></div>
@@ -68,6 +72,7 @@
     {% set pipeline_state = 'waiting' %}{% set pipeline_label = 'Automatic runs waiting' %}
   {% elif schedule.first_run_pending %}
     {% set pipeline_state = 'first' %}{% set pipeline_label = 'First run pending' %}
+    {% set pipeline_action = 'Confirm & start' %}{% set pipeline_url = '#overview-first-run-heading' %}
   {% endif %}
   <p><span class="tag {{ status_class(pipeline_state, 'pipeline') }}" data-pipeline-state="{{ pipeline_state }}">{{ pipeline_label }}</span></p>
   {% if pipeline_state == 'setup' %}
@@ -75,7 +80,7 @@
     {% if schedule.enabled %}<p>{{ 'Automatic runs paused by administrator.' if schedule.admin_paused else 'Automatic · waiting for setup.' }}</p>{% endif %}
   {% elif pipeline_state == 'paused' %}<p>Paused by administrator.</p>
   {% elif pipeline_state == 'waiting' %}<p>{{ schedule_reasons.get(schedule.blocked_reason, 'Check your execution settings.') }}</p>
-  {% elif pipeline_state == 'first' %}<p>{{ schedule.interval_label }} after the first run.</p>
+  {% elif pipeline_state == 'first' %}<p>Waiting for your confirmation to start the first run, then {{ schedule.interval_label|lower }}.</p>
   {% elif pipeline_state == 'automatic' and schedule.next_run_at %}<p>Next run {{ schedule.next_run_at|int|datetime }}.</p>{% endif %}
   <p>${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.monthly_budget) }} limit</p>
   <a class="text-button" href="{{ pipeline_url }}">{{ pipeline_action }} →</a>
