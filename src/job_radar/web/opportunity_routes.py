@@ -10,7 +10,7 @@ from job_radar.platform import discovery, notes
 from job_radar.platform.store import Store
 from job_radar.platform import applications
 from job_radar.web.navigation import destination, inbox_url, opportunities_url, list_destination, job_url, detail_destination
-from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, processing_result, legacy_shortlist, activity_ids, position_state, awaiting_decision
+from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, processing_result, legacy_shortlist, activity_ids, position_state, effective_state, awaiting_decision
 from job_radar.storage.repository import now
 
 
@@ -84,7 +84,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             items=[j for j in items if processing_result(j)==view]
         if decision:
             items=[j for j in items if awaiting_decision(j)]
-        items=[dict(j, processing=processing_result(j),position_state=position_state(j)) for j in items]
+        items=[dict(j, processing=processing_result(j), position_state=position_state(j), effective_state=effective_state(j)) for j in items]
         def sort_key(job):
             if order == "newest":
                 return -(job["queue"]["age_days"] if job["queue"]["age_days"] is not None else 100000)
@@ -150,6 +150,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             job = next(iter(workspace_inbox(store, user["id"], settings, full=True, target_job_id=job_id)), None)
             if not job:
                 raise HTTPException(404, "Vacancy not found")
+            job = dict(job, processing=processing_result(job), position_state=position_state(job), effective_state=effective_state(job))
             company_id=job['company_record']['id'] if job['company_record'] else None
             company_notes=notes.company_notes(store,user['id'],company_id) if company_id else []
             history = [dict(r) for r in store.db.execute("SELECT id,created_at,evaluation_key FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC", (user["id"], job_id))]

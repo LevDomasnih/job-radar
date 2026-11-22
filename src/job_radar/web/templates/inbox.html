@@ -1,4 +1,4 @@
-{% extends "base.html" %}{% from "_components.html" import icon, status_class, score_class, benefit_tags %}
+{% extends "base.html" %}{% from "_components.html" import icon, status_class, outcome_class, score_class, benefit_tags %}
 {% from '_job_actions.html' import status_actions %}
 {% block title %}{{ 'Want to Apply' if shortlist else 'Inbox' }} · Job Radar{% endblock %}
 
@@ -34,14 +34,14 @@
 {% for job in jobs %}
   <article class="job-card">
     <div class="job-card-main">
-      <div class="card-top"><span class="company-avatar" aria-hidden="true">{{ job.company[:1]|upper }}</span><span class="company-name">{{ job.company }}</span>{% if not job.review_stopped or job.processing %}<span class="tag {{ status_class(job.processing, 'assessment') if job.processing else 'tone-neutral' }}">{{ result_labels[job.processing] if job.processing else 'Pending AI' }}</span>{% endif %}</div>
+      <div class="card-top" data-effective-state="{{ job.effective_state.code }}"><span class="company-avatar" aria-hidden="true">{{ job.company[:1]|upper }}</span><span class="company-name">{{ job.company }}</span><span class="tag {{ outcome_class(job.effective_state.code) if job.effective_state.is_outcome else status_class(job.effective_state.code, job.effective_state.context) }}">{{ job.effective_state.label }}</span></div>
       <a class="job-title" href="{{ job_url(job.id,return_to) }}">{{ job.title }}</a>
       {% if job.location %}<div class="job-location">{{ job.location }}</div>{% endif %}
-      <p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} days {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since discovery · posting date unknown' }}{% endif %}{% if job.queue.deferred %} · {{ queue_reasons[job.queue.deferred] }}{% endif %}</p>
+      <p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} days {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since discovery · posting date unknown' }}{% endif %}{% if job.queue.deferred and job.queue.deferred not in ('ignore', 'applied', 'want_to_apply') %} · {{ queue_reasons[job.queue.deferred] }}{% endif %}</p>
       {% set card_summary = job.assessment.get('position_summary') or job.assessment.summary %}
       <p class="job-excerpt">{{ card_summary if job.assessment.get('position_summary') else card_summary[:190] ~ ('…' if card_summary|length > 190 else '') }}</p>
     </div>
-    <div class="job-tags">{{ benefit_tags(job.assessment) }}{% if job.stale and not job.review_stopped %}<span class="tag tone-review">{{ 'Evaluated with old settings' if job.old_settings else 'Posting has updates' }}</span>{% endif %}{% if job.ranking.get('cautions') %}<span class="tag tone-review">Product review</span>{% endif %}{% if job.state!='new' or view=='processed' %}<span class="tag {{ status_class(job.position_state[0], 'application') }}" data-position-state="{{ job.position_state[0] }}">{{ job.position_state[1] }}</span>{% endif %}{% for f in job.assessment.findings if f.value and f.criterion_id in ['specialization','work_mode','product_category'] %}<span class="tag">{{ f.value }}</span>{% endfor %}{% for label in job.labels[:3] %}<span class="tag">{{ label }}</span>{% endfor %}</div>
+    <div class="job-tags">{{ benefit_tags(job.assessment) }}{% if job.stale and not job.review_stopped %}<span class="tag tone-review">{{ 'Evaluated with old settings' if job.old_settings else 'Posting has updates' }}</span>{% endif %}{% if job.ranking.get('cautions') %}<span class="tag tone-review">Product review</span>{% endif %}{% for f in job.assessment.findings if f.value and f.criterion_id in ['specialization','work_mode','product_category'] %}<span class="tag">{{ f.value }}</span>{% endfor %}{% for label in job.labels[:3] %}<span class="tag">{{ label }}</span>{% endfor %}</div>
     <div class="card-bottom"><div class="match-number {{ score_class(job.ranking.match, job.pending or job.stale or job.ranking.status == 'review') }}">{{ job.ranking.match if job.ranking.match is not none else '—' }}<span>/ 10 <small>match</small></span></div><div class="coverage">{{ (job.ranking.coverage*100)|round|int }}% evidence{% if job.ranking.provisional %}<small>Provisional</small>{% endif %}</div><a class="card-arrow" href="{{ job_url(job.id,return_to) }}" aria-label="Open {{ job.title }}">{{ icon('arrow') }}</a></div>
     {{ status_actions(job,csrf,return_to,'matches' if shortlist else 'inbox') }}
   </article>

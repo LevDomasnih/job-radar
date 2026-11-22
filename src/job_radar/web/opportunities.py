@@ -8,7 +8,7 @@ from job_radar.web.navigation import opportunities_url
 
 INBOX_VIEWS = {'match': 'Selected for you by AI', 'review': 'Needs human review', 'processed': 'Processed', 'ignore': 'Ignored', 'all': 'All positions'}
 MATCH_VIEWS = {'want_to_apply': 'Want to Apply'}
-RESULT_LABELS = {'match': 'Approved', 'review': 'Needs human review', 'excluded': 'Mismatch'}
+RESULT_LABELS = {'match': 'AI match', 'review': 'Needs human review', 'excluded': 'Mismatch'}
 
 
 def activity_ids(store, owner):
@@ -32,6 +32,17 @@ def processing_result(job):
     if job['pending']:
         return None
     return job['ranking']['status']
+
+
+def effective_state(job):
+    """Single effective lifecycle state: personal decisions supersede AI triage."""
+    if job['state'] != 'new':
+        code, label = position_state(job)
+        return {'code': code, 'label': label, 'context': 'application', 'is_outcome': code in OUTCOMES}
+    result = processing_result(job)
+    if result is not None:
+        return {'code': result, 'label': RESULT_LABELS[result], 'context': 'assessment', 'is_outcome': False}
+    return {'code': 'pending', 'label': 'Pending AI', 'context': 'assessment', 'is_outcome': False}
 
 
 def awaiting_decision(job):
