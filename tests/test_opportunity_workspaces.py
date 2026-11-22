@@ -330,9 +330,10 @@ def test_ai_mismatch_tab_triage_explanations_and_dormant_product_interest(platfo
         ratings_section = re.search(r'<h2>Ratings & supporting evidence</h2>(.*?)</section>', detail_html, re.S)[1]
         assert 'Product interest' not in ratings_section
 
-        # Preferences page explains Product interests is optional.
+        # Preferences products page shows Product anti-interests only (Product interest rating is retired).
         prefs_html = client.get('/preferences/products').text
-        assert 'Optional. Used to score Product interest (0–10); leave blank to skip this rating.' in prefs_html
+        assert 'Product anti-interests' in prefs_html
+        assert 'name="product_interests"' not in prefs_html
 
         # Marking Want to apply hides triage explanation on both Inbox and Detail and clears default AI mismatch tab.
         assert client.post(f'/jobs/{mismatch_id}/state', data={'csrf': csrf, 'state': 'want_to_apply', 'expected': 'new', 'return_to': '/?view=excluded'}).status_code == 200
@@ -351,13 +352,39 @@ def test_ai_mismatch_tab_triage_explanations_and_dormant_product_interest(platfo
         assert 'data-triage-note' not in review_all.text
         assert 'data-triage-note' not in client.get(f'/jobs/{caution_id}').text
 
-        # Enabling product_interests brings the Product interest row back in Ratings & supporting evidence.
-        with Store(db) as store:
-            settings = store.settings(alice)
-            settings.product_interests = 'Developer tools'
-            store.save_settings(alice, settings)
-        detail_with_products = client.get(f'/jobs/{mismatch_id}').text
-        ratings_section = re.search(r'<h2>Ratings & supporting evidence</h2>(.*?)</section>', detail_with_products, re.S)[1]
-        assert 'Product interest' in ratings_section
+
+def test_triage_reasons_truncate_on_cards_but_show_full_text_on_detail_page(platform, row):
+    from job_radar.platform.models import Assessment, Finding
+    from job_radar.platform.results import save_evaluation
+    from job_radar.platform.evaluation import evaluation_key
+    db, key, alice, _ = platform
+    long_reason = (
+        'The posting mentions hybrid collaboration in Berlin two days per week for core platform engineers, '
+        'but another section mentions EU-wide remote flexibility for senior staff, leaving the actual mandatory '
+        'attendance requirement unclear without asking the hiring manager directly.'
+    )
+    assert len(long_reason) > 160
+    with Store(db) as store:
+        settings = store.settings(alice)
+        job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        assessment = Assessment(
+            findings=[
+                Finding(criterion_id='location', value='unknown', confidence=0.5, evidence=['p1'], reason=long_reason),
+                Finding(criterion_id='engineering_role', value='met', confidence=0.9, evidence=['p1'], reason='Backend fit.'),
+                Finding(criterion_id='technical_fit', value=8.0, confidence=0.9, evidence=['p1'], reason='Strong stack fit.'),
+                Finding(criterion_id='language_fit', value='not_applicable', confidence=0.9, evidence=['p1'], reason='No mandatory language.'),
+            ],
+            position_summary='Backend engineer role.',
+            stage='complete',
+        )
+        save_evaluation(store, alice, job, evaluation_key(job, settings), assessment, settings)
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        inbox_html = client.get('/?view=review').text
+        assert 'asking the hiring manager directly.' not in inbox_html
+        assert '…' in inbox_html
+        detail_html = client.get('/jobs/1').text
+        assert 'Why this needs human review' in detail_html
+        assert long_reason in detail_html
 
 

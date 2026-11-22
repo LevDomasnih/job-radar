@@ -67,7 +67,7 @@ def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,par
         page.get_by_label("Roles & work you want", exact=True).fill("Build backend and platform services")
         page.get_by_role("button", name="Save profile", exact=True).click()
         reveal_navigation(page, "/preferences/products").click()
-        page.get_by_label("Product interests", exact=True).fill("Developer tools, infrastructure and databases")
+        page.get_by_label("Product anti-interests", exact=True).fill("Gambling and advertising technology")
         page.get_by_role("button", name="Save preferences", exact=True).click()
         reveal_navigation(page, "/weights").click()
         page.get_by_label("Weight for Technical fit").fill("3")
@@ -76,7 +76,7 @@ def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,par
         expect(page.get_by_text("Changes saved.", exact=True)).to_be_visible()
         assert not page.locator(".error-panel").count(), page.locator(".error-panel").inner_text()
         reveal_navigation(page, "/preferences/products").click()
-        assert page.get_by_label("Product interests", exact=True).input_value() == "Developer tools, infrastructure and databases"
+        assert page.get_by_label("Product anti-interests", exact=True).input_value() == "Gambling and advertising technology"
         reveal_navigation(page, "/connections").click()
         expect(page).to_have_url(origin + "/connections")
         expect(page.get_by_role("heading", name="OpenRouter", exact=True)).to_be_visible()

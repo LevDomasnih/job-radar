@@ -79,12 +79,80 @@ function trackForm(form) {
   if (original && (editable(form).length !== original.size || editable(form).some(input => !original.has(input) || valueOf(input) !== original.get(input)))) dirtyForms.add(form);
   else dirtyForms.delete(form);
 }
+function initializeFactEditors() {
+  document.querySelectorAll('[data-fact-editor]').forEach(editor => {
+    if (initialized.has(editor)) return;
+    initialized.add(editor);
+    const list = editor.querySelector('[data-fact-list]');
+    const addButton = editor.querySelector('[data-fact-add]');
+    const counter = editor.querySelector('[data-fact-counter]');
+    const form = editor.closest('form');
+    const label = editor.dataset.factLabel || 'Item';
+    const maxChars = Number(editor.dataset.factMax) || 6000;
+    const maxItems = Number(editor.dataset.factLimit) || 30;
+    if (!list) return;
+    const sync = () => {
+      const cards = [...list.querySelectorAll('[data-fact-card]')];
+      let total = 0;
+      let nonEmpty = 0;
+      cards.forEach((card, index) => {
+        const titleInput = card.querySelector('input[name="fact_title"]');
+        const bodyInput = card.querySelector('textarea');
+        const removeBtn = card.querySelector('[data-fact-remove]');
+        if (removeBtn) removeBtn.value = 'remove_fact:' + index;
+        if (bodyInput) bodyInput.setAttribute('aria-label', index === 0 ? label : `${label} item ${index + 1}`);
+        const t = (titleInput?.value || '').trim();
+        const b = (bodyInput?.value || '').trim();
+        if (t || b) {
+          if (nonEmpty > 0) total += 2;
+          total += (t && b) ? (3 + t.length + 1 + b.length) : t ? (3 + t.length) : b.length;
+          nonEmpty += 1;
+        }
+      });
+      if (addButton) addButton.disabled = cards.length >= maxItems;
+      if (counter) {
+        counter.textContent = `${total.toLocaleString()} / ${maxChars.toLocaleString()} characters`;
+        counter.classList.toggle('tone-negative', total > maxChars);
+      }
+      if (form) trackForm(form);
+    };
+    editor.addEventListener('input', sync);
+    editor.addEventListener('click', event => {
+      const add = event.target.closest('[data-fact-add]');
+      if (add) {
+        event.preventDefault();
+        const cards = list.querySelectorAll('[data-fact-card]');
+        if (cards.length >= maxItems || !cards[0]) return;
+        const clone = cards[0].cloneNode(true);
+        clone.querySelectorAll('input, textarea').forEach(el => { el.value = ''; });
+        list.append(clone);
+        sync();
+        clone.querySelector('input[name="fact_title"]')?.focus();
+        return;
+      }
+      const remove = event.target.closest('[data-fact-remove]');
+      if (remove) {
+        event.preventDefault();
+        const card = remove.closest('[data-fact-card]');
+        const cards = list.querySelectorAll('[data-fact-card]');
+        if (cards.length <= 1) {
+          card?.querySelectorAll('input, textarea').forEach(el => { el.value = ''; });
+        } else {
+          card?.remove();
+        }
+        sync();
+      }
+    });
+    sync();
+  });
+}
 function initializeView() {
   registerForms();
   initializeLocations();
   initializeLanguages();
   initializeNotes();
   initializeAutoFilters();
+  initializeFactEditors();
   document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-application-outcome]').forEach(select => {
     if (initialized.has(select)) return;
     initialized.add(select);
@@ -337,7 +405,8 @@ async function saveDirtyForms(forms) {
     const submitter = primarySubmitter(form);
     const body = submitter ? new FormData(form, submitter) : new FormData(form);
     try {
-      const response = await fetch(form.action, {method: 'POST', credentials: 'same-origin', cache: 'no-store', body});
+      const actionUrl = form.getAttribute('action') || location.href;
+      const response = await fetch(actionUrl, {method: 'POST', credentials: 'same-origin', cache: 'no-store', body});
       if (!response.ok || new URL(response.url).pathname === '/login') {
         return {ok: false, message: 'Could not save your changes. Stay on this page to review them.'};
       }
@@ -463,7 +532,7 @@ document.addEventListener('submit', event => {
       const url = filterFormURL(form);
       if (url) { event.preventDefault(); applyAutoFilter(form); return; }
     }
-    const url = new URL(event.submitter?.getAttribute('formaction') || form.action, location.href);
+    const url = new URL(event.submitter?.getAttribute('formaction') || form.getAttribute('action') || location.href, location.href);
     url.search = new URLSearchParams(new FormData(form)).toString();
     if (workspaceURL(url)) { event.preventDefault(); navigate(url, {ignoreForm: form}); return; }
   }

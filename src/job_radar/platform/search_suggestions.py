@@ -14,7 +14,7 @@ from job_radar.platform import discovery, locations, search_presets, search_pref
 from job_radar.platform.cv_contract import CVError
 from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, MAX_OUTPUT, ProviderError
 from job_radar.platform.models import Settings, fingerprint
-from job_radar.platform.provider_protocol import object_json, schema_metadata
+from job_radar.platform.provider_protocol import ObjectJSONError, object_json, schema_metadata
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_SEARCH_MODELS, strict_schema
 from job_radar.platform.security import digest
 from job_radar.platform.telegram import http_url
@@ -473,6 +473,9 @@ def execute(store, vault, run, *, client=None, source_factory=None):
                 query.search(settings.country)
         except ProviderError:
             raise
+        except ObjectJSONError as exc:
+            evaluator.diagnostic('answer_json', parse_error=exc.reason)
+            raise ProviderError('The model returned an invalid search plan. No draft was applied and no automatic paid retry was made.') from None
         except ValidationError as exc:
             evaluator.diagnostic('schema', **schema_metadata(exc))
             raise ProviderError('The model returned an invalid search plan. No draft was applied and no automatic paid retry was made.') from None

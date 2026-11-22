@@ -3,7 +3,9 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, RedirectResponse
 from job_radar.platform.models import Criterion, Settings
-from job_radar.platform.profile import PROFILE_SECTIONS, PREFERENCE_FIELDS, PREFERENCE_PATHS, update_profile
+from job_radar.platform.profile import (
+    FACT_SECTIONS, MAX_FACT_ITEMS, PREFERENCE_FIELDS, PREFERENCE_PATHS, PROFILE_SECTIONS,
+    edit_facts, facts_from_form, parse_facts, update_profile)
 from job_radar.platform import cv
 from job_radar.platform.store import Store
 
@@ -47,9 +49,20 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
             try: document_text = cv.text(stored, vault, user['id'])
             except cv.CVError as exc: document_error = str(exc)
         shown_section = 'cv' if section == 'profile' else section
+        fact_config = FACT_SECTIONS.get(shown_section)
+        fact_entries = None
+        if fact_config:
+            fact_draft = getattr(request.state, 'fact_draft', None)
+            if fact_draft is not None:
+                fact_entries = fact_draft
+            elif preference_data and (fact_config['field'] in preference_data or 'fact_title' in preference_data):
+                fact_entries = facts_from_form(preference_data, fact_config['field'])
+            else:
+                fact_entries = parse_facts(settings.get(fact_config['field'], ''))
         from job_radar.platform import locations, destination_locations
         return render(request, "preferences.html", settings=settings, section=shown_section,
             profile_sections=PROFILE_SECTIONS,document=document,document_text=document_text,document_error=document_error,
+            fact_config=fact_config, fact_entries=fact_entries, max_fact_items=MAX_FACT_ITEMS,
             country_names=locations.COUNTRIES,
             location_editor=destination_locations.draft(stored,preference_data) if section=='location' else None,
             collection=collection,employment_types=search_preferences.EMPLOYMENT,
@@ -76,6 +89,12 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
             from job_radar.platform.destination_locations import edit
             try:
                 request.state.preference_form = edit(data, action)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from None
+            return preference_page(request)
+        if section in FACT_SECTIONS and action != 'save':
+            try:
+                request.state.fact_draft = edit_facts(data, FACT_SECTIONS[section]['field'], action)
             except ValueError as exc:
                 raise HTTPException(400, str(exc)) from None
             return preference_page(request)

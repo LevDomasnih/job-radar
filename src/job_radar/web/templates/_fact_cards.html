@@ -1,0 +1,18 @@
+<div class="fact-editor" data-fact-editor data-fact-field="{{ fact_config.field }}" data-fact-label="{{ fact_config.label }}" data-fact-max="{{ fact_config.max_length }}" data-fact-limit="{{ max_fact_items }}">
+  <p class="small muted fact-intro">Add one or more topics with a short title (optional) and as much detail as needed. Your CV is always included automatically.</p>
+  <div class="fact-list" data-fact-list>
+  {% for item in fact_entries %}
+    <article class="fact-card" data-fact-card>
+      <div class="fact-card-head">
+        <label class="fact-title-label"><span class="sr-only">Topic or title (optional)</span><input name="fact_title" value="{{ item.title }}" maxlength="120" placeholder="{{ fact_config.title_placeholder }}" aria-label="Topic or title (optional)"></label>
+        <button class="text-button fact-remove" type="submit" name="action" value="remove_fact:{{ loop.index0 }}" data-fact-remove formnovalidate>Remove</button>
+      </div>
+      <label class="fact-body-label"><span class="sr-only">{{ fact_config.label }}</span><textarea class="fact-textarea" name="{{ fact_config.field }}" aria-label="{{ fact_config.label if loop.first else fact_config.label ~ ' item ' ~ loop.index }}" rows="6" placeholder="{{ fact_config.body_placeholder }}">{{ item.body }}</textarea></label>
+    </article>
+  {% endfor %}
+  </div>
+  <div class="fact-actions">
+    <button class="button" type="submit" name="action" value="add_fact" data-fact-add formnovalidate>+ Add item</button>
+    <span class="small muted fact-counter" data-fact-counter aria-live="polite"></span>
+  </div>
+</div>

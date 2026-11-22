@@ -8,7 +8,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from job_radar.platform.provider_protocol import Diagnostic, MAX_RESPONSE_BYTES, object_json
+from job_radar.platform.provider_protocol import Diagnostic, MAX_RESPONSE_BYTES, ObjectJSONError, object_json
 from job_radar.platform.store import Store
 from job_radar.web.app import create_app
 from test_dashboard import platform, sign_in
@@ -34,20 +34,36 @@ def run_assessment(store,vault,user,company,transport):
     return status,run_id
 
 
-@pytest.mark.parametrize('content', ['{}', ' \ufeff{}', '```json\n{}\n```', '```\n{}\n```'])
+@pytest.mark.parametrize('content', ['{}', ' \ufeff{}', '```json\n{}\n```', '```\n{}\n```', '```json\n{}```', '{"a":"line1\nline2"}'])
 def test_complete_json_objects_and_standalone_fences(content):
     # A BOM is allowed at the beginning, not hidden inside a JSON document.
     if content.startswith(' '):
         with pytest.raises(ValueError): object_json(content)
+    elif 'line1' in content:
+        assert object_json(content) == {'a': 'line1\nline2'}
     else:
         assert object_json(content) == {}
 
 
-@pytest.mark.parametrize('content', ['', 'null', '[]', '{} trailing prose', 'prefix {}',
-    '{"score":1,"score":9}', '{"x":{"a":1,"a":2}}', '{"x":NaN}', '{"x":Infinity}', '{"x":1e999}',
-    '```json\n{}\n```\nOther text', '{"x":' + '[' * 2000 + '0' + ']' * 2000 + '}'])
-def test_no_fragment_salvage_duplicate_key_repair_or_nonfinite_json(content):
-    with pytest.raises(ValueError): object_json(content)
+@pytest.mark.parametrize('content,reason', [
+    ('', 'json_syntax'),
+    ('null', 'non_object'),
+    ('[]', 'non_object'),
+    ('{} trailing prose', 'trailing_data'),
+    ('{}{}', 'trailing_data'),
+    ('prefix {}', 'json_syntax'),
+    ('{"score":1,"score":9}', 'duplicate_key'),
+    ('{"x":{"a":1,"a":2}}', 'duplicate_key'),
+    ('{"x":NaN}', 'non_finite'),
+    ('{"x":Infinity}', 'non_finite'),
+    ('{"x":1e999}', 'non_finite'),
+    ('```json\n{}\n```\nOther text', 'json_syntax'),
+    ('{"x":' + '[' * 2000 + '0' + ']' * 2000 + '}', 'nesting'),
+])
+def test_no_fragment_salvage_duplicate_key_repair_or_nonfinite_json(content, reason):
+    with pytest.raises(ObjectJSONError) as exc:
+        object_json(content)
+    assert exc.value.reason == reason
 
 
 @pytest.mark.parametrize('variant', ['fenced', 'gzip'])
@@ -101,6 +117,10 @@ def test_answer_failures_are_diagnosed_without_disclosing_content_or_retry(platf
         assert status=='partial' and len(calls)==1
         diagnostics=store.provider_diagnostics(alice,run_id)
         assert diagnostics[-1]['diagnostic']['code']==expected
+        if fault=='duplicate':
+            assert diagnostics[-1]['diagnostic']['parse_error']=='duplicate_key'
+        if fault=='json':
+            assert diagnostics[-1]['diagnostic']['parse_error']=='json_syntax'
         assert diagnostics[0]['diagnostic']['response_id']=='gen-12345-abcDEF012'
         assert store.spending(alice)==.009
         assert 'fake-openrouter-only' not in json.dumps(diagnostics)

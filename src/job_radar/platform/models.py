@@ -71,8 +71,7 @@ def default_criteria() -> list[Criterion]:
         dict(id="location", name="Location fit", kind="requirement", instructions=SIMPLE_LOCATION_INSTRUCTIONS),
         dict(id="engineering_role", name="Role fit", kind="requirement", instructions=PROFILE_ROLE_INSTRUCTIONS),
         dict(id="technical_fit", name="Technical fit", kind="rating", weight=4, low="Concrete core responsibilities and technologies conflict with the candidate experience and stated expectations.", middle="Some relevant experience or transferable skills support the advertised work; material gaps remain.", high="Strong concrete overlap in advertised responsibilities and technologies, including relevant transferable skills; ignore workplace promises.", instructions="Compare the advertised technical stack and concrete engineering responsibilities against the candidate background. These are unverified employer claims, not established workplace facts. Unfamiliar languages are not automatic exclusions. Generic promises about growth, learning, mentorship, team quality or culture must never improve this score."),
-        dict(id="product_interest", name="Product interest", kind="rating", low="An identified position product has little overlap with the candidate explicit interests.", middle="An identified position product has some overlap with the candidate explicit interests.", high="Direct position-product evidence strongly matches the candidate explicit interests; company reputation is not evidence.", instructions="Rate appeal of the product/problem against the candidate's explicit product interests. If product interests have not been specified, return unknown."),
-        dict(id="compensation_fit", name="Salary target fit", kind="rating", weight=2, instructions="Check whether the minimum base salary target is inside or below the disclosed annual base pay bracket in the candidate currency. The upper bound reaching the target is sufficient; the lower bound need not reach it. Reaching the target scores 10, a known upper bound below it scores 0, otherwise unknown. Keep bonuses and equity separate; never estimate or convert pay."),
+        dict(id="compensation_fit", name="Salary target fit", kind="rating", weight=2, instructions="Check whether the minimum base salary target is inside or below the disclosed annual base pay bracket, converting major foreign currencies approximately when an explicit currency is stated. The upper bound reaching the target is sufficient; the lower bound need not reach it. Reaching the target scores 10, a known upper bound below it scores 0, otherwise unknown. Keep bonuses and equity separate; never estimate missing pay."),
         dict(id="specialization", name="Type of work", kind="label", options=["backend", "frontend", "fullstack", "mobile", "platform", "distributed systems", "data", "AI/ML", "security", "quality engineering", "design", "product", "management", "other"], instructions="Identify the primary type of work from advertised responsibilities, without assuming a software engineering role. Use other for a clearly described type outside the available options; missing or conflicting responsibilities stay unknown."),
         dict(id="product_category", name="Product category", kind="label", options=["developer tools", "B2B SaaS", "fintech", "consumer", "infrastructure", "healthcare", "education", "commerce", "industrial", "energy", "public services", "professional services", "other"], instructions="Identify the product category if the supplied text establishes what the company builds."),
         dict(id="work_mode", name="Work mode", kind="label", options=["remote", "hybrid", "onsite"], instructions="Identify actual mandatory attendance requirements. Explicit hybrid/office requirements override a remote source tag."),
@@ -146,6 +145,8 @@ class Settings(BaseModel):
 
     @model_validator(mode="after")
     def unique(self):
+        # Product interest rating is retired; drop it cleanly from legacy saved settings.
+        self.criteria = [c for c in self.criteria if c.id != "product_interest"]
         if self.openrouter_model not in OPENROUTER_MODELS or self.openrouter_jev_model not in OPENROUTER_JEV_MODELS:
             raise ValueError("Choose a supported OpenRouter model")
         if len({c.id for c in self.criteria}) != len(self.criteria):
@@ -163,7 +164,7 @@ class Settings(BaseModel):
         result = self.model_dump(include={
             'background', 'additional_skills', 'target_roles', 'work_preferences',
             'filtering_notes', 'education', 'country', 'salary_min', 'currency',
-            'product_interests', 'product_anti_interests', 'screening', 'summaries',
+            'product_anti_interests', 'screening', 'summaries',
             'openrouter_model', 'openrouter_jev_model',
         })
         if self.cv_context:
@@ -240,11 +241,6 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
     for c in settings.active_criteria():
         finding = findings.get(c.id, {})
         value = overrides.get(c.id, finding.get("value"))
-        # A personal preference without a configured rubric is dormant, rather
-        # than missing employer evidence. An explicit manual rating still counts.
-        manual_product = overrides.get(c.id)
-        if c.id == "product_interest" and not settings.product_interests.strip() and not (type(manual_product) in {int, float} and 0 <= manual_product <= 10):
-            continue
         if c.kind == "requirement":
             if value == "unmet":
                 unmet.append(c.name)

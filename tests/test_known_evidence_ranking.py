@@ -41,16 +41,17 @@ def test_zero_is_real_evidence_zero_weights_are_dormant_and_requirements_still_r
 
 
 def test_new_defaults_and_known_only_formula():
-    settings=Settings(product_interests='Tools',equity_expected=True,salary_min=105000)
+    settings=Settings(equity_expected=True,salary_min=105000)
     criteria={c.id:c for c in settings.criteria}
-    assert {c.id:c.weight for c in settings.criteria if c.kind=='rating'}=={'technical_fit':4,'compensation_fit':2,'product_interest':1}
+    assert {c.id:c.weight for c in settings.criteria if c.kind=='rating'}=={'technical_fit':4,'compensation_fit':2}
+    assert 'product_interest' not in criteria
     assert criteria['compensation_fit'].name=='Salary target fit'
     assert not criteria['education_fit'].enabled and criteria['language_fit'].enabled
     assert criteria['specialization'].name=='Type of work' and 'frontend' in criteria['specialization'].options
     assert 'healthcare' in criteria['product_category'].options
     values={'findings':[{'criterion_id':'technical_fit','value':8},{'criterion_id':'compensation_fit','value':10},{'criterion_id':'product_interest','value':2}]}
-    assert score(values,settings)['match']==7.7  # (4*8+2*10+1*2)/7; equity unknown.
-    assert [c['id'] for c in score(values,settings)['components']]==['technical_fit','product_interest','compensation_fit']
+    assert score(values,settings)['match']==8.7  # (4*8+2*10)/6; retired product_interest ignored, equity unknown.
+    assert [c['id'] for c in score(values,settings)['components']]==['technical_fit','compensation_fit']
 
 
 

@@ -58,16 +58,17 @@ def awaiting_decision(job):
     return job['state'] == 'new'
 
 
-def _brief_reason(text: str, limit: int = 160) -> str:
+def _brief_reason(text: str, limit: int | None = 160) -> str:
     clean = ' '.join((text or '').split()).strip()
-    if len(clean) <= limit:
+    if limit is None or len(clean) <= limit:
         return clean
     cut = clean[:limit].rsplit(' ', 1)[0].rstrip(' ,;:')
     return (cut or clean[:limit].rstrip()) + '…'
 
 
-def triage_reasons(job: dict, settings) -> list[dict[str, str]]:
-    """Concise explanation of AI mismatch or Needs human review, hidden once decided or tracked."""
+def triage_reasons(job: dict, settings, *, brief: bool = True) -> list[dict[str, str]]:
+    """Explanation of AI mismatch or Needs human review, hidden once decided or tracked."""
+    limit = 160 if brief else None
     application = job.get('application')
     if job.get('state') != 'new' or (application and application.get('tracked')) or job.get('pending'):
         return []
@@ -90,7 +91,7 @@ def triage_reasons(job: dict, settings) -> list[dict[str, str]]:
                     confirmed.append({'label': c.name, 'detail': 'Marked unmet by your override.'})
                 continue
             if finding.get('value') == 'unmet':
-                entry = {'label': c.name, 'detail': _brief_reason(finding.get('reason')) or 'Requirement not met.'}
+                entry = {'label': c.name, 'detail': _brief_reason(finding.get('reason'), limit) or 'Requirement not met.'}
                 if finding.get('confidence', 0) >= settings.reject_threshold:
                     confirmed.append(entry)
                 else:
@@ -104,19 +105,19 @@ def triage_reasons(job: dict, settings) -> list[dict[str, str]]:
         value = overrides.get(c.id, finding.get('value'))
         if value == 'unmet':
             detail = 'Marked unmet by your override.' if c.id in overrides else (
-                _brief_reason(finding.get('reason')) or 'Requirement may not be met (below mismatch threshold).'
+                _brief_reason(finding.get('reason'), limit) or 'Requirement may not be met (below mismatch threshold).'
             )
             reasons.append({'label': c.name, 'detail': detail})
         elif value != 'met' and not (value == 'not_applicable' and neutral_requirement(c, settings)):
             detail = 'Marked unknown by your override.' if c.id in overrides else (
-                _brief_reason(finding.get('reason')) or 'Not clearly stated in the posting.'
+                _brief_reason(finding.get('reason'), limit) or 'Not clearly stated in the posting.'
             )
             reasons.append({'label': c.name, 'detail': detail})
     if ranking.get('cautions'):
         flag = assessment.get('product_caution') or {}
         reasons.append({
             'label': 'Product anti-interests',
-            'detail': _brief_reason(flag.get('reason')) or 'Product overlaps your anti-interests.',
+            'detail': _brief_reason(flag.get('reason'), limit) or 'Product overlaps your anti-interests.',
         })
     if not reasons and ranking.get('match') is None:
         reasons.append({

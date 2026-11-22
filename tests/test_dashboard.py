@@ -224,12 +224,12 @@ def test_unknown_coverage_and_requirement_gates():
     assert result["match"] == 5 and result["coverage"] == 1 and result["status"] == "match"
 
 
-def test_evidence_references_are_validated_and_product_needs_preferences(row):
+def test_evidence_references_are_validated_and_retired_product_interest_is_dropped(row):
     settings = Settings()
     result = Assessment(findings=[Finding(criterion_id="technical_fit", value=9, evidence=["invented"]), Finding(criterion_id="product_interest", value=9, evidence=["p0"])])
     result = validated(result, settings, context(row, settings)["passages"])
     values = {f.criterion_id: f.value for f in result.findings}
-    assert values["technical_fit"] is None and values["product_interest"] is None
+    assert values["technical_fit"] is None and "product_interest" not in values
 
 
 def test_text_evaluation_cache_and_feedback_survive(platform):
@@ -248,14 +248,14 @@ def test_text_evaluation_cache_and_feedback_survive(platform):
         assert len(calls) == 1
         first = inbox(store, alice)[0]
         assert not first["pending"] and first["ranking"]["match"] == 8
-        assert first["criterion_values"]["product_interest"] is None
+        assert "product_interest" not in first["criterion_values"]
         assert inbox(store, bob)[0]["pending"]
         settings.criteria[2].weight = 10
         store.save_settings(alice, settings)
         assert not inbox(store, alice)[0]["stale"]
         assert run_job(store, vault, alice, client)[0] == "complete" and len(calls) == 1
         assert store.spending(alice) == pytest.approx(.0002)
-        settings.product_interests = "Infrastructure tools"
+        settings.product_anti_interests = "Gambling"
         store.save_settings(alice, settings)
         assert inbox(store, alice)[0]["stale"] and inbox(store, alice)[0]["old_settings"]
         # Routine evaluate does not auto-re-evaluate already-assessed jobs.
@@ -264,7 +264,7 @@ def test_text_evaluation_cache_and_feedback_survive(platform):
         # Explicit old-settings refresh re-evaluates under the new settings.
         assert run_job(store, vault, alice, client, refresh_scope="old_settings")[0] == "complete" and len(calls) == 2
         assert not inbox(store, alice)[0]["stale"]
-        settings.product_interests = ""
+        settings.product_anti_interests = ""
         store.save_settings(alice, settings)
         run_job(store, vault, alice, client)
         assert len(calls) == 2 and not inbox(store, alice)[0]["stale"]

@@ -67,13 +67,89 @@ def test_metadata_alone_cannot_confirm_hiring_eligibility(row):
     assert next(f for f in result.findings if f.criterion_id == "location").value == "unknown"
 
 
-def test_unconfigured_product_interest_is_dormant_but_manual_override_counts():
-    settings = Settings(salary_min=105000)
-    assessment = Assessment(findings=[Finding(criterion_id="technical_fit", value=8), Finding(criterion_id="career_growth", value=6)])
+def test_retired_product_interest_and_career_growth_are_excluded_from_match_and_legacy_settings():
+    legacy = Settings(salary_min=105000).model_dump()
+    legacy["criteria"].append({"id": "product_interest", "name": "Product interest", "kind": "rating", "weight": 1, "instructions": "Legacy product interest rating."})
+    settings = Settings.model_validate(legacy)
+    assert "product_interest" not in {c.id for c in settings.criteria}
+    assessment = Assessment(findings=[
+        Finding(criterion_id="technical_fit", value=8),
+        Finding(criterion_id="product_interest", value=2),
+        Finding(criterion_id="career_growth", value=6),
+    ])
     result = score(assessment.model_dump(), settings)
     assert result["match"] == 8 and result["coverage"] == .667
-    settings.product_interests = "Databases"
-    assert score(assessment.model_dump(), settings)["match"] == 8
-    settings.product_interests = ""
-    assert score(assessment.model_dump(), settings, {"product_interest": 10})["match"] == 8.4
-    assert score(assessment.model_dump(), settings, {"product_interest": "unknown"})["match"] == 8
+    assert score(assessment.model_dump(), settings, {"product_interest": 10})["match"] == 8
+
+
+def test_long_evidence_lists_and_oversized_prose_normalize_without_discarding_assessment(row):
+    from job_radar.platform.assessment_contract import assessment_schema
+    settings = Settings()
+    long_row = row | {"description": "\n".join(f"Section {i}: Backend systems in Go and Python. " + ("details " * 180) for i in range(1, 9))}
+    state = context(long_row, settings)
+    passages = state["passages"]
+    assert len(passages) >= 8
+
+    schema = assessment_schema(settings, passages)
+    assert "At most 5" in schema["$defs"]["PassageReferences"]["description"]
+    assert "At most 3" in schema["$defs"]["BenefitFlag"]["properties"]["evidence"]["description"]
+
+    all_refs = list(passages.keys())
+    posting_refs = [ref for ref in all_refs if ref != "p0"]
+    findings = []
+    for c in settings.active_criteria():
+        if c.id == "language_fit":
+            findings.append({
+                "criterion_id": c.id,
+                "value": "not_applicable",
+                "confidence": 0.9,
+                "evidence": all_refs,  # p0 + p1..p8 (9 refs > max 5)
+                "reason": "No mandatory human language stated. " + ("word " * 260),
+            })
+        elif c.kind == "requirement":
+            findings.append({"criterion_id": c.id, "value": "met", "confidence": 0.9, "evidence": ["p1"], "reason": "Matched."})
+        elif c.kind == "label":
+            findings.append({"criterion_id": c.id, "value": c.options[0], "confidence": 0.9, "evidence": ["p1"], "reason": "Matched."})
+        else:
+            findings.append({"criterion_id": c.id, "value": 8, "confidence": 0.9, "evidence": ["p1"], "reason": "Matched."})
+
+    payload = {
+        "findings": findings,
+        "position_summary": "Backend engineer building distributed services. " + ("extra " * 120),
+        "fit_summary": "Strong backend fit.\nMatches Go and Python.",
+        "concerns": ["Confirm on-call", "Confirm on-call", "  ", "Confirm team size"],
+        "questions": ["Ask about ownership"],
+        "bonus": {"value": "unknown", "confidence": 0.8, "evidence": posting_refs[:5], "reason": "Bonus not mentioned."},
+        "equity": {"value": "yes", "confidence": 0.9, "evidence": ["p0", "p1", "p2", "p1", "p3", "p4"], "reason": "Equity offered."},
+    }
+    with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail("No provider request"))) as client:
+        evaluator = Evaluator(None, None, "owner", "run", settings, client=client)
+        evaluator.request = lambda *_: {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(payload)}}]}
+        result = evaluator.text(state)
+
+    lang = next(f for f in result.findings if f.criterion_id == "language_fit")
+    assert lang.value == "not_applicable"
+    assert len(lang.evidence) == 5
+    # p1+ prioritized over p0 so posting evidence is preserved.
+    assert all(not ev.startswith("[p0]") for ev in lang.evidence)
+    assert len(lang.reason) <= 1000 and lang.reason.endswith("…")
+    assert len(result.position_summary) <= 600 and result.position_summary.endswith("…")
+    assert "\n" not in result.fit_summary
+    assert result.concerns == ["Confirm on-call", "Confirm team size"]
+    assert result.bonus.value == "unknown" and result.bonus.evidence == [] and result.bonus.confidence == 0
+    assert result.equity.value == "yes" and len(result.equity.evidence) == 3
+    assert [ev.split("]", 1)[0] for ev in result.equity.evidence] == ["[p1", "[p2", "[p3"]
+
+
+def test_invalid_benefit_field_still_fails_validation_and_reports_benefit_path(row):
+    settings = Settings(criteria=[Criterion(id="fit", name="Fit", kind="rating", instructions="Compare explicit technical scope.")])
+    state = context(row, settings)
+    payload = {
+        "findings": [{"criterion_id": "fit", "value": 7, "confidence": 0.9, "evidence": ["p1"], "reason": "Good fit."}],
+        "bonus": {"value": "maybe", "confidence": 0.5, "evidence": ["p1"], "reason": "Unclear."},
+    }
+    with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail("No provider request"))) as client:
+        evaluator = Evaluator(None, None, "owner", "run", settings, client=client)
+        evaluator.request = lambda *_: {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(payload)}}]}
+        with pytest.raises(JobAssessmentError, match=r"literal_error at bonus\.value"):
+            evaluator.text(state)

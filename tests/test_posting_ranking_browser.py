@@ -23,7 +23,7 @@ def test_posting_fit_preferences_and_claim_notices_are_readable(browser_factory,
         for path,name in [('/weights','priorities'),('/criteria','criteria'),('/jobs/1','job'),('/companies/1','company')]:
             page.goto(origin+path)
             if name=='priorities':
-                assert page.locator('.weight-row').count()==3
+                assert page.locator('.weight-row').count()==2
                 assert 'Company tier combines' not in page.locator('body').inner_text()
             if name=='company':
                 assert not page.get_by_label('Engineering quality · 0–10',exact=True).is_visible()

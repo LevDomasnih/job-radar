@@ -28,10 +28,29 @@ def test_target_compares_the_reachable_upper_bound_not_the_minimum(lower, upper,
     assert base_target(pay, 120000, 'EUR')['value'] == expected
 
 
-@pytest.mark.parametrize('change', [dict(salary_kind='total'), dict(salary_kind='unspecified'), dict(salary_currency='USD'), dict(salary_period='month')])
+@pytest.mark.parametrize('change', [dict(salary_kind='total'), dict(salary_kind='unspecified'), dict(salary_currency='XYZ'), dict(salary_period='month')])
 def test_bonus_equity_or_incomparable_pay_cannot_fill_the_base_salary_gap(change):
     pay = dict(salary_min=100000, salary_max=140000, salary_kind='base', salary_currency='EUR', salary_period='year') | change
     assert base_target(pay, 120000, 'EUR')['value'] is None
+
+
+@pytest.mark.parametrize('source_currency,lower,upper,target_currency,target,expected', [
+    ('GBP', 100000, 140000, 'EUR', 100000, 10),
+    ('GBP', 60000, 80000, 'EUR', 100000, 0),
+    ('USD', 100000, 140000, 'EUR', 120000, 10),
+    ('USD', 90000, 110000, 'EUR', 120000, 0),
+    ('CHF', 110000, 130000, 'EUR', 120000, 10),
+    ('EUR', 100000, 120000, 'GBP', 95000, 10),
+    ('GBP', 100000, None, 'EUR', 100000, 10),
+    ('GBP', 70000, None, 'EUR', 100000, None),
+])
+def test_supported_foreign_currencies_convert_approximately(source_currency, lower, upper, target_currency, target, expected):
+    pay = dict(salary_min=lower, salary_max=upper, salary_kind='base', salary_currency=source_currency, salary_period='year')
+    result = base_target(pay, target, target_currency)
+    assert result['value'] == expected
+    if expected is not None:
+        assert 'Approximately' in result['reason']
+        assert source_currency in result['reason'] and target_currency in result['reason']
 
 
 def test_rule_and_ai_results_use_the_same_target_rule_and_zero_disables_it(row):
@@ -55,7 +74,10 @@ def test_rule_and_ai_results_use_the_same_target_rule_and_zero_disables_it(row):
     ('Annual base salary: EUR 80–100k.', 0),
     ('Annual base salary: EUR 130000.', 10),
     ('Annual base salary: EUR 100000.', 0),
-    ('Annual base salary: USD 100000–140000.', None),
+    ('Annual base salary: USD 100000–140000.', 10),
+    ('Annual base salary: £100,000–£140,000.', 10),
+    ('Annual base salary: £60,000–£80,000.', 0),
+    ('Annual base salary: CHF 110,000–130,000.', 10),
     ('Annual total compensation: EUR 100000–140000.', None),
     ('Salary: EUR 100000–140000 per year.', None),
     ('Base salary: EUR 10000 per month.', None),
