@@ -19,8 +19,8 @@
   <div><h2 id="overview-first-run-heading" tabindex="-1">Ready to start your first pipeline</h2><p>Everything is configured. Confirm to run your first pipeline now and activate your automatic schedule ({{ schedule.interval_label|lower }}).</p></div>
   <form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">Start first pipeline &amp; activate schedule</button></form>
 </section>{% endif %}
-{% if failure_alert %}<section class="notice notice-error overview-setup" aria-labelledby="run-failure-heading">
-  <div><h2 id="run-failure-heading">Your last run needs attention</h2><p>{{ failure_alert.message }}</p></div>
+{% if failure_alert and not active_run %}<section class="notice notice-error overview-setup" aria-labelledby="run-failure-heading">
+  <div><h2 id="run-failure-heading">Your last run needs attention{% if failure_alert.at %} <span class="small muted">· {{ failure_alert.at }} UTC</span>{% endif %}</h2><p>{{ failure_alert.message }}</p></div>
   <div class="connection-actions"><a class="button" href="/runs/{{ failure_alert.run_id }}">Review run →</a><a class="text-button" href="/connections?section=keys">Connections →</a></div>
 </section>{% endif %}
 {% macro summary_link(value, label, description, url, result=none) -%}

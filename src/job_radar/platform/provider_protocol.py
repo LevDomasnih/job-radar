@@ -41,8 +41,8 @@ ERROR_REASONS = {
     'other': 'Other reason',
 }
 SCHEMA_FIELDS = set(('value scope status findings criterion_id confidence evidence '
-    'reason summary concerns questions provider model stage bonus equity product_caution '
-    'roles name query purpose categories fields seniority employment_types').split())
+    'reason summary position_summary fit_summary concerns questions provider model stage bonus equity product_caution '
+    'roles name query terms purpose categories fields seniority employment_types').split())
 
 
 class Diagnostic(BaseModel):

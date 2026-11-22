@@ -137,6 +137,33 @@ def test_three_consecutive_invalid_results_stop_spending_on_a_broken_route(platf
         assert sum("error" in j for j in results) == 3
 
 
+def test_single_job_http_400_is_isolated_while_three_consecutive_400s_stop_batch(platform, payload):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    calls = []
+    def one_bad(request):
+        calls.append(request)
+        if len(calls) == 1:
+            return httpx.Response(400, json={"error": {"message": "fake-openrouter-only"}})
+        return reply(request)
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(one_bad)) as client:
+        prepare(store, vault, alice, payload, count=3)
+        status, run, progress, results = perform(store, vault, alice, client)
+        assert status == "partial" and len(calls) == 3
+        assert progress["failed"] == 1 and progress["evaluated"] == 2
+        assert "fake-openrouter-only" not in run["error"]
+    calls.clear()
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda req: calls.append(req) or httpx.Response(400, text="bad"))) as client:
+        for i in range(4, 8):
+            item = payload | {"public_slug": f"bad-400-{i}", "title": f"Bad 400 {i}"}
+            job_id, _ = store.upsert(normalize(WireJob.model_validate(item), item), "S01")
+            store.db.execute("INSERT OR IGNORE INTO user_discoveries VALUES (?,?,'fixture')", (alice, job_id))
+        store.db.commit()
+        status, run, progress, _ = perform(store, vault, alice, client)
+        assert status == "partial" and len(calls) == 3 and progress["failed"] == 3
+        assert "three consecutive" in run["error"]
+
+
 def test_a_success_resets_the_consecutive_failure_guard(platform, payload):
     db, key, alice, _ = platform
     calls = []

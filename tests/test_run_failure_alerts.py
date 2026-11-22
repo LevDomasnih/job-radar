@@ -173,6 +173,14 @@ def test_telegram_rejection_still_produces_email_and_owner_only_web_notice(platf
         sign_in(client,'bob@example.test')
         assert identity not in client.get('/overview').text
         assert 'Your last run needs attention' not in client.get('/overview').text
+        # Starting a newer active run or cancelling/completing a newer run clears the stale Overview alert.
+        sign_in(client)
+        with Store(db) as store:
+            active_id = store.enqueue(alice, 'evaluate')
+        assert 'Your last run needs attention' not in client.get('/overview').text
+        with Store(db) as store, store.transaction():
+            store.db.execute("UPDATE app_runs SET status='cancelled',ended_at='2099-01-01T00:00:00Z' WHERE id=?", (active_id,))
+        assert 'Your last run needs attention' not in client.get('/overview').text
 
 
 @pytest.mark.parametrize('status,data,expected', [

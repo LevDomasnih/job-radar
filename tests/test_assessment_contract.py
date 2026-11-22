@@ -32,10 +32,14 @@ def test_schema_binds_each_criterion_and_all_citations_to_the_current_posting(ro
     passages = context(row, settings)['passages']
     schema = assessment_schema(settings, passages)
     findings = schema['properties']['findings']
-    assert findings['minItems'] == findings['maxItems'] == 3
+    assert findings['type'] == 'array'
+    # Strict-mode wire schema strips non-portable validation keywords while local Pydantic validates them.
+    dumped = json.dumps(schema)
+    for key in ('"default"', '"pattern"', '"minLength"', '"maxLength"', '"minItems"', '"maxItems"', '"minimum"', '"maximum"'):
+        assert key not in dumped
     variants = {item['properties']['criterion_id']['enum'][0]: item['properties'] for item in findings['items']['anyOf']}
     assert variants['scope']['value'] == {'type': 'string', 'enum': ['met', 'unmet', 'unknown']}
-    assert variants['fit']['value'] == {'type': ['number', 'null'], 'minimum': 0, 'maximum': 10}
+    assert variants['fit']['value'] == {'type': ['number', 'null']}
     assert variants['category']['value'] == {'type': ['string', 'null'], 'enum': ['backend', 'platform', None]}
     assert schema['$defs']['PassageReferences']['items']['enum'] == list(passages)
     assert schema['$defs']['BenefitFlag']['properties']['evidence']['items']['enum'] == ['p1']
@@ -123,7 +127,16 @@ def test_optional_requirement_enum_and_empty_rubric_are_valid(row):
     schema = assessment_schema(settings, context(row, settings)['passages'])
     assert 'not_applicable' in schema['properties']['findings']['items']['anyOf'][0]['properties']['value']['enum']
     settings.criteria = []
-    assert assessment_schema(settings, context(row, settings)['passages'])['properties']['findings']['maxItems'] == 0
+    assert assessment_schema(settings, context(row, settings)['passages'])['properties']['findings']['items'] == {'type': 'null'}
+
+
+def test_long_posting_caps_passages_without_dropping_text(row):
+    settings = Settings()
+    long_text = 'A' * 48000
+    passages = context(row | {'description': long_text}, settings)['passages']
+    posting_passages = [v for k, v in passages.items() if k != 'p0']
+    assert len(posting_passages) <= 20
+    assert ''.join(posting_passages) == long_text
 
 
 def test_new_setup_defaults_to_both_stages_and_shares_frozen_cv_and_profile(empty_platform):
