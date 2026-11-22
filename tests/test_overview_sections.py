@@ -70,6 +70,7 @@ def test_decision_counts_match_lists_and_only_explicit_choices_clear_them(platfo
         assert page.context['review_count'] == 1 and page.context['shortlist_count'] == 1
         assert page.context['processing_now_count'] == 0 and page.context['processing_now_url'] == '/?view=pending'
         assert 'In processing now' in page.text and 'No evaluations running right now.' in page.text
+        assert page.text.index('In processing now') < page.text.index('Selected for you by AI') < page.text.index('Needs human review')
         with Store(db) as store:
             run_id = store.enqueue(alice, 'evaluate')
         queued_page = client.get('/overview')

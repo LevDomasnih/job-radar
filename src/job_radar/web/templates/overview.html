@@ -26,9 +26,9 @@
   <section class="overview-section" aria-labelledby="overview-inbox-heading" data-live="overview-inbox" {{ 'data-refresh=true' if active_run else '' }}>
     <h2 id="overview-inbox-heading">Inbox</h2>
     <p class="small muted overview-description">Awaiting your decision.</p>
+    {{ summary_link(processing_now_count, 'In processing now', 'Being evaluated in your active run.' if processing_now_count else 'No evaluations running right now.', processing_now_url) }}
     {{ summary_link(match_count, 'Selected for you by AI', 'Matches to consider.', '/?view=match&decision=waiting', 'match') }}
     {{ summary_link(review_count, 'Needs human review', 'Uncertain requirements to check.', '/?view=review&decision=waiting', 'review') }}
-    {{ summary_link(processing_now_count, 'In processing now', 'Being evaluated in your active run.' if processing_now_count else 'No evaluations running right now.', processing_now_url) }}
     {% if not match_count and not review_count %}<p class="small muted">No selections or reviews waiting.</p>{% endif %}
   </section>
   <section class="overview-section" aria-labelledby="overview-shortlist-heading">
