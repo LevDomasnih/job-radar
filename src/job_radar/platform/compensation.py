@@ -2,14 +2,54 @@
 import math
 import re
 
+# Approximate EUR value per 1 unit of major hiring currencies (offline reference
+# rates; no external API calls). Unlisted currencies remain uncomparable.
+EUR_PER_UNIT = {
+    'EUR': 1.0,
+    'GBP': 1.18,
+    'USD': 0.92,
+    'CHF': 1.06,
+    'CAD': 0.66,
+    'AUD': 0.60,
+    'NZD': 0.54,
+    'SGD': 0.69,
+    'PLN': 0.23,
+    'SEK': 0.087,
+    'NOK': 0.085,
+    'DKK': 0.134,
+    'CZK': 0.040,
+    'JPY': 0.0060,
+    'INR': 0.011,
+    'BRL': 0.16,
+    'MXN': 0.046,
+    'ILS': 0.25,
+    'HKD': 0.118,
+    'KRW': 0.00066,
+}
+
 # Deliberately narrow: an explicit base label, currency, amount/range and annual
 # period must occur together. Upstream unlabelled ranges remain untrusted.
 _NUMBER = r'\d(?:[\d.,]*\d)?(?:\s*[kK])?'
-_CURRENCY = r'(?:EUR|USD|GBP|€|\$|£)'
+_CURRENCY = r'(?:EUR|USD|GBP|CHF|CAD|AUD|NZD|SGD|PLN|SEK|NOK|DKK|CZK|JPY|INR|BRL|MXN|ILS|HKD|KRW|€|\$|£)'
 _AMOUNT = rf'(?P<currency1>{_CURRENCY})?\s*(?P<lower>{_NUMBER})(?:\s*(?:-|–|—|to|bis)\s*(?P<currency_range>{_CURRENCY})?\s*(?P<upper>{_NUMBER}))?\s*(?P<currency2>{_CURRENCY})?'
 _BASE = r'(?:base\s+(?:salary|pay)|Grundgehalt)'
 _ANNUAL = r'(?:per\s+(?:year|annum)|annually|yearly|p\.?\s*a\.?|pro\s+Jahr|jährlich)'
 _PAY = re.compile(rf'(?:(?P<annual>annual|yearly|jährliches)\s+{_BASE}|{_BASE})\s*(?:is|of|:)?\s*{_AMOUNT}(?:\s*(?P<period>{_ANNUAL}))?', re.I)
+
+
+def convert_currency(amount, source_currency, target_currency):
+    """Convert amount between supported currencies using offline reference rates."""
+    src = str(source_currency or '').strip().upper()
+    dst = str(target_currency or '').strip().upper()
+    if not src or not dst:
+        return None
+    if src == dst:
+        return float(amount)
+    src_rate = EUR_PER_UNIT.get(src)
+    dst_rate = EUR_PER_UNIT.get(dst)
+    if src_rate is None or dst_rate is None:
+        return None
+    return float(amount) * src_rate / dst_rate
 
 
 def _number(value):
@@ -47,8 +87,9 @@ def target_with_evidence(metadata, passages, target, currency):
         return pay, []
     codes = {'€': 'EUR', '$': 'USD', '£': 'GBP'}
     currencies = {codes.get(c.upper(), c.upper()) for c in (claim['currency1'], claim['currency_range'], claim['currency2']) if c}
-    if currencies != {currency}:
+    if len(currencies) != 1:
         return pay, []
+    source_currency = next(iter(currencies))
     try:
         lower = _number(claim['lower'])
         upper = _number(claim['upper']) if claim['upper'] else lower
@@ -57,7 +98,7 @@ def target_with_evidence(metadata, passages, target, currency):
     # A lower endpoint may omit k when the upper endpoint supplies it.
     if claim['upper'] and claim['upper'].lower().endswith('k') and not claim['lower'].lower().endswith('k') and lower < 1000:
         lower *= 1000
-    pay = base_target(dict(salary_kind='base', salary_period='year', salary_currency=currency,
+    pay = base_target(dict(salary_kind='base', salary_period='year', salary_currency=source_currency,
                            salary_min=lower, salary_max=upper), target, currency)
     refs, offset = [], 0
     for key, value in posting:
@@ -72,24 +113,47 @@ BENEFIT_INSTRUCTIONS = {
 }
 
 
+def _format_amount(value):
+    return f'{round(value):,}'
+
+
 def base_target(pay, target, currency):
     """A range qualifies if its upper bound reaches the target, or starts above it.
 
-    Unspecified/total/monthly/foreign pay is never promoted to annual base pay.
-    A lower bound alone below the target cannot prove a below-target maximum.
+    Unspecified/total/monthly/unsupported-currency pay is never promoted to
+    annual base pay. Supported foreign currencies are converted approximately
+    using offline reference rates. A lower bound alone below the target cannot
+    prove a below-target maximum.
     """
     unknown = {'value': None, 'confidence': 0, 'reason': 'Comparable annual base pay in your target currency is not established.'}
     if target <= 0:
         return unknown | {'reason': 'Set a minimum base salary target to enable this rating.'}
-    if pay.get('salary_kind') != 'base' or pay.get('salary_period') != 'year' or pay.get('salary_currency') != currency:
+    source_currency = str(pay.get('salary_currency') or '').strip().upper()
+    target_currency = str(currency or '').strip().upper()
+    if pay.get('salary_kind') != 'base' or pay.get('salary_period') != 'year' or not source_currency:
         return unknown
     lower, upper = pay.get('salary_min'), pay.get('salary_max')
     if any(value is not None and (type(value) not in {int, float} or not math.isfinite(value) or value < 0) for value in (lower, upper)):
         return unknown
     if lower is not None and upper is not None and lower > upper:
         return unknown
-    if upper is None and (lower is None or lower < target):
+    converted = source_currency != target_currency
+    conv_lower = convert_currency(lower, source_currency, target_currency) if lower is not None else None
+    conv_upper = convert_currency(upper, source_currency, target_currency) if upper is not None else None
+    if converted and ((lower is not None and conv_lower is None) or (upper is not None and conv_upper is None)):
+        return unknown
+    if conv_upper is None and (conv_lower is None or conv_lower < target):
         return unknown | {'reason': 'The disclosed lower bound does not establish whether the salary can reach your target.'}
-    meets = (upper if upper is not None else lower) >= target
-    return {'value': 10.0 if meets else 0.0, 'confidence': 1,
-            'reason': 'Your minimum base salary target is within or below the disclosed range.' if meets else 'The disclosed annual base salary maximum is below your target.'}
+    meets = (conv_upper if conv_upper is not None else conv_lower) >= target
+    base_reason = 'Your minimum base salary target is within or below the disclosed range.' if meets else 'The disclosed annual base salary maximum is below your target.'
+    if converted:
+        if conv_lower is not None and conv_upper is not None and round(conv_lower) != round(conv_upper):
+            approx = f'{target_currency} {_format_amount(conv_lower)}–{_format_amount(conv_upper)}'
+            orig = f'{source_currency} {_format_amount(lower)}–{_format_amount(upper)}'
+        else:
+            shown = conv_upper if conv_upper is not None else conv_lower
+            orig_shown = upper if upper is not None else lower
+            approx = f'{target_currency} {_format_amount(shown)}'
+            orig = f'{source_currency} {_format_amount(orig_shown)}'
+        base_reason = f'Approximately {approx} (converted from {orig} at reference rates). {base_reason}'
+    return {'value': 10.0 if meets else 0.0, 'confidence': 1, 'reason': base_reason}
