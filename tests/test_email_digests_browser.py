@@ -95,7 +95,7 @@ def test_schedule_and_anonymous_unsubscribe(browser_factory, browser_artifacts, 
         page.get_by_label('Automatic',exact=True).check()
         page.get_by_label('Run every',exact=True).fill('3')
         submit_native(page,page.get_by_role('button',name='Save schedule',exact=True))
-        expect(page.get_by_text('First run starts when setup is ready.',exact=True)).to_be_visible()
+        expect(page.get_by_text('Waiting for your confirmation on Overview to start the first run and activate the schedule.',exact=True)).to_be_visible()
         with Store(db) as store:
             assert scheduling.get(store,alice)['interval_days']==3
             assert scheduling.get(store,alice)['enabled']
