@@ -124,7 +124,7 @@ def test_manual_requirement_values_govern_exclusion(override, excluded, unmet, u
     assert (ranking['status'] == 'excluded') == excluded
     assert bool(ranking['unmet']) == unmet
     assert bool(ranking['unknown']) == unknown
-    assert ranking['match'] == (None if excluded else 8)
+    assert ranking['match'] == 8
 
 
 def test_collection_retry_checkpoints_refresh_health_outside_http_deadlines(platform, payload, monkeypatch):

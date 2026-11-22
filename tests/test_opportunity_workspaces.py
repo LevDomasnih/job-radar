@@ -81,7 +81,7 @@ def test_ai_tabs_use_current_results_and_processed_includes_all_position_activit
         assert 'Back to inbox' not in processed.text
         assert 'Back to inbox' in client.get(f'/jobs/{evaluated_pool["manual-role"]}').text
         nav=re.search(r'<nav class="tabs opportunity-tabs".*?</nav>',processed.text,re.S)[0]
-        assert all('>'+label+'</a>' in nav for label in ['Selected for you by AI','Needs human review','Processed','Ignored','All positions'])
+        assert all('>'+label+'</a>' in nav for label in ['Selected for you by AI','Needs human review','AI mismatch','Processed','Ignored','All positions'])
         assert all('>'+label+'</a>' not in nav for label in ['Hybrid','Excluded','Applied','Ignore','Want to apply','New'])
     with Store(db) as store:
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
@@ -273,4 +273,91 @@ def test_single_effective_state_supersedes_ai_triage_and_separates_attribute_tag
         detail_tags = re.search(r'<div class="detail-tags"[^>]*>(.*?)</div>', detail, re.S)[1]
         assert '>Withdrawn<' in detail_tags and 'Needs human review' not in detail_tags
         assert 'AI assessment: Needs human review' in detail
+
+
+def test_ai_mismatch_tab_triage_explanations_and_dormant_product_interest(platform, row):
+    from job_radar.platform.models import Assessment, BenefitFlag, Finding
+    from job_radar.platform.results import save_evaluation
+    from job_radar.platform.evaluation import evaluation_key
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.auto_reject = False  # Legacy saved flag must not suppress AI mismatch.
+        settings.product_interests = ''
+        settings.product_anti_interests = 'Government services, insurances'
+        store.save_settings(alice, settings)
+        mismatch_id = add_job(store, row, 'onsite-mismatch')
+        caution_id = add_job(store, row, 'insurance-review')
+        for jid, loc_val, loc_reason, caution in [
+            (mismatch_id, 'unmet', 'Requires on-site presence in London.', BenefitFlag()),
+            (caution_id, 'met', 'Remote in Germany.', BenefitFlag(value='yes', confidence=0.9, evidence=['[p1] Insurance platform'], reason='Builds insurance software.')),
+        ]:
+            job_row = dict(store.db.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone())
+            findings = [
+                Finding(criterion_id='location', value=loc_val, confidence=0.95, evidence=['[p1] Location'], reason=loc_reason),
+                Finding(criterion_id='engineering_role', value='met', confidence=0.95, evidence=['[p1] Role'], reason='Hands-on backend engineering.'),
+                Finding(criterion_id='language_fit', value='not_applicable', confidence=0.95, evidence=['[p1] English'], reason='No extra language required.'),
+                Finding(criterion_id='technical_fit', value=8.5, confidence=0.9, evidence=['[p1] Stack'], reason='Strong stack fit.'),
+                Finding(criterion_id='product_interest', value=None, confidence=0, evidence=[], reason='Add your product interests in Preferences to enable this rating.'),
+            ]
+            assessment = Assessment(findings=findings, summary='Backend role.', position_summary='Backend role.', product_caution=caution, provider='openrouter', model='openai/gpt-6-luna', stage='complete')
+            save_evaluation(store, alice, job_row, evaluation_key(job_row, settings), assessment, settings)
+
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        # Overview does not show an AI mismatch row.
+        overview_html = client.get('/overview').text
+        assert 'AI mismatch' not in overview_html
+
+        # AI mismatch tab shows undecided mismatch with red tag, preserved muted score, and explanation.
+        mismatch_tab = client.get('/?view=excluded')
+        assert cards(mismatch_tab) == ['onsite-mismatch']
+        assert 'class="tag tone-negative">AI mismatch</span>' in mismatch_tab.text
+        assert 'match-number score tone-neutral">8.5' in mismatch_tab.text
+        assert 'data-triage-note' in mismatch_tab.text and 'Requires on-site presence in London.' in mismatch_tab.text
+
+        # Product anti-interest overlap stays in Needs human review (not AI mismatch) with explanation.
+        review_tab = client.get('/?view=review')
+        assert cards(review_tab) == ['insurance-review']
+        assert 'class="tag tone-review">Needs human review</span>' in review_tab.text
+        assert 'data-triage-note' in review_tab.text and 'Product anti-interests' in review_tab.text and 'Builds insurance software.' in review_tab.text
+
+        # Job detail shows explanation when undecided and omits dormant Product interest row when blank.
+        detail_html = client.get(f'/jobs/{mismatch_id}').text
+        assert 'Why this is an AI mismatch' in detail_html and 'Requires on-site presence in London.' in detail_html
+        assert '<strong class="score tone-neutral">8.5</strong>' in detail_html
+        assert 'Add your product interests in Preferences to enable this rating.' not in detail_html
+        ratings_section = re.search(r'<h2>Ratings & supporting evidence</h2>(.*?)</section>', detail_html, re.S)[1]
+        assert 'Product interest' not in ratings_section
+
+        # Preferences page explains Product interests is optional.
+        prefs_html = client.get('/preferences/products').text
+        assert 'Optional. Used to score Product interest (0–10); leave blank to skip this rating.' in prefs_html
+
+        # Marking Want to apply hides triage explanation on both Inbox and Detail and clears default AI mismatch tab.
+        assert client.post(f'/jobs/{mismatch_id}/state', data={'csrf': csrf, 'state': 'want_to_apply', 'expected': 'new', 'return_to': '/?view=excluded'}).status_code == 200
+        assert cards(client.get('/?view=excluded')) == []
+        excluded_all = client.get('/?view=excluded&decision=all')
+        assert cards(excluded_all) == ['onsite-mismatch']
+        assert 'data-triage-note' not in excluded_all.text
+        detail_after_wta = client.get(f'/jobs/{mismatch_id}').text
+        assert 'data-triage-note' not in detail_after_wta and 'Why this is an AI mismatch' not in detail_after_wta
+
+        # Marking Applied (in Tracking) hides triage explanation on Needs human review job too.
+        assert client.post(f'/jobs/{caution_id}/state', data={'csrf': csrf, 'state': 'applied', 'expected': 'new', 'return_to': '/?view=review'}).status_code == 200
+        assert cards(client.get('/?view=review')) == []
+        review_all = client.get('/?view=review&decision=all')
+        assert cards(review_all) == ['insurance-review']
+        assert 'data-triage-note' not in review_all.text
+        assert 'data-triage-note' not in client.get(f'/jobs/{caution_id}').text
+
+        # Enabling product_interests brings the Product interest row back in Ratings & supporting evidence.
+        with Store(db) as store:
+            settings = store.settings(alice)
+            settings.product_interests = 'Developer tools'
+            store.save_settings(alice, settings)
+        detail_with_products = client.get(f'/jobs/{mismatch_id}').text
+        ratings_section = re.search(r'<h2>Ratings & supporting evidence</h2>(.*?)</section>', detail_with_products, re.S)[1]
+        assert 'Product interest' in ratings_section
+
 

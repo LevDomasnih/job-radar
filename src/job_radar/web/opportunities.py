@@ -4,11 +4,19 @@ from urllib.parse import parse_qsl, urlencode
 from job_radar.platform.job_states import LEGACY_VIEWS
 from job_radar.platform.applications import STAGES, OUTCOMES
 from job_radar.platform.job_states import JOB_STATES
+from job_radar.platform.models import neutral_requirement
 from job_radar.web.navigation import opportunities_url
 
-INBOX_VIEWS = {'match': 'Selected for you by AI', 'review': 'Needs human review', 'processed': 'Processed', 'ignore': 'Ignored', 'all': 'All positions'}
+INBOX_VIEWS = {
+    'match': 'Selected for you by AI',
+    'review': 'Needs human review',
+    'excluded': 'AI mismatch',
+    'processed': 'Processed',
+    'ignore': 'Ignored',
+    'all': 'All positions',
+}
 MATCH_VIEWS = {'want_to_apply': 'Want to Apply'}
-RESULT_LABELS = {'match': 'AI match', 'review': 'Needs human review', 'excluded': 'Mismatch'}
+RESULT_LABELS = {'match': 'AI match', 'review': 'Needs human review', 'excluded': 'AI mismatch'}
 
 
 def activity_ids(store, owner):
@@ -48,6 +56,74 @@ def effective_state(job):
 def awaiting_decision(job):
     """A personal choice clears this queue; reading or evaluation does not."""
     return job['state'] == 'new'
+
+
+def _brief_reason(text: str, limit: int = 160) -> str:
+    clean = ' '.join((text or '').split()).strip()
+    if len(clean) <= limit:
+        return clean
+    cut = clean[:limit].rsplit(' ', 1)[0].rstrip(' ,;:')
+    return (cut or clean[:limit].rstrip()) + '…'
+
+
+def triage_reasons(job: dict, settings) -> list[dict[str, str]]:
+    """Concise explanation of AI mismatch or Needs human review, hidden once decided or tracked."""
+    application = job.get('application')
+    if job.get('state') != 'new' or (application and application.get('tracked')) or job.get('pending'):
+        return []
+    ranking = job.get('ranking') or {}
+    status = ranking.get('status')
+    if status not in {'excluded', 'review'}:
+        return []
+    assessment = job.get('assessment') or {}
+    findings = {f.get('criterion_id'): f for f in assessment.get('findings', []) if isinstance(f, dict)}
+    overrides = job.get('effective_overrides', job.get('overrides')) or {}
+    reasons: list[dict[str, str]] = []
+    if status == 'excluded':
+        confirmed, secondary = [], []
+        for c in settings.active_criteria():
+            if c.kind != 'requirement':
+                continue
+            finding = findings.get(c.id, {})
+            if c.id in overrides:
+                if overrides[c.id] == 'unmet':
+                    confirmed.append({'label': c.name, 'detail': 'Marked unmet by your override.'})
+                continue
+            if finding.get('value') == 'unmet':
+                entry = {'label': c.name, 'detail': _brief_reason(finding.get('reason')) or 'Requirement not met.'}
+                if finding.get('confidence', 0) >= settings.reject_threshold:
+                    confirmed.append(entry)
+                else:
+                    secondary.append(entry)
+        reasons.extend(confirmed or secondary)
+        return reasons
+    for c in settings.active_criteria():
+        if c.kind != 'requirement':
+            continue
+        finding = findings.get(c.id, {})
+        value = overrides.get(c.id, finding.get('value'))
+        if value == 'unmet':
+            detail = 'Marked unmet by your override.' if c.id in overrides else (
+                _brief_reason(finding.get('reason')) or 'Requirement may not be met (below mismatch threshold).'
+            )
+            reasons.append({'label': c.name, 'detail': detail})
+        elif value != 'met' and not (value == 'not_applicable' and neutral_requirement(c, settings)):
+            detail = 'Marked unknown by your override.' if c.id in overrides else (
+                _brief_reason(finding.get('reason')) or 'Not clearly stated in the posting.'
+            )
+            reasons.append({'label': c.name, 'detail': detail})
+    if ranking.get('cautions'):
+        flag = assessment.get('product_caution') or {}
+        reasons.append({
+            'label': 'Product anti-interests',
+            'detail': _brief_reason(flag.get('reason')) or 'Product overlaps your anti-interests.',
+        })
+    if not reasons and ranking.get('match') is None:
+        reasons.append({
+            'label': 'No known ratings',
+            'detail': 'No scored criteria had enough posting evidence.',
+        })
+    return reasons
 
 
 def legacy_shortlist(query):

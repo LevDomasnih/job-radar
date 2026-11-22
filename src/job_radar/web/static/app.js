@@ -106,13 +106,10 @@ function initializeView() {
     initialized.add(form);
     const screening = form.querySelector('[name="screening"]');
     const summaries = form.querySelector('[name="summaries"]');
-    const autoReject = form.querySelector('[name="auto_reject"]');
     const update = () => {
       form.querySelectorAll('[data-text-model-field]').forEach(group => { group.hidden = screening?.value === 'rules' && !summaries?.checked; });
-      form.querySelectorAll('[data-reject-threshold-field]').forEach(group => { group.hidden = !autoReject?.checked; });
     };
     summaries?.addEventListener('change', update);
-    autoReject?.addEventListener('change', update);
     update();
   });
   document.querySelectorAll('form[action="/connections/notifications"]').forEach(form => {

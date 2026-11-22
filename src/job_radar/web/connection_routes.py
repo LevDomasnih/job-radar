@@ -209,6 +209,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             before=current.model_dump()
             values=dict(before)
             for key in allowed:
+                if key == 'auto_reject' and key not in data: continue
                 if key=='email_enabled' and section!='notifications' and key not in data:continue
                 if section=='telegram' and key in {'telegram_chat','telegram_command_user'} and data.get('update_destination')!='on':continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])

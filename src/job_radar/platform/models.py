@@ -119,8 +119,8 @@ class Settings(BaseModel):
     queue_fresh_days: int = Field(default=14, ge=1, le=365)
     queue_max_age_days: int = Field(default=60, ge=1, le=365)
     queue_backlog_percent: int = Field(default=20, ge=0, le=100)
-    reject_threshold: float = Field(default=.95, ge=.5, le=1)
-    auto_reject: bool = False
+    reject_threshold: float = Field(default=.85, ge=.5, le=1)
+    auto_reject: bool = True
     email_enabled: bool = False
     telegram_enabled: bool = False
     telegram_chat: str = Field(default="", pattern=r"^-?\d{0,20}$")
@@ -221,7 +221,7 @@ def brief_required(assessment: dict, settings: Settings, overrides: dict | None 
     if settings.screening == 'llm':
         return True
     return settings.summaries and not (
-        (settings.screening == 'jev' or settings.auto_reject)
+        settings.screening == 'jev'
         and confirmed_requirement_failure(assessment, settings, overrides))
 
 
@@ -273,9 +273,9 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
         cautions.append('Product overlaps your anti-interests')
     coverage = known / total if total else 0
     match = round(weighted / known, 1) if known else None
-    rejected = settings.auto_reject and confirmed_requirement_failure(assessment, settings, overrides)
+    rejected = confirmed_requirement_failure(assessment, settings, overrides)
     status = "excluded" if rejected else "review" if unmet or unknown or cautions or match is None else "match"
-    result = {"match": None if rejected else match, "coverage": round(coverage, 3), "status": status,
+    result = {"match": match, "coverage": round(coverage, 3), "status": status,
             "unmet": unmet, "unknown": unknown, "components": components, "provisional": bool(unmet or unknown or coverage < 1)}
     if cautions:
         result['cautions'] = cautions

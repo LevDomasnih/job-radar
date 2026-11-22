@@ -123,6 +123,8 @@ p { margin: 8px 0 16px; }
 .job-title:hover { text-decoration: underline; text-underline-offset: 4px; }
 .job-location { color: var(--muted); font-size: var(--text-meta); margin: 10px 0; }
 .job-excerpt { color: var(--secondary); font-size: var(--text-ui); line-height: 1.8; min-height: 64px; overflow-wrap: anywhere; }
+.triage-note { margin-top: 12px; padding: 9px 12px; border: 1px solid var(--line); border-inline-start: 2px solid var(--signal-color); border-radius: var(--control-radius); background: color-mix(in srgb, var(--signal-color) var(--signal-tint), var(--surface)); color: var(--secondary); font-size: var(--text-meta); line-height: 1.6; overflow-wrap: anywhere; }
+.triage-note strong { color: var(--ink); font-weight: 600; }
 .job-tags { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; gap: 6px; margin: 19px 0 22px; min-height: 25px; }
 .job-tags .tag { font-size: var(--text-meta); }
 .card-bottom { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: auto; padding: 17px 0; border-top: 1px solid var(--divider); }
@@ -389,7 +391,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .outcome-track > .outcome-pattern, .outcome-swatch.outcome-pattern { background-image: repeating-linear-gradient(135deg, transparent 0 .25rem, var(--canvas) .25rem .375rem); }
 @media (forced-colors: active) {
   .tag { border-color: CanvasText; }
-  .notice:is(.notice-success, .notice-info, .notice-warning, .notice-error), .error-panel { border-inline-start-color: CanvasText; }
+  .notice:is(.notice-success, .notice-info, .notice-warning, .notice-error), .triage-note, .error-panel { border-inline-start-color: CanvasText; }
   .funnel-fill, .outcome-swatch, .outcome-track > span { background: CanvasText; }
   .outcome-track > .outcome-pattern, .outcome-swatch.outcome-pattern { background: Canvas; border-block: 1px solid CanvasText; }
 }
