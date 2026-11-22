@@ -113,6 +113,23 @@ def install(app, db_path, render, form, auth, detail, read_page):
 
     read_page('/tracking/{application_id}')(manual_detail)
 
+    @app.post('/tracking/{application_id}/delete')
+    async def delete_application(request: Request, application_id: int):
+        user = auth(request)
+        data = await form(request)
+        target_state = str(data.get('target_state', '')).strip() or None
+        def remove():
+            with Store(db_path) as store, store.transaction():
+                return applications.delete_record(store, user['id'], application_id, data.get('revision'), target_state=target_state)
+        try:
+            result = await run_in_threadpool(remove)
+        except applications.TrackerError as exc:
+            raise HTTPException(exc.status, str(exc)) from None
+        target = destination(data.get('return_to'), '/tracking')
+        if result['job_id'] is None and urlsplit(target).path == '/tracking/' + str(application_id):
+            target = '/tracking'
+        return RedirectResponse(target.partition('#')[0], 303)
+
     @app.post('/tracking/{application_id}')
     async def manual_action(request: Request, application_id: int):
         user = auth(request)

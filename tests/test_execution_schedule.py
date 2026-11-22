@@ -77,23 +77,28 @@ def test_first_run_waits_for_the_same_saved_setup_as_overview_and_starts_once(pl
             with store.transaction():
                 store.db.execute("INSERT INTO connection_checks VALUES (?,'openrouter',?,'invalid','now')",(alice,store.secret_status(alice)['openrouter']))
         scheduling.save(store,alice,True,4,CLOCK,unit='hours',start_when_ready=True)
-        assert scheduling.get(store,alice)['next_run_at']==CLOCK
+        assert scheduling.get(store,alice)['first_run_pending']
+        assert scheduling.get(store,alice)['next_run_at'] is None
         assert not configuration_checklist(store,alice,store.settings(alice))['ready']
         assert not scheduling.tick(store,CLOCK)
-        assert scheduling.get(store,alice)['blocked_reason']==reason
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
         store.save_settings(alice,original)
         with store.transaction():store.initialize_search(alice)
         assert configuration_checklist(store,alice,store.settings(alice))['ready']
-    def tick():
-        with Store(db) as store:return scheduling.tick(store,CLOCK+11)
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        result=list(pool.map(lambda _:tick(),range(2)))
-    assert sum(bool(identity) for identity in result)==1
+        # Even once setup is ready, the worker waits for explicit confirmation on Overview.
+        assert not scheduling.tick(store,CLOCK+11)
+        assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+    with TestClient(create_app(db,key)) as web:
+        csrf=sign_in(web)
+        overview=web.get('/overview').text
+        assert 'Ready to start your first pipeline' in overview
+        assert 'Start first pipeline &amp; activate schedule' in overview
+        started=web.post('/runs',data={'csrf':csrf,'mode':'pipeline'},follow_redirects=False)
+        assert started.status_code==303 and started.headers['location'].startswith('/runs/')
     with Store(db) as store:
         schedule=scheduling.get(store,alice)
         assert not schedule['first_run_pending']
-        assert schedule['next_run_at']==CLOCK+11+4*3600
+        assert schedule['next_run_at'] is not None and schedule['next_run_at'] > time.time()+3*3600
         assert store.db.execute('SELECT count(*) FROM app_runs').fetchone()[0]==1
         assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
 
@@ -217,7 +222,11 @@ def test_first_run_worker_waits_for_setup_and_does_not_replay_a_failed_run(platf
         settings=store.settings(alice)
         settings.target_roles='Backend engineer'
         store.save_settings(alice,settings)
-        with store.transaction():store.db.execute('UPDATE pipeline_schedules SET retry_after=0 WHERE user_id=?',(alice,))
+    # Setup is ready, but first run stays paused until explicit user confirmation.
+    worker.worker(db,key,once=True)
+    assert not called
+    with Store(db) as store:
+        store.enqueue(alice,'pipeline')
     worker.worker(db,key,once=True)
     worker.worker(db,key,once=True)
     assert len(called)==1

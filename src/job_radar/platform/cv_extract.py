@@ -72,8 +72,10 @@ def pdf(data):
         if not 1 <= len(reader.pages) <= 20: raise CVError('limits')
         # Inspect resolved object names, including encoded PDF names; never
         # execute actions, follow links, render fonts or open embedded files.
-        forbidden = {'/OpenAction', '/AA', '/JavaScript', '/JS', '/Launch', '/EmbeddedFiles', '/EmbeddedFile', '/RichMedia', '/XFA', '/AcroForm'}
+        forbidden = {'/AA', '/JavaScript', '/JS', '/Launch', '/EmbeddedFiles', '/EmbeddedFile', '/RichMedia', '/XFA'}
         seen, count = set(), 0
+        def resolve(obj):
+            return obj.get_object() if isinstance(obj, IndirectObject) else obj
         def walk(value, depth=0, action=False):
             nonlocal count
             count += 1
@@ -85,9 +87,24 @@ def pdf(data):
             elif isinstance(value, DictionaryObject):
                 if forbidden.intersection(value.keys()) or str(value.get('/Type', '')) == '/EmbeddedFile': raise CVError('unsafe')
                 if str(value.get('/Subtype', '')) in {'/RichMedia','/Screen','/Movie','/Sound','/FileAttachment','/Widget'}: raise CVError('unsafe')
+                if '/OpenAction' in value:
+                    oa = resolve(value['/OpenAction'])
+                    if isinstance(oa, DictionaryObject):
+                        if str(oa.get('/S', '')) != '/GoTo': raise CVError('unsafe')
+                    elif not isinstance(oa, ArrayObject):
+                        raise CVError('unsafe')
+                if '/AcroForm' in value:
+                    af = resolve(value['/AcroForm'])
+                    if not isinstance(af, DictionaryObject) or '/CO' in af: raise CVError('unsafe')
+                    fields = resolve(af.get('/Fields')) if '/Fields' in af else None
+                    if fields is not None and (not isinstance(fields, ArrayObject) or len(fields) > 0): raise CVError('unsafe')
                 if (action or str(value.get('/Type', '')) == '/Action') and str(value.get('/S', '')) not in {'/URI', '/GoTo'}: raise CVError('unsafe')
-                if '/URI' in value and not str(value['/URI']).lower().startswith(('https://', 'http://', 'mailto:', 'tel:')): raise CVError('unsafe')
-                for key, child in value.items(): walk(child, depth+1, key in {'/A','/Next'})
+                if '/URI' in value:
+                    uri = str(value['/URI']).strip().lower()
+                    if ':' in uri and not uri.startswith(('https://', 'http://', 'mailto:', 'tel:')):
+                        if re.fullmatch(r'[a-z][a-z0-9+.-]*', uri.split(':', 1)[0]):
+                            raise CVError('unsafe')
+                for key, child in value.items(): walk(child, depth+1, key in {'/A','/Next','/OpenAction'} and isinstance(resolve(child), DictionaryObject))
             elif isinstance(value, ArrayObject):
                 for child in value: walk(child, depth+1, action)
         walk(reader.trailer)

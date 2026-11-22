@@ -244,13 +244,13 @@ def apply(store, user_id, ident):
         current = store.settings(user_id)
         proposed = entries(row)
         if row['profile_hash'] == profile_hash(current) and current.searches == proposed:
-            store.initialize_search(user_id)
+            store.initialize_search(user_id, source='generated', label=row['created_at'][:10])
             return  # Lost Apply responses are safe to resubmit, too.
         if stale(row, current):
             raise ValueError('Your profile or active searches changed. Generate new suggestions or edit this draft before saving.')
         updated = Settings.model_validate(current.model_dump() | {'searches': proposed})
         store.save_settings(user_id, updated)
-        store.initialize_search(user_id)
+        store.initialize_search(user_id, source='generated', label=row['created_at'][:10])
 
 
 def invalid_filters(row):

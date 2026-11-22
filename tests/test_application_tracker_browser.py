@@ -53,7 +53,7 @@ def test_manual_application_create_edit_and_native_fallback(browser_factory, bro
         expect(page.get_by_role('link', name='Open job link →')).to_have_count(0)
         panel = page.locator('#application')
         submit_native(page, panel.get_by_role('button', name='Offer', exact=True))
-        panel.locator('details > summary.button').click()
+        panel.locator('details.application-disclosure > summary.button').click()
         panel.get_by_label('Outcome', exact=True).select_option('offer_accepted')
         submit_native(page, panel.get_by_role('button', name='Close application', exact=True))
         expect(panel.locator('.application-tags').get_by_text('Offer accepted', exact=True)).to_be_visible()
@@ -119,7 +119,7 @@ def test_application_tracking_funnel_and_outcomes(browser_factory, browser_artif
         expect(panel.get_by_role('heading', name='Application', exact=True)).to_be_visible()
         submit_native(page, panel.get_by_role('button', name='Interviewing', exact=True))
         expect(panel.locator('.application-tags').get_by_text('Interviewing', exact=True)).to_be_visible()
-        panel.locator('details > summary.button').click()
+        panel.locator('details.application-disclosure > summary.button').click()
         panel.get_by_label('Outcome', exact=True).select_option('ghosted')
         assert panel.get_by_label('Last stage reached').input_value()=='interviewing'
         panel.get_by_label('Reason (optional)', exact=True).fill('Recruiter stopped replying')
@@ -145,7 +145,7 @@ def test_application_tracking_funnel_and_outcomes(browser_factory, browser_artif
         page.goto(origin+'/jobs/1#application')
         panel=page.locator('#application')
         submit_native(page, panel.get_by_role('button',name='Reopen application',exact=True))
-        panel.locator('details > summary.button').click()
+        panel.locator('details.application-disclosure > summary.button').click()
         panel.get_by_label('Outcome',exact=True).select_option('offer_accepted')
         assert panel.get_by_label('Last stage reached').input_value()=='offer'
         submit_native(page, panel.get_by_role('button',name='Close application',exact=True))

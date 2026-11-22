@@ -3,9 +3,12 @@
 {% block content %}
 <div class="page-heading"><h1>Company notes<span class="heading-dot">.</span></h1></div>
 <form class="filters" method="get" action="/companies"><label class="search-field"><span class="sr-only">Search companies</span><input name="q" value="{{ query }}" placeholder="Search companies or notes" maxlength="200"></label><button class="button">Search</button></form>
-<p class="small muted">{{ total }} companies with notes</p>
+<p class="small muted">{{ total }} compan{{ 'y' if total==1 else 'ies' }} with notes</p>
 <div class="position-list">{% for company in companies %}
-<article class="position-row"><div class="position-row-body"><a class="position-row-title" href="/companies/{{ company.id }}">{{ company.source_name }}</a><p class="note-preview">{{ company.notes[0].text }}</p></div><div class="position-row-status"><span class="small muted">{{ company.notes|length }} notes · {{ company.jobs }} positions</span><a class="button" href="/companies/{{ company.id }}">Open notes →</a></div></article>
+<article class="position-row note-list-card">
+  <div class="position-row-body"><a class="position-row-title" href="/companies/{{ company.id }}">{{ company.source_name }}</a><p class="small muted">{{ company.jobs }} position{{ '' if company.jobs==1 else 's' }} in workspace</p><p class="note-preview">{{ company.text }}</p></div>
+  <div class="position-row-status"><span class="small muted">Updated {{ company.updated_at[:10] }}</span><a class="button" href="/companies/{{ company.id }}">Open note →</a></div>
+</article>
 {% else %}<section class="panel empty-state"><h2>No company notes yet.</h2><p class="muted">Add a company note on any position.</p></section>{% endfor %}</div>
 {% if pages>1 %}<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="?q={{ query|urlencode }}&page={{ page-1 }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="?q={{ query|urlencode }}&page={{ page+1 }}">Next →</a>{% endif %}</div>{% endif %}
 {% endblock %}

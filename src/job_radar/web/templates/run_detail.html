@@ -2,7 +2,7 @@
 {% block title %}Run results · Job Radar{% endblock %}
 
 {% block content %}
-<div class="page-heading"><div><h1>Run results<span class="heading-dot">.</span></h1><p class="muted">{{ run.mode|capitalize }} · {{ run.created_at[:16]|replace('T',' ') }} UTC · {{ total }} positions</p></div><a class="button" href="/runs">All runs {{ icon('arrow') }}</a></div>
+<div class="page-heading"><div><h1>Run results<span class="heading-dot">.</span></h1><p class="muted">{{ run.mode|capitalize }} · {{ run.created_at[:16]|replace('T',' ') }} UTC · {{ total }} positions</p></div><div class="connection-actions"><a class="button" href="/runs/{{ run.id }}/export" data-full-navigation>Download run JSON</a><a class="button" href="/runs">All runs {{ icon('arrow') }}</a></div></div>
 {% include "_posting_notice.html" %}
 <div class="panel" data-live="run-summary" {{ 'data-refresh=true' if run.status in ['queued','running','cancel_requested'] or emailing else '' }}>
   <div class="section-bar"><span class="tag {{ status_class(run.status) }}">{{ run.status|capitalize }}</span><span class="small muted">{% for k,v in run.progress.items() if v and k!='failure_code' %}{{ k }}: {{ v }}{{ ' · ' if not loop.last else '' }}{% endfor %}</span></div>

@@ -1,0 +1,34 @@
+{% from '_components.html' import icon %}
+{% macro note_card(panel_id, title, action, text, notes_hash, versions, return_to, csrf, maxlength, placeholder, field_label, link_url=none, link_label=none) -%}
+<section class="panel note-card" id="{{ panel_id }}">
+  <div class="note-card-head">
+    <div class="note-card-title">
+      <h2>{{ title }}</h2>
+      {% if link_url %}<a class="text-button" href="{{ link_url }}">{{ link_label }} →</a>{% endif %}
+    </div>
+    <div class="note-card-tools">
+      <span class="small muted note-status" data-note-status aria-live="polite"></span>
+      <details class="note-history" data-note-history>
+        <summary class="note-history-trigger" aria-label="{{ title }} history" title="Note history">{{ icon('history') }}</summary>
+        <div class="note-history-popover" data-note-history-list>
+          {% for v in versions %}
+          <div class="note-version">
+            <div class="note-version-meta"><span class="small muted">{{ v.created_at[:16]|replace('T',' ') }} UTC</span><button type="button" class="text-button note-restore" data-note-restore="{{ v.text }}">Restore</button></div>
+            <p class="note-text">{{ v.text }}</p>
+          </div>
+          {% else %}
+          <p class="small muted">No previous versions yet.</p>
+          {% endfor %}
+        </div>
+      </details>
+    </div>
+  </div>
+  <form action="{{ action }}" method="post" class="note-editor-form" data-note-autosave>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="return_to" value="{{ return_to }}">
+    <input type="hidden" name="notes_hash" value="{{ notes_hash }}">
+    <label class="note-editor-field"><span class="sr-only">{{ field_label }}</span><textarea class="note-editor" aria-label="{{ field_label }}" name="text" rows="5" maxlength="{{ maxlength }}" placeholder="{{ placeholder }}" data-note-editor>{{ text }}</textarea></label>
+    <button class="button primary note-fallback-save">Save {{ title|lower }}</button>
+  </form>
+</section>
+{%- endmacro %}

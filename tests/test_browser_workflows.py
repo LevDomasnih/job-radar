@@ -42,12 +42,15 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, b
         page.get_by_role('link',name='Senior Backend Engineer',exact=True).click()
         page.wait_for_load_state('networkidle')
         assert page.locator('.application-actions').bounding_box()['y']<900
-        page.get_by_label('Private notes',exact=True).fill('An unsaved note must stay here.')
-        page.once('dialog',lambda dialog:dialog.dismiss())
+        page.get_by_label('Personal labels',exact=True).fill('unsaved-label')
         page.locator('#application').get_by_role('button',name='Screening',exact=True).click()
-        assert page.get_by_label('Private notes',exact=True).input_value()=='An unsaved note must stay here.'
+        dialog = page.locator('#unsaved-dialog')
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button',name='Stay',exact=True).click()
+        expect(dialog).to_be_hidden()
+        assert page.get_by_label('Personal labels',exact=True).input_value()=='unsaved-label'
         assert page.get_by_label('Status',exact=True).input_value()=='applied'
-        page.get_by_role('button',name='Save your notes',exact=False).click()
+        page.get_by_role('button',name='Save changes',exact=True).click()
         page.locator('.back-link').click()
         expect(page).to_have_url(re.compile(r'/tracking\?view=applied'))
         assert 'view=applied' in page.url and 'q=backend' in page.url
@@ -61,6 +64,7 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, b
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
 def test_settings_unsaved_guard_inline_errors_and_direct_active_run(browser_factory, browser_artifacts, platform):
+    from playwright.sync_api import expect
     with dashboard_server(platform) as origin:
         browser=browser_factory("chromium")
         page=browser.new_page(viewport={'width':390,'height':844})
@@ -72,8 +76,11 @@ def test_settings_unsaved_guard_inline_errors_and_direct_active_run(browser_fact
         cards=page.locator('.connection-card')
         cards.nth(0).locator('[name=token]').fill('fake-browser-key')
         cards.nth(1).locator('[name=token]').fill('another-unsaved-fake-key')
-        page.once('dialog',lambda dialog:dialog.dismiss())
         cards.nth(0).get_by_role('button',name='Save securely',exact=True).click()
+        dialog = page.locator('#unsaved-dialog')
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button',name='Stay',exact=True).click()
+        expect(dialog).to_be_hidden()
         assert cards.nth(1).locator('[name=token]').input_value()=='another-unsaved-fake-key'
         cards.nth(1).locator('[name=token]').fill('')
         submit_native(page, cards.nth(0).get_by_role('button',name='Save securely',exact=True))

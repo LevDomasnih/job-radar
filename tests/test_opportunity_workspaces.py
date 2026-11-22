@@ -60,14 +60,20 @@ def test_ai_tabs_use_current_results_and_processed_includes_all_position_activit
         assert cards(client.get('/?view=review'))==['review-role']
         processed=client.get('/?view=processed')
         assert set(cards(processed))=={'approved-role','review-role','mismatch-role','manual-role','stale-role','screened-role'}
-        assert all(label in processed.text for label in ['>Approved<','>Needs human review<','>Mismatch<'])
+        assert all(label in processed.text for label in ['>AI match<','>Needs human review<','>Ignored<','>Want to apply<','>Pending AI<'])
+        assert '>Approved<' not in processed.text
+        assert 'data-position-state=' not in processed.text
+        # Attribute tags never contain lifecycle states like New or Want to apply.
+        tag_rows=re.findall(r'<div class="job-tags">(.*?)</div>',processed.text,re.S)
+        assert all('>New<' not in row and '>Want to apply<' not in row and '>Applied<' not in row and '>Withdrawn<' not in row for row in tag_rows)
         assert 'stale-role' in cards(processed) and 'screened-role' in cards(processed)
         assert len(cards(client.get('/?view=all')))==7  # Includes ignored and unprocessed postings.
         shortlist_page = client.get('/matches')
         assert cards(shortlist_page)==['manual-role']
         assert 'Back to inbox' not in shortlist_page.text
         assert 'name="state" value="want_to_apply"' not in shortlist_page.text
-        assert '>Mark applied</button>' in shortlist_page.text and '>Ignore</button>' in shortlist_page.text
+        assert '>Mark applied</button>' in shortlist_page.text and 'data-remove-kind="shortlist"' in shortlist_page.text
+        assert 'Return to Inbox' in shortlist_page.text and 'Move to Ignored' in shortlist_page.text
         assert 'Back to inbox' not in processed.text
         assert 'Back to inbox' in client.get(f'/jobs/{evaluated_pool["manual-role"]}').text
         nav=re.search(r'<nav class="tabs opportunity-tabs".*?</nav>',processed.text,re.S)[0]
@@ -220,3 +226,41 @@ def test_position_summary_and_fit_summary_render_across_cards_detail_runs_and_di
         assert pos_text in run_page and '<h3>Posting fit</h3>' in run_page and fit_text in run_page
         hist_page = client.get(f'/jobs/1/evaluations/{eval_id}/view').text
         assert '<h2>Posting summary</h2>' in hist_page and '<h3>Posting fit</h3>' in hist_page and fit_text in hist_page
+
+
+def test_single_effective_state_supersedes_ai_triage_and_separates_attribute_tags(platform, evaluated_pool):
+    from test_application_tracker import change, state
+    db, key, alice, _ = platform
+    review_id = evaluated_pool['review-role']
+    stale_id = evaluated_pool['stale-role']
+    with Store(db) as store:
+        # Mark a review-assessed job as applied + withdrawn, and another as want_to_apply.
+        state(store, alice, review_id, 'applied')
+        change(store, alice, 'close', review_id, stage='applied', outcome='withdrawn')
+        state(store, alice, stale_id, 'want_to_apply')
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        page = client.get('/?view=processed').text
+        card_map = {re.search(r'class="job-title"[^>]*>([^<]+)</a>', c)[1]: c for c in re.findall(r'<article class="job-card">(.*?)</article>', page, re.S)}
+
+        withdrawn_card = card_map['review-role']
+        top = re.search(r'<div class="card-top"[^>]*>(.*?)</div>', withdrawn_card, re.S)[1]
+        assert '>Withdrawn<' in top and 'Needs human review' not in top
+        assert 'Already applied' not in withdrawn_card
+        tags = re.search(r'<div class="job-tags">(.*?)</div>', withdrawn_card, re.S)[1]
+        assert '>Withdrawn<' not in tags and '>Applied<' not in tags
+        footer = re.search(r'<div class="quick-status">(.*?)</div>', withdrawn_card, re.S)[1]
+        assert 'Update application' in footer and '<span class="tag' not in footer
+
+        wta_card = card_map['stale-role']
+        wta_top = re.search(r'<div class="card-top"[^>]*>(.*?)</div>', wta_card, re.S)[1]
+        assert '>Want to apply<' in wta_top and 'AI match' not in wta_top
+        assert 'Want to Apply · your decision is saved' not in wta_card
+        wta_tags = re.search(r'<div class="job-tags">(.*?)</div>', wta_card, re.S)[1]
+        assert '>Want to apply<' not in wta_tags
+
+        detail = client.get(f'/jobs/{review_id}').text
+        detail_tags = re.search(r'<div class="detail-tags"[^>]*>(.*?)</div>', detail, re.S)[1]
+        assert '>Withdrawn<' in detail_tags and 'Needs human review' not in detail_tags
+        assert 'AI assessment: Needs human review' in detail
+

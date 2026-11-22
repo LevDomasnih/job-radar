@@ -47,7 +47,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
             assert abs(metrics[0]['tagsTop'] - metrics[1]['tagsTop']) < 1
             assert abs(metrics[0]['cardBottom'] - metrics[1]['cardBottom']) < 1
             assert abs(metrics[0]['actionsBottom'] - metrics[1]['actionsBottom']) < 1
-        for label in ['Approved','Needs human review','Mismatch']:
+        for label in ['AI match','Needs human review','Ignored','Want to apply']:
             expect(page.locator('.card-top').get_by_text(label,exact=True).first).to_be_visible()
         stale_card=page.locator('.job-card').filter(has=page.get_by_role('link',name='stale-role',exact=True))
         expect(stale_card.locator('.job-tags').get_by_text('Posting has updates',exact=True)).to_be_visible()
@@ -64,7 +64,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         expect(shortlist_card.get_by_role('button',name='Back to inbox',exact=True)).to_have_count(0)
         expect(shortlist_card.get_by_role('button',name='Want to apply',exact=False)).to_have_count(0)
         expect(shortlist_card.get_by_role('button',name='Mark applied',exact=True)).to_be_visible()
-        expect(shortlist_card.get_by_role('button',name='Ignore',exact=True)).to_be_visible()
+        expect(shortlist_card.locator('[data-remove-trigger]')).to_be_visible()
         if javascript:
             shortlist_card.locator('.job-excerpt').click()
         else:
@@ -72,7 +72,11 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         expect(page.locator('.back-link')).to_contain_text('Want to Apply')
         expect(page.locator('#main-navigation a[aria-current="page"]')).to_have_attribute('href','/matches')
         page.get_by_label('Private notes',exact=True).fill('Check product scope before applying.')
-        submit_native(page, page.get_by_role('button',name='Save your notes',exact=False))
+        if javascript:
+            page.get_by_label('Private notes',exact=True).blur()
+            expect(page.locator('#position-notes [data-note-status]')).to_have_text('Saved')
+        else:
+            submit_native(page, page.get_by_role('button',name='Save position note',exact=True))
         page.locator('.back-link').click()
         expect(page.get_by_label('Search role or company',exact=True)).to_have_value('approved')
         submit_native(page, page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True))
@@ -86,7 +90,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         panel=page.locator('#application')
         submit_native(page, panel.get_by_role('button',name='Screening',exact=True))
         expect(panel.locator('.application-tags').get_by_text('Screening',exact=True)).to_be_visible()
-        panel.locator('details > summary.button').click()
+        panel.locator('details.application-disclosure > summary.button').click()
         panel.get_by_label('Outcome',exact=True).select_option('ghosted')
         submit_native(page, panel.get_by_role('button',name='Close application',exact=True))
         page.locator('.back-link').click()
@@ -100,7 +104,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         reveal_navigation(page,'/tracking').click()
         page.get_by_role('link',name='approved-role',exact=True).click()
         page.get_by_label('Status',exact=True).select_option('ignore')
-        submit_native(page, page.get_by_role('button',name='Save your notes',exact=False))
+        submit_native(page, page.get_by_role('button',name='Save changes',exact=True))
         reveal_navigation(page,'/matches').click()
         reveal_navigation(page,'/').click()
         choose(page,'Inbox','Ignored',width,javascript)
@@ -108,7 +112,8 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         reveal_navigation(page,'/').click()
         choose(page,'Inbox','Processed',width,javascript)
         expect(page.locator('.job-card')).to_have_count(6)
-        expect(page.locator('.card-top').get_by_text('Approved',exact=True).first).to_be_visible()
+        expect(page.locator('.card-top').get_by_text('AI match',exact=True).first).to_be_visible()
+        expect(page.locator('.card-top').get_by_text('Ignored',exact=True).first).to_be_visible()
         for path in ['/?view=processed','/?view=ignore','/tracking?view=ghosted','/tracking?view=offer','/tracking?view=insights']:
             page.goto(origin+path)
             for scale in ['100%','200%']:

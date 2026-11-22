@@ -119,7 +119,8 @@ def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,par
         page.get_by_role("link", name="Senior Backend Engineer", exact=True).click()
         page.get_by_label("Private notes").fill("Ask about team ownership")
         page.get_by_label("Status", exact=True).select_option("want_to_apply")
-        page.get_by_role("button", name="Save your notes").click()
+        page.get_by_role("button", name="Save changes").click()
+        page.wait_for_load_state("networkidle")
         assert page.get_by_label("Private notes").input_value() == "Ask about team ownership"
         page.screenshot(path=str(directory / "job-desktop.png"), full_page=True)
         page.set_viewport_size({"width": 390, "height": 844})
@@ -253,15 +254,17 @@ def test_application_status_tracking_and_private_feedback(browser_factory, brows
         assert page.get_by_label('Status', exact=True).locator('option').all_text_contents() == ['New', 'Want to apply', 'Applied', 'Ignore']
         assert page.get_by_label('Snooze until', exact=True).count() == 0
         page.get_by_label('Private notes', exact=True).fill('My private application tracking note.')
+        page.get_by_label('Private notes', exact=True).blur()
+        page.wait_for_load_state('networkidle')
         for state, label in [('want_to_apply', 'Want to apply'), ('applied', 'Applied'), ('ignore', 'Ignore')]:
             page.get_by_label('Status', exact=True).select_option(state)
-            page.get_by_role('button', name='Save your notes', exact=False).click()
+            page.get_by_role('button', name='Save changes', exact=False).click()
             page.wait_for_load_state('networkidle')
             assert page.get_by_label('Status', exact=True).input_value() == state
             assert page.get_by_label('Private notes', exact=True).input_value() == 'My private application tracking note.'
             page.goto(origin + '/?view=' + state)
             assert page.locator('.application-card' if state=='applied' else '.job-card').count() == 1
-            assert page.locator('.application-tags' if state=='applied' else '.job-card .job-tags').get_by_text('Ignored' if label=='Ignore' else label, exact=True).is_visible()
+            assert page.locator('.application-tags' if state=='applied' else '.job-card .card-top').get_by_text('Ignored' if label=='Ignore' else label, exact=True).is_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.goto(origin + '/jobs/1')
         page.screenshot(path=str(browser_artifacts / f'application-status-{width}.png'), full_page=True)

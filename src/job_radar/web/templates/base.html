@@ -88,6 +88,35 @@
     <p class="small muted spacing-top" data-reauth-alt hidden><a href="#" data-reauth-alt-link data-full-navigation>Or confirm with Google →</a></p>
   </form>
 </dialog>
+<dialog id="unsaved-dialog" class="reauth-dialog" aria-labelledby="unsaved-dialog-title">
+  <form id="unsaved-form" method="dialog">
+    <h2 id="unsaved-dialog-title">Unsaved changes.</h2>
+    <p class="muted" data-unsaved-copy>You have unsaved changes on this page. Save them before leaving or discard them?</p>
+    <p class="small run-error" data-unsaved-error hidden></p>
+    <div class="reauth-actions">
+      <button type="button" class="button primary" data-unsaved-save>Save changes</button>
+      <button type="button" class="button" data-unsaved-discard>Discard changes</button>
+      <button type="button" class="button" data-unsaved-cancel>Stay</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="remove-dialog" class="reauth-dialog" aria-labelledby="remove-dialog-title">
+  <form id="remove-form" method="post" action="">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    <input type="hidden" name="return_to" value="">
+    <input type="hidden" name="expected" value="">
+    <input type="hidden" name="revision" value="">
+    <input type="hidden" name="application_revision" value="">
+    <h2 id="remove-dialog-title" data-remove-title>Delete this application?</h2>
+    <p class="muted" data-remove-copy></p>
+    <div class="reauth-actions">
+      <button type="submit" class="button primary" data-remove-inbox>Return to Inbox</button>
+      <button type="submit" class="button danger-text" data-remove-ignore>Move to Ignored</button>
+      <button type="submit" class="button danger-text" data-remove-direct hidden>Delete application</button>
+      <button type="button" class="button" data-remove-cancel>Cancel</button>
+    </div>
+  </form>
+</dialog>
 {% endif %}
 </body>
 </html>

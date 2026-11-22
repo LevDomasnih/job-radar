@@ -39,13 +39,14 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             budget_available=settings.run_budget>0 and store.spending(user_id)<settings.monthly_budget,
             setup_complete=not setup or bool(setup[0]))
         initialized=store.search_initialized(user_id)
+        source=store.search_source(user_id)
         if not initialized and request.method=='GET':
             context['entries']=[]
         if not context.get('entries'):
             context['entries']=[discovery.preset('custom',settings.country)[0].model_dump() | {'query':''}]
         selected=context.pop('starter_selected',[])
         return render(request,'searches.html',library=search_presets.listing(store,user_id),
-            search_initialized=initialized,customization=checklist,
+            search_initialized=initialized,search_source=source,customization=checklist,
             starters=discovery.STARTERS,starter_selected=selected,
             starter_version=search_presets.starter_version(selected),
             starter_preview=context.pop('starter_preview',False),
@@ -71,6 +72,21 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
 
     from job_radar.web.search_suggestion_routes import install as install_suggestions
     install_suggestions(app,forms,db_path,auth,search_page)
+
+    @app.post('/searches/clear')
+    def clear_search(request:Request, data=Depends(forms.authenticated)):
+        user=auth(request)
+        with Store(db_path) as store:
+            with store.transaction():
+                current=store.settings(user['id'])
+                version=str(data.get('plan_version',''))
+                if version and version!=search_presets.plan_version(current):
+                    response=search_page(request,store,user['id'],entries=current.searches,
+                        search_view='home',errors={'form':'Active searches changed. Reload before removing.'})
+                    response.status_code=409
+                    return response
+                store.clear_search(user['id'])
+        return RedirectResponse('/searches?saved=1',303)
 
     @app.post('/searches/collection')
     def save_collection_limit(request:Request, data=Depends(forms.authenticated)):
@@ -136,7 +152,8 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                             entries=discovery.starter_searches(selected,current.country)
                             updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
                             store.save_settings(user['id'],updated)
-                            store.initialize_search(user['id'])
+                            starter_label=', '.join(discovery.STARTERS[k][0] for k in selected if k in discovery.STARTERS)
+                            store.initialize_search(user['id'], source='starter', label=starter_label)
                         return RedirectResponse('/searches?saved=1',303)
                     if action=='edit_starters':
                         return search_page(request,store,user['id'],entries=entries,preview=True,search_view='advanced')
@@ -193,7 +210,7 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                                     raise ValueError('Active searches changed. Reload before saving.')
                                 updated=Settings.model_validate(current.model_dump()|{'searches':[e.model_dump() for e in entries]})
                                 store.save_settings(user['id'],updated)
-                                store.initialize_search(user['id'])
+                                store.initialize_search(user['id'], source='manual', label='')
                         if action=='save':return RedirectResponse('/searches?saved=1',303)
                         return search_page(request,store,user['id'],entries=entries,preview=True,preset_saved=True,
                             draft_version=str(data.get('plan_version','')))

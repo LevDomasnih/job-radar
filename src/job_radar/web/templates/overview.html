@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% from '_components.html' import status_class, icon %}{% from '_setup_checklist.html' import checklist_rows %}
 {% block title %}Overview · Job Radar{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>Your overview.</h1><p class="muted">{{ today }} · {{ today_runs }} run{{ '' if today_runs==1 else 's' }} today (UTC)</p></div>{% if active_run %}<a class="button primary" href="/runs/{{ active_run }}">View active run →</a>{% elif configuration.ready %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">Run pipeline</button></form>{% endif %}</div>
+<div class="page-heading"><div><h1>Your overview.</h1><p class="muted">{{ today }} · {{ today_runs }} run{{ '' if today_runs==1 else 's' }} today (UTC)</p></div>{% if active_run %}<a class="button primary" href="/runs/{{ active_run }}">View active run →</a>{% elif configuration.ready and not (schedule.enabled and schedule.first_run_pending and not schedule.admin_paused) %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">Run pipeline</button></form>{% endif %}</div>
 {% if not configuration.ready %}<section class="notice notice-warning overview-configuration" aria-labelledby="overview-configuration-heading">
   <div class="section-bar"><h2 id="overview-configuration-heading" tabindex="-1">Finish setting up Job Radar</h2><span class="tag tone-notice">{{ configuration.total - configuration.complete }} to finish</span></div>
   <p>Follow these links to finish the missing settings. Checkboxes update automatically when you save.</p>
@@ -15,6 +15,10 @@
     </div>
   </details>
 </section>{% endif %}
+{% if configuration.ready and schedule.enabled and schedule.first_run_pending and not active_run and not schedule.admin_paused %}<section class="notice notice-info overview-setup" aria-labelledby="overview-first-run-heading">
+  <div><h2 id="overview-first-run-heading" tabindex="-1">Ready to start your first pipeline</h2><p>Everything is configured. Confirm to run your first pipeline now and activate your automatic schedule ({{ schedule.interval_label|lower }}).</p></div>
+  <form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><button class="button primary">Start first pipeline &amp; activate schedule</button></form>
+</section>{% endif %}
 {% if failure_alert %}<section class="notice notice-error overview-setup" aria-labelledby="run-failure-heading">
   <div><h2 id="run-failure-heading">Your last run needs attention</h2><p>{{ failure_alert.message }}</p></div>
   <div class="connection-actions"><a class="button" href="/runs/{{ failure_alert.run_id }}">Review run →</a><a class="text-button" href="/connections?section=keys">Connections →</a></div>
@@ -26,9 +30,9 @@
   <section class="overview-section" aria-labelledby="overview-inbox-heading" data-live="overview-inbox" {{ 'data-refresh=true' if active_run else '' }}>
     <h2 id="overview-inbox-heading">Inbox</h2>
     <p class="small muted overview-description">Awaiting your decision.</p>
+    {{ summary_link(processing_now_count, 'In processing now', 'Being evaluated in your active run.' if processing_now_count else 'No evaluations running right now.', processing_now_url) }}
     {{ summary_link(match_count, 'Selected for you by AI', 'Matches to consider.', '/?view=match&decision=waiting', 'match') }}
     {{ summary_link(review_count, 'Needs human review', 'Uncertain requirements to check.', '/?view=review&decision=waiting', 'review') }}
-    {{ summary_link(processing_now_count, 'In processing now', 'Being evaluated in your active run.' if processing_now_count else 'No evaluations running right now.', processing_now_url) }}
     {% if not match_count and not review_count %}<p class="small muted">No selections or reviews waiting.</p>{% endif %}
   </section>
   <section class="overview-section" aria-labelledby="overview-shortlist-heading">
@@ -68,6 +72,7 @@
     {% set pipeline_state = 'waiting' %}{% set pipeline_label = 'Automatic runs waiting' %}
   {% elif schedule.first_run_pending %}
     {% set pipeline_state = 'first' %}{% set pipeline_label = 'First run pending' %}
+    {% set pipeline_action = 'Confirm & start' %}{% set pipeline_url = '#overview-first-run-heading' %}
   {% endif %}
   <p><span class="tag {{ status_class(pipeline_state, 'pipeline') }}" data-pipeline-state="{{ pipeline_state }}">{{ pipeline_label }}</span></p>
   {% if pipeline_state == 'setup' %}
@@ -75,7 +80,7 @@
     {% if schedule.enabled %}<p>{{ 'Automatic runs paused by administrator.' if schedule.admin_paused else 'Automatic · waiting for setup.' }}</p>{% endif %}
   {% elif pipeline_state == 'paused' %}<p>Paused by administrator.</p>
   {% elif pipeline_state == 'waiting' %}<p>{{ schedule_reasons.get(schedule.blocked_reason, 'Check your execution settings.') }}</p>
-  {% elif pipeline_state == 'first' %}<p>{{ schedule.interval_label }} after the first run.</p>
+  {% elif pipeline_state == 'first' %}<p>Waiting for your confirmation to start the first run, then {{ schedule.interval_label|lower }}.</p>
   {% elif pipeline_state == 'automatic' and schedule.next_run_at %}<p>Next run {{ schedule.next_run_at|int|datetime }}.</p>{% endif %}
   <p>${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.monthly_budget) }} limit</p>
   <a class="text-button" href="{{ pipeline_url }}">{{ pipeline_action }} →</a>

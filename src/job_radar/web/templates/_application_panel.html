@@ -1,10 +1,10 @@
-{% from '_application_components.html' import outcome_tag %}
+{% from '_application_components.html' import outcome_tag, application_delete_control %}
 {% if application and application.tracked %}
 {% set app_record=application %}
 {% set action_url = application_action_url if application_action_url is defined else '/jobs/' ~ job.id ~ '/application' %}
 {% macro proof(action) %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="{{ return_to }}"><input type="hidden" name="revision" value="{{ app_record.revision }}"><input type="hidden" name="action" value="{{ action }}">{% endmacro %}
 <section class="panel spacing-top application-panel" id="application" aria-labelledby="application-heading">
-  <div class="section-bar"><h2 id="application-heading">Application</h2></div>
+  <div class="section-bar"><h2 id="application-heading">Application</h2>{{ application_delete_control(app_record, return_to, csrf, job.title if job is defined else app_record.get('title')) }}</div>
   <div class="application-tags"><span class="tag">{{ application_stages[app_record.stage] }}</span>{{ outcome_tag(app_record.outcome) }}</div>
   <p class="small muted">Applied {{ app_record.applied_on or '· date unknown' }}{% if app_record.outcome %} · Closed {{ app_record.closed_on or '· date unknown' }}{% endif %}{% if app_record.match_at_apply is not none %} · Match when applied {{ app_record.match_at_apply }}/10{% endif %}</p>
   {% if app_record.closure_reason %}<p class="run-summary">{{ app_record.closure_reason }}</p>{% endif %}

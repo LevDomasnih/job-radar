@@ -5,8 +5,8 @@
 {% if search_view!='home' %}<a class="search-back" href="/searches">← Search setup</a>{% endif %}
 <div class="page-heading search-heading"><div><div class="search-title"><h1>{{ {'home':'Search setup','presets':'Starter presets','profile':'From your profile','advanced':'Advanced','review':'Review your search'}[search_view] }}.</h1>{% if search_view=='presets' %}<span class="tag">Quick start</span>{% elif search_view=='profile' %}<span class="tag">Tailored for you</span>{% endif %}</div></div></div>
 {% if search_view=='home' %}
-  {% if search_initialized and choose_search %}<p class="notice notice-info">Your current search stays active until you use a replacement. <a href="/searches">View current search →</a></p>{% else %}{% include '_current_search.html' %}{% endif %}
-  {% if not search_initialized or choose_search %}{% include '_search_methods.html' %}{% endif %}
+  {% include '_current_search.html' %}
+  {% include '_search_methods.html' %}
 {% elif search_view=='presets' %}
   {% include '_search_starters.html' %}
 {% elif search_view=='profile' %}

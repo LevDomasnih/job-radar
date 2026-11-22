@@ -19,7 +19,7 @@ Read this guide before changing the background worker, schedules/execution choic
 
 ## Explicit execution choice and scheduling
 
-- Overview setup requires an explicit manual-only or automatic execution choice ([0083](../0083-explicit-execution-choice-and-setup-ready-start.md)). Suggest "Automatic every 1 day" without `GET` writes; an explicit owner save authorizes setup-ready first-run startup and integer hourly or daily recurrence.
+- Overview setup requires an explicit manual-only or automatic execution choice ([0083](../0083-explicit-execution-choice-and-setup-ready-start.md)). Suggest "Automatic every 1 day" without `GET` writes; saving an automatic schedule sets `first_run_pending=1` with `next_run_at=NULL`, and the worker never auto-starts the first pipeline until the user explicitly confirms on Overview (**Start first pipeline & activate schedule**, posting `mode=pipeline` to `/runs`, which enqueues the first pipeline and activates the recurring schedule atomically via `record_manual_pipeline`).
 - Schedules (`pipeline_schedules`, [0039](../0039-scheduled-pipelines-and-email-opt-out.md), [0083](../0083-explicit-execution-choice-and-setup-ready-start.md)):
   - Serviced by the exclusive worker; atomically enqueue one owner pipeline with current settings and advance cadence.
   - Guard admission, search initialization/setup readiness, AI credentials, admin holds, live spending limits and active-run overlap. Delay blocked users and never replay missed intervals (no catch-up or paid retries).

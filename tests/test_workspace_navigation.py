@@ -95,15 +95,17 @@ def test_navigation_preserves_shell_history_forms_and_filter_context(browser_fac
         page.locator('.profile-tabs a[href="/preferences/experience"]').click()
         field = page.get_by_label('Additional experience', exact=True)
         field.fill('Private unsaved navigation draft')
-        dialogs = []
-        page.once('dialog', lambda dialog: (dialogs.append(dialog.message), dialog.dismiss()))
+        dialog = page.locator('#unsaved-dialog')
         sidebar(page, '/criteria', width)
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button', name='Stay', exact=True).click()
+        expect(dialog).to_be_hidden()
         assert field.input_value() == 'Private unsaved navigation draft'
         assert '/preferences' in page.url
-        page.once('dialog', lambda dialog: (dialogs.append(dialog.message), dialog.accept()))
         sidebar(page, '/criteria', width)
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button', name='Discard changes', exact=True).click()
         expect(page.get_by_role('heading', name='Evaluation criteria.', exact=True)).to_be_visible()
-        assert len(dialogs) == 2
         new = page.locator('form[action="/criteria/new"]')
         new.locator('[data-criterion-kind]').select_option('label')
         expect(new.locator('div[data-kind-fields="label"]')).to_be_visible()
@@ -198,23 +200,31 @@ def test_rapid_navigation_and_network_failure_keep_the_current_view_and_draft(br
         draft = page.get_by_label('Additional experience', exact=True)
         page.locator('#main-navigation a[href="/criteria"]').evaluate('a => a.click()')
         draft.fill('Keep this private draft after a network failure')
-        page.once('dialog', lambda dialog: dialog.dismiss())
+        dialog = page.locator('#unsaved-dialog')
         sidebar(page, '/companies')
-        page.wait_for_timeout(750)
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button', name='Stay', exact=True).click()
+        expect(dialog).to_be_hidden()
+        page.wait_for_timeout(300)
         assert page.url == origin + '/preferences/experience'
         assert draft.input_value() == 'Keep this private draft after a network failure'
         page.route('**/criteria', lambda route: route.abort())
-        page.once('dialog', lambda dialog: dialog.accept())
         sidebar(page, '/criteria')
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button', name='Discard changes', exact=True).click()
         expect(page.locator('[data-navigation-status]')).to_contain_text('current page is still here')
         assert draft.input_value() == 'Keep this private draft after a network failure'
         assert page.url == origin + '/preferences/experience'
         page.unroute('**/criteria')
-        page.once('dialog', lambda dialog: dialog.accept())
         page.get_by_role('link', name='Try again', exact=True).click()
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button', name='Save changes', exact=True).click()
         expect(page).to_have_url(origin + '/criteria')
         expect(page.locator('[data-navigation-status]')).to_be_hidden()
         assert page.evaluate('window.navigationMarker') == 42
+        # Confirm "Save changes" persisted the draft before navigating away.
+        page.goto(origin + '/preferences/experience')
+        expect(page.get_by_label('Additional experience', exact=True)).to_have_value('Keep this private draft after a network failure')
 
 @pytest.mark.browser
 @browser_check
@@ -333,9 +343,11 @@ def test_edits_before_modules_load_remain_unsaved_drafts(browser_factory, platfo
         assert page.evaluate('!document.documentElement.classList.contains("enhanced")')
         pending.pop().continue_()
         page.wait_for_load_state('load')
-        page.on('dialog',lambda dialog:(dialogs.append(dialog.message),dialog.dismiss()))
         reveal_navigation(page,'/criteria').click()
+        dialog=page.locator('#unsaved-dialog')
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button',name='Stay',exact=True).click()
+        expect(dialog).to_be_hidden()
         expect(page).to_have_url(origin+'/preferences/experience')
         expect(field).to_have_value('Private draft entered before enhancement loaded')
-        assert len(dialogs)==1
         context.close()

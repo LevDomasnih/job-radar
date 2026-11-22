@@ -60,12 +60,12 @@ def save(store, user_id, enabled, days, clock=None, *, unit='days', start_when_r
         if first and store.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND mode='pipeline' AND status IN ('queued','running','cancel_requested')", (user_id,)).fetchone():
             # A pipeline already requested by the owner satisfies initial startup.
             first, changed = False, True
-        if not enabled:
+        if not enabled or first:
             due = None
         elif not changed and previous['next_run_at'] is not None:
             due = previous['next_run_at']
         else:
-            due = stamp if first else stamp + seconds
+            due = stamp + seconds
         if previous['admin_paused']:
             due = None
         # Retain the historical day column for old readers; current scheduling uses exact units.
@@ -100,7 +100,7 @@ def tick(store,clock=None):
 
         row=store.db.execute('''SELECT s.*,u.active,u.approval_status,w.setup_complete FROM pipeline_schedules s
             JOIN users u ON u.id=s.user_id LEFT JOIN workspace_state w ON w.user_id=s.user_id
-            WHERE s.enabled=1 AND s.mode_selected=1 AND s.admin_paused=0 AND s.next_run_at<=? AND s.retry_after<=?
+            WHERE s.enabled=1 AND s.mode_selected=1 AND s.admin_paused=0 AND s.first_run_pending=0 AND s.next_run_at<=? AND s.retry_after<=?
             ORDER BY s.next_run_at,s.user_id LIMIT 1''',(stamp,stamp)).fetchone()
         if not row:return None
         uid=row['user_id']

@@ -11,6 +11,7 @@
 ## Branches, commits, reviews & deployment
 
 - Work on descriptive non-`main` branches (e.g. `codex/*` or `antigravity/*`) and merge through pull requests into `main`. Never develop in `/opt/job-radar/current` (immutable release symlink).
+- **PR & deploy cadence**: do **not** push, open a PR, or deploy after every change. Commit locally on the branch and **ask the user** whether they want to deploy. Only after the user approves (and all local tests pass): push, create the PR, record exact-head `agent-review`, wait for CI, merge, and deploy.
 - **Git identity**: leave Codex's repo git config untouched. When committing from Antigravity, pass `-c user.name=Antigravity -c user.email=antigravity@users.noreply.github.com` so Antigravity commits are attributed honestly.
 - **Branch stacks**: use `sudo ./scripts/develop.sh` (set `JOB_RADAR_DEV_PORT` for simultaneous stacks). Never copy production data, encryption keys or credentials into development. `scripts/develop.sh reset --confirm` resets only that branch's `.development/<slug>/` state.
 - **Focused exact-head reviews** ([0024](docs/0024-focused-reviews-and-proportional-verification.md), [0091](docs/0091-agent-reviews-codex-and-antigravity.md)): before merging, the active subscription-authenticated Codex or Antigravity agent reviews the PR diff and directly affected behavior (security, tenant boundaries, fault tolerance, persistence/migrations, deployment). Full audits and separate reviewer processes run only on user request. Never provision an AI API key or API-billed review action.
@@ -27,13 +28,14 @@ uv run --offline --frozen pytest -q
 uv run --frozen python scripts/schema_inventory.py --check
 uv run --frozen python scripts/check_browser_ci.py
 uv build
-# Optional local browser / isolated timing / live API checks:
+# Required before creating a PR (except pure docs-only changes):
 RUN_BROWSER=1 uv run --frozen pytest -q -m 'browser and not benchmark'
+# Optional isolated timing / live API checks:
 RUN_BROWSER=1 uv run --frozen pytest -q -m benchmark
 RUN_LIVE_API=1 uv run pytest -q -m live
 ```
 
-- **Proportional verification** ([0024](docs/0024-focused-reviews-and-proportional-verification.md), [0084](docs/0084-prepared-and-parallel-ci.md), [0093](docs/0093-faster-and-outlier-resilient-ci.md), [0098](docs/0098-lean-ci-minute-budget.md)): run focused tests locally and rely on PR CI (`.github/workflows/checks.yml`) for the full offline suite, 2 balanced Playwright browser shards (using a digest-pinned Playwright image), sequential outlier-resilient benchmark, packaging and Compose validation. Pure docs-only PRs take the fail-closed fast path in `checks.yml` (`scripts/classify_ci_changes.py`), running `test_agents_docs.py` and `schema_inventory.py --check` in `tests` and skipping browser containers. Run full suites locally when broad changes, failures or unavailable CI justify it.
+- **Local-first pre-PR verification (CI is last line of defence)** ([0024](docs/0024-focused-reviews-and-proportional-verification.md), [0084](docs/0084-prepared-and-parallel-ci.md), [0093](docs/0093-faster-and-outlier-resilient-ci.md), [0098](docs/0098-lean-ci-minute-budget.md)): focused tests are fine while iterating, but **before creating a PR** the agent must run **all tests locally** (full offline `pytest`, `schema_inventory.py --check`, `check_browser_ci.py`, `uv build`, and local Playwright browser tests `RUN_BROWSER=1 uv run --frozen pytest -q -m 'browser and not benchmark'`; run `-m benchmark` too when rendering/performance changed). GitHub Actions runs are expensive — never use PR CI as a "push → test fails → fix → push" loop. Treat `.github/workflows/checks.yml` (offline suite, 2 balanced Playwright shards, sequential outlier-resilient benchmark, packaging, Compose validation; pure docs-only PRs take the fail-closed fast path via `scripts/classify_ci_changes.py`) as the **last line of defence**.
 - AI and Telegram tests use mock transports; never spend real account credits, send real messages or run live ingestion (`job-radar ingest`) as a routine test. Run `-m benchmark` without competing test processes; refresh `.github/browser-durations.json` after substantial browser test changes, and update the image pin when Playwright changes.
 
 ## Core cross-cutting invariants

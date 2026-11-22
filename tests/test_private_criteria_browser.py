@@ -103,7 +103,11 @@ def test_switch_saves_without_navigation_and_keeps_drafts_focus_and_pending_read
         assert all(url.endswith('/criteria/technical_fit/toggle') for url in reads)
         # Saving the editor cannot undo the separate switch, and its guard stays live.
         page.locator('.sidebar a[href="/preferences"]').click()
-        assert len(dialogs)==1
+        dialog=page.locator('#unsaved-dialog')
+        expect(dialog).to_be_visible()
+        dialog.get_by_role('button',name='Stay',exact=True).click()
+        expect(dialog).to_be_hidden()
+        assert not dialogs
         expect(field).to_have_value('Keep this private draft while switching the criterion.')
         submit_native(page, card.get_by_role('button',name='Save rules',exact=True))
         expect(page.get_by_role('switch',name='Use Technical fit',exact=True)).not_to_be_checked()

@@ -195,6 +195,36 @@ def sync_state(store, user_id, job_id, state):
         _event(store, user_id, record['id'], 'restored' if tracked else 'untracked', record['stage'], record['outcome'], today(tz))
 
 
+def delete_record(store, user_id, application_id, revision, target_state=None):
+    """Caller owns the write transaction. Permanently removes an application added by mistake."""
+    if type(application_id) is not int or not 0 < application_id < 2**63:
+        raise TrackerError('Application not found.', 404)
+    record = store.db.execute(
+        'SELECT id,job_id,tracked,revision FROM applications WHERE user_id=? AND id=?',
+        (user_id, application_id),
+    ).fetchone()
+    if not record or not record['tracked']:
+        raise TrackerError('Application not found.', 404)
+    if str(record['revision']) != str(revision):
+        raise TrackerError('This application changed in another tab. Reload before deleting it.', 409)
+    job_id = record['job_id']
+    if job_id is not None:
+        if target_state not in {'new', 'ignore'}:
+            raise TrackerError('Choose whether to return this position to Inbox or move it to Ignored.')
+    elif target_state not in {None, ''}:
+        raise TrackerError('Manual applications are deleted directly.')
+    store.db.execute('DELETE FROM application_events WHERE user_id=? AND application_id=?', (user_id, application_id))
+    store.db.execute('DELETE FROM application_milestones WHERE user_id=? AND application_id=?', (user_id, application_id))
+    store.db.execute('DELETE FROM applications WHERE user_id=? AND id=?', (user_id, application_id))
+    if job_id is not None:
+        store.db.execute(
+            '''INSERT INTO user_jobs (user_id,job_id,state,updated_at) VALUES (?,?,?,?)
+               ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at''',
+            (user_id, job_id, target_state, now()),
+        )
+    return {'job_id': job_id, 'target_state': target_state}
+
+
 def _read_record(store, user_id, raw, *, history=False, history_limit=100):
     if not raw:
         return None

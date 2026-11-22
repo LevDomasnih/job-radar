@@ -94,6 +94,50 @@ def test_dangerous_invalid_encrypted_and_excessive_documents_are_rejected(kind,d
     with pytest.raises(CVError,match=reason):cv_extract.extract(kind,data)
 
 
+def test_normal_pdf_viewer_hints_links_and_empty_acroform_are_tolerated():
+    from pypdf import PdfWriter
+    from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, TextStringObject
+
+    def build(mutate):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=595, height=842)
+        font = DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})
+        page[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): font})})
+        stream = DecodedStreamObject()
+        stream.set_data(b'BT /F1 12 Tf 72 720 Td (Built Python services and PostgreSQL platforms.) Tj ET')
+        page[NameObject('/Contents')] = writer._add_object(stream)
+        mutate(writer, page)
+        output = io.BytesIO()
+        writer.write(output)
+        return output.getvalue()
+
+    # Harmless /OpenAction array destination, /GoTo dict, schemeless /URI, and empty /AcroForm are tolerated.
+    for mutate in [
+        lambda w, p: w._root_object.__setitem__(NameObject('/OpenAction'), ArrayObject([p.indirect_reference, NameObject('/Fit')])),
+        lambda w, p: w._root_object.__setitem__(NameObject('/OpenAction'), DictionaryObject({NameObject('/S'): NameObject('/GoTo'), NameObject('/D'): ArrayObject([p.indirect_reference, NameObject('/Fit')])})),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('linkedin.com/in/candidate')}),
+        })])),
+        lambda w, p: w._root_object.__setitem__(NameObject('/AcroForm'), DictionaryObject({NameObject('/Fields'): ArrayObject([])})),
+    ]:
+        assert 'Python services' in cv_extract.extract('pdf', build(mutate))
+
+    # Dangerous URI schemes, non-GoTo OpenAction, and non-empty AcroForm remain rejected.
+    for mutate in [
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('javascript:alert(1)')}),
+        })])),
+        lambda w, p: w._root_object.__setitem__(NameObject('/OpenAction'), DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('https://example.test')})),
+        lambda w, p: w._root_object.__setitem__(NameObject('/AcroForm'), DictionaryObject({NameObject('/Fields'): ArrayObject([DictionaryObject({NameObject('/T'): TextStringObject('field')})])})),
+    ]:
+        with pytest.raises(CVError, match='unsafe'):
+            cv_extract.extract('pdf', build(mutate))
+
+
 def test_private_upload_replace_validation_and_removal_are_atomic(platform,parser):
     db,key,alice,bob=platform
     with Store(db) as store:
