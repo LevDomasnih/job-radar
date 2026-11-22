@@ -405,7 +405,8 @@ async function saveDirtyForms(forms) {
     const submitter = primarySubmitter(form);
     const body = submitter ? new FormData(form, submitter) : new FormData(form);
     try {
-      const response = await fetch(form.action, {method: 'POST', credentials: 'same-origin', cache: 'no-store', body});
+      const actionUrl = form.getAttribute('action') || location.href;
+      const response = await fetch(actionUrl, {method: 'POST', credentials: 'same-origin', cache: 'no-store', body});
       if (!response.ok || new URL(response.url).pathname === '/login') {
         return {ok: false, message: 'Could not save your changes. Stay on this page to review them.'};
       }
@@ -531,7 +532,7 @@ document.addEventListener('submit', event => {
       const url = filterFormURL(form);
       if (url) { event.preventDefault(); applyAutoFilter(form); return; }
     }
-    const url = new URL(event.submitter?.getAttribute('formaction') || form.action, location.href);
+    const url = new URL(event.submitter?.getAttribute('formaction') || form.getAttribute('action') || location.href, location.href);
     url.search = new URLSearchParams(new FormData(form)).toString();
     if (workspaceURL(url)) { event.preventDefault(); navigate(url, {ignoreForm: form}); return; }
   }
