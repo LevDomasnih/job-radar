@@ -21,6 +21,10 @@
    - On job detail (`templates/detail.html`) and assessment history (`templates/assessment.html`), rename the heading to **Posting summary** and add a **Posting fit** section when `fit_summary` is non-empty. Include **Posting fit** on run results (`templates/run_detail.html`), Telegram digests (`platform/telegram.py`), and email digests (`platform/email_digests.py`).
 3. **Subgrid tag-row alignment on `.job-card`**:
    - Wrap upper card content in `.job-card-main` (`templates/inbox.html`) and apply CSS Grid `subgrid` (`grid-row: span 4; grid-template-rows: subgrid`) on `.job-card` (`static/app.css`) so the first line of `.job-tags` aligns horizontally across cards in the same grid row, extra space appears below `.job-tags` on cards with fewer tag lines, and `.card-bottom` + `.quick-status` stay pinned at the bottom.
+4. **Decluttered posting detail header**:
+   - Move AI and personal/application status tags into `.detail-tags` directly beneath the position title and location (above the buttons).
+   - Remove `Position notes` and `Company notes` anchor jump buttons, remove `Mark applied` on undecided (`new`) positions, omit duplicate `Update application →` / disabled current-state buttons on `detail.html`, and show only `Want to apply` + `Ignore` (or `Mark applied` + `Ignore` + `Back to inbox` when `want_to_apply`) above `Original posting ↗`.
+   - Move `Evaluate this job ↻` / `Retry evaluation` into the **Posting summary** panel footer (`.assessment-meta`) and render it only when `not job.review_stopped and (job.pending or job.stale or job.retry_reason)` so already-evaluated positions never show a redundant no-op evaluation button.
 
 ## Consequences
 
