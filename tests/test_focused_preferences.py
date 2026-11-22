@@ -13,7 +13,7 @@ from test_dashboard import platform, sign_in
     ('skills','additional_skills','Rust and Python'),
     ('education','education','Additional systems training'),
     ('filtering','filtering_notes','Ask about on-call'),
-    ('products','product_interests','Developer tools'),
+    ('products','product_anti_interests','Gambling and adtech'),
     ('compensation','salary_min','120000'),
     ('search','queue_max_age_days','90'),
     ('search','queue_fresh_days','7'),
@@ -93,3 +93,48 @@ def test_posting_age_has_one_editor_and_queue_saves_cannot_overwrite_it(platform
         assert (current.queue_max_age_days, current.queue_fresh_days, current.queue_backlog_percent) == (90, 7, 40)
         assert (store.settings(bob).queue_max_age_days, store.settings(bob).queue_fresh_days) == (60, 14)
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
+
+
+def test_profile_fact_cards_save_roundtrip_and_support_no_js_add_remove(platform):
+    from job_radar.platform.profile import parse_facts, serialize_facts
+    assert parse_facts('') == [{'title': '', 'body': ''}]
+    assert parse_facts('Legacy plain text\nwith two lines.') == [{'title': '', 'body': 'Legacy plain text\nwith two lines.'}]
+    combined = serialize_facts([
+        {'title': 'JVM & Kotlin', 'body': '6 years building low-latency backend services.'},
+        {'title': 'Kubernetes', 'body': 'Operated multi-region clusters and Helm charts.'},
+    ])
+    assert combined == '## JVM & Kotlin\n6 years building low-latency backend services.\n\n## Kubernetes\nOperated multi-region clusters and Helm charts.'
+    assert parse_facts(combined) == [
+        {'title': 'JVM & Kotlin', 'body': '6 years building low-latency backend services.'},
+        {'title': 'Kubernetes', 'body': 'Operated multi-region clusters and Helm charts.'},
+    ]
+
+    db, key, alice, _ = platform
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        # No-JS add_fact re-renders with an extra blank card without saving.
+        added = client.post('/preferences/skills', data={
+            'csrf': csrf, 'action': 'add_fact',
+            'fact_title': ['JVM & Kotlin'], 'additional_skills': ['Low-latency services'],
+        })
+        assert added.status_code == 200 and added.text.count('data-fact-card') == 2
+        with Store(db) as store:
+            assert store.settings(alice).additional_skills == ''
+        # Saving two named cards persists clean ## blocks and renders back as 2 cards.
+        saved = client.post('/preferences/skills', data={
+            'csrf': csrf,
+            'fact_title': ['JVM & Kotlin', 'Kubernetes'],
+            'additional_skills': ['Low-latency services', 'Multi-region clusters'],
+        })
+        assert saved.status_code == 200 and saved.text.count('data-fact-card') == 2
+        assert 'value="JVM &amp; Kotlin"' in saved.text and 'value="Kubernetes"' in saved.text
+        with Store(db) as store:
+            assert store.settings(alice).additional_skills == '## JVM & Kotlin\nLow-latency services\n\n## Kubernetes\nMulti-region clusters'
+        # No-JS remove_fact drops the selected card cleanly.
+        removed = client.post('/preferences/skills', data={
+            'csrf': csrf, 'action': 'remove_fact:0',
+            'fact_title': ['JVM & Kotlin', 'Kubernetes'],
+            'additional_skills': ['Low-latency services', 'Multi-region clusters'],
+        })
+        assert removed.status_code == 200 and removed.text.count('data-fact-card') == 1
+        assert 'value="Kubernetes"' in removed.text and 'JVM &amp; Kotlin' not in removed.text

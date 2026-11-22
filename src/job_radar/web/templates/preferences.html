@@ -7,18 +7,16 @@
 {% if section=='cv' %}
 <div class="narrow-panel">{% include '_cv_upload.html' %}</div>
 {% else %}
-<form method="post" action="{{ request.url.path }}" class="narrow-panel">
+<form method="post" action="{{ request.url.path }}" class="{{ 'wide-panel' if section in ['experience', 'skills', 'education', 'target-role', 'filtering'] else 'narrow-panel' }}">
 <input type="hidden" name="csrf" value="{{ csrf }}">
 {% if section=='location' %}<div class="location-editor" data-location-editor>{% else %}<section class="panel preference-panel">{% endif %}
-{% if section == 'experience' %}
-<label>Additional experience<textarea name="background" aria-label="Additional experience" rows="7" maxlength="6000" placeholder="Experience, responsibilities or projects that your CV leaves out">{{ settings.background }}</textarea></label>
-{% elif section == 'skills' %}
-<label>Additional skills<textarea name="additional_skills" aria-label="Additional skills" rows="7" maxlength="4000" placeholder="Skills, tools or knowledge not fully represented in your CV">{{ settings.additional_skills }}</textarea></label>
+{% if section in ['experience', 'skills'] %}
+{% include '_fact_cards.html' %}
 {% elif section == 'target-role' %}
-<label>Roles & work you want<textarea name="target_roles" aria-label="Roles & work you want" rows="6" required minlength="3" maxlength="2000" placeholder="Roles, responsibilities and scope you want next; alternatives or exclusions">{{ settings.target_roles }}</textarea></label>
+<label>Roles & work you want<textarea class="fact-textarea" name="target_roles" aria-label="Roles & work you want" rows="8" required minlength="3" maxlength="2000" placeholder="Roles, responsibilities and scope you want next; alternatives or exclusions">{{ settings.target_roles }}</textarea></label>
 {% elif section == 'education' %}{% include '_education_fields.html' %}
 {% elif section == 'filtering' %}
-<label>Filtering notes<textarea name="filtering_notes" aria-label="Filtering notes" rows="6" maxlength="2000" placeholder="Additional guidance for AI job evaluation">{{ settings.filtering_notes }}</textarea></label>
+<label>Filtering notes<textarea class="fact-textarea" name="filtering_notes" aria-label="Filtering notes" rows="8" maxlength="2000" placeholder="Additional guidance for AI job evaluation">{{ settings.filtering_notes }}</textarea></label>
 {% elif section == 'location' %}
 {% include '_location_preferences.html' %}
 {% elif section == 'search' %}
