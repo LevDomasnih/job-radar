@@ -286,9 +286,99 @@ reauthForm?.addEventListener('submit', event => {
   HTMLFormElement.prototype.submit.call(formToSubmit);
 });
 
+const unsavedDialog = document.getElementById('unsaved-dialog');
+const unsavedForm = document.getElementById('unsaved-form');
+const unsavedCopy = unsavedDialog?.querySelector('[data-unsaved-copy]');
+const unsavedError = unsavedDialog?.querySelector('[data-unsaved-error]');
+const unsavedSave = unsavedDialog?.querySelector('[data-unsaved-save]');
+const unsavedDiscard = unsavedDialog?.querySelector('[data-unsaved-discard]');
+const unsavedCancel = unsavedDialog?.querySelector('[data-unsaved-cancel]');
+let unsavedPrompt = null;
+
+function primarySubmitter(form) {
+  return form.querySelector('button.primary[type="submit"], button.primary:not([type])') ||
+    form.querySelector('button[name="action"][value="save"]') ||
+    form.querySelector('button[type="submit"]:not([formnovalidate]), button:not([type]):not([formnovalidate])');
+}
+
+function canSaveDirectly(forms) {
+  return forms.length > 0 && forms.every(form => {
+    const method = (form.getAttribute('method') || 'get').toLowerCase();
+    if (method !== 'post' || form.hasAttribute('data-recent-auth') || form.matches('[data-cv-upload]')) return false;
+    const submitter = primarySubmitter(form);
+    return !submitter?.dataset.confirm;
+  });
+}
+
+async function saveDirtyForms(forms) {
+  for (const form of forms) {
+    if (!form.reportValidity()) return {ok: false, invalid: true};
+    const submitter = primarySubmitter(form);
+    const body = submitter ? new FormData(form, submitter) : new FormData(form);
+    try {
+      const response = await fetch(form.action, {method: 'POST', credentials: 'same-origin', cache: 'no-store', body});
+      if (!response.ok || new URL(response.url).pathname === '/login') {
+        return {ok: false, message: 'Could not save your changes. Stay on this page to review them.'};
+      }
+      originals.set(form, new Map(editable(form).map(input => [input, valueOf(input)])));
+      dirtyForms.delete(form);
+    } catch (_) {
+      return {ok: false, message: 'Could not save your changes. Stay on this page to review them.'};
+    }
+  }
+  return {ok: true};
+}
+
+function resolveUnsaved(forms, {other = false} = {}) {
+  if (!unsavedDialog?.showModal) {
+    return Promise.resolve(window.confirm(other ? 'Other unsaved changes on this page will be lost. Continue?' : 'Unsaved changes on this page will be lost. Continue?') ? 'discarded' : 'cancelled');
+  }
+  if (unsavedPrompt) return unsavedPrompt;
+  unsavedPrompt = new Promise(resolve => {
+    const cleanup = outcome => {
+      unsavedSave?.removeEventListener('click', onSave);
+      unsavedDiscard?.removeEventListener('click', onDiscard);
+      unsavedCancel?.removeEventListener('click', onCancel);
+      unsavedDialog.removeEventListener('cancel', onDialogCancel);
+      unsavedPrompt = null;
+      if (unsavedDialog.open) unsavedDialog.close(outcome);
+      resolve(outcome);
+    };
+    const setBusy = busy => {
+      if (unsavedSave) { unsavedSave.disabled = busy; unsavedSave.textContent = busy ? 'Saving…' : 'Save changes'; }
+      if (unsavedDiscard) unsavedDiscard.disabled = busy;
+      if (unsavedCancel) unsavedCancel.disabled = busy;
+    };
+    const onSave = async () => {
+      setBusy(true);
+      if (unsavedError) { unsavedError.textContent = ''; unsavedError.hidden = true; }
+      const result = await saveDirtyForms(forms);
+      setBusy(false);
+      if (result.ok) { clearPrefetches(); cleanup('saved'); return; }
+      if (result.invalid) { cleanup('cancelled'); return; }
+      if (unsavedError) { unsavedError.textContent = result.message; unsavedError.hidden = false; }
+    };
+    const onDiscard = () => cleanup('discarded');
+    const onCancel = () => cleanup('cancelled');
+    const onDialogCancel = event => { event.preventDefault(); cleanup('cancelled'); };
+    if (unsavedCopy) unsavedCopy.textContent = other
+      ? 'Another form on this page has unsaved changes. Save them before continuing or discard them?'
+      : 'You have unsaved changes on this page. Save them before leaving or discard them?';
+    if (unsavedError) { unsavedError.textContent = ''; unsavedError.hidden = true; }
+    if (unsavedSave) unsavedSave.hidden = !canSaveDirectly(forms);
+    setBusy(false);
+    unsavedSave?.addEventListener('click', onSave);
+    unsavedDiscard?.addEventListener('click', onDiscard);
+    unsavedCancel?.addEventListener('click', onCancel);
+    unsavedDialog.addEventListener('cancel', onDialogCancel);
+    unsavedDialog.showModal();
+  });
+  return unsavedPrompt;
+}
+
 document.addEventListener('submit', event => {
   const form = event.target;
-  if (form === reauthForm) return;
+  if (form === reauthForm || form === unsavedForm) return;
   const question = event.submitter?.dataset.confirm;
   if (question && !window.confirm(question)) { event.preventDefault(); return; }
   if (form.matches('.criterion-toggle')) {
@@ -306,7 +396,18 @@ document.addEventListener('submit', event => {
     url.search = new URLSearchParams(new FormData(form)).toString();
     if (workspaceURL(url)) { event.preventDefault(); navigate(url, {ignoreForm: form}); return; }
   }
-  if ([...dirtyForms].some(item => item !== form) && !window.confirm('Other unsaved changes on this page will be lost. Continue?')) { event.preventDefault(); return; }
+  const otherDirty = [...dirtyForms].filter(item => item !== form);
+  if (otherDirty.length) {
+    event.preventDefault();
+    const submitter = event.submitter;
+    resolveUnsaved(otherDirty, {other: true}).then(outcome => {
+      if (outcome === 'cancelled') return;
+      otherDirty.forEach(item => dirtyForms.delete(item));
+      if (submitter && form.contains(submitter)) form.requestSubmit(submitter);
+      else form.requestSubmit();
+    });
+    return;
+  }
   if (form.hasAttribute('data-recent-auth') && reauthDialog?.showModal && !form.querySelector('input[name="current_password"]')?.value) {
     event.preventDefault();
     openReauthDialog(form, event.submitter);
@@ -409,10 +510,14 @@ function scrollView(url, position) {
 async function navigate(value, options = {}) {
   const url = workspaceURL(value);
   if (!url) { location.assign(value); return false; }
-  if ([...dirtyForms].some(form => form !== options.ignoreForm) && !window.confirm('Unsaved changes on this page will be lost. Continue?')) {
-    navigationSequence++; navigationController?.abort(); navigationController = null;
-    document.getElementById('main-content').removeAttribute('aria-busy'); status.replaceChildren(); status.hidden = true;
-    scheduleRefresh(); return false;
+  const dirty = [...dirtyForms].filter(form => form !== options.ignoreForm);
+  if (dirty.length) {
+    const outcome = await resolveUnsaved(dirty);
+    if (outcome === 'cancelled') {
+      navigationSequence++; navigationController?.abort(); navigationController = null;
+      document.getElementById('main-content').removeAttribute('aria-busy'); status.replaceChildren(); status.hidden = true;
+      scheduleRefresh(); return false;
+    }
   }
   const acceptedEdits = editVersion;
   const sequence = ++navigationSequence;
@@ -450,7 +555,8 @@ async function navigate(value, options = {}) {
     const nextMain = next.getElementById('main-content');
     if (!currentWorkspace(next)) { location.assign(result.url.href); return true; }
     // A user can edit the current view while its replacement is in flight.
-    if (editVersion !== acceptedEdits && [...dirtyForms].some(form => form !== options.ignoreForm) && !window.confirm('Unsaved changes on this page will be lost. Continue?')) {
+    const lateDirty = editVersion !== acceptedEdits ? [...dirtyForms].filter(form => form !== options.ignoreForm) : [];
+    if (lateDirty.length && await resolveUnsaved(lateDirty) === 'cancelled') {
       if (options.pop) { restoringHistory = true; history.go(historyIndex - options.index); }
       return false;
     }

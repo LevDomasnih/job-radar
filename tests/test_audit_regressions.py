@@ -603,6 +603,7 @@ def test_reauth_is_hidden_in_normal_menus_and_removed_from_routine_settings(plat
             assert 'name="current_password"' not in body, path
             assert "Confirm current password" not in body, path
             assert 'id="reauth-dialog"' in body, path
+            assert 'id="unsaved-dialog"' in body, path
         assert "data-recent-auth" in client.get("/connections?section=keys").text
         assert "data-recent-auth" in client.get("/account").text
         assert "data-recent-auth" in client.get("/admin?view=approved").text

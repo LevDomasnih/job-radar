@@ -88,6 +88,18 @@
     <p class="small muted spacing-top" data-reauth-alt hidden><a href="#" data-reauth-alt-link data-full-navigation>Or confirm with Google →</a></p>
   </form>
 </dialog>
+<dialog id="unsaved-dialog" class="reauth-dialog" aria-labelledby="unsaved-dialog-title">
+  <form id="unsaved-form" method="dialog">
+    <h2 id="unsaved-dialog-title">Unsaved changes.</h2>
+    <p class="muted" data-unsaved-copy>You have unsaved changes on this page. Save them before leaving or discard them?</p>
+    <p class="small run-error" data-unsaved-error hidden></p>
+    <div class="reauth-actions">
+      <button type="button" class="button primary" data-unsaved-save>Save changes</button>
+      <button type="button" class="button" data-unsaved-discard>Discard changes</button>
+      <button type="button" class="button" data-unsaved-cancel>Stay</button>
+    </div>
+  </form>
+</dialog>
 {% endif %}
 </body>
 </html>
