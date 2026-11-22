@@ -64,6 +64,7 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, b
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit browser check')
 def test_settings_unsaved_guard_inline_errors_and_direct_active_run(browser_factory, browser_artifacts, platform):
+    from playwright.sync_api import expect
     with dashboard_server(platform) as origin:
         browser=browser_factory("chromium")
         page=browser.new_page(viewport={'width':390,'height':844})

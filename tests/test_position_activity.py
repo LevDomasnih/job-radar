@@ -61,7 +61,7 @@ def test_processed_shows_current_application_states_and_want_to_apply_has_no_sub
         page=client.get('/?view=processed')
         blocks={re.search(r'class="job-title"[^>]*>([^<]+)',block)[1]:block for block in re.findall(r'<article class="job-card">(.*?)</article>',page.text,re.S)}
         for title,status,label in [('selected-role','want_to_apply','Want to apply'),('ignored-role','ignore','Ignored'),('ghosted-role','ghosted','Ghosted'),('offer-role','offer','Offer'),('screening-role','screening','Screening')]:
-            assert f'data-position-state="{status}">{label}</span>' in blocks[title]
+            assert f'data-effective-state="{status}"' in blocks[title] and f'>{label}</span>' in blocks[title]
         shortlist=client.get('/matches')
         assert '<h1>Want to Apply' in shortlist.text and cards(shortlist)==['selected-role']
         assert 'class="tabs opportunity-tabs"' not in shortlist.text and 'mobile-view-picker' not in shortlist.text

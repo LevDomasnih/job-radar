@@ -424,6 +424,7 @@ document.addEventListener('click', event => {
 document.addEventListener('submit', event => {
   const form = event.target;
   if (form === reauthForm || form === unsavedForm) return;
+  if (form === removeForm) { clearPrefetches(); submitting = true; return; }
   const question = event.submitter?.dataset.confirm;
   if (question && !window.confirm(question)) { event.preventDefault(); return; }
   if (form.matches('.criterion-toggle')) {

@@ -90,7 +90,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         panel=page.locator('#application')
         submit_native(page, panel.get_by_role('button',name='Screening',exact=True))
         expect(panel.locator('.application-tags').get_by_text('Screening',exact=True)).to_be_visible()
-        panel.locator('details > summary.button').click()
+        panel.locator('details.application-disclosure > summary.button').click()
         panel.get_by_label('Outcome',exact=True).select_option('ghosted')
         submit_native(page, panel.get_by_role('button',name='Close application',exact=True))
         page.locator('.back-link').click()

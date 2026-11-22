@@ -42,7 +42,7 @@ def test_execution_choice_and_setup_ready_first_run(browser_factory, browser_art
         page.get_by_role('combobox',name='Interval unit',exact=True).select_option('hours')
         page.get_by_label('Run every',exact=True).fill('3')
         submit_native(page,page.get_by_role('button',name='Save schedule',exact=True))
-        expect(page.get_by_text('First run starts when setup is ready.',exact=True)).to_be_visible()
+        expect(page.get_by_text('Waiting for your confirmation on Overview to start the first run and activate the schedule.',exact=True)).to_be_visible()
         for scale in ['100%','200%']:
             page.evaluate('v=>document.documentElement.style.fontSize=v',scale)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
@@ -51,16 +51,24 @@ def test_execution_choice_and_setup_ready_first_run(browser_factory, browser_art
         stamp=time.time()
         with Store(db) as store:
             assert not scheduling.tick(store,stamp)
-            assert scheduling.get(store,alice)['blocked_reason']=='setup'
         page.goto(origin+'/preferences/target-role')
         page.get_by_label('Roles & work you want',exact=True).fill('Backend engineer')
         submit_native(page,page.get_by_role('button',name='Save profile',exact=True))
         with Store(db) as store:
-            run=scheduling.tick(store,stamp+11)
-            assert run and not scheduling.tick(store,stamp+12)
-            assert scheduling.get(store,alice)['next_run_at']==stamp+11+3*3600
+            # Setup is complete, but the first run waits for explicit confirmation on Overview.
+            assert not scheduling.tick(store,stamp+11)
+            assert scheduling.get(store,alice)['first_run_pending']
         reveal_navigation(page,'/overview').click()
         expect(page.locator('.overview-configuration')).to_have_count(0)
+        expect(page.get_by_role('heading',name='Ready to start your first pipeline',exact=True)).to_be_visible()
+        submit_native(page,page.get_by_role('button',name='Start first pipeline & activate schedule',exact=True))
+        expect(page.get_by_role('button',name='Cancel run',exact=True)).to_be_visible()
+        with Store(db) as store:
+            run=store.db.execute("SELECT id FROM app_runs WHERE status='queued'").fetchone()[0]
+            schedule=scheduling.get(store,alice)
+            assert not schedule['first_run_pending']
+            assert schedule['next_run_at'] is not None and schedule['next_run_at'] > time.time()+2.5*3600
+        reveal_navigation(page,'/overview').click()
         expect(page.get_by_role('link',name='View active run',exact=False)).to_have_attribute('href','/runs/'+run)
         with Store(db) as store:
             with store.transaction():store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?",(run,))

@@ -1,9 +1,10 @@
 {% from '_components.html' import status_class, icon %}
 {% macro outcome_tag(outcome) %}<span class="tag {{ status_class(outcome, 'application') }}">{{ application_outcomes.get(outcome,'Active') }}</span>{% endmacro %}
 
-{% macro application_delete_control(item, return_to, csrf) %}
+{% macro application_delete_control(item, return_to, csrf, title=none) %}
+{% set label_title = title or item.get('title') %}
 <details class="trash-disclosure">
-  <summary class="button icon-button danger-text" aria-label="Delete application for {{ item.title }}" title="Delete application" data-remove-trigger data-remove-kind="{{ 'tracked' if item.job_id is not none else 'manual' }}" data-remove-action="/tracking/{{ item.id }}/delete" data-remove-return="{{ return_to }}" data-remove-revision="{{ item.revision }}">{{ icon('trash') }}</summary>
+  <summary class="button icon-button danger-text" aria-label="Delete application{{ ' for ' ~ label_title if label_title else '' }}" title="Delete application" data-remove-trigger data-remove-kind="{{ 'tracked' if item.job_id is not none else 'manual' }}" data-remove-action="/tracking/{{ item.id }}/delete" data-remove-return="{{ return_to }}" data-remove-revision="{{ item.revision }}">{{ icon('trash') }}</summary>
   <form class="trash-fallback" action="/tracking/{{ item.id }}/delete" method="post">
     <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="{{ return_to }}"><input type="hidden" name="revision" value="{{ item.revision }}">
     {% if item.job_id is not none %}

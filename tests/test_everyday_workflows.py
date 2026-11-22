@@ -30,7 +30,7 @@ def test_quick_status_preserves_notes_ratings_filters_and_supports_guarded_undo(
         assert client.post('/navigation/context',data={'csrf':csrf,'destination':'/?q=backend&sort=newest&view=all'}).status_code==200
         response=client.post('/jobs/1/state',data={'csrf':csrf,'state':'ignore','expected':'new','return_to':'/?q=backend&sort=newest&view=all'})
         assert response.status_code==200 and 'Undo' in response.text and 'Status updated: Ignore.' in response.text
-        assert 'class="job-card"' in response.text and 'Ignored by you' in response.text
+        assert 'class="job-card"' in response.text and 'data-effective-state="ignore"' in response.text and '>Ignored</span>' in response.text
         assert client.get('/jobs/1').text.find('href="/?q=backend&amp;sort=newest&amp;view=all"')!=-1
         assert client.post('/jobs/1/state',data={'csrf':csrf,'state':'applied','expected':'new'}).status_code==409
         assert client.post('/jobs/1/state',data={'state':'applied','expected':'ignore'}).status_code==403

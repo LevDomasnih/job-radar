@@ -104,7 +104,8 @@ def test_explicit_starter_choice_preview_and_activation(browser_factory, browser
         page.get_by_role('button', name='Preview selected presets', exact=True).click()
         page.locator('.search-starter-preview').get_by_role('button', name='Use this search', exact=True).click()
         expect(page.get_by_text('Changes saved.', exact=True)).to_be_visible()
-        expect(page.locator('#current-search .tag')).to_have_text('Active')
+        expect(page.locator('#current-search [data-search-source="starter"]')).to_have_text('Starter preset')
+        expect(page.locator('#current-search .tag').get_by_text('Active', exact=True)).to_be_visible()
         with Store(db) as store:
             assert store.search_initialized(alice) and not store.search_initialized(bob)
             assert len(store.settings(alice).searches) == 2
@@ -191,8 +192,11 @@ def test_suggestion_generate_preview_edit_and_apply(browser_factory, browser_art
             fourth.get_by_role('button',name='Remove destination',exact=True).click()
             expect(page.locator('[data-destination-row]')).to_have_count(3)
             expect(page.locator('[data-location-summary]')).not_to_contain_text('Paris')
-            page.once('dialog',lambda dialog:dialog.dismiss())
             page.locator('.sidebar nav a[href="/overview"]').click()
+            dialog=page.locator('#unsaved-dialog')
+            expect(dialog).to_be_visible()
+            dialog.get_by_role('button',name='Stay',exact=True).click()
+            expect(dialog).to_be_hidden()
             expect(page).to_have_url(origin+'/preferences/location')
         # Native destination/exclusion actions replace the same URL. Wait for
         # that document's stylesheet before measuring enlarged-text layout.

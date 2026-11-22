@@ -46,36 +46,27 @@ export async function saveNote(form, {keepalive = false} = {}) {
   if (!textarea || !csrfInput) return;
   const value = textarea.value;
   if (value === state.lastSaved) return;
-  if (state.inFlight && !keepalive) {
-    state.queued = true;
-    return state.inFlight;
+  if (state.inFlight) {
+    if (state.inFlightValue === value) return state.inFlight;
+    if (!keepalive) {
+      state.queued = true;
+      return state.inFlight;
+    }
   }
   const body = new URLSearchParams({
     csrf: csrfInput.value,
     notes_hash: hashInput?.value || '',
     text: value,
   });
-  if (keepalive) {
-    state.lastSaved = value;
-    try {
-      fetch(form.action, {
-        method: 'POST',
-        credentials: 'same-origin',
-        cache: 'no-store',
-        keepalive: true,
-        headers: {'Accept': 'application/json'},
-        body,
-      }).catch(() => {});
-    } catch (_) {}
-    return;
-  }
-  if (status) status.textContent = 'Saving…';
+  if (status && !keepalive) status.textContent = 'Saving…';
+  state.inFlightValue = value;
   const task = (async () => {
     try {
       const response = await fetch(form.action, {
         method: 'POST',
         credentials: 'same-origin',
         cache: 'no-store',
+        keepalive,
         headers: {'Accept': 'application/json'},
         body,
       });
@@ -93,9 +84,10 @@ export async function saveNote(form, {keepalive = false} = {}) {
       renderHistory(card, data.versions);
       if (status) status.textContent = 'Saved';
     } catch (_) {
-      if (status) status.textContent = 'Could not save';
+      if (status && !keepalive) status.textContent = 'Could not save';
     } finally {
       state.inFlight = null;
+      state.inFlightValue = null;
       if (state.queued) {
         state.queued = false;
         saveNote(form);
@@ -103,7 +95,7 @@ export async function saveNote(form, {keepalive = false} = {}) {
     }
   })();
   state.inFlight = task;
-  return task;
+  return keepalive ? undefined : task;
 }
 
 export async function flushNotes({keepalive = false} = {}) {
@@ -129,7 +121,7 @@ export function initializeNotes() {
     }
     const textarea = form.querySelector('[data-note-editor]');
     if (!textarea) return;
-    states.set(form, {lastSaved: textarea.value, inFlight: null, queued: false});
+    states.set(form, {lastSaved: textarea.value, inFlight: null, inFlightValue: null, queued: false});
     activeForms.add(form);
     textarea.addEventListener('blur', () => { saveNote(form); });
     const card = form.closest('.note-card');
