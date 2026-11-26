@@ -27,6 +27,91 @@ def cards(store,owner,record):
     return {n['scope']:n for n in notes.application_note_cards(store,owner,record)}
 
 
+@pytest.mark.parametrize('manual',[False,True])
+def test_next_stage_action_and_required_closure_reason(platform,manual):
+    db,key,owner,other=platform
+    with Store(db) as store:
+        if manual:
+            with store.transaction():
+                record,_=applications.create_manual(store,owner,fields(stage='applied',applied_on=past(3)))
+        else:
+            state(store,owner)
+            record=applications.get(store,owner,1)
+        target='/tracking/'+str(record['id'])
+
+    def read():
+        with Store(db) as store:
+            return applications.get_by_id(store,owner,record['id'],history=True)
+
+    with TestClient(create_app(db,key)) as web:
+        csrf=sign_in(web)
+        page=web.get(target).text
+        status=page.split('<section class="application-progress"')[1].split('</section>')[0]
+        actions=page.split('<section class="application-actions"')[1].split('</section>')[0]
+        assert 'Proceed to Screening' in actions and 'Close application' in actions
+        assert '<form' not in status and '<select name="stage"' not in actions
+        assert '<select name="outcome" aria-label="Reason" required>' in actions and 'Choose a reason' in actions
+        assert 'Note (optional)' in actions and 'offer_accepted' not in actions
+        before=read()
+        base={'csrf':csrf,'revision':before['revision'],'application_key':applications.record_key(before),'action':'advance','stage':'screening'}
+        assert web.post(target,data=base|{'csrf':'wrong'}).status_code==403
+        assert web.post(target,data=base,headers={'origin':'https://attacker.example'}).status_code==403
+        assert web.post(target,data=base|{'stage':'offer'}).status_code==409
+        assert read()==before
+        response=web.post(target,data=base)
+        assert response.status_code==200 and 'Proceed to Interviewing' in response.text
+        current=read()
+        assert current['stage']=='screening'
+        assert current['milestones']['screening']==applications.today()
+        assert current['events'][0]['action']=='progress'
+        assert web.post(target,data=base).status_code==409
+        assert read()==current
+        for destination in ('interviewing','offer'):
+            response=web.post(target,data=base|{'revision':current['revision'],'stage':destination})
+            assert response.status_code==200
+            current=read()
+        assert 'Proceed to ' not in response.text
+        assert 'offer_accepted' in response.text and set(current['milestones'])==set(applications.ORDER)
+        assert web.post(target,data=base|{'revision':current['revision'],'stage':'offer'}).status_code==409
+        assert read()==current
+        close=base|{'revision':current['revision'],'action':'close','stage':'offer','reason':'Team <paused> hiring'}
+        response=web.post(target,data=close)
+        assert response.status_code==400 and 'Choose a reason for closing' in response.text
+        assert 'Team &lt;paused&gt; hiring' in response.text and read()==current
+        response=web.post(target,data=close|{'outcome':'rejected'})
+        assert response.status_code==200 and 'Reopen application' in response.text
+        closed=read()
+        assert closed['stage']=='offer' and closed['outcome']=='rejected'
+        assert closed['closed_on']==applications.today()
+        assert closed['closure_reason']=='Team <paused> hiring'
+        assert closed['events'][0]['note']==closed['closure_reason']
+        assert closed['milestones']==current['milestones']
+        assert web.post(target,data=base|{'revision':closed['revision']}).status_code==409
+        assert read()==closed
+        assert web.post(target,data=close|{'revision':closed['revision'],'outcome':'withdrawn','reason':''}).status_code==200
+        assert read()['closure_reason']==''
+        assert web.post(target,data=base|{'csrf':sign_in(web,'bob@example.test')}).status_code==404
+    with Store(db) as store:
+        assert applications.get_by_id(store,other,record['id']) is None
+        for table in ('app_runs','usage_ledger','deliveries','email_deliveries'):
+            assert not store.db.execute('SELECT 1 FROM '+table).fetchone()
+
+
+def test_editing_unknown_closure_date_does_not_invent_a_date(platform):
+    db,key,owner,_=platform
+    with Store(db) as store:
+        state(store,owner)
+        record=change(store,owner,'close',stage='applied',outcome='ghosted',closed_on='')
+    with TestClient(create_app(db,key)) as web:
+        csrf=sign_in(web)
+        response=web.post('/tracking/1',data={'csrf':csrf,'revision':record['revision'],'action':'close','stage':'applied','outcome':'withdrawn','reason':'I stopped pursuing it'})
+        assert response.status_code==200
+    with Store(db) as store:
+        record=applications.get_by_id(store,owner,1,history=True)
+        assert record['closed_on'] is None and record['events'][0]['occurred_on'] is None
+        assert record['outcome']=='withdrawn'
+
+
 def test_source_application_has_own_workspace_and_live_shared_notes(platform):
     db,key,owner,other=platform
     with Store(db) as store:

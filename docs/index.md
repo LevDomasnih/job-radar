@@ -1,5 +1,6 @@
 # Documentation
 
+- [0116: Direct application progression and closure](0116-direct-application-progression-and-closure.md): separate application actions, one-step stage progression and required closing reasons with optional notes; supersedes the primary stage editor in [0115](0115-dedicated-tracking-workspace-and-shared-notes.md).
 - [0115: Dedicated Tracking workspace and shared notes](0115-dedicated-tracking-workspace-and-shared-notes.md): independent application pages, linked captured evaluations, visible shared notes/activity and private manual company-note sharing.
 - [Tracking workspace verification](../reports/tracking-workspace-verification-2026-11-26.md): migration and privacy checks, shared notes, saved evaluations, native/mobile flows and rendering timings.
 

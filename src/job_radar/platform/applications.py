@@ -26,6 +26,11 @@ EVENTS.update(dates='Dates updated', followup='Next action updated', company_not
 ORDER = tuple(STAGES)
 
 
+def next_stage(stage):
+    index = ORDER.index(stage) + 1
+    return ORDER[index] if index < len(ORDER) else None
+
+
 def record_key(record):
     """Bind new workspace forms to this record, including after numeric ID reuse."""
     return fingerprint([record['user_id'],record['id'],record['created_at'],record['creation_key'],record['job_id']])
@@ -337,24 +342,38 @@ def update_by_id(store, user_id, application_id, revision, action, data):
     milestones = record['milestones'].copy()
     stage, outcome, closed_on = record['stage'], record['outcome'], record['closed_on']
     occurred_on, note = today(tz), ''
-    if action == 'progress':
+    if action in {'advance', 'progress'}:
         if outcome:
             raise TrackerError('Reopen the application before updating its stage.', 409)
-        stage = str(data.get('stage', ''))
-        if stage not in STAGES:
-            raise TrackerError('Choose a valid application stage.')
-        occurred_on = calendar_date(data.get('stage_on'), tz=tz)
+        if action == 'advance':
+            stage = next_stage(stage)
+            if stage is None:
+                raise TrackerError('Offer is the final stage. Close the application when its outcome is known.', 409)
+            if data.get('stage') != stage:
+                raise TrackerError('The next stage changed. Reload the application before proceeding.', 409)
+            occurred_on = today(tz)
+            action = 'progress'
+        else:
+            stage = str(data.get('stage', ''))
+            if stage not in STAGES:
+                raise TrackerError('Choose a valid application stage.')
+            occurred_on = calendar_date(data.get('stage_on'), tz=tz)
         _set_stage(store, user_id, application_id, stage, occurred_on, milestones)
         if stage == 'applied':
             record['applied_on'] = occurred_on
         note = _text(data.get('note'), 2000)
     elif action == 'close':
         stage, outcome = str(data.get('stage', '')), str(data.get('outcome', ''))
-        if stage not in STAGES or outcome not in OUTCOMES:
-            raise TrackerError('Choose a valid stage and closing outcome.')
+        if stage not in STAGES:
+            raise TrackerError('Choose a valid application stage.')
+        if outcome not in OUTCOMES:
+            raise TrackerError('Choose a reason for closing the application.')
         if outcome in {'offer_accepted', 'offer_declined'} and stage != 'offer':
             raise TrackerError('Choose Offer as the stage for an accepted or declined offer.')
-        closed_on = occurred_on = calendar_date(data.get('closed_on'), tz=tz)
+        # Simple closure uses the current local day, or preserves a recorded
+        # closure on edit. Explicit dates remain available to existing clients.
+        closed_on = occurred_on = (calendar_date(data['closed_on'], tz=tz) if 'closed_on' in data
+                                   else record['closed_on'] if record['outcome'] else today(tz))
         note = record['closure_reason'] = _text(data.get('reason'), 500)
         if stage != record['stage']:
             # The close date is not the date of an unrecorded interview.

@@ -97,7 +97,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         update_application_stage(page,'screening')
         expect(panel.locator('[aria-current=step]')).to_have_text('Screening')
         panel.locator('summary').filter(has_text='Close application').click()
-        panel.get_by_label('Outcome',exact=True).select_option('ghosted')
+        panel.get_by_label('Reason',exact=True).select_option('ghosted')
         submit_native(page, panel.get_by_role('button',name='Close application',exact=True))
         page.locator('.back-link').click()
         choose(page,'Tracking','Ghosted',width,javascript)

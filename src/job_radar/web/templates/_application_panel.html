@@ -7,30 +7,26 @@
   </ol>
   {% if app_record.outcome %}<div class="application-tags">{{ outcome_tag(app_record.outcome) }}<span class="small muted">Closed {{ app_record.closed_on or '· date unknown' }}</span></div>{% endif %}
   {% if app_record.closure_reason %}<p class="run-summary">{{ app_record.closure_reason }}</p>{% endif %}
+</section>
+<div class="application-workspace-grid {{ 'is-closed' if app_record.outcome else '' }}">
+<section class="application-actions" aria-labelledby="application-actions-heading">
+  <h2 id="application-actions-heading">Application actions</h2>
   <div class="application-controls">
     {% if not app_record.outcome %}
-    <details class="application-editor" {{ 'open' if draft.get('action')=='progress' else '' }}>
-      <summary class="button primary">Update stage</summary>
-      <form action="{{ action_url }}" method="post">{{ proof('progress') }}
-        {% set progress_draft=draft if draft.get('action')=='progress' else {} %}
-        <div class="form-grid"><label>Stage<select name="stage" aria-label="Stage">{% for key,label in application_stages.items() %}<option value="{{ key }}" {{ 'selected' if progress_draft.get('stage',app_record.stage)==key else '' }}>{{ label }}</option>{% endfor %}</select></label><label>Stage date (optional)<input type="date" name="stage_on" max="{{ today }}" value="{{ progress_draft.get('stage_on','') }}"></label></div>
-        <p class="small muted">An earlier stage corrects progress and insights; activity history is kept. Leave the date blank if unknown.</p>
-        <button class="button primary">Save stage</button>
-      </form>
-    </details>
+    {% if next_stage %}<form action="{{ action_url }}" method="post">{{ proof('advance') }}<input type="hidden" name="stage" value="{{ next_stage }}"><button class="button primary">Proceed to {{ application_stages[next_stage] }} →</button></form>{% endif %}
     {% else %}<form action="{{ action_url }}" method="post">{{ proof('reopen') }}<button class="button">Reopen application</button></form>{% endif %}
     <details class="application-editor" {{ 'open' if draft.get('action')=='close' else '' }}>
-      <summary class="text-button">{{ 'Edit outcome' if app_record.outcome else 'Close application' }}</summary>
+      <summary class="button">{{ 'Edit closure' if app_record.outcome else 'Close application' }}</summary>
       <form action="{{ action_url }}" method="post">{{ proof('close') }}
         {% set close_draft=draft if draft.get('action')=='close' else {} %}
-        <div class="form-grid"><label>Outcome<select name="outcome" aria-label="Outcome" data-application-outcome>{% for key,label in application_outcomes.items() %}<option value="{{ key }}" {{ 'selected' if close_draft.get('outcome',app_record.outcome or 'rejected')==key else '' }}>{{ label }}</option>{% endfor %}</select></label><label>Last stage reached<select name="stage" aria-label="Last stage reached" data-closing-stage>{% for key,label in application_stages.items() %}<option value="{{ key }}" {{ 'selected' if close_draft.get('stage',app_record.stage)==key else '' }}>{{ label }}</option>{% endfor %}</select></label>
-          <label>Closed on<input type="date" name="closed_on" max="{{ today }}" value="{{ close_draft.get('closed_on',app_record.closed_on if app_record.outcome else today) or '' }}"></label><label>Reason (optional)<input name="reason" maxlength="500" value="{{ close_draft.get('reason',app_record.closure_reason) }}"></label></div>
-        <button class="button primary">{{ 'Save outcome' if app_record.outcome else 'Close application' }}</button>
+        <input type="hidden" name="stage" value="{{ app_record.stage }}">
+        <label>Reason<select name="outcome" aria-label="Reason" required><option value="">Choose a reason</option>{% for key,label in application_outcomes.items() if app_record.stage=='offer' or key not in ['offer_accepted','offer_declined'] %}<option value="{{ key }}" {{ 'selected' if close_draft.get('outcome',app_record.outcome)==key else '' }}>{{ label }}</option>{% endfor %}</select></label>
+        <label>Note (optional)<textarea name="reason" aria-label="Note (optional)" rows="3" maxlength="500">{{ close_draft.get('reason',app_record.closure_reason) }}</textarea></label>
+        <button class="button primary">{{ 'Save closure' if app_record.outcome else 'Close application' }}</button>
       </form>
     </details>
   </div>
 </section>
-<div class="application-workspace-grid {{ 'is-closed' if app_record.outcome else '' }}">
   {% if not app_record.outcome %}
   <section class="application-next" aria-labelledby="application-next-heading">
     <h2 id="application-next-heading">Next action</h2>
@@ -62,7 +58,17 @@
     {% if app_record.event_count>5 %}<details class="application-editor"><summary>Earlier activity · {{ app_record.event_count-5 }}</summary>{{ event_list(app_record.events[5:]) }}{% if app_record.event_count>100 %}<p class="small muted">Most recent 100 events shown. Download your data for full history.</p>{% endif %}</details>{% endif %}
   </section>
 </div>
-<details class="application-maintenance" {{ 'open' if draft.get('action') in ['dates','position','company_notes'] else '' }}><summary>Application details</summary>
+<details class="application-maintenance" {{ 'open' if draft.get('action') in ['progress','dates','position','company_notes'] else '' }}><summary>Application details</summary>
+  {% if not app_record.outcome %}
+  <details class="application-editor" {{ 'open' if draft.get('action')=='progress' else '' }}><summary>Correct stage</summary>
+    {% set progress_draft=draft if draft.get('action')=='progress' else {} %}
+    <form action="{{ action_url }}" method="post">{{ proof('progress') }}
+      <div class="form-grid"><label>Stage<select name="stage" aria-label="Stage">{% for key,label in application_stages.items() %}<option value="{{ key }}" {{ 'selected' if progress_draft.get('stage',app_record.stage)==key else '' }}>{{ label }}</option>{% endfor %}</select></label><label>Stage date (optional)<input type="date" name="stage_on" max="{{ today }}" value="{{ progress_draft.get('stage_on','') }}"></label></div>
+      <p class="small muted">Correcting to an earlier stage updates insights and keeps activity history. Leave the date blank if unknown.</p>
+      <button class="button">Save correction</button>
+    </form>
+  </details>
+  {% endif %}
   <details class="application-editor" {{ 'open' if draft.get('action')=='dates' else '' }}><summary>Edit dates</summary>
     {% set dates_draft=draft if draft.get('action')=='dates' else {} %}
     <form action="{{ action_url }}" method="post">{{ proof('dates') }}<div class="form-grid">

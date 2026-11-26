@@ -153,7 +153,7 @@ function initializeView() {
   initializeNotes();
   initializeAutoFilters();
   initializeFactEditors();
-  document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-application-outcome]').forEach(select => {
+  document.querySelectorAll('[data-criterion-kind], [name="screening"]').forEach(select => {
     if (initialized.has(select)) return;
     initialized.add(select);
     const update = () => {
@@ -165,7 +165,6 @@ function initializeView() {
         form?.querySelectorAll('[data-summaries-field]').forEach(group => { group.hidden = select.value === 'llm'; });
         form?.querySelectorAll('[data-text-model-field]').forEach(group => { group.hidden = select.value === 'rules' && !summaries?.checked; });
       }
-      if (select.matches('[data-application-outcome]') && ['offer_accepted','offer_declined'].includes(select.value)) select.form.querySelector('[data-closing-stage]').value = 'offer';
     };
     select.addEventListener('change', update); update();
   });

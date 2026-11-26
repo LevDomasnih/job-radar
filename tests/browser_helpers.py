@@ -37,6 +37,9 @@ def open_application(page):
 
 def update_application_stage(page, stage):
     panel=page.locator('#application')
-    panel.locator('summary').filter(has_text=__import__('re').compile('^Update stage$')).click()
-    panel.get_by_label('Stage',exact=True).select_option(stage)
-    submit_native(page,panel.get_by_role('button',name='Save stage',exact=True))
+    order=['Applied','Screening','Interviewing','Offer']
+    target=order.index(stage.capitalize())
+    current=order.index(panel.locator('[aria-current=step]').inner_text())
+    assert current < target
+    for label in order[current+1:target+1]:
+        submit_native(page,panel.get_by_role('button',name=f'Proceed to {label} →',exact=True))

@@ -44,15 +44,12 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, b
         assert page.locator('.application-controls').bounding_box()['y']<900
         page.locator('summary').filter(has_text='Edit next action').click()
         page.get_by_label('Next action (optional)',exact=True).fill('Unsaved next action')
-        page.locator('summary').filter(has_text='Update stage').click()
-        page.get_by_label('Stage',exact=True).select_option('screening')
-        page.get_by_role('button',name='Save stage',exact=True).click()
+        page.get_by_role('button',name='Proceed to Screening →',exact=True).click()
         dialog = page.locator('#unsaved-dialog')
         expect(dialog).to_be_visible()
         dialog.get_by_role('button',name='Stay',exact=True).click()
         expect(dialog).to_be_hidden()
         assert page.get_by_label('Next action (optional)',exact=True).input_value()=='Unsaved next action'
-        page.get_by_label('Stage',exact=True).select_option('applied')
         submit_native(page,page.get_by_role('button',name='Save next action',exact=True))
         page.locator('.back-link').click()
         expect(page).to_have_url(re.compile(r'/tracking\?view=applied'))

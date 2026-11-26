@@ -16,18 +16,15 @@ Choose **Want to apply** in Inbox to add a vacancy to your private **Want to App
 After submitting an application yourself, choose **Mark applied** in Want to Apply or on the position. Open **Tracking**, whose first/default **Applied** tab lists all submitted applications, including progressed and closed records. Other tabs are In progress, Rejected, Ghosted, Offer and Insights. In progress covers Applied, Screening and Interviewing. Offer includes pending, accepted and declined offers. **All closed** retains withdrawn and other closed outcomes. Existing `/applications` bookmarks still work.
 
 - **Update application** opens its own Tracking workspace, with the same position and company notes shown on the posting. The saved evaluation and original posting have separate links. A captured Match remains the score from when you applied; missing captured evaluations are labeled explicitly.
-- Use **Update stage** to choose Applied, Screening, Interviewing or Offer and an optional date. Skipping
-  stages is allowed; individual interview rounds belong in optional timeline notes.
-- **Close application** records Rejected, Ghosted, Withdrawn, Offer accepted or
-  Offer declined. Choose the last stage reached; a reason is optional. For a
-  cancelled vacancy, use Rejected and optionally "Hiring cancelled".
+- **Application actions** is separate from the stage display. Choose **Proceed to Screening**, then **Proceed to Interviewing**, then **Proceed to Offer** to record each next stage with today's date. Offer is the final active stage. Individual interview rounds belong in activity notes.
+- **Close application** asks for a required reason: Rejected, Ghosted or Withdrawn, plus Offer accepted or Offer declined at Offer. Add an optional note; for a cancelled vacancy, use Rejected and optionally "Hiring cancelled". Closing keeps the current stage and records today's date. **Edit closure** changes the reason/note after closing.
 - **Reopen application** restores active tracking without losing its milestones.
 - **Next action** stays visible. Edit its text and follow-up date directly; date corrections are under **Application details → Edit dates**. Unknown dates may stay blank. Follow-up dates are shown without sending messages.
 - **Activity** shows the latest five events directly. **Add update** logs a dated event; earlier activity is available on demand, up to 100 events on screen.
   **Settings → Export** (`Download jobs (JSON)`) includes the complete application history.
 
 Ghosting is recorded manually, never inferred from elapsed time or a source
-vacancy disappearing. Choosing an earlier stage in **Update stage** removes later
+vacancy disappearing. To skip a stage or correct a mistake, use **Application details → Correct stage**, with an optional date (leave it blank if unknown). Choosing an earlier stage removes later
 milestones from insights while keeping timeline history. Changing discovery
 status away from Applied removes tracking; marking Applied again restores the
 same history. The MVP tracks one application per account/vacancy.

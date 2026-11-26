@@ -111,7 +111,7 @@ def install(app, db_path, render, form, auth, read_page):
         back_to = list_destination(request.query_params.get('from') or getattr(request.state, 'tracking_back_to', None), '/tracking')
         record['url']=http_url(record['url'])
         return render(request, 'application_detail.html', active='tracking', application=record,
-                      today=applications.today(tz), back_to=back_to,
+                      today=applications.today(tz), next_stage=applications.next_stage(record['stage']), back_to=back_to,
                       back_label='Tracking' if back_to.startswith(('/tracking','/applications')) else 'Want to Apply' if back_to.startswith('/matches') else 'Company notes' if back_to.startswith('/companies') else 'Position notes' if back_to.startswith('/position-notes') else 'Inbox',
                       note_cards=cards,manual_companies=companies,manual_company=current_company,
                       evaluation_url='/tracking/'+str(application_id)+'/evaluation?'+urlencode({'from':back_to}) if evaluation else None,
