@@ -755,7 +755,6 @@ html:not(.enhanced) .enhanced-only { display: none; }
 .application-stage-path li { display: flex; gap: 1rem; align-items: center; color: var(--muted); }
 .application-stage-path li:not(:last-child)::after { content: '→'; color: var(--muted); }
 .application-stage-path [aria-current=step] span { color: var(--ink); text-decoration: underline; text-underline-offset: .4rem; }
-.application-stage-date { color: var(--muted); font-size: .85em; text-decoration: none; }
 .application-controls { display: flex; flex-wrap: wrap; gap: var(--control-gap); align-items: start; }
 .application-controls > .application-editor[open] { flex-basis: 100%; }
 .application-editor { min-width: 0; }

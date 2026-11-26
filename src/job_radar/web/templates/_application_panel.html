@@ -3,7 +3,7 @@
 {% macro proof(action) %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="{{ return_to }}"><input type="hidden" name="revision" value="{{ app_record.revision }}"><input type="hidden" name="application_key" value="{{ application_record_key(app_record) }}"><input type="hidden" name="action" value="{{ action }}">{% endmacro %}
 <section class="application-progress" aria-label="Application progress">
   <ol class="application-stage-path" aria-label="Application stages">
-    {% for key,label in application_stages.items() %}<li {{ 'aria-current=step' if app_record.stage==key else '' }}><span>{{ label }}{% if app_record.milestones.get(key) %}<small class="application-stage-date"> · {{ app_record.milestones[key] }}</small>{% endif %}</span></li>{% endfor %}
+    {% for key,label in application_stages.items() %}<li {{ 'aria-current=step' if app_record.stage==key else '' }}><span>{{ label }}</span></li>{% endfor %}
   </ol>
   {% if app_record.outcome %}<div class="application-tags">{{ outcome_tag(app_record.outcome) }}<span class="small muted">Closed {{ app_record.closed_on or '· date unknown' }}</span></div>{% endif %}
   {% if app_record.closure_reason %}<p class="run-summary">{{ app_record.closure_reason }}</p>{% endif %}

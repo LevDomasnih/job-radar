@@ -9,7 +9,7 @@ from fastapi.concurrency import run_in_threadpool
 from job_radar.platform import applications, notes
 from job_radar.platform.telegram import http_url
 from job_radar.platform.store import Store
-from job_radar.web.navigation import application_url, application_destination, destination, job_url, list_destination
+from job_radar.web.navigation import application_url, application_destination, destination, list_destination
 
 
 def install(app, db_path, render, form, auth, read_page):
@@ -115,7 +115,6 @@ def install(app, db_path, render, form, auth, read_page):
                       back_label='Tracking' if back_to.startswith(('/tracking','/applications')) else 'Want to Apply' if back_to.startswith('/matches') else 'Company notes' if back_to.startswith('/companies') else 'Position notes' if back_to.startswith('/position-notes') else 'Inbox',
                       note_cards=cards,manual_companies=companies,manual_company=current_company,
                       evaluation_url='/tracking/'+str(application_id)+'/evaluation?'+urlencode({'from':back_to}) if evaluation else None,
-                      posting_url=job_url(record['job_id'],back_to) if record['job_id'] is not None else None,
                       return_to=application_url(record, back_to),
                       application_action_url='/tracking/'+str(application_id),
                       existing=request.query_params.get('existing') == '1')

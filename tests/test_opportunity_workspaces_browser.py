@@ -115,7 +115,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         if javascript:assert page.evaluate('window.splitNavigationMarker')==1
         reveal_navigation(page,'/tracking').click()
         page.get_by_role('link',name='approved-role',exact=True).click()
-        page.get_by_role('link',name='Posting evaluation →',exact=True).click()
+        page.goto(f"{origin}/jobs/{evaluated_pool['approved-role']}")
         page.get_by_label('Status',exact=True).select_option('ignore')
         submit_native(page, page.get_by_role('button',name='Save changes',exact=True))
         reveal_navigation(page,'/matches').click()
