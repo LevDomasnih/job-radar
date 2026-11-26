@@ -43,43 +43,41 @@ def content(payload, origin, unsubscribe_url=None):
     from .run_alerts import status_label
     status = status_label(payload['status'], payload.get('progress',{}))
     color = '#216c3b' if payload['status']=='complete' else '#a12e2e' if payload['status']=='failed' else '#856600'
-    activity = ' · '.join(f'{int(payload.get("progress",{}).get(k,0))} {label}' for k,label in [('new','new'),('evaluated','evaluated'),('cached','cached'),('pending','pending'),('failed','failed')] if payload.get('progress',{}).get(k))
-    plain = [f'JOB RADAR — {heading}',f'{status} · {stamp}',activity,'Based on unverified posting claims.',f'Overview: {overview_url}']
+    plain = [f'JOB RADAR — {heading}',f'{status} · {stamp}',f'Overview: {overview_url}']
     cards = []
     if failure:
         heading = 'Your run needs attention'
         plain = [f'JOB RADAR — {heading}', f'{status} · {stamp}', message(failure),
-                 'Completed work is retained. No automatic paid retry was made.', f'Overview: {overview_url}',
-                 'Connections: '+root+'/connections?section=keys',
-                 'Failure emails are limited to once every seven days. Each failed run remains visible in Job Radar.']
+                 f'Overview: {overview_url}', 'Connections: '+root+'/connections?section=keys']
         cards.append('<tr><td style="padding:24px 0;border-bottom:1px solid #dedede">'
                      +'<p>'+escape(message(failure))+'</p>'
-                     +'<p>Completed work is retained. No automatic paid retry was made.</p>'
-                     +'<p><a href="'+escape(root+'/connections?section=keys',quote=True)+'">Review Connections →</a></p>'
-                     +'<p style="color:#555;font-size:14px">Failure emails are limited to once every seven days. Each failed run remains visible in Job Radar.</p></td></tr>')
+                     +'<p><a href="'+escape(root+'/connections?section=keys',quote=True)+'">Review Connections →</a></p></td></tr>')
     for job in jobs:
         identity = int(job['id'])
         if identity<=0:raise ValueError('Invalid vacancy')
         detail = f'{root}/jobs/{identity}'
         match = float(job['match'])
         if not 0<=match<=10:raise ValueError('Invalid score')
-        label = 'Needs review' if job.get('review') else 'Provisional match' if job['ranking'].get('provisional') else 'Match'
+        label = 'Needs review' if job.get('review') else 'Match'
         score_color = '#856600' if job.get('review') else '#216c3b' if match>=8 else '#856600' if match>=5 else '#a12e2e'
         location=clean_location(job.get('location')) or ''
         mode=str(job.get('work_mode') or '')
-        scope = ' · '.join(str(v) for v in [job['company'],location,mode.capitalize() if mode and mode.casefold() not in location.casefold() else ''] if v)
+        assessment = job.get('assessment') or {}
+        scope_parts = [job['company'], location, mode.capitalize() if mode and mode.casefold() not in location.casefold() else '']
+        for key, name in [('bonus', 'Bonuses'), ('equity', 'Equity')]:
+            if isinstance(assessment.get(key), dict) and assessment[key].get('value') == 'yes':
+                scope_parts.append(name)
+        scope = ' · '.join(str(v) for v in scope_parts if v)
         summary = str(job['summary'] or 'No summary available.')
         fit_summary = str(job.get('fit_summary') or '')
-        component_warning = component_notice(job.get('assessment') or {})
-        coverage = f"{float(job['ranking']['coverage']):.0%} evidence coverage"
-        benefits = ' · '.join(name+': '+{'yes':'Yes','no':'No'}.get(job.get('assessment',{}).get(key,{}).get('value'),'Unknown') for key,name in [('bonus','Bonuses'),('equity','Equity')])
+        component_warning = component_notice(assessment)
         issues = job['ranking'].get('unmet',[])+job['ranking'].get('unknown',[])+job['ranking'].get('cautions',[]) if job.get('review') else []
         checks = 'Check: '+', '.join(issues) if issues else ''
         original = http_url(job.get('url'))
         plain += ['',f'{match:.1f}/10 · {label}',str(job['title']),scope,summary]
         if fit_summary:plain.append('Posting fit: '+fit_summary)
         if component_warning:plain.append(component_warning)
-        plain += [benefits,coverage,f'Assessment: {detail}']
+        plain += [f'Assessment: {detail}']
         if checks:plain.append(checks)
         if original:plain.append('Original posting: '+original)
         links = f'<a href="{escape(detail,quote=True)}" style="color:#171717;text-decoration:underline">View assessment →</a>'
@@ -91,13 +89,11 @@ def content(payload, origin, unsubscribe_url=None):
             f'<p style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere">{escape(summary).replace(chr(10),"<br>")}</p>'
             +(f'<p style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere"><strong>Posting fit:</strong> {escape(fit_summary).replace(chr(10),"<br>")}</p>' if fit_summary else '')
             +(f'<p style="color:#856600;font-size:14px">{escape(component_warning)}</p>' if component_warning else '')
-            +f'<p style="margin:0 0 6px;color:#555;font-size:14px">{escape(benefits)}</p>'
-            f'<p style="margin:0 0 16px;color:#555;font-size:14px">{escape(coverage)}</p>'
             +(f'<p style="margin:0 0 16px;color:#856600;font-size:14px">{escape(checks)}</p>' if checks else '')
             +f'<p style="margin:0;font-size:14px;line-height:1.7">{links}</p></td></tr>')
     if not jobs and not failure:
-        plain.append('\nNo new vacancies meet your notification settings.')
-        cards.append('<tr><td style="padding:24px 0">No new vacancies meet your notification settings.</td></tr>')
+        plain.append('\nNo new matches.')
+        cards.append('<tr><td style="padding:24px 0">No new matches.</td></tr>')
     settings_url = origin.rstrip('/')+'/connections?section=notifications'
     plain += ['',f'Notification preferences: {settings_url}']
     from job_radar.platform.unsubscribe import footer
@@ -108,9 +104,7 @@ def content(payload, origin, unsubscribe_url=None):
         '<tr><td style="padding:20px 24px;background:#111;color:#fff;font:600 18px/1.5 Consolas,monospace">job radar_</td></tr>'
         f'<tr><td style="padding:24px 24px 0"><p style="margin:0 0 8px;color:{color};font-size:14px">{escape(status)} · {escape(stamp)}</p>'
         f'<h1 style="margin:0 0 12px;font-size:30px;line-height:1.2">{escape(heading)}</h1>'
-        +(f'<p style="margin:0 0 16px;color:#555;font-size:14px">{escape(activity)}</p>' if activity else '')
         +f'<a href="{escape(overview_url,quote=True)}" style="display:inline-block;background:#111;color:#fff;padding:14px 20px;text-decoration:none;border-radius:4px">Open Overview →</a>'
-        '<p style="margin:16px 0 0;color:#555;font-size:14px">Based on unverified posting claims.</p>'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0">'+''.join(cards)+'</table></td></tr>'
         f'<tr><td style="padding:24px;color:#555;font-size:14px"><a href="{escape(settings_url,quote=True)}" style="color:#555">Notification preferences</a>{optout_html}</td></tr>'
         '</table></body></html>')

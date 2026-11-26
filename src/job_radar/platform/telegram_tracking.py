@@ -34,7 +34,7 @@ def preview(data, nonce):
     text = (f'<b>{escape(data["title"])}</b> · {escape(data["company"])}\n'
             f'Stage: Applied\nApplied on: {data["applied_on"]}\n'
             + ('Link: '+escape(data['url'][:100])+('…' if len(data['url']) > 100 else '')+'\n' if data['url'] else 'No job link\n')
-            + '\nSave to Tracking? You can edit dates and stage in Job Radar.')
+            + '\nSave to Tracking?')
     buttons = [[{'text': label, 'callback_data': f'track:{action}:{nonce}'} for action, label in [('save', 'Save application'), ('change', 'Change details')]],
                [{'text': 'Cancel', 'callback_data': f'track:cancel:{nonce}'}]]
     return text, buttons, None

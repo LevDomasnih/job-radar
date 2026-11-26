@@ -66,9 +66,9 @@ def test_digest_has_full_summary_escaped_formatting_and_specific_run_links():
     assert "https://jobs.example.test/jobs/1" in message["text"]
     assert "/runs/" not in message["text"]
     assert message["reply_markup"]["inline_keyboard"][0][0]["url"] == "https://jobs.example.test/overview"
-    assert message["parse_mode"] == "HTML" and "Provisional match" in plain
+    assert message["parse_mode"] == "HTML" and "Match" in plain and "Provisional" not in plain and "evidence coverage" not in plain
     assert "0 evaluated" not in plain and "Digest complete" in plain
-    assert "Based on unverified posting claims." in plain
+    assert "Based on unverified posting claims." not in plain
 
 
 def test_long_unicode_digests_keep_all_text_and_checkpoint_jobs_only_at_the_end():
@@ -282,3 +282,28 @@ def test_cancelling_a_multipart_digest_stops_before_the_next_message(platform, r
         delivery = store.db.execute("SELECT * FROM deliveries").fetchone()
         assert len(calls) == 1 and delivery["status"] == "queued"
         assert json.loads(delivery["payload_json"])["sent_count"] == 1
+
+
+def test_scheduled_zero_match_telegram_run_stays_silent_while_manual_run_replies(platform):
+    from job_radar.platform.notifications import notify
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.telegram_enabled, settings.telegram_chat = True, "123456"
+        store.save_settings(alice, settings)
+        store.save_secret(alice, "telegram", "mock-bot-token", Vault(key))
+        scheduled_run = store.enqueue(alice, "pipeline")
+        with store.transaction():
+            store.db.execute("INSERT INTO pipeline_schedules(user_id,enabled,interval_days,interval_value,interval_unit,last_run_id,updated_at) VALUES (?,1,1,1,'days',?,'now')", (alice, scheduled_run))
+        sent = []
+        transport = httpx.MockTransport(lambda req: sent.append(req) or httpx.Response(200, json={"ok": True, "result": {"message_id": len(sent)}}))
+        with httpx.Client(transport=transport) as client:
+            assert notify(store, Vault(key), alice, scheduled_run, settings, {}, "complete", client=client) is None
+            assert len(sent) == 0
+            with store.transaction():
+                store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?", (scheduled_run,))
+            manual_run = store.enqueue(alice, "pipeline")
+            delivery = notify(store, Vault(key), alice, manual_run, settings, {}, "complete", client=client)
+            assert delivery is not None and delivery["status"] == "sent" and len(sent) == 1
+            assert "No new matches." in json.loads(sent[0].content)["text"]
+
