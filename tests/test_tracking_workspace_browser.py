@@ -75,21 +75,19 @@ def test_application_workspace_keeps_notes_and_saved_evaluation_separate(browser
             assert abs(before_box['height']-after_box['height'])<2
             close_dialog.get_by_role('button',name='Cancel',exact=True).click()
             expect(close_dialog).to_be_hidden()
-            # History lives collapsed under Application details with edit + confirmed delete.
+            # History lives flat under Application details with edit + confirmed delete.
             page.locator('details.application-maintenance > summary').click()
-            page.locator('details.application-maintenance summary').filter(has_text='History').click()
             page.locator('.history-item-edit > summary').first.click()
             page.locator('.history-item-edit textarea[name="note"]').first.fill('Initial application note in history')
             submit_native(page,page.locator('.history-item-edit').get_by_role('button',name='Save entry',exact=True).first)
             page.locator('details.application-maintenance > summary').click()
-            page.locator('details.application-maintenance summary').filter(has_text='History').click()
             expect(page.locator('.application-timeline')).to_contain_text('Initial application note in history')
             page.locator('.history-item-actions').get_by_role('button',name='Delete',exact=True).first.click()
             remove_dialog=page.locator('#remove-dialog')
             expect(remove_dialog).to_be_visible()
             submit_native(page,remove_dialog.get_by_role('button',name='Delete entry',exact=True))
             page.locator('details.application-maintenance > summary').click()
-            expect(page.locator('details.application-maintenance summary').filter(has_text='History · 0')).to_be_visible()
+            expect(page.get_by_role('heading',name='History · 0',exact=True)).to_be_visible()
         page.get_by_role('link',name='Evaluation at application · 8.0/10 →',exact=True).click()
         expect(page.get_by_text('Saved evaluation for the original application.',exact=True)).to_be_visible()
         expect(page.get_by_text('Evaluation saved for this application. Match when applied: 8.0/10.',exact=True)).to_be_visible()

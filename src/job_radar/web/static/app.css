@@ -750,32 +750,38 @@ html:not(.enhanced) .enhanced-only { display: none; }
 .application-identity h1 { margin: .25rem 0 .75rem; overflow-wrap: anywhere; }
 .application-reference-links { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; margin: .75rem 0; }
 .application-reference-links > * { min-width: 0; overflow-wrap: anywhere; }
-.application-progress { border-bottom: 1px solid var(--line); padding: 1rem 0 1.25rem; }
-.application-stage-path { display: flex; flex-wrap: wrap; gap: .5rem 1rem; list-style: none; padding: 0; margin: 0 0 1rem; }
-.application-stage-path li { display: flex; gap: 1rem; align-items: center; color: var(--muted); }
-.application-stage-path li:not(:last-child)::after { content: '→'; color: var(--muted); }
-.application-stage-path [aria-current=step] span { color: var(--ink); text-decoration: underline; text-underline-offset: .4rem; }
-.application-controls { display: flex; flex-wrap: wrap; gap: var(--control-gap); align-items: start; }
-.application-controls > .application-editor[open] { flex-basis: 100%; }
+.application-status-bar { min-width: 0; border-bottom: 1px solid var(--line); padding: 1.25rem 0; display: grid; gap: .75rem; }
+.application-controls { min-width: 0; display: flex; flex-wrap: wrap; gap: .75rem 1.25rem; align-items: center; justify-content: space-between; }
+.stage-pills { min-width: 0; display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.stage-pills > form { margin: 0; max-width: 100%; }
+.stage-pill { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-size); max-width: 100%; padding: .25rem .75rem; border: 1px solid var(--line); border-radius: var(--control-radius); background: transparent; color: var(--muted); font: inherit; cursor: pointer; text-decoration: none; overflow-wrap: anywhere; }
+button.stage-pill:hover { border-color: var(--ink); color: var(--ink); }
+.stage-pill.is-current { border-color: var(--ink); background: var(--surface); color: var(--ink); cursor: default; }
+.stage-pill.is-muted { opacity: .55; cursor: default; }
+.status-bar-actions { display: flex; flex-wrap: wrap; gap: var(--control-gap); align-items: center; }
+.status-bar-actions > form { margin: 0; }
+.status-bar-actions > .application-editor[open] { flex-basis: 100%; }
 .application-editor { min-width: 0; }
 .application-editor > summary { min-height: var(--control-size); align-content: center; cursor: pointer; }
 .application-editor[open] > summary { margin-bottom: 1rem; }
 .application-editor > form { max-width: 60rem; margin: .5rem 0 1rem; }
-.application-workspace-body { display: grid; gap: 1.5rem; margin-top: 1.5rem; }
-.application-workspace .application-actions { min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 1.25rem; }
-.application-notes { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
+.application-notes { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; margin-top: 1.5rem; }
 .application-note-slot { min-width: 0; display: grid; gap: .5rem; }
 .application-note-application { grid-column: 1 / -1; }
 .application-note-scope { margin: 0; overflow-wrap: anywhere; }
-.application-notes .note-editor { field-sizing: content; min-height: 9rem; }
+.application-notes .note-editor { min-height: 9rem; }
+.application-note-application .note-editor { min-height: 12rem; }
+.maintenance-section { border-top: 1px solid var(--line); padding: 1.25rem 0; }
+.maintenance-section:first-of-type { border-top: 0; padding-top: .25rem; }
+.maintenance-section h3 { margin: 0 0 .75rem; font-size: 1rem; }
 .history-item-actions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: flex-start; margin-top: .5rem; }
 .history-item-actions > form { margin: 0; }
 .history-item-edit[open] { flex-basis: 100%; }
 .history-item-edit > summary { min-height: 0; }
-.application-maintenance { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1.5rem; }
+.application-maintenance { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1.75rem; }
 .application-maintenance > summary { min-height: var(--control-size); align-content: center; cursor: pointer; }
 .application-maintenance[open] > summary { margin-bottom: 1rem; }
-.application-remove { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: 1rem; }
+.application-remove { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; border-top: 1px solid var(--line); padding-top: 1.25rem; margin-top: .25rem; }
 @media (max-width: 1000px) {
   .application-notes { grid-template-columns: minmax(0,1fr); }
 }

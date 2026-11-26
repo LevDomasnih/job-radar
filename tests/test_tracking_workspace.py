@@ -46,12 +46,11 @@ def test_next_stage_action_and_required_closure_reason(platform,manual):
     with TestClient(create_app(db,key)) as web:
         csrf=sign_in(web)
         page=web.get(target).text
-        status=page.split('<section class="application-progress"')[1].split('</section>')[0]
-        actions=page.split('<section class="application-actions"')[1].split('</section>')[0]
-        assert 'Proceed to Screening' in actions and 'Close application' in actions
-        assert '<form' not in status and '<select name="stage"' not in actions
-        assert '<select name="outcome" aria-label="Reason" required>' in actions and 'Choose a reason' in actions
-        assert 'Note (optional)' in actions and 'offer_accepted' not in actions
+        bar=page.split('<section class="application-status-bar"')[1].split('</section>')[0]
+        assert 'aria-current="step">Applied<' in bar and 'Close application' in bar
+        assert '<select name="stage"' not in bar
+        assert '<select name="outcome" aria-label="Reason" required>' in bar and 'Choose a reason' in bar
+        assert 'Note (optional)' in bar and 'offer_accepted' not in bar
         before=read()
         base={'csrf':csrf,'revision':before['revision'],'application_key':applications.record_key(before),'action':'advance','stage':'screening'}
         assert web.post(target,data=base|{'csrf':'wrong'}).status_code==403
@@ -59,7 +58,7 @@ def test_next_stage_action_and_required_closure_reason(platform,manual):
         assert web.post(target,data=base|{'stage':'offer'}).status_code==409
         assert read()==before
         response=web.post(target,data=base)
-        assert response.status_code==200 and 'Proceed to Interviewing' in response.text
+        assert response.status_code==200 and 'aria-current="step">Screening<' in response.text
         current=read()
         assert current['stage']=='screening'
         assert current['milestones']['screening']==applications.today()
@@ -70,7 +69,7 @@ def test_next_stage_action_and_required_closure_reason(platform,manual):
             response=web.post(target,data=base|{'revision':current['revision'],'stage':destination})
             assert response.status_code==200
             current=read()
-        assert 'Proceed to ' not in response.text
+        assert 'aria-current="step">Offer<' in response.text
         assert 'offer_accepted' in response.text and set(current['milestones'])==set(applications.ORDER)
         assert web.post(target,data=base|{'revision':current['revision'],'stage':'offer'}).status_code==409
         assert read()==current
@@ -229,10 +228,10 @@ def test_followups_dates_closed_notes_and_revision_conflicts_remain_independent(
         note=cards(store,owner,record)['position']
     with TestClient(create_app(db,key)) as web:
         csrf=sign_in(web)
-        data={'csrf':csrf,'revision':record['revision'],'action':'progress','stage':'interviewing','stage_on':'2999-01-01'}
+        data={'csrf':csrf,'revision':record['revision'],'action':'dates','applied_on':'2999-01-01'}
         invalid=web.post('/tracking/1',data=data)
-        assert invalid.status_code==400 and '2999-01-01' in invalid.text and 'application-editor" open' in invalid.text
-        valid=data|{'stage_on':applications.today()}
+        assert invalid.status_code==400 and '2999-01-01' in invalid.text and 'application-maintenance" open' in invalid.text
+        valid=data|{'applied_on':past(1)}
         assert web.post('/tracking/1',data=valid).status_code==200
         assert web.post('/tracking/1',data=valid).status_code==409
         with Store(db) as store:current=applications.get(store,owner,1)

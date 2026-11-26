@@ -46,7 +46,6 @@ def test_manual_application_create_edit_and_native_fallback(browser_factory, bro
         expect(page.get_by_text('Manually added', exact=True)).to_be_visible()
         expect(page.locator('#application [aria-current=step]')).to_contain_text('Interviewing')
         page.locator('.application-maintenance > summary').click()
-        page.get_by_text('Edit position details', exact=True).click()
         page.get_by_label('Position', exact=True).fill('Corrected platform engineer')
         page.get_by_label('Job link (optional)', exact=True).fill('')
         submit_native(page, page.get_by_role('button', name='Save position details', exact=True))
@@ -58,7 +57,7 @@ def test_manual_application_create_edit_and_native_fallback(browser_factory, bro
         close_dialog = page.locator('#close-application-dialog')
         expect(close_dialog).to_be_visible()
         expect(close_dialog.get_by_label('Reason',exact=True)).to_have_value('')
-        assert not panel.get_by_role('button',name='Proceed to Offer →',exact=True).count()
+        expect(panel.locator('.stage-pills [aria-current=step]')).to_have_text('Offer')
         close_dialog.get_by_role('button',name='Close application',exact=True).click()
         expect(close_dialog.get_by_label('Reason',exact=True)).to_be_visible()
         expect(panel.get_by_role('button',name='Reopen application',exact=True)).to_have_count(0)
@@ -92,7 +91,7 @@ def test_manual_application_create_edit_and_native_fallback(browser_factory, bro
         plain.get_by_label('Note (optional)',exact=True).fill('Changed priorities')
         submit_native(plain,plain.get_by_role('button',name='Close application',exact=True))
         expect(plain.locator('.application-tags').get_by_text('Withdrawn',exact=True)).to_be_visible()
-        expect(plain.locator('.application-progress')).to_contain_text('Changed priorities')
+        expect(plain.locator('.application-status-bar')).to_contain_text('Changed priorities')
         assert not errors, errors
     with Store(platform[0]) as store:
         assert len(tracker.records(store, platform[2])) == 2
@@ -174,7 +173,7 @@ def test_application_tracking_funnel_and_outcomes(browser_factory, browser_artif
         close_dialog = page.locator('#close-application-dialog')
         expect(close_dialog).to_be_visible()
         close_dialog.get_by_label('Reason',exact=True).select_option('offer_accepted')
-        expect(panel.get_by_role('button',name='Proceed to Offer →',exact=True)).to_have_count(0)
+        expect(panel.locator('.stage-pills [aria-current=step]')).to_have_text('Offer')
         submit_native(page, close_dialog.get_by_role('button',name='Close application',exact=True))
         expect(panel.locator('.application-tags').get_by_text('Offer accepted',exact=True)).to_be_visible()
         panel.locator('details').evaluate_all('items=>items.forEach(item=>item.open=true)')

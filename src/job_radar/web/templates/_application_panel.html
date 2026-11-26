@@ -1,20 +1,21 @@
 {% set app_record=application %}
 {% set action_url=application_action_url %}
 {% macro proof(action) %}<input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="{{ return_to }}"><input type="hidden" name="revision" value="{{ app_record.revision }}"><input type="hidden" name="application_key" value="{{ application_record_key(app_record) }}"><input type="hidden" name="action" value="{{ action }}">{% endmacro %}
-<section class="application-progress" aria-label="Application progress">
-  <ol class="application-stage-path" aria-label="Application stages">
-    {% for key,label in application_stages.items() %}<li {{ 'aria-current=step' if app_record.stage==key else '' }}><span>{{ label }}</span></li>{% endfor %}
-  </ol>
-  {% if app_record.outcome %}<div class="application-tags">{{ outcome_tag(app_record.outcome) }}<span class="small muted">Closed {{ app_record.closed_on or '· date unknown' }}</span></div>{% endif %}
-  {% if app_record.closure_reason %}<p class="run-summary">{{ app_record.closure_reason }}</p>{% endif %}
-</section>
-<div class="application-workspace-body">
-  <section class="application-actions" aria-labelledby="application-actions-heading">
-    <h2 id="application-actions-heading">Application actions</h2>
-    <div class="application-controls">
-      {% if not app_record.outcome %}
-      {% if next_stage %}<form action="{{ action_url }}" method="post">{{ proof('advance') }}<input type="hidden" name="stage" value="{{ next_stage }}"><button class="button primary">Proceed to {{ application_stages[next_stage] }} →</button></form>{% endif %}
-      {% else %}<form action="{{ action_url }}" method="post">{{ proof('reopen') }}<button class="button">Reopen application</button></form>{% endif %}
+<section class="application-status-bar" aria-label="Application status">
+  <div class="application-controls">
+    <div class="stage-pills" role="group" aria-label="Application stages">
+      {% for key,label in application_stages.items() %}
+        {% if app_record.stage==key %}
+        <span class="stage-pill is-current" aria-current="step">{{ label }}</span>
+        {% elif not app_record.outcome %}
+        <form action="{{ action_url }}" method="post">{{ proof('progress') }}<input type="hidden" name="stage" value="{{ key }}"><input type="hidden" name="stage_on" value="{{ app_record.milestones.get(key) or today }}"><button type="submit" class="stage-pill">{{ label }}</button></form>
+        {% else %}
+        <span class="stage-pill is-muted">{{ label }}</span>
+        {% endif %}
+      {% endfor %}
+    </div>
+    <div class="status-bar-actions">
+      {% if app_record.outcome %}<form action="{{ action_url }}" method="post">{{ proof('reopen') }}<button class="button">Reopen application</button></form>{% endif %}
       <button type="button" class="button enhanced-only" data-open-dialog="close-application-dialog">{{ 'Edit closure' if app_record.outcome else 'Close application' }}</button>
       <details class="application-editor native-only" {{ 'open' if draft.get('action')=='close' else '' }}>
         <summary class="button">{{ 'Edit closure' if app_record.outcome else 'Close application' }}</summary>
@@ -30,43 +31,48 @@
         </form>
       </details>
     </div>
-  </section>
-  <section class="application-notes" aria-label="Application, position, and company notes">
-    {% for card in note_cards %}
-    <div class="application-note-slot application-note-{{ card.scope }}">
-      {% set heading = 'Application note' if card.scope=='application' else 'Position note' if card.scope=='position' else 'Company note' %}
-      {% set label = 'Application note' if card.scope=='application' else 'Private notes' if card.scope=='position' else 'Company note' %}
-      {% set limit = 10000 if card.scope=='application' else 6000 if card.scope=='position' else 20000 %}
-      {% set placeholder = 'Write private notes about this application process…' if card.scope=='application' else 'Write private notes about this position…' if card.scope=='position' else 'Write private notes about this company…' %}
-      {{ note_card(card.scope ~ '-notes', heading, action_url ~ '/notes/' ~ card.scope, card.text, card.notes_hash, card.versions, return_to, csrf, limit, placeholder, label, note_target=card.target) }}
-      {% if card.scope=='company' %}<p class="small muted application-note-scope">{% if app_record.job_id is not none %}Shared with {{ card.company_name }} positions.{% else %}For {{ card.company_name }}. Share through Company notes selection.{% endif %}</p>{% endif %}
-    </div>
-    {% endfor %}
-  </section>
-</div>
+  </div>
+  {% if app_record.outcome %}<div class="application-tags">{{ outcome_tag(app_record.outcome) }}<span class="small muted">Closed {{ app_record.closed_on or '· date unknown' }}</span></div>{% endif %}
+  {% if app_record.closure_reason %}<p class="run-summary">{{ app_record.closure_reason }}</p>{% endif %}
+</section>
+<section class="application-notes" aria-label="Application, position, and company notes">
+  {% for card in note_cards %}
+  <div class="application-note-slot application-note-{{ card.scope }}">
+    {% set heading = 'Application note' if card.scope=='application' else 'Position note' if card.scope=='position' else 'Company note' %}
+    {% set label = 'Application note' if card.scope=='application' else 'Private notes' if card.scope=='position' else 'Company note' %}
+    {% set limit = 10000 if card.scope=='application' else 6000 if card.scope=='position' else 20000 %}
+    {% set placeholder = 'Write notes about interviews, rounds, recruiter calls, or next steps…' if card.scope=='application' else 'Write private notes about this position…' if card.scope=='position' else 'Write private notes about this company…' %}
+    {{ note_card(card.scope ~ '-notes', heading, action_url ~ '/notes/' ~ card.scope, card.text, card.notes_hash, card.versions, return_to, csrf, limit, placeholder, label, note_target=card.target) }}
+    {% if card.scope=='company' %}<p class="small muted application-note-scope">{% if app_record.job_id is not none %}Shared with {{ card.company_name }} positions.{% else %}For {{ card.company_name }}. Share through Company notes below.{% endif %}</p>{% endif %}
+  </div>
+  {% endfor %}
+</section>
 <dialog id="close-application-dialog" class="reauth-dialog" aria-labelledby="close-application-title" data-dialog-form="close-application-form" {{ 'data-auto-open=1' if draft.get('action')=='close' else '' }}>
   <h2 id="close-application-title">{{ 'Edit closure' if app_record.outcome else 'Close application' }}</h2>
 </dialog>
-<details class="application-maintenance" {{ 'open' if draft.get('action') in ['progress','dates','position','company_notes','edit_event','delete_event'] else '' }}><summary>Application details</summary>
-  {% if not app_record.outcome %}
-  <details class="application-editor" {{ 'open' if draft.get('action')=='progress' else '' }}><summary>Correct stage</summary>
-    {% set progress_draft=draft if draft.get('action')=='progress' else {} %}
-    <form action="{{ action_url }}" method="post">{{ proof('progress') }}
-      <div class="form-grid"><label>Stage<select name="stage" aria-label="Stage">{% for key,label in application_stages.items() %}<option value="{{ key }}" {{ 'selected' if progress_draft.get('stage',app_record.stage)==key else '' }}>{{ label }}</option>{% endfor %}</select></label><label>Stage date (optional)<input type="date" name="stage_on" max="{{ today }}" value="{{ progress_draft.get('stage_on','') }}"></label></div>
-      <p class="small muted">Correcting to an earlier stage updates insights and keeps activity history. Leave the date blank if unknown.</p>
-      <button class="button">Save correction</button>
-    </form>
-  </details>
-  {% endif %}
-  <details class="application-editor" {{ 'open' if draft.get('action')=='dates' else '' }}><summary>Edit dates</summary>
+<details class="application-maintenance" {{ 'open' if draft.get('action') in ['dates','position','company_notes','edit_event','delete_event'] else '' }}><summary>Application details</summary>
+  <section class="maintenance-section" aria-labelledby="maintenance-dates-heading">
+    <h3 id="maintenance-dates-heading">Dates</h3>
     {% set dates_draft=draft if draft.get('action')=='dates' else {} %}
     <form action="{{ action_url }}" method="post">{{ proof('dates') }}<div class="form-grid">
       <label>Applied on<input type="date" name="applied_on" max="{{ today }}" value="{{ dates_draft.get('applied_on',app_record.applied_on) or '' }}"></label>
       {% for key,label in application_stages.items() if key!='applied' and key in app_record.milestones %}<label>{{ label }} on<input type="date" name="date_{{ key }}" max="{{ today }}" value="{{ dates_draft.get('date_'+key,app_record.milestones[key]) or '' }}"></label>{% endfor %}
       {% if app_record.outcome %}<label>Closed on<input type="date" name="closed_on" max="{{ today }}" value="{{ dates_draft.get('closed_on',app_record.closed_on) or '' }}"></label>{% endif %}
     </div><button class="button">Save dates</button></form>
-  </details>
-  <details class="application-editor" {{ 'open' if draft.get('action') in ['edit_event','delete_event'] else '' }}><summary>History · {{ app_record.event_count }}</summary>
+  </section>
+  {% if app_record.job_id is none %}
+  <section class="maintenance-section" aria-labelledby="maintenance-position-heading">
+    <h3 id="maintenance-position-heading">Position details</h3>
+    <form action="{{ action_url }}" method="post">{{ proof('position') }}{% set position_draft=draft if draft.get('action')=='position' else app_record %}{% include '_manual_position_fields.html' %}<button class="button">Save position details</button></form>
+  </section>
+  <section class="maintenance-section" aria-labelledby="maintenance-company-notes-heading">
+    <h3 id="maintenance-company-notes-heading">Company notes</h3>
+    <p class="small muted">Select an existing company to share its note. Identical names stay separate until you choose. Previous company notes and their history are kept.</p>
+    <form action="{{ action_url }}" method="post">{{ proof('company_notes') }}<label>Company notes<select name="company_id">{% for company in manual_companies %}<option value="{{ company.id }}" {{ 'selected' if manual_company.company_id==company.id else '' }}>{{ company.name }} · {{ company.position or 'Saved company note' }} · {{ company.applications }} application{{ 's' if company.applications!=1 else '' }}</option>{% endfor %}<option value="new">Separate note for {{ app_record.company }}</option></select></label><button class="button">Use company notes</button></form>
+  </section>
+  {% endif %}
+  <section class="maintenance-section" aria-labelledby="maintenance-history-heading">
+    <h3 id="maintenance-history-heading">History · {{ app_record.event_count }}</h3>
     <ol class="application-timeline">
       {% for event in app_record.events %}
       <li>
@@ -91,15 +97,6 @@
       {% endfor %}
     </ol>
     {% if app_record.event_count>100 %}<p class="small muted">Most recent 100 events shown. Download your data for full history.</p>{% endif %}
-  </details>
-  {% if app_record.job_id is none %}
-  <details class="application-editor" {{ 'open' if draft.get('action')=='position' else '' }}><summary>Edit position details</summary>
-    <form action="{{ action_url }}" method="post">{{ proof('position') }}{% set position_draft=draft if draft.get('action')=='position' else app_record %}{% include '_manual_position_fields.html' %}<button class="button">Save position details</button></form>
-  </details>
-  <details class="application-editor" {{ 'open' if draft.get('action')=='company_notes' else '' }}><summary>Company notes selection</summary>
-    <p class="small muted">Select an existing company to share its note. Identical names stay separate until you choose. Previous company notes and their history are kept.</p>
-    <form action="{{ action_url }}" method="post">{{ proof('company_notes') }}<label>Company notes<select name="company_id">{% for company in manual_companies %}<option value="{{ company.id }}" {{ 'selected' if manual_company.company_id==company.id else '' }}>{{ company.name }} · {{ company.position or 'Saved company note' }} · {{ company.applications }} application{{ 's' if company.applications!=1 else '' }}</option>{% endfor %}<option value="new">Separate note for {{ app_record.company }}</option></select></label><button class="button">Use company notes</button></form>
-  </details>
-  {% endif %}
+  </section>
   <div class="application-remove"><p class="small muted">Remove an application added by mistake.</p>{{ application_delete_control(app_record,return_to,csrf,app_record.title) }}</div>
 </details>

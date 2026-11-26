@@ -43,15 +43,14 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, b
         page.wait_for_load_state('networkidle')
         assert page.locator('.application-controls').bounding_box()['y']<900
         page.locator('details.application-maintenance > summary').click()
-        page.locator('summary').filter(has_text='Correct stage').click()
-        page.get_by_label('Stage',exact=True).select_option('interviewing')
-        page.get_by_role('button',name='Proceed to Screening →',exact=True).click()
+        page.get_by_label('Applied on',exact=True).fill('2026-11-01')
+        page.locator('.stage-pills').get_by_role('button',name='Screening',exact=True).click()
         dialog = page.locator('#unsaved-dialog')
         expect(dialog).to_be_visible()
         dialog.get_by_role('button',name='Stay',exact=True).click()
         expect(dialog).to_be_hidden()
-        assert page.get_by_label('Stage',exact=True).input_value()=='interviewing'
-        submit_native(page,page.get_by_role('button',name='Save correction',exact=True))
+        assert page.get_by_label('Applied on',exact=True).input_value()=='2026-11-01'
+        submit_native(page,page.get_by_role('button',name='Save dates',exact=True))
         page.locator('.back-link').click()
         expect(page).to_have_url(re.compile(r'/tracking\?view=applied'))
         assert 'view=applied' in page.url and 'q=backend' in page.url
