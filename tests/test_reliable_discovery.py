@@ -73,13 +73,13 @@ def test_known_charge_cooldown_attempt_cap_and_new_semantics(platform):
             'usage':{'cost':.001,'prompt_tokens':1,'completion_tokens':1}})
     with Store(db) as store:
         settings=prepare(store,key,alice)
-        for i in range(3):
+        for i in range(2):
             evaluate(store,key,alice,malformed)
             blocked=plan_queue(store,alice,settings).items[0].queue['deferred']
-            assert blocked==('attempt_limit' if i==2 else 'retry_cooldown')
-            if i<2:
+            assert blocked==('attempt_limit' if i==1 else 'retry_cooldown')
+            if i<1:
                 evaluate(store,key,alice,malformed)
-                assert len(calls)==i+1
+                assert len(calls)==2
                 with store.db:store.db.execute("UPDATE ai_attempts SET created_at=?",((datetime.now(UTC)-timedelta(days=2)).isoformat(),))
         assert len(calls)==3
         # Actual material posting changes also create a distinct stage key.
@@ -92,6 +92,10 @@ def test_run_deadline_interrupts_slow_trickle_and_retains_reservation(platform,m
     import job_radar.platform.deadlines as deadlines
     db,key,alice,bob=platform
     monkeypatch.setattr(deadlines,'RUN_SECONDS',.06)
+    wall_clock=time.monotonic
+    # Queue/database setup must not consume the tiny simulated run allowance.
+    # HTTP still uses the real SIGALRM timer to interrupt the response stream.
+    monkeypatch.setattr(time,'monotonic',lambda:100.0)
     closed=[]
     class Trickle(httpx.SyncByteStream):
         def __iter__(self):
@@ -101,9 +105,9 @@ def test_run_deadline_interrupts_slow_trickle_and_retains_reservation(platform,m
         def close(self):closed.append(True)
     with Store(db) as store:
         prepare(store,key,alice)
-        started=time.monotonic()
+        started=wall_clock()
         _,status=evaluate(store,key,alice,lambda _:httpx.Response(200,stream=Trickle()))
-        assert status=='partial' and time.monotonic()-started<1
+        assert status=='partial' and wall_clock()-started<1
         assert closed and store.spending(alice)>0
         assert store.db.execute('SELECT status FROM usage_ledger').fetchone()[0]=='uncertain'
         assert not plan_queue(store,alice,store.settings(alice)).selected

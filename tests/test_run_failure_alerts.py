@@ -246,7 +246,7 @@ def test_expected_application_budget_stop_does_not_create_failure_email(platform
         settings.run_budget=0;store.save_settings(alice,settings)
         identity,_,_=fail_run(store,key,alice)
         run=store.db.execute('SELECT progress_json FROM app_runs WHERE id=?',(identity,)).fetchone()
-        assert 'failure_code' not in json.loads(run[0])
+        assert json.loads(run[0])['failure_code'] == 'budget_reached'
         assert not store.db.execute('SELECT 1 FROM email_deliveries').fetchone()
 
 

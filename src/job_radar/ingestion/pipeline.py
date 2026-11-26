@@ -66,7 +66,7 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                 elif not owner:
                     windows = [('newest',0,quota)]  # Preserve legacy CLI paging.
                 detail = {'query':index+1,'cap_reached':False,'next_offset':next_offset,'new':0,'updated':0,'duplicate':0,'retrieved':0,
-                    'distinct_retrieved':0,'additional_in_run':0,'overlap_in_run':0}
+                    'distinct_retrieved':0,'additional_in_run':0,'overlap_in_run':0,'rejected':0}
                 earlier_queries, query_seen = set(batch_seen), set()
                 coverage.append(detail)
                 total = None
@@ -79,8 +79,8 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                         check()
                         page_counts = {k:0 for k in counts}
                         total = page.meta.total
-                        end = request['offset']+len(page.data)
-                        exhausted = not page.data or len(page.data)<request['limit'] or end>=min(page.meta.total,10000)
+                        end = request['offset']+page.source_count
+                        exhausted = not page.source_count or page.source_count<request['limit'] or end>=min(page.meta.total,10000)
                         if lane=='newest' and next_offset>=min(total,10000):next_offset=refresh_size
                         if lane=='backfill' or not cursor:
                             next_offset = refresh_size if exhausted else end
@@ -99,7 +99,7 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                                 page_counts[outcome] += 1
                                 page_counts['retrieved'] += 1
                             repo.db.execute('INSERT INTO ingestion_pages (run_id,params_json,meta_json,record_count,fetched_at) VALUES (?,?,?,?,?)',
-                                            (run_id, json.dumps(request), json.dumps(raw['meta']), len(page.data), now()))
+                                            (run_id, json.dumps(request), json.dumps(raw['meta']), page.source_count, now()))
                             if owner:
                                 repo.db.execute('''INSERT INTO discovery_cursors VALUES (?,?,?,?,?)
                                     ON CONFLICT(user_id,query_key) DO UPDATE SET next_offset=excluded.next_offset,turn=excluded.turn,updated_at=excluded.updated_at''',
@@ -112,12 +112,16 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                             page_detail = detail | {k:detail[k]+page_counts[k] for k in counts}
                             page_detail.update(distinct_retrieved=detail['distinct_retrieved']+len(distinct_ids),
                                 additional_in_run=detail['additional_in_run']+len(distinct_ids-earlier_queries),
-                                overlap_in_run=detail['overlap_in_run']+len(distinct_ids & earlier_queries))
+                                overlap_in_run=detail['overlap_in_run']+len(distinct_ids & earlier_queries),
+                                rejected=detail['rejected']+len(page.rejected_records))
                             repo.db.execute('UPDATE ingestion_runs SET coverage_json=? WHERE id=?',(json.dumps(coverage[:-1]+[page_detail]),run_id))
                         detail.update(page_detail)
                         query_seen.update(page_ids)
                         batch_seen.update(page_ids)
                         for key in counts:counts[key]+=page_counts[key]
+                        if page.rejected_records:
+                            status = 'partial'
+                            if not errors:errors.append('record_schema: Invalid vacancy records were skipped; valid positions were retained.')
                         check()
         except CollectionCancelled:
             status='cancelled'

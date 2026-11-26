@@ -91,7 +91,8 @@ def test_manual_outcome_has_one_tone_across_tracking_position_and_insights(platf
         sign_in(client)
         badge = '<span class="tag tone-review">Ghosted</span>'
         assert badge in client.get('/tracking?view=ghosted').text
-        assert client.get('/jobs/1').text.count(badge) == 2
+        assert client.get('/jobs/1').text.count(badge) == 1
+        assert client.get('/tracking/1').text.count(badge) == 1
         assert 'outcome-swatch tone-review' in client.get('/tracking?view=insights').text
         assert 'class="tone-review" style="width:' in client.get('/tracking?view=insights').text
 

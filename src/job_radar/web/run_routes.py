@@ -10,6 +10,7 @@ from job_radar.platform.run_execution import estimate_work
 from job_radar.platform.store import Store
 from job_radar.platform.job_states import DECIDED_JOB_MESSAGE
 from job_radar.platform import accounts, email_digests, discovery, exports
+from job_radar.platform import run_information
 from job_radar.storage.repository import now
 from job_radar.web.navigation import destination
 
@@ -34,6 +35,8 @@ def install(app, auth, db_path, forms, read_page, render):
             from job_radar.platform.profile import needs_cv as profile_needs_cv
             missing_profile=profile_needs_cv(settings)
             notifications_enabled=bool(settings.email_enabled or settings.telegram_enabled)
+            from job_radar.platform.inbox import inbox, assessment_backlog
+            backlog = assessment_backlog(inbox(store,user['id'],settings,baselines=app.state.baselines,full=False))
         return render(request,'runs.html',runs=histories.get('runs',{}).get('rows',[]),
             search_initialized=search_initialized,missing_profile=missing_profile,notifications_enabled=notifications_enabled,
             deliveries=histories.get('telegram',{}).get('rows',[]),email_deliveries=histories.get('email',{}).get('rows',[]),
@@ -41,7 +44,7 @@ def install(app, auth, db_path, forms, read_page, render):
             history_views=history.VIEWS,history_statuses=history.STATUSES.get(selection['view'],()),
             email_errors=email_digests.ERRORS,emailing=any(d['status'] in {'queued','sending'} for d in histories.get('email',{}).get('rows',[])),
             delivering=any(d['status'] in {'queued','sending'} for d in histories.get('telegram',{}).get('rows',[])),
-            estimate=estimate,old_settings_estimate=old_settings_estimate,posting_updated_estimate=posting_updated_estimate,
+            estimate=estimate,assessment_backlog=backlog,old_settings_estimate=old_settings_estimate,posting_updated_estimate=posting_updated_estimate,
             worker_online=bool(heartbeat and time.time()-heartbeat[0]<180),
             running=any(r['status'] in {'queued','running','cancel_requested'} for r in histories.get('runs',{}).get('rows',[])))
 
@@ -93,6 +96,16 @@ def install(app, auth, db_path, forms, read_page, render):
             run["progress"] = json.loads(run["progress_json"])
             results = store.run_results(user["id"], run_id)
             provider_requests = store.provider_diagnostics(user['id'], run_id)
+            assessment_events = run_information.assessment_events(results, provider_requests,
+                active=run['status'] in {'queued','running','cancel_requested'})
+            if any(event['unresolved'] for event in assessment_events):
+                from job_radar.platform.inbox import inbox
+                current = {j['id']: j for j in inbox(store,user['id'],baselines=app.state.baselines,full=False)}
+                for event in assessment_events:
+                    if event['unresolved']:
+                        event['current'] = run_information.current_status(current.get(event['id']))
+            for job in results:
+                job['recovery_message'] = run_information.RECOVERY_MESSAGES.get(job.get('queue',{}).get('recovery_status'))
             results.sort(key=lambda j: (not j["pending"], j["match"] if j["match"] is not None else -1), reverse=True)
             deliveries = []
             for raw in store.db.execute("SELECT id,status,payload_json FROM deliveries WHERE run_id=? AND user_id=? ORDER BY id", (run_id, user["id"])):
@@ -100,7 +113,9 @@ def install(app, auth, db_path, forms, read_page, render):
                 deliveries.append({"id": raw["id"], "status": raw["status"], "sent": payload.get("sent_count", 1 if raw["status"] == "sent" else 0), "total": len(payload.get("messages") or [None])})
             email_deliveries=[dict(r) for r in store.db.execute('SELECT d.*,r.status AS run_status FROM email_deliveries d JOIN app_runs r ON r.id=d.run_id AND r.user_id=d.user_id WHERE d.user_id=? AND d.run_id=? ORDER BY d.created_at',(user['id'],run_id))]
             collection=[dict(r) for r in store.db.execute("SELECT json_extract(i.config_json,'$.search.name') AS name,i.status,i.new_records,i.updated_records,i.duplicate_records,i.records_retrieved,i.coverage_json,i.errors FROM ingestion_runs i JOIN searches s ON s.id=i.search_id JOIN app_runs a ON a.id=i.app_run_id WHERE a.id=? AND a.user_id=? ORDER BY i.started_at,i.id",(run_id,user['id']))]
-            for segment in collection:segment['coverage']=json.loads(segment['coverage_json'])
+            for segment in collection:
+                segment['coverage']=json.loads(segment['coverage_json'])
+                segment['issues']=run_information.discovery_errors(segment['errors'],segment['status'])
             original_run = None
             if run["retry_delivery_id"]:
                 row = store.db.execute("SELECT run_id FROM deliveries WHERE id=? AND user_id=?", (run["retry_delivery_id"], user["id"])).fetchone()
@@ -116,6 +131,7 @@ def install(app, auth, db_path, forms, read_page, render):
         return render(request, "run_detail.html", run=run, results=results[(page-1)*24:page*24], total=len(results), page=page,
                       pages=max(1, (len(results)+23)//24), deliveries=deliveries,email_deliveries=email_deliveries,email_errors=email_digests.ERRORS,emailing=any(d["status"] in {"queued","sending"} for d in email_deliveries), original_run=original_run,
                       collection=collection, provider_requests=provider_requests, provider_codes=PROVIDER_CODES, provider_scopes=PROVIDER_SCOPES,
+                      assessment_events=assessment_events, unresolved_assessments=sum(e['unresolved'] for e in assessment_events),
                       provider_limit_sources=PROVIDER_LIMIT_SOURCES, provider_error_reasons=PROVIDER_ERROR_REASONS,
                       provider_parse_errors=PROVIDER_PARSE_ERRORS,
                       criteria={c["id"]: c for c in historical.get("criteria", []) if isinstance(c, dict) and isinstance(c.get("id"), str)})

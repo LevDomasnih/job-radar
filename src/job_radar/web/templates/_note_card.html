@@ -1,5 +1,5 @@
 {% from '_components.html' import icon %}
-{% macro note_card(panel_id, title, action, text, notes_hash, versions, return_to, csrf, maxlength, placeholder, field_label, link_url=none, link_label=none) -%}
+{% macro note_card(panel_id, title, action, text, notes_hash, versions, return_to, csrf, maxlength, placeholder, field_label, link_url=none, link_label=none, note_target=none) -%}
 <section class="panel note-card" id="{{ panel_id }}">
   <div class="note-card-head">
     <div class="note-card-title">
@@ -27,6 +27,7 @@
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="return_to" value="{{ return_to }}">
     <input type="hidden" name="notes_hash" value="{{ notes_hash }}">
+    {% if note_target %}<input type="hidden" name="note_target" value="{{ note_target }}">{% endif %}
     <label class="note-editor-field"><span class="sr-only">{{ field_label }}</span><textarea class="note-editor" aria-label="{{ field_label }}" name="text" rows="5" maxlength="{{ maxlength }}" placeholder="{{ placeholder }}" data-note-editor>{{ text }}</textarea></label>
     <button class="button primary note-fallback-save">Save {{ title|lower }}</button>
   </form>

@@ -55,6 +55,7 @@ Read this guide before changing CV uploads/parsing, profile tabs, destination/la
 
 ## Personal discovery and cursors
 
+- Collection isolation and time sharing ([0114](../0114-collection-isolation-and-evaluation-quality-guards.md)): invalid source records are skipped with safe index/count audits, while source envelope/filter/pagination guarantees remain strict. Source counts, not accepted counts, govern offsets and cursor exhaustion. Pipeline discovery uses at most 300 seconds within the 900-second run allowance so retained positions can still be evaluated; collection-only runs retain 900 seconds.
 - Personal discovery uses 1–10 validated searches against the fixed freehire origin with ignored-filter and pagination guards ([0042](../0042-personal-discovery-and-workspace-completion.md), [0043](../0043-reliable-discovery-and-private-presets.md)).
 - Snapshot plans with run settings; keep personal queries, audits and search matches owner-associated.
 - Owner/query backfill cursors (`discovery_cursors`) commit only with ingestion pages, refresh newest plus bounded backfill, and survive query rename/pause.

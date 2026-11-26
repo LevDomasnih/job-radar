@@ -103,7 +103,7 @@ def test_backlog_uses_owned_current_screening_and_age_decay(queue_store, payload
     newer = vacancy(store, payload, 'weak-newer', 30)
     options = settings(store, alice, screening='jev', queue_backlog_percent=100, max_jobs=1)
     for user, job, rating in [(alice, older, 10), (alice, newer, 2), (bob, newer, 10)]:
-        assessment = Assessment(stage='screened', findings=[Finding(criterion_id='technical_fit', value=rating)])
+        assessment = Assessment(stage='screened', findings=[Finding(criterion_id='technical_fit', value=rating, confidence=.9)])
         save_evaluation(store, user, job, screening_key(job, options), assessment, config=screening_config(options))
     assert ids(plan_queue(store, alice, options, at=AT)) == ['strong-older']
     changed = options.model_copy(update={'background': 'Different candidate'})

@@ -4,6 +4,8 @@ from html import escape
 import re
 from urllib.parse import quote, urlsplit
 
+from job_radar.platform.assessment_components import component_notice
+
 UNSAFE_URL_CHAR = re.compile(r'[\s\x00-\x1f]')
 
 
@@ -72,16 +74,17 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
     if reviews:
         counts.append(f"{reviews} for review")
     title = " · ".join(counts) or "No new matches"
-    label = {"complete": "Complete", "partial": "Partially complete", "failed": "Failed", "interrupted": "Interrupted"}.get(status, status.capitalize())
+    from .run_alerts import status_label
+    label = status_label(status, progress)
     task = "Digest" if mode == "notify" else "Run"
     timestamp = datetime.fromisoformat(created_at).astimezone(UTC).strftime("%d %b %Y · %H:%M UTC")
     activity = " · ".join(f"{progress.get(k, 0)} {name}" for k, name in [("new", "new"), ("evaluated", "evaluated"), ("cached", "cached"), ("pending", "pending"), ("deferred", "deferred"), ("failed", "failed")] if progress.get(k))
     header = f"<b>JOB RADAR</b> · {escape(title)}\n{task} {escape(label.lower())} · {timestamp}"
     if activity:
         header += "\n" + escape(activity)
-    if progress.get('failure_code'):
-        from job_radar.platform.run_alerts import message
-        header += "\n\n<b>Action needed</b>\n" + escape(message(progress['failure_code']))
+    from job_radar.platform.run_alerts import message, failure_code
+    if failure := failure_code(progress):
+        header += "\n\n<b>Action needed</b>\n" + escape(message(failure))
     if jobs:
         header += "\n<i>Based on unverified posting claims.</i>"
     pages = [{"body": [], "used": 0, "jobs": []}]
@@ -116,6 +119,8 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
         if rating_line:
             segments.append((rating_line, "i", "\n\n"))
         assessment = job.get('assessment') or {}
+        if notice := component_notice(assessment):
+            segments.append((notice, 'i', '\n'))
         if 'bonus' in assessment or 'equity' in assessment:
             benefits = ' · '.join(f"{label}: " + {'yes': 'Yes', 'no': 'No'}.get(assessment.get(name, {}).get('value'), 'Unknown')
                                   for name, label in [('bonus', 'Bonuses'), ('equity', 'Equity')])

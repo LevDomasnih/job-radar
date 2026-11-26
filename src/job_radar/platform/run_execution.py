@@ -2,14 +2,14 @@ import json
 import sqlite3
 import time
 from job_radar.api.client import FreehireClient, CollectionCancelled
-from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, context, screening_key, screening_config, key_builder
+from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, RecoveryUnavailable, context, screening_key, screening_config, key_builder
 from job_radar.platform.models import Assessment, Settings, brief_required, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
 from job_radar.platform.job_states import review_stop_reason, ReviewStopped
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.cv_contract import CVError
-from job_radar.platform import email_digests, discovery, run_alerts
+from job_radar.platform import attempts, email_digests, discovery, run_alerts
 from job_radar.storage.repository import now
 from job_radar.platform.results import record_result, save_evaluation
 from job_radar.platform.notifications import notify, send_delivery
@@ -33,6 +33,7 @@ def estimate_work(store, user_id, settings, *, baselines=None, refresh_scope=Non
             prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
             estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000
     return {"pending": plan.pending, "deferred": plan.deferred, "planned_jobs": len(plan.selected), "estimated_usd": round(estimate, 4), "run_limit": settings.run_budget,
+            "recovery_allowance_usd": round(min(attempts.MAX_RECOVERY_USD, attempts.RECOVERY_BUDGET_SHARE*settings.run_budget),4) if plan.selected and (settings.screening=='llm' or settings.summaries) else 0,
             "monthly_remaining": round(max(0, settings.monthly_budget-store.spending(user_id)), 4)}
 
 
@@ -47,14 +48,18 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                              (now(), "This run mode has been retired; no request was made.", run_id, user_id))
         return "cancelled"
     settings = Settings.model_validate_json(run["settings_json"])
-    progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "deferred": 0, "failed": 0}
-    from job_radar.platform.deadlines import RUN_SECONDS
+    progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "deferred": 0, "failed": 0,
+                "recovered": 0, "recovery_attempts": 0, "execution_outcome": "running"}
+    from job_radar.platform.deadlines import RUN_SECONDS, COLLECTION_SECONDS
     deadline=time.monotonic()+RUN_SECONDS
     status, error, failure_code = "complete", None, None
+    collection_failed = False
     evaluator = Evaluator(store, vault, user_id, run_id, settings, client=client)
     evaluator.deadline=deadline
     def check_deadline():
-        if time.monotonic()>=deadline:raise ProviderError("Run time limit reached; completed work is retained.")
+        if time.monotonic()>=deadline:
+            progress['stop_reason'] = 'deadline'
+            raise ProviderError("Run time limit reached; completed work is retained.")
     def cancelled():
         row=store.db.execute('SELECT r.status,u.active,u.approval_status FROM app_runs r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=?',(run_id,user_id)).fetchone()
         return not row or row['status'] in {'cancel_requested','cancelled','interrupted'} or not row['active'] or row['approval_status']!='approved'
@@ -65,12 +70,14 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
             if not store.search_initialized(user_id):
                 raise ProviderError(discovery.SEARCH_REQUIRED)
             token = store.secret(user_id, "freehire", vault)
-            with FreehireClient(interval=1.0, token=token, use_environment_token=False,cancelled=cancelled,deadline=deadline,
+            collection_deadline = min(deadline, time.monotonic()+COLLECTION_SECONDS) if run['mode']=='pipeline' else deadline
+            with FreehireClient(interval=1.0, token=token, use_environment_token=False,cancelled=cancelled,deadline=collection_deadline,
                                 checkpoint=lambda: store.progress(run_id, progress)) as source:
                 results = discovery.collect(store,source,settings,user_id,cancelled,run_id=run_id)
             progress.update(collected=sum(r["retrieved"] for r in results), new=sum(r["new"] for r in results), updated=sum(r["updated"] for r in results))
             if cancelled() or any(r['status']=='cancelled' for r in results):raise CollectionCancelled
             if any(r["status"] != "complete" for r in results):
+                collection_failed = True
                 status, error = "partial", "Some collection segments failed; available jobs were retained."
                 failure_code = 'collection_error'
         if run["mode"] in {"evaluate", "pipeline"}:
@@ -90,6 +97,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
             progress["pending"], progress["deferred"] = plan.pending, plan.deferred
             store.progress(run_id, progress)
             consecutive_job_errors = 0
+            recoveries, failed_items = [], {}
             for item in plan.selected:
                 check_deadline()
                 job, key, cached = item.job, item.key, item.cached
@@ -153,31 +161,131 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                 except BudgetReached as exc:
                     record_result(store, user_id, run_id, job, result, settings, pending=True, queue=item.queue)
                     status, error = "partial", str(exc)
+                    progress['stop_reason'] = 'budget'
+                    failure_code = 'budget_reached'
                     break
                 except JobAssessmentError as exc:
                     failure_code = 'assessment_error'
-                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     progress["failed"] += 1
+                    failed_items[job['id']] = (item, result, str(exc))
+                    recovery_reason = 'not_recoverable'
+                    if evaluator.last_ledger is not None and attempts.recoverable(evaluator.request_diagnostic):
+                        recovery_reason = attempts.reason(store,user_id,job['id'],'text',key,run_id=run_id,recovery_of=evaluator.last_ledger)
+                        if recovery_reason is None:
+                            recoveries.append((item, result, evaluator.last_ledger))
+                    item.queue['recovery_status'] = recovery_reason or 'waiting'
+                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     consecutive_job_errors += 1
                     status, error = "partial", f"{progress['failed']} assessment(s) failed and remain pending. Latest failure: {exc}"
                     store.progress(run_id, progress)
-                    # Do not multiply bills if the route is systematically
-                    # incompatible. Never retry this vacancy in the same run.
+                    # A broken route must not receive a recovery pass.
                     if consecutive_job_errors >= 3:
+                        progress['stop_reason'] = 'assessment_circuit'
+                        failure_code = 'assessment_stopped'
                         error = "Stopped after three consecutive assessment failures; check the model route. " + error
                         break
                     continue
                 except (ProviderError, CVError) as exc:
                     failure_code = exc.code if isinstance(exc, ProviderError) else 'cv_error'
+                    item.queue['recovery_status'] = 'stopped'
                     record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
+                    failed_items[job['id']] = (item, result, str(exc))
                     progress["failed"] += 1
                     status, error = "partial", str(exc)
+                    progress['stop_reason'] = 'provider' if isinstance(exc, ProviderError) else 'cv'
                     # Configuration/credit failures affect subsequent jobs; stop rather than multiplying calls.
                     break
                 store.progress(run_id, progress)
-            if progress["pending"] and status == "complete":
+            # Recovery is a final pass, after unaffected postings. The original
+            # ledger remains billed; each permitted call reserves independently.
+            if not progress.get('stop_reason') and status != 'cancelled':
+                for item, result, parent in recoveries:
+                    check_deadline()
+                    if cancelled():raise CollectionCancelled
+                    job, key = item.job, item.key
+                    evaluator.last_ledger = None
+                    try:
+                        live = store.job_review_state(user_id,job['id'])
+                        decision = review_stop_reason(live)
+                        if decision:raise ReviewStopped(decision)
+                        evaluator.job_attempt = (job['id'], {'jev':screening_key(job,settings),'text':key})
+                        evaluator.recovery_of = parent
+                        from job_radar.platform.cv import text as cv_text
+                        state = context(job,settings,cv_text=cv_text(settings,vault,user_id))
+                        overrides = json.loads(live['overrides_json']) if live else {}
+                        if settings.screening == 'jev' and not brief_required(result.model_dump(),settings,overrides):
+                            item.queue['recovery_status'] = 'no_longer_required'
+                            result.stage = 'brief_skipped'
+                            rank = score(result.model_dump(),settings,overrides)
+                            result.summary = 'Review required: ' + ', '.join(rank['unmet']) + '. The paid brief was skipped because a requirement is unmet.'
+                        else:
+                            result = evaluator.text(state, result if settings.screening == 'jev' else None)
+                            item.queue['recovery_status'] = 'succeeded'
+                        save_evaluation(store,user_id,job,key,result,settings,run_id)
+                        snapshot = record_result(store,user_id,run_id,job,result,settings,queue=item.queue)
+                        progress['recovered'] += 1
+                        progress['evaluated'] += 1
+                        progress['pending'] -= 1
+                        progress['failed'] -= 1
+                        progress['excluded'] += snapshot['ranking']['status'] == 'excluded'
+                        failed_items.pop(job['id'],None)
+                        consecutive_job_errors = 0
+                    except RecoveryUnavailable as exc:
+                        item.queue['recovery_status'] = str(exc)
+                        continue
+                    except ReviewStopped as exc:
+                        item.queue = queue_metadata(job|store.job_review_state(user_id,job['id']),settings)|{'selected':True,'deferred':exc.reason}
+                        item.queue['recovery_status'] = 'decision'
+                        record_result(store,user_id,run_id,job,result,settings,pending=True,queue=item.queue)
+                        progress['pending'] -= 1
+                        progress['deferred'] += 1
+                        progress['failed'] -= 1
+                        failed_items.pop(job['id'],None)
+                    except BudgetReached as exc:
+                        item.queue['recovery_status'] = 'budget'
+                        progress['stop_reason'] = 'budget'
+                        failure_code = 'budget_reached'
+                        status,error = 'partial',str(exc)
+                        break
+                    except JobAssessmentError as exc:
+                        item.queue['recovery_status'] = 'failed'
+                        failed_items[job['id']] = (item,result,str(exc))
+                        consecutive_job_errors += 1
+                        if consecutive_job_errors >= 3:
+                            progress['stop_reason'] = 'assessment_circuit'
+                            failure_code = 'assessment_stopped'
+                            error = 'Stopped after three consecutive assessment failures; completed results are retained.'
+                            break
+                    except (ProviderError, CVError) as exc:
+                        item.queue['recovery_status'] = 'failed' if evaluator.last_ledger is not None else 'stopped'
+                        failure_code = exc.code if isinstance(exc,ProviderError) else 'cv_error'
+                        failed_items[job['id']] = (item,result,str(exc))
+                        progress['stop_reason'] = 'provider' if isinstance(exc,ProviderError) else 'cv'
+                        status,error = 'partial',str(exc)
+                        break
+                    finally:
+                        evaluator.recovery_of = None
+                        progress['recovery_attempts'] = store.db.execute("SELECT count(*) FROM usage_ledger WHERE user_id=? AND run_id=? AND json_extract(diagnostics_json,'$.recovery_of') IS NOT NULL",(user_id,run_id)).fetchone()[0]
+                        store.progress(run_id,progress)
+            if failure_code == 'assessment_error' and not progress.get('stop_reason'):
+                if progress['failed']:
+                    error = f"Run completed with assessment issues. {progress['failed']} assessment(s) remain pending. Completed results are retained."
+                else:
+                    status,error,failure_code = ('partial','Some collection segments failed; available jobs were retained.','collection_error') if collection_failed else ('complete',None,None)
+            if failed_items:
+                from job_radar.platform.workspace import Inputs
+                inputs = Inputs(store,user_id)
+                for item,result,message in failed_items.values():
+                    if item.queue.get('recovery_status') == 'waiting':
+                        item.queue['recovery_status'] = 'stopped'
+                    item.queue['recovery'] = attempts.pending_state(store,user_id,item.job,settings,inputs=inputs,final_key=item.key,screen_key=screening_key(item.job,settings))
+                    record_result(store,user_id,run_id,item.job,result,settings,pending=True,error=message,queue=item.queue)
+            if progress["pending"] > progress['failed'] and not progress.get('stop_reason') and status != 'cancelled':
                 status = "partial"
-                error = "Job limit reached; remaining evaluations are pending."
+                error = (error + ' ' if error else '') + "Job limit reached; remaining evaluations are pending."
+                progress['stop_reason'] = 'job_limit'
+        progress['incomplete_details'] = sum(not j['pending'] and bool(j['assessment'].get('issues')) for j in store.run_results(user_id,run_id))
+        progress['execution_outcome'] = 'stopped' if progress.get('stop_reason') or status == 'cancelled' else 'completed'
         store.progress(run_id, progress)
         delivery = None
         if run.get("retry_delivery_id"):
@@ -192,12 +300,17 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
     except ProviderError as exc:
         status,error="partial",str(exc)
         failure_code = exc.code
+        progress.setdefault('stop_reason','provider')
+        progress['execution_outcome'] = 'stopped'
     except CollectionCancelled:
         status,error='cancelled',None
+        progress['execution_outcome'] = 'stopped'
     except Exception as exc:
         # Error types only: third-party exceptions can contain credentials and request URLs.
         status, error = "failed", f"Run stopped ({type(exc).__name__}). Check settings and service health."
         failure_code = 'run_error'
+        progress['execution_outcome'] = 'stopped'
+        progress['stop_reason'] = 'unexpected'
     finally:
         evaluator.close()
         if cancelled():status,error='cancelled',None

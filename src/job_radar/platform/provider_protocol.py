@@ -11,6 +11,7 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+PROVIDER_NAMES = {'OpenAI', 'DeepInfra', 'Together', 'Fireworks', 'DeepSeek', 'Z.AI', 'Alibaba'}
 CODES = {
     'requested': 'Request started', 'received': 'Response received',
     'timeout': 'Provider timed out', 'network': 'Connection failed',
@@ -70,8 +71,36 @@ class Diagnostic(BaseModel):
     limit_source: Literal['openrouter_credits', 'openrouter_key_limit', 'openrouter_in_flight_budget', 'openrouter_guardrail_budget', 'openrouter_workspace_budget', 'byok', 'other'] | None = None
     error_reason: Literal['in_flight_budget_exhausted', 'insufficient_credits', 'weight_exceeds_budget', 'key_limit_exceeded', 'other'] | None = None
     parse_error: Literal['invalid_text', 'duplicate_key', 'non_finite', 'nesting', 'trailing_data', 'json_syntax', 'non_object'] | None = None
+    job_id: int | None = Field(default=None, gt=0)
+    recovery_of: int | None = Field(default=None, gt=0)
+    evaluator_version: str | None = Field(default=None, pattern=r'^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$')
+    application_version: str | None = Field(default=None, pattern=r'^[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}$')
+    prompt_hash: str | None = Field(default=None, pattern=r'^[a-f0-9]{64}$')
+    response_format: Literal['json_schema'] | None = None
+    max_output_tokens: int | None = Field(default=None, ge=1, le=32000)
+    actual_model: str | None = None
+    actual_provider: str | None = None
+    native_finish: Literal['stop', 'length', 'tool_calls', 'content_filter', 'error', 'unknown'] | None = None
+    parse_offset: int | None = Field(default=None, ge=0, le=MAX_RESPONSE_BYTES)
+    trailing_chars: int | None = Field(default=None, ge=0, le=MAX_RESPONSE_BYTES)
+    trailing_kind: Literal['json_value', 'text', 'unknown'] | None = None
     # Only fixed adapter codes and source names; never exception messages,
     # unknown JSON keys, headers, prompts, source bodies or generated prose.
+
+    @field_validator('actual_model')
+    @classmethod
+    def known_model(cls, value):
+        from .providers import OPENROUTER_MODELS, OPENROUTER_SEARCH_MODELS, OPENROUTER_JEV_MODELS
+        if value is not None and value not in {*OPENROUTER_MODELS, *OPENROUTER_SEARCH_MODELS, *OPENROUTER_JEV_MODELS, 'other'}:
+            raise ValueError('Unknown model reference')
+        return value
+
+    @field_validator('actual_provider')
+    @classmethod
+    def known_provider(cls, value):
+        if value is not None and value not in PROVIDER_NAMES | {'other'}:
+            raise ValueError('Unknown provider reference')
+        return value
 
     @field_validator('code')
     @classmethod
@@ -104,6 +133,11 @@ def metadata(data):
     if not isinstance(data, dict):
         return {}
     result = {}
+    from .providers import OPENROUTER_MODELS, OPENROUTER_SEARCH_MODELS, OPENROUTER_JEV_MODELS
+    for key, allowed in (('model', {*OPENROUTER_MODELS, *OPENROUTER_SEARCH_MODELS, *OPENROUTER_JEV_MODELS}), ('provider', PROVIDER_NAMES)):
+        value = data.get(key)
+        if isinstance(value, str):
+            result['actual_' + key] = value if value in allowed else 'other'
     response_id = data.get('id')
     if isinstance(response_id, str) and re.fullmatch(r'gen-[0-9]{1,20}-[A-Za-z0-9]{1,100}', response_id):
         result['response_id'] = response_id
@@ -112,6 +146,9 @@ def metadata(data):
         choice = choices[0]
         finish = choice.get('finish_reason')
         result['finish'] = finish if isinstance(finish, str) and finish in {'stop', 'length', 'tool_calls', 'content_filter', 'error'} else 'unknown'
+        native = choice.get('native_finish_reason')
+        if isinstance(native, str):
+            result['native_finish'] = native if native in {'stop', 'length', 'tool_calls', 'content_filter', 'error'} else 'unknown'
         message = choice.get('message')
         if isinstance(message, dict):
             content = message.get('content')
@@ -147,9 +184,10 @@ def schema_metadata(exc):
 
 
 class ObjectJSONError(ValueError):
-    def __init__(self, message, *, reason='json_syntax'):
+    def __init__(self, message, *, reason='json_syntax', counts=None):
         super().__init__(message)
         self.reason = reason if reason in PARSE_ERRORS else 'json_syntax'
+        self.counts = counts or {}
 
 
 def object_json(content):
@@ -201,7 +239,18 @@ def object_json(content):
         raise
     except json.JSONDecodeError as exc:
         reason = 'trailing_data' if exc.msg == 'Extra data' else 'json_syntax'
-        raise ObjectJSONError('Invalid JSON answer', reason=reason) from None
+        counts = {'parse_offset': exc.pos}
+        if reason == 'trailing_data':
+            suffix = content[exc.pos:]
+            kind = 'text'
+            # Diagnostic only: never accept the first object or repair a suffix.
+            try:
+                json.JSONDecoder().raw_decode(suffix)
+                kind = 'json_value'
+            except (ValueError, RecursionError):
+                pass
+            counts.update(trailing_chars=len(suffix), trailing_kind=kind)
+        raise ObjectJSONError('Invalid JSON answer', reason=reason, counts=counts) from None
     except RecursionError:
         raise ObjectJSONError('JSON nesting exceeds the parser limit', reason='nesting') from None
     if not isinstance(result, dict):

@@ -1,4 +1,4 @@
-"""Paid requests are mocked; failures never trigger another attempt on that job."""
+"""Paid requests are mocked; only confirmed output failures permit one final recovery."""
 import json
 
 import httpx
@@ -60,10 +60,10 @@ def test_bad_job_does_not_block_next_jobs_and_preserves_charge_and_private_error
     failed_job = [None]
     def transport(request):
         body = json.loads(request.content)
-        state = body.get("state") or json.loads(body["messages"][0]["content"])["state"]
+        state = body.get("state") or json.loads(body["messages"][-1]["content"])["state"]
         title = json.loads(state["passages"]["p0"])["title"]
         calls.append((title, request.url.path))
-        if len(calls) == 1:
+        if len(calls) == 1 or title == failed_job[0]:
             failed_job[0] = title
             return malformed(request, failure)
         return reply(request)
@@ -73,7 +73,7 @@ def test_bad_job_does_not_block_next_jobs_and_preserves_charge_and_private_error
         assert status == "partial" and progress["evaluated"] == 2 and progress["failed"] == 1 and progress["pending"] == 1
         failed = next(j for j in results if j["title"] == failed_job[0])
         assert failed["pending"] and failed["error"]
-        assert sum(title == failed_job[0] for title, _ in calls) == 1
+        assert sum(title == failed_job[0] for title, _ in calls) == (1 if failure in {"refusal", "jev"} else 2)
         assert all(not j["pending"] for j in results if j is not failed)
         assert "fake-openrouter-only" not in json.dumps(results) + run["error"]
         assert store.db.execute("SELECT charged_usd FROM usage_ledger ORDER BY id LIMIT 1").fetchone()[0] > 0
@@ -84,7 +84,7 @@ def test_bad_job_does_not_block_next_jobs_and_preserves_charge_and_private_error
     with TestClient(create_app(db, key)) as client:
         sign_in(client)
         page = client.get(f"/runs/{run_id}")
-        assert page.status_code == 200 and "Assessment incomplete:" in page.text
+        assert page.status_code == 200 and "Assessment incomplete in this run:" in page.text
         assert "fake-openrouter-only" not in page.text
 
 
@@ -174,9 +174,10 @@ def test_a_success_resets_the_consecutive_failure_guard(platform, payload):
         vault = Vault(key)
         prepare(store, vault, alice, payload, count=5)
         status, run, progress, results = perform(store, vault, alice, client)
-        assert status == "partial" and len(calls) == 5
+        assert status == "partial" and len(calls) == 6
         assert progress["failed"] == 4 and progress["evaluated"] == 1 and progress["pending"] == 4
-        assert "three consecutive" not in run["error"]
+        assert "three consecutive" in run["error"]
+        assert progress["stop_reason"] == "assessment_circuit"
 
 
 def test_luna_failure_keeps_jev_and_a_later_explicit_run_reuses_it(platform, payload):
@@ -184,22 +185,22 @@ def test_luna_failure_keeps_jev_and_a_later_explicit_run_reuses_it(platform, pay
     calls = []
     def transport(request):
         calls.append(request.url.path)
-        if len(calls) == 2:
+        if len(calls) in {2,5}:
             return malformed(request, "schema")
         return reply(request)
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(transport)) as client:
         vault = Vault(key)
         prepare(store, vault, alice, payload, count=2, screening="jev")
         status, run, progress, results = perform(store, vault, alice, client)
-        assert status == "partial" and progress["evaluated"] == 1 and len(calls) == 4
+        assert status == "partial" and progress["evaluated"] == 1 and len(calls) == 5
         pending = next(j for j in results if j["pending"])
         assert pending["assessment"]["provider"] == "jev" and pending["assessment"]["stage"] == "screened"
         store.enqueue(alice, "evaluate", pending["id"])
         assert execute_run(store, vault, store.claim(), client=client) == "complete"
-        assert len(calls)==4  # An ordinary single-job run cannot bypass the retry guard.
+        assert len(calls)==5  # An ordinary single-job run cannot bypass the retry guard.
         store.enqueue(alice, "evaluate", pending["id"],retry_ai=True)
         assert execute_run(store, vault, store.claim(), client=client) == "complete"
-        assert len(calls) == 5 and calls[-1] == "/api/v1/chat/completions"
+        assert len(calls) == 6 and calls[-1] == "/api/v1/chat/completions"
 
 
 def test_budget_still_stops_new_calls_after_an_individual_failure(platform, payload):
@@ -275,7 +276,7 @@ def test_partial_batch_still_sends_completion_digest_with_failed_count(platform,
     calls, sent = [], []
     def provider(request):
         calls.append(request)
-        return malformed(request, "schema") if len(calls) == 1 else reply(request)
+        return malformed(request, "schema") if len(calls) in {1,4} else reply(request)
     def telegram(request):
         sent.append(json.loads(request.content))
         return httpx.Response(200, json={"ok": True, "result": {"message_id": 42}})

@@ -12,7 +12,7 @@ from typing import Callable
 import httpx
 from pydantic import ValidationError
 
-from job_radar.models import SearchPage
+from job_radar.models import SearchEnvelope, SearchPage, WireJob
 from job_radar.platform.deadlines import http_deadline, SOURCE_REQUEST_SECONDS, RUN_SECONDS
 from job_radar.platform.provider_protocol import object_json
 
@@ -134,16 +134,33 @@ class FreehireClient:
                 raise APIError("http_error", "search request failed", response.status_code)
             try:
                 raw = object_json(response.content.decode("utf-8"))
-                page = SearchPage.model_validate(raw)
+                envelope = SearchEnvelope.model_validate(raw)
             except (ValueError, ValidationError) as exc:
                 raise APIError("schema_error", "invalid JSON or vacancy schema") from exc
-            ignored = [v if isinstance(v, str) else v.get("param", "?") for v in page.meta.ignored_params]
-            if ignored or page.meta.ignored_values:
+            ignored = [v if isinstance(v, str) else v.get("param", "?") for v in envelope.meta.ignored_params]
+            if ignored or envelope.meta.ignored_values:
                 raise APIError("ignored_filter", "source ignored a requested filter or value")
-            if page.meta.offset != params["offset"] or page.meta.limit != params["limit"]:
+            if envelope.meta.offset != params["offset"] or envelope.meta.limit != params["limit"]:
                 raise APIError("pagination_mismatch", "response limit/offset differs from request")
-            if len(page.data) > params["limit"]:
+            if len(envelope.data) > params["limit"]:
                 raise APIError("pagination_mismatch", "response exceeds requested limit")
+            accepted, records, rejected = [], [], []
+            for index, record in enumerate(envelope.data):
+                try:
+                    job = WireJob.model_validate(record)
+                    if not all(value.strip() for value in (job.public_slug, job.title, job.company)):
+                        raise ValueError('Blank vacancy identity')
+                except (ValidationError, ValueError):
+                    rejected.append(index)
+                    continue
+                accepted.append(job)
+                records.append(record)
+            page = SearchPage(data=accepted, meta=envelope.meta, received_count=len(envelope.data), rejected_records=rejected)
+            # Keep accepted records aligned with typed rows. Rejected upstream
+            # content is never persisted or echoed; only bounded row indexes.
+            raw = dict(raw, data=records)
+            if rejected:
+                raw['meta'] = dict(raw['meta'], job_radar_records={'received':len(envelope.data), 'rejected_indexes':rejected})
             return page, raw
         raise AssertionError("unreachable")
 
@@ -184,6 +201,6 @@ class FreehireClient:
             request = dict(params, limit=limit, offset=offset)
             page, raw = self.page(request)
             yield page, raw, request
-            offset += len(page.data)
-            if not page.data or len(page.data) < limit or offset >= page.meta.total:
+            offset += page.source_count
+            if not page.source_count or page.source_count < limit or offset >= page.meta.total:
                 break

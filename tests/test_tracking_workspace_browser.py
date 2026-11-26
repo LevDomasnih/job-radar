@@ -1,0 +1,71 @@
+"""Dedicated Tracking, linked saved evaluations and live shared notes."""
+import os
+
+import pytest
+from browser_helpers import submit_native
+
+from job_radar.platform import applications,notes,sessions
+from job_radar.platform.evaluation import evaluation_key
+from job_radar.platform.models import Assessment,Finding
+from job_radar.platform.results import save_evaluation
+from job_radar.platform.store import Store
+from test_application_tracker import state
+from test_browser import dashboard_server
+from test_dashboard import platform
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
+@pytest.mark.parametrize('width,javascript',[(320,False),(1440,True)])
+def test_application_workspace_keeps_notes_and_saved_evaluation_separate(browser_factory,browser_artifacts,platform,width,javascript):
+    from playwright.sync_api import expect
+    db,_,owner,_=platform
+    with Store(db) as store:
+        settings=store.settings(owner)
+        job=dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        assessment=Assessment(summary='Saved evaluation for the original application.',findings=[Finding(criterion_id=c.id,value='met' if c.kind=='requirement' else 8 if c.kind=='rating' else None,confidence=.99) for c in settings.active_criteria()])
+        save_evaluation(store,owner,job,evaluation_key(job,settings),assessment,settings)
+        state(store,owner)
+        application=applications.get(store,owner,1)
+        notes.save_position_note_text(store,owner,1,'Prepare an example of backend ownership.')
+        notes.save_company_note_text(store,owner,1,'Ask about engineering decisions.')
+        token=sessions.issue(store,owner)
+    with dashboard_server(platform) as origin:
+        browser=browser_factory('chromium')
+        context=browser.new_context(viewport={'width':width,'height':1000},java_script_enabled=javascript)
+        context.add_cookies([{'name':'jr_session','value':token,'url':origin}])
+        context.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
+        page=context.new_page()
+        errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
+        page.goto(origin+'/tracking?view=applied&q=Backend')
+        page.get_by_role('link',name='Senior Backend Engineer',exact=True).click()
+        expect(page.locator('.application-workspace')).to_be_visible()
+        assert '/tracking/'+str(application['id']) in page.url
+        expect(page.get_by_role('heading',name='Posting summary',exact=True)).to_have_count(0)
+        expect(page.get_by_role('heading',name='Activity',exact=True)).to_be_visible()
+        expect(page.get_by_label('Private notes',exact=True)).to_have_value('Prepare an example of backend ownership.')
+        expect(page.get_by_label('Company note',exact=True)).to_have_value('Ask about engineering decisions.')
+        page.get_by_label('Company note',exact=True).fill('Shared note updated in Tracking.')
+        if javascript:
+            page.get_by_label('Company note',exact=True).blur()
+            expect(page.locator('#company-notes [data-note-status]')).to_have_text('Saved')
+        else:submit_native(page,page.get_by_role('button',name='Save company note',exact=True))
+        assert '/tracking/'+str(application['id']) in page.url
+        page.get_by_role('link',name='Evaluation at application · 8.0/10 →',exact=True).click()
+        expect(page.get_by_text('Saved evaluation for the original application.',exact=True)).to_be_visible()
+        expect(page.get_by_text('Evaluation saved for this application. Match when applied: 8.0/10.',exact=True)).to_be_visible()
+        page.get_by_role('link',name='← Application',exact=True).click()
+        expect(page.get_by_label('Company note',exact=True)).to_have_value('Shared note updated in Tracking.')
+        for scale in ['100%','200%']:
+            page.evaluate('scale=>document.documentElement.style.fontSize=scale',scale)
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,scale)
+        page.evaluate('document.documentElement.style.fontSize="100%"')
+        page.screenshot(path=str(browser_artifacts/f'tracking-workspace-{width}-{javascript}.png'),full_page=True)
+        page.get_by_role('link',name='Posting evaluation →',exact=True).click()
+        expect(page.get_by_label('Company note',exact=True)).to_have_value('Shared note updated in Tracking.')
+        expect(page.get_by_role('link',name='Open application →',exact=True)).to_be_visible()
+        expect(page.get_by_role('heading',name='Activity',exact=True)).to_have_count(0)
+        assert not errors,errors
+    with Store(db) as store:
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+        assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()

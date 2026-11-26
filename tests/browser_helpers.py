@@ -27,3 +27,19 @@ def reveal_navigation(page, path):
     if group:
         open_navigation_group(page, group)
     return link
+
+
+def open_application(page):
+    from playwright.sync_api import expect
+    page.get_by_role('link',name='Open application →',exact=True).click()
+    expect(page.locator('.application-workspace')).to_be_visible()
+
+
+def update_application_stage(page, stage):
+    panel=page.locator('#application')
+    order=['Applied','Screening','Interviewing','Offer']
+    target=order.index(stage.capitalize())
+    current=order.index(panel.locator('[aria-current=step]').inner_text())
+    assert current < target
+    for label in order[current+1:target+1]:
+        submit_native(page,panel.get_by_role('button',name=f'Proceed to {label} →',exact=True))

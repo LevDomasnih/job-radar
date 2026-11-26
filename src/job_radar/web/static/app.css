@@ -142,7 +142,7 @@ p { margin: 8px 0 16px; }
 .two-column { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .spacing-top { margin-top: 20px; }
 .run-results { display: grid; gap: 20px; margin-top: 20px; }
-.run-result { scroll-margin-top: 24px; }
+.run-result, [data-run-issue] { scroll-margin-top: 24px; overflow-wrap: anywhere; }
 .run-result h2, .run-summary { overflow-wrap: anywhere; }
 .run-summary { white-space: pre-wrap; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 15px; }
@@ -429,7 +429,6 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .run-mobile { display: none; }
 .run-mobile-card { padding: 18px 0; border-top: 1px solid var(--line); }
 .tag { white-space: normal; }
-.run-mobile-card .tag { white-space: nowrap; }
 .small { font-size: var(--text-meta); }
 .job-excerpt, .brief-text, .run-summary { font-size: var(--text-reading); line-height: 1.75; }
 .job-location, .job-card .job-tags .tag, .match-evidence { font-size: var(--text-meta); }
@@ -742,3 +741,37 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .reauth-dialog h2 { margin-top: 0; }
 .reauth-actions { display: flex; flex-wrap: wrap; gap: var(--control-gap); margin-top: 1.25rem; }
 @media (forced-colors: active) { .reauth-dialog { border-color: CanvasText; } }
+
+/* Tracking has its own daily workspace, with the evaluation kept as a reference. */
+.application-workspace { min-width: 0; }
+.application-identity { border-bottom: 1px solid var(--line); padding-bottom: 1rem; }
+.application-identity h1 { margin: .25rem 0 .75rem; overflow-wrap: anywhere; }
+.application-reference-links { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; align-items: center; margin: .75rem 0; }
+.application-reference-links > * { min-width: 0; overflow-wrap: anywhere; }
+.application-progress { border-bottom: 1px solid var(--line); padding: 1rem 0 1.25rem; }
+.application-stage-path { display: flex; flex-wrap: wrap; gap: .5rem 1rem; list-style: none; padding: 0; margin: 0 0 1rem; }
+.application-stage-path li { display: flex; gap: 1rem; align-items: center; color: var(--muted); }
+.application-stage-path li:not(:last-child)::after { content: '→'; color: var(--muted); }
+.application-stage-path [aria-current=step] span { color: var(--ink); text-decoration: underline; text-underline-offset: .4rem; }
+.application-controls { display: flex; flex-wrap: wrap; gap: var(--control-gap); align-items: start; }
+.application-controls > .application-editor[open] { flex-basis: 100%; }
+.application-editor { min-width: 0; }
+.application-editor > summary { min-height: var(--control-size); align-content: center; cursor: pointer; }
+.application-editor[open] > summary { margin-bottom: 1rem; }
+.application-editor > form { max-width: 60rem; margin: .5rem 0 1rem; }
+.application-workspace-grid { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); grid-template-areas: 'actions notes' 'next notes' 'activity notes'; gap: 1.5rem; align-items: start; margin-top: 1.5rem; }
+.application-workspace-grid.is-closed { grid-template-areas: 'actions notes' 'activity notes'; }
+.application-workspace .application-actions { grid-area: actions; min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 1.25rem; }
+.application-next { grid-area: next; min-width: 0; }
+.application-notes { grid-area: notes; min-width: 0; display: grid; gap: 1.25rem; }
+.application-activity { grid-area: activity; min-width: 0; }
+.application-note-scope { margin-top: -.75rem; overflow-wrap: anywhere; }
+.application-notes .note-editor { field-sizing: content; min-height: 9rem; }
+.application-maintenance { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1.5rem; }
+.application-maintenance > summary { min-height: var(--control-size); align-content: center; cursor: pointer; }
+.application-maintenance[open] > summary { margin-bottom: 1rem; }
+.application-remove { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: 1rem; }
+@media (max-width: 1000px) {
+  .application-workspace-grid { grid-template-columns: minmax(0,1fr); grid-template-areas: 'actions' 'next' 'notes' 'activity'; }
+  .application-workspace-grid.is-closed { grid-template-areas: 'actions' 'notes' 'activity'; }
+}

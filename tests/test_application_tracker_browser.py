@@ -2,7 +2,7 @@
 import os
 
 import pytest
-from browser_helpers import reveal_navigation, submit_native
+from browser_helpers import reveal_navigation, submit_native, open_application, update_application_stage
 
 from job_radar.platform import applications as tracker
 from job_radar.platform.store import Store
@@ -44,7 +44,8 @@ def test_manual_application_create_edit_and_native_fallback(browser_factory, bro
         page.screenshot(path=str(browser_artifacts/f'manual-create-{width}.png'), full_page=True)
         submit_native(page, page.get_by_role('button', name='Add application', exact=True))
         expect(page.get_by_text('Manually added', exact=True)).to_be_visible()
-        expect(page.locator('#application .application-tags').get_by_text('Interviewing', exact=True)).to_be_visible()
+        expect(page.locator('#application [aria-current=step]')).to_have_text('Interviewing')
+        page.locator('.application-maintenance > summary').click()
         page.get_by_text('Edit position details', exact=True).click()
         page.get_by_label('Position', exact=True).fill('Corrected platform engineer')
         page.get_by_label('Job link (optional)', exact=True).fill('')
@@ -52,11 +53,18 @@ def test_manual_application_create_edit_and_native_fallback(browser_factory, bro
         expect(page.get_by_role('heading', name='Corrected platform engineer', exact=True)).to_be_visible()
         expect(page.get_by_role('link', name='Open job link →')).to_have_count(0)
         panel = page.locator('#application')
-        submit_native(page, panel.get_by_role('button', name='Offer', exact=True))
-        panel.locator('details.application-disclosure > summary.button').click()
-        panel.get_by_label('Outcome', exact=True).select_option('offer_accepted')
+        update_application_stage(page,'offer')
+        panel.locator('summary').filter(has_text='Close application').click()
+        expect(panel.get_by_label('Reason',exact=True)).to_have_value('')
+        assert not panel.get_by_role('button',name='Proceed to Offer →',exact=True).count()
+        panel.get_by_role('button',name='Close application',exact=True).click()
+        expect(panel.get_by_label('Reason',exact=True)).to_be_visible()
+        expect(panel.get_by_role('button',name='Reopen application',exact=True)).to_have_count(0)
+        panel.get_by_label('Reason', exact=True).select_option('offer_accepted')
         submit_native(page, panel.get_by_role('button', name='Close application', exact=True))
         expect(panel.locator('.application-tags').get_by_text('Offer accepted', exact=True)).to_be_visible()
+        expect(panel.get_by_label('Private notes',exact=True)).to_be_visible()
+        expect(panel.get_by_label('Company note',exact=True)).to_be_visible()
         for scale in ['100%', '200%']:
             page.evaluate('(scale)=>document.documentElement.style.fontSize=scale', scale)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'), (width, scale, 'detail')
@@ -75,6 +83,13 @@ def test_manual_application_create_edit_and_native_fallback(browser_factory, bro
         submit_native(plain, plain.get_by_role('button', name='Add application', exact=True))
         expect(plain.get_by_role('heading', name='Native application', exact=True)).to_be_visible()
         expect(plain.locator('#application').get_by_text('Applied · date unknown', exact=False)).to_be_visible()
+        update_application_stage(plain,'screening')
+        plain.locator('summary').filter(has_text='Close application').click()
+        plain.get_by_label('Reason',exact=True).select_option('withdrawn')
+        plain.get_by_label('Note (optional)',exact=True).fill('Changed priorities')
+        submit_native(plain,plain.get_by_role('button',name='Close application',exact=True))
+        expect(plain.locator('.application-tags').get_by_text('Withdrawn',exact=True)).to_be_visible()
+        expect(plain.locator('.application-progress')).to_contain_text('Changed priorities')
         assert not errors, errors
     with Store(platform[0]) as store:
         assert len(tracker.records(store, platform[2])) == 2
@@ -115,14 +130,17 @@ def test_application_tracking_funnel_and_outcomes(browser_factory, browser_artif
         page.goto(origin+'/jobs/1')
         submit_native(page, page.get_by_role('button', name='Want to apply', exact=True))
         submit_native(page, page.get_by_role('button', name='Mark applied', exact=True))
+        open_application(page)
         panel = page.locator('#application')
-        expect(panel.get_by_role('heading', name='Application', exact=True)).to_be_visible()
-        submit_native(page, panel.get_by_role('button', name='Interviewing', exact=True))
-        expect(panel.locator('.application-tags').get_by_text('Interviewing', exact=True)).to_be_visible()
-        panel.locator('details.application-disclosure > summary.button').click()
-        panel.get_by_label('Outcome', exact=True).select_option('ghosted')
-        assert panel.get_by_label('Last stage reached').input_value()=='interviewing'
-        panel.get_by_label('Reason (optional)', exact=True).fill('Recruiter stopped replying')
+        expect(panel.get_by_role('heading', name='Senior Backend Engineer', exact=True)).to_be_visible()
+        page.screenshot(path=str(output/f'application-actions-{width}.png'),full_page=True)
+        update_application_stage(page,'interviewing')
+        expect(panel.locator('[aria-current=step]')).to_have_text('Interviewing')
+        panel.locator('summary').filter(has_text='Close application').click()
+        panel.get_by_label('Reason', exact=True).select_option('ghosted')
+        expect(panel.get_by_label('Reason',exact=True).locator('option[value=offer_accepted]')).to_have_count(0)
+        panel.get_by_label('Note (optional)', exact=True).fill('Recruiter stopped replying')
+        page.screenshot(path=str(output/f'application-close-{width}.png'),full_page=True)
         submit_native(page, panel.get_by_role('button', name='Close application', exact=True))
         expect(panel.locator('.application-tags').get_by_text('Ghosted', exact=True)).to_be_visible()
         page.evaluate('window.__applicationNavigationMarker=1')
@@ -141,13 +159,15 @@ def test_application_tracking_funnel_and_outcomes(browser_factory, browser_artif
                     pytest.fail(str((width,view,scale,overflow[-20:])))
             page.evaluate('document.documentElement.style.fontSize="100%"')
             page.screenshot(path=str(output/f'{view}-{width}.png'), full_page=True)
-        # Complete the offer flow with automatic, visible Offer-stage selection.
+        # Reach Offer explicitly before recording its outcome.
         page.goto(origin+'/jobs/1#application')
+        open_application(page)
         panel=page.locator('#application')
         submit_native(page, panel.get_by_role('button',name='Reopen application',exact=True))
-        panel.locator('details.application-disclosure > summary.button').click()
-        panel.get_by_label('Outcome',exact=True).select_option('offer_accepted')
-        assert panel.get_by_label('Last stage reached').input_value()=='offer'
+        update_application_stage(page,'offer')
+        panel.locator('summary').filter(has_text='Close application').click()
+        panel.get_by_label('Reason',exact=True).select_option('offer_accepted')
+        expect(panel.get_by_role('button',name='Proceed to Offer →',exact=True)).to_have_count(0)
         submit_native(page, panel.get_by_role('button',name='Close application',exact=True))
         expect(panel.locator('.application-tags').get_by_text('Offer accepted',exact=True)).to_be_visible()
         panel.locator('details').evaluate_all('items=>items.forEach(item=>item.open=true)')

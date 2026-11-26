@@ -141,7 +141,7 @@ def test_product_anti_interest_reaches_both_stages_with_optional_cited_caution(p
         job=dict(store.db.execute('SELECT * FROM jobs').fetchone())|{'description':'Build advertising software.'}
         result=getattr(evaluator,stage)(context(job,settings))
         payload=captured[stage]
-        state=payload['state'] if stage=='jev' else json.loads(payload['messages'][0]['content'])['state']
+        state=payload['state'] if stage=='jev' else json.loads(payload['messages'][-1]['content'])['state']
         assert state['candidate']['product_anti_interests']=='Advertising technology'
         assert 'never an unmet requirement' in state['instructions']
         assert result.product_caution.value=='yes' and result.product_caution.evidence[0].startswith('[p1]')

@@ -160,7 +160,7 @@ def test_account_erasure_removes_manual_metadata_and_history(platform):
 def test_upgrade_preserves_source_tracking_dates_history_scores_and_old_urls(tmp_path, row, monkeypatch):
     original_glob = Path.glob
     def old_migrations(path, pattern):
-        return (p for p in original_glob(path, pattern) if p.name != '006_manual_applications.sql')
+        return (p for p in original_glob(path, pattern) if p.name < '006_')
     with monkeypatch.context() as before_upgrade:
         before_upgrade.setattr(Path, 'glob', old_migrations)
         from test_dashboard import create_platform
@@ -197,7 +197,7 @@ def test_upgrade_preserves_source_tracking_dates_history_scores_and_old_urls(tmp
 def test_upgrade_fails_atomically_on_orphaned_history_instead_of_losing_it(tmp_path, row, monkeypatch):
     original_glob = Path.glob
     with monkeypatch.context() as before_upgrade:
-        before_upgrade.setattr(Path, 'glob', lambda path, pattern: (p for p in original_glob(path, pattern) if p.name != '006_manual_applications.sql'))
+        before_upgrade.setattr(Path, 'glob', lambda path, pattern: (p for p in original_glob(path, pattern) if p.name < '006_'))
         from test_dashboard import create_platform
         path, _, alice, _ = create_platform(tmp_path, row)
     with sqlite3.connect(path) as db:

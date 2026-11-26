@@ -7,6 +7,7 @@ from contextlib import contextmanager
 import httpx
 
 RUN_SECONDS = 900
+COLLECTION_SECONDS = 300  # Pipeline discovery leaves time for retained jobs' evaluation.
 SOURCE_REQUEST_SECONDS = 60
 AI_REQUEST_SECONDS = 90
 

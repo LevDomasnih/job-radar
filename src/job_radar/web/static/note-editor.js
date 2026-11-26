@@ -58,6 +58,8 @@ export async function saveNote(form, {keepalive = false} = {}) {
     notes_hash: hashInput?.value || '',
     text: value,
   });
+  const noteTarget = form.querySelector('input[name="note_target"]');
+  if (noteTarget) body.set('note_target', noteTarget.value);
   if (status && !keepalive) status.textContent = 'Saving…';
   state.inFlightValue = value;
   const task = (async () => {

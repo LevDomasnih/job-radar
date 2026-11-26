@@ -187,7 +187,7 @@ class Store(Repository):
         month = datetime.now(UTC).strftime("%Y-%m")
         return self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?", (user_id, month)).fetchone()[0]
 
-    def reserve(self, user_id: str, run_id: str, provider: str, amount: float, settings: Settings, *, attempt=None):
+    def reserve(self, user_id: str, run_id: str, provider: str, amount: float, settings: Settings, *, attempt=None, recovery_of=None):
         with self.transaction():
 
             active = self.db.execute("SELECT u.active,r.status,u.approval_status FROM users u JOIN app_runs r ON r.user_id=u.id WHERE u.id=? AND r.id=?", (user_id, run_id)).fetchone()
@@ -205,9 +205,20 @@ class Store(Repository):
             if attempt:
                 from job_radar.platform.attempts import reason, RetryBlocked
                 job_id, stage, key = attempt
-                blocked=reason(self,user_id,job_id,stage,key,run_id=run_id)
+                blocked=reason(self,user_id,job_id,stage,key,run_id=run_id,recovery_of=recovery_of)
                 if blocked:raise RetryBlocked(blocked)
-            ledger=self.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,created_at) VALUES (?,?,?,?,?)", (user_id, run_id, provider, amount, now())).lastrowid
+            if recovery_of is not None:
+                from .attempts import MAX_RUN_RECOVERIES, MAX_RECOVERY_USD, RECOVERY_BUDGET_SHARE, RetryBlocked
+                if not attempt:raise RetryBlocked('recovery_unavailable')
+                recovery = self.db.execute('''SELECT count(*),COALESCE(SUM(MAX(reserved_usd,COALESCE(charged_usd,0))),0)
+                    FROM usage_ledger WHERE user_id=? AND run_id=? AND json_extract(diagnostics_json,'$.recovery_of') IS NOT NULL''', (user_id,run_id)).fetchone()
+                cap = min(MAX_RECOVERY_USD, RECOVERY_BUDGET_SHARE * min(settings.run_budget, current.run_budget))
+                if recovery[0] >= MAX_RUN_RECOVERIES:
+                    raise RetryBlocked('recovery_limit')
+                if recovery[1] + amount > cap:
+                    raise RetryBlocked('recovery_budget')
+            diagnostic = {'scope': attempt[1], 'code': 'requested', 'recovery_of': recovery_of} if recovery_of is not None else {}
+            ledger=self.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,created_at,diagnostics_json) VALUES (?,?,?,?,?,?)", (user_id, run_id, provider, amount, now(),json.dumps(diagnostic))).lastrowid
             if attempt:
                 self.db.execute('INSERT INTO ai_attempts VALUES (?,?,?,?,?,?)',(ledger,user_id,job_id,stage,key,now()))
             return ledger
@@ -223,7 +234,7 @@ class Store(Repository):
                             (data.model_dump_json(exclude_none=True), ledger_id, user_id, run_id))
 
     def provider_diagnostics(self, user_id, run_id):
-        rows = self.db.execute('''SELECT provider,charged_usd,reserved_usd,diagnostics_json FROM usage_ledger
+        rows = self.db.execute('''SELECT id,provider,charged_usd,reserved_usd,input_tokens,output_tokens,diagnostics_json FROM usage_ledger
             WHERE user_id=? AND run_id=? ORDER BY id DESC LIMIT 100''', (user_id, run_id))
         results = []
         for row in rows:

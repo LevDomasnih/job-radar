@@ -33,11 +33,12 @@ def test_long_configured_pacing_checkpoints_without_a_heartbeat_thread(payload):
 
 
 @pytest.mark.parametrize("invalid", [{"title": None}, {"created_at": "not-a-date"}, {"countries": "DE"}, {"company": ""}])
-def test_invalid_schema_fails(payload, invalid):
+def test_invalid_record_is_rejected_without_invalidating_page_envelope(payload, invalid):
     payload.update(invalid)
     with FreehireClient(transport=httpx.MockTransport(lambda r: response(r, payload)), interval=0) as client:
-        with pytest.raises(APIError, match="schema_error"):
-            client.page({"limit": 1, "offset": 0})
+        page, raw = client.page({"limit": 1, "offset": 0})
+        assert page.data == raw['data'] == []
+        assert page.source_count == 1 and page.rejected_records == [0]
 
 
 @pytest.mark.parametrize("warning", [{"ignored_params": [{"param": "country", "did_you_mean": "countries"}]},

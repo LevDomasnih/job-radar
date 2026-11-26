@@ -502,6 +502,9 @@ def execute(store, vault, run, *, client=None, source_factory=None):
                         'overlapping_sample_count': len(sample_keys & seen),
                         'samples': [{'title': j.title[:250], 'company': j.company[:200], 'location': (locations.display_location({'location': j.location, 'countries': j.countries, 'regions': j.regions, 'work_mode': j.work_mode}) or '')[:250],
                             'url': http_url(j.url) if j.url and len(j.url) <= 2048 else ''} for j in page.data]}
+                    if page.rejected_records:
+                        preview['rejected_count'] = len(page.rejected_records)
+                        status = 'partial'
                     seen.update(sample_keys)
                 except APIError as exc:
                     # No raw source messages, filters, descriptions or response bodies.

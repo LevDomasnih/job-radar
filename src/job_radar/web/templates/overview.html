@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from '_components.html' import status_class, icon %}{% from '_setup_checklist.html' import checklist_rows %}
+{% extends 'base.html' %}{% from '_components.html' import run_status, status_class, icon %}{% from '_setup_checklist.html' import checklist_rows %}
 {% block title %}Overview · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading" data-live="overview-heading" {{ 'data-refresh=true' if active_run else '' }}><div><h1>Your overview.</h1><p class="muted">{{ today }} · {{ today_runs }} run{{ '' if today_runs==1 else 's' }} today (UTC)</p></div>{% if active_run %}<div class="overview-run-controls"><span class="tag tone-notice" data-overview-running>Running</span><button class="button primary" type="button" disabled>Run pipeline</button><form action="/runs/{{ active_run }}/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="/overview"><button class="button">Cancel run</button></form></div>{% elif configuration.ready and not (schedule.enabled and schedule.first_run_pending and not schedule.admin_paused) %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><input type="hidden" name="return_to" value="/overview"><button class="button primary">Run pipeline</button></form>{% endif %}</div>
@@ -21,7 +21,7 @@
 </section>{% endif %}
 {% if failure_alert and not active_run %}<section class="notice notice-error overview-setup" aria-labelledby="run-failure-heading">
   <div><h2 id="run-failure-heading">Your last run needs attention{% if failure_alert.at %} <span class="small muted">· {{ failure_alert.at }} UTC</span>{% endif %}</h2><p>{{ failure_alert.message }}</p></div>
-  <div class="connection-actions"><a class="button" href="/runs/{{ failure_alert.run_id }}">Review run →</a><a class="text-button" href="/connections?section=keys">Connections →</a><form action="/overview/dismiss-alert" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ failure_alert.run_id }}"><button class="text-button" type="submit">Dismiss</button></form></div>
+  <div class="connection-actions"><a class="button" href="/runs/{{ failure_alert.run_id }}">Review run →</a>{% if failure_alert.action %}<a class="text-button" href="{{ failure_alert.action.href }}">{{ failure_alert.action.label }} →</a>{% endif %}<form action="/overview/dismiss-alert" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ failure_alert.run_id }}"><button class="text-button" type="submit">Dismiss</button></form></div>
 </section>{% endif %}
 {% macro summary_link(value, label, description, url, result=none) -%}
 <a class="overview-count-link" href="{{ url }}"><span class="overview-count-label"><span>{{ label }}</span><small>{{ description }}</small></span><strong class="overview-count {{ status_class(result, 'assessment') if result and value else '' }} {{ 'is-empty' if not value else '' }}">{{ value }}</strong>{{ icon('arrow') }}</a>
@@ -85,8 +85,9 @@
   {% elif pipeline_state == 'automatic' and schedule.next_run_at %}<p>Next run {{ schedule.next_run_at|int|datetime }}.</p>{% endif %}
   {% if pipeline_action %}<a class="text-button" href="{{ pipeline_url }}">{{ pipeline_action }} →</a>{% endif %}
   <div class="overview-subsection">
+    {% include "_assessment_backlog.html" %}
     <h3>Latest runs</h3>
-    {% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run.status|replace('_',' ') }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}
+    {% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run_status(run) }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}
     {% if runs %}<a class="text-button" href="/runs?view=runs">Complete history →</a>{% endif %}
   </div>
 </section>

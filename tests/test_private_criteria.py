@@ -221,7 +221,7 @@ def test_type_meanings_match_scoring_and_disabled_criteria_do_not_enter_ai(platf
             settings.criteria=custom
             store.save_settings(alice,settings)
             req,rating,label=custom
-            result=Assessment(findings=[Finding(criterion_id=req.id,value='met'),Finding(criterion_id=rating.id,value=8),Finding(criterion_id=label.id,value='small')]).model_dump()
+            result=Assessment(findings=[Finding(criterion_id=req.id,value='met',confidence=.8),Finding(criterion_id=rating.id,value=8,confidence=.8),Finding(criterion_id=label.id,value='small',confidence=.8)]).model_dump()
             assert score(result,settings)['match']==8 and score(result,settings)['status']=='match'
             result['findings'][2]['value']='large'
             assert score(result,settings)['match']==8
@@ -239,7 +239,7 @@ def test_type_meanings_match_scoring_and_disabled_criteria_do_not_enter_ai(platf
             called=[]
             def inspect(request):
                 body=json.loads(request.content)
-                prompt=json.loads(body['messages'][0]['content'])
+                prompt=json.loads(body['messages'][-1]['content'])
                 assert rating.id not in {c['id'] for c in prompt['criteria']}
                 assert {req.id,label.id}=={c['id'] for c in prompt['criteria']}
                 called.append(1);return fake_text(request)

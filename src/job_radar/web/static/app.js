@@ -153,7 +153,7 @@ function initializeView() {
   initializeNotes();
   initializeAutoFilters();
   initializeFactEditors();
-  document.querySelectorAll('[data-criterion-kind], [name="screening"], [data-application-outcome]').forEach(select => {
+  document.querySelectorAll('[data-criterion-kind], [name="screening"]').forEach(select => {
     if (initialized.has(select)) return;
     initialized.add(select);
     const update = () => {
@@ -165,7 +165,6 @@ function initializeView() {
         form?.querySelectorAll('[data-summaries-field]').forEach(group => { group.hidden = select.value === 'llm'; });
         form?.querySelectorAll('[data-text-model-field]').forEach(group => { group.hidden = select.value === 'rules' && !summaries?.checked; });
       }
-      if (select.matches('[data-application-outcome]') && ['offer_accepted','offer_declined'].includes(select.value)) select.form.querySelector('[data-closing-stage]').value = 'offer';
     };
     select.addEventListener('change', update); update();
   });
@@ -489,6 +488,8 @@ document.addEventListener('click', event => {
   removeForm.querySelector('input[name="expected"]').value = trigger.dataset.removeExpected || '';
   removeForm.querySelector('input[name="revision"]').value = trigger.dataset.removeRevision || '';
   removeForm.querySelector('input[name="application_revision"]').value = trigger.dataset.removeAppRevision || '';
+  const applicationKey = removeForm.querySelector('input[name="application_key"]');
+  if (applicationKey) applicationKey.value = trigger.dataset.removeKey || '';
   if (kind === 'shortlist') {
     removeTitle.textContent = 'Remove from Want to Apply?';
     removeCopy.textContent = 'Choose whether to return this position to your Inbox or move it to Ignored.';
@@ -497,13 +498,13 @@ document.addEventListener('click', event => {
     removeDirect.hidden = true;
   } else if (kind === 'tracked') {
     removeTitle.textContent = 'Delete this application?';
-    removeCopy.textContent = 'This permanently deletes the application, milestones, and timeline from Tracking and Insights. Your notes and AI evaluation stay intact.';
+    removeCopy.textContent = 'This permanently deletes the application, milestones, and activity from Tracking and Insights. Your notes and AI evaluation stay intact.';
     removeInbox.hidden = false; removeInbox.name = 'target_state'; removeInbox.value = 'new'; removeInbox.textContent = 'Delete & return to Inbox';
     removeIgnore.hidden = false; removeIgnore.name = 'target_state'; removeIgnore.value = 'ignore'; removeIgnore.textContent = 'Delete & ignore';
     removeDirect.hidden = true;
   } else {
     removeTitle.textContent = 'Delete this application?';
-    removeCopy.textContent = 'This permanently deletes the application, milestones, and timeline from Tracking and Insights.';
+    removeCopy.textContent = 'This permanently deletes the application, position note, milestones, and activity from Tracking and Insights. Company notes are kept.';
     removeInbox.hidden = true; removeInbox.removeAttribute('name');
     removeIgnore.hidden = true; removeIgnore.removeAttribute('name');
     removeDirect.hidden = false;

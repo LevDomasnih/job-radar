@@ -67,7 +67,7 @@ Automatic exclusion is **off by default** while quality is being reviewed. A req
 
 ## Work through opportunities
 
-- After marking Applied, use [Tracking](applications.md) for manual screening/interview/offer milestones, rejection or ghosting, optional follow-up details and funnel insights. Updates make no AI requests and send no messages.
+- After marking Applied, use [Tracking](applications.md) for a dedicated application workspace with shared position/company notes, linked saved evaluation, progress, next action, activity and funnel insights. Updates make no AI requests and send no messages.
 - For applications submitted elsewhere, use **Tracking → Add application** or your linked private bot's **`/track`** command. Enter the position, company and optional link; they share the same Tracking stages and Insights.
 - The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Working arrangements remain labels. AI approval does not add jobs to Want to Apply; your selection is required. All positions retains jobs regardless of personal state.
 - Job details show the brief, component ratings, model confidence, source passages, original stored description and application link. Passage references establish provenance, not semantic correctness or employer verification.
@@ -83,7 +83,8 @@ Use the inbox's **Run job radar** button, or individual controls in **Runs & del
 
 1. Collect public source vacancies using your initialized personal search plan, compiled with your saved Location preferences and working/posting languages.
 2. Reuse unchanged complete assessments; evaluate eligible pending Inbox jobs up to the job and spending limits, preferring the newest postings while reserving capacity for older unreviewed Inbox roles.
-3. Persist progress and partial results. Invalid individual assessments do not block other jobs; account/service failures and three consecutive assessment failures stop the batch. Failures do not reject vacancies.
+3. Persist progress and partial results. A confirmed text-output failure can receive one budgeted recovery after other postings, reusing its preliminary screening. Recovery allows at most three extra calls/run within the lesser of $0.05 and 20% of the per-run budget, also respecting run/monthly limits. Unconfirmed charges and refusals require review. Invalid individual assessments do not block other jobs; account/service failures and three consecutive assessment failures stop the batch. Failures do not reject vacancies.
+   Overview and Runs show the assessment backlog independently of run completion. Completed runs with unresolved individual failures show **Completed with assessment issues**; early stops show **Stopped early**. Pending positions show their recovery status and next eligible time. Confirmed output failures cool down for one hour before later runs (24 hours for other known-charge failures); after three automatic attempts, review the position and explicitly confirm any further charge.
 4. Optionally send email and/or Telegram digests of new or updated eligible results.
 
 Starting a web run opens its progress/results directly. If a run is already active, the app opens that run. Progress updates preserve scroll and expanded evidence, and resume when you return to the tab. One queued/running run per user is allowed. A single worker serializes runs across accounts. Runs snapshot preferences; later changes make the result stale when appropriate. A reduced spending limit is respected even by an already queued run. Cancelling stops between evaluation jobs; an in-flight upstream request may complete. Collection completes its current bounded batch before evaluation cancellation takes effect.

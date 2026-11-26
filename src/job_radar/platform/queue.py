@@ -10,7 +10,7 @@ from job_radar.platform.job_states import review_stop_reason
 from job_radar.platform import discovery, attempts
 from job_radar.platform.workspace import resolve_evaluation
 
-QUEUE_REASONS = {"billing_uncertain": "AI cost unconfirmed · confirm retry on the vacancy", "attempt_limit": "AI attempt limit reached · confirm retry on the vacancy", "retry_cooldown": "AI retry cooldown · up to 24 hours", "age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
+QUEUE_REASONS = {"billing_uncertain": "AI cost unconfirmed · confirm retry on the vacancy", "attempt_limit": "Needs attention · automatic AI attempts exhausted; confirm retry on the vacancy", "retry_cooldown": "AI retry cooldown · see the vacancy for its next eligible time", "age_limit": "Beyond your automatic age limit", "source_closed": "Source reports this vacancy closed",
                  "ignore": "Ignored by you", "applied": "Already applied", "want_to_apply": "Want to Apply · your decision is saved",
                  "dismissed": "Dismissed by you", "snoozed": "Snoozed by you"}  # Old run snapshots only.
 

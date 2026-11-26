@@ -3,7 +3,7 @@ import os
 
 import pytest
 
-from browser_helpers import reveal_navigation, submit_native
+from browser_helpers import reveal_navigation, submit_native, update_application_stage
 from job_radar.platform import sessions
 from job_radar.platform.store import Store
 from test_browser import dashboard_server
@@ -94,10 +94,10 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         page.get_by_role('link',name='approved-role',exact=True).click()
         expect(page.locator('.back-link')).to_contain_text('Tracking')
         panel=page.locator('#application')
-        submit_native(page, panel.get_by_role('button',name='Screening',exact=True))
-        expect(panel.locator('.application-tags').get_by_text('Screening',exact=True)).to_be_visible()
-        panel.locator('details.application-disclosure > summary.button').click()
-        panel.get_by_label('Outcome',exact=True).select_option('ghosted')
+        update_application_stage(page,'screening')
+        expect(panel.locator('[aria-current=step]')).to_have_text('Screening')
+        panel.locator('summary').filter(has_text='Close application').click()
+        panel.get_by_label('Reason',exact=True).select_option('ghosted')
         submit_native(page, panel.get_by_role('button',name='Close application',exact=True))
         page.locator('.back-link').click()
         choose(page,'Tracking','Ghosted',width,javascript)
@@ -109,6 +109,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         if javascript:assert page.evaluate('window.splitNavigationMarker')==1
         reveal_navigation(page,'/tracking').click()
         page.get_by_role('link',name='approved-role',exact=True).click()
+        page.get_by_role('link',name='Posting evaluation →',exact=True).click()
         page.get_by_label('Status',exact=True).select_option('ignore')
         submit_native(page, page.get_by_role('button',name='Save changes',exact=True))
         reveal_navigation(page,'/matches').click()
