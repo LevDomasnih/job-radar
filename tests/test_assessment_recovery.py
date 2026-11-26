@@ -249,8 +249,7 @@ def test_persistent_failures_exhaust_three_attempts_and_refresh_backlog_on_cache
     with TestClient(create_app(db,key)) as web:
         sign_in(web)
         page=web.get('/overview')
-        assert page.context['assessment_backlog']['Needs attention']==1
-        assert 'Assessment backlog' in page.text
+        assert 'Assessment backlog' not in page.text
         detail=web.get('/runs/'+run['id'])
         assert 'Completed with assessment issues' in detail.text
         assert 'Recovery of ledger' in detail.text and 'Output limit: 6000' in detail.text

@@ -37,7 +37,7 @@ def test_completed_assessment_issues_and_backlog_are_readable(browser_factory,pl
         for path in ['/overview','/runs','/runs/'+run['id']]:
             page.goto(origin+path)
             expect(page.locator('span.tag:visible').filter(has_text='Completed with assessment issues').first).to_be_visible()
-            if path!='/runs/'+run['id']:expect(page.locator('[data-assessment-backlog]')).to_contain_text('Cooling down: 1')
+            if path!='/runs/'+run['id']:expect(page.locator('[data-assessment-backlog]')).to_have_count(0)
             else:
                 expect(page.locator('[data-assessment-recovery]')).to_contain_text('Eligible after')
                 expect(page.locator('[data-assessment-event]')).to_contain_text('One automatic recovery attempt did not produce an accepted assessment.')

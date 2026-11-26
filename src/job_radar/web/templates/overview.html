@@ -85,7 +85,6 @@
   {% elif pipeline_state == 'automatic' and schedule.next_run_at %}<p>Next run {{ schedule.next_run_at|int|datetime }}.</p>{% endif %}
   {% if pipeline_action %}<a class="text-button" href="{{ pipeline_url }}">{{ pipeline_action }} →</a>{% endif %}
   <div class="overview-subsection">
-    {% include "_assessment_backlog.html" %}
     <h3>Latest runs</h3>
     {% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run_status(run) }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}
     {% if runs %}<a class="text-button" href="/runs?view=runs">Complete history →</a>{% endif %}
