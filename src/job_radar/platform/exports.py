@@ -64,7 +64,12 @@ def note_records(store, owner):
         FROM manual_position_notes n JOIN applications a ON a.user_id=n.user_id AND a.id=n.application_id
         WHERE n.user_id=? AND trim(n.text)!='' ORDER BY n.updated_at DESC,n.application_id DESC''',(owner,))]
     manual_companies=[dict(row) for row in store.db.execute('SELECT id,name AS company,text,updated_at FROM manual_company_notes WHERE user_id=? ORDER BY updated_at DESC,id DESC',(owner,))]
-    return {'company_notes': company, 'position_notes': position,
+    application_notes=[dict(row) for row in store.db.execute('''SELECT n.application_id,a.job_id,
+        COALESCE(j.title,a.manual_title) AS title,COALESCE(j.company,a.manual_company) AS company,n.text,n.updated_at
+        FROM application_notes n JOIN applications a ON a.user_id=n.user_id AND a.id=n.application_id
+        LEFT JOIN jobs j ON j.id=a.job_id
+        WHERE n.user_id=? AND trim(n.text)!='' ORDER BY n.updated_at DESC,n.application_id DESC''',(owner,))]
+    return {'company_notes': company, 'position_notes': position, 'application_notes': application_notes,
             'manual_position_notes':manual_positions,'manual_company_notes':manual_companies}
 
 

@@ -209,11 +209,50 @@ def save(store, owner, company_id, text, note_id=None, revision=None, *, delete=
         return note_id
 
 
+def application_note_text(store, owner, application_id):
+    row = store.db.execute(
+        'SELECT text FROM application_notes WHERE user_id=? AND application_id=?',
+        (owner, application_id),
+    ).fetchone()
+    return row['text'] if row else ''
+
+
+def save_application_scope_note(store, owner, record, text, expected_hash, expected_target):
+    """Caller holds the write transaction. Save an application-scoped note with identity + hash checks."""
+    application_id = record['id']
+    app_key = record.get('creation_key') or record['created_at']
+    note_target = f'application:{application_id}:{app_key}'
+    old = application_note_text(store, owner, application_id)
+    if expected_target != note_target or expected_hash != digest(old):
+        raise NoteError('This note changed in another tab. Reload before editing it again.', 409)
+    raw = str(text)
+    if len(raw) > 10000:
+        raise NoteError('Keep application notes within 10,000 characters.')
+    if raw != old:
+        record_version(store, owner, 'application', application_id, raw, old)
+        store.db.execute(
+            '''INSERT INTO application_notes(user_id,application_id,text,updated_at) VALUES (?,?,?,?)
+               ON CONFLICT(user_id,application_id) DO UPDATE SET text=excluded.text,updated_at=excluded.updated_at''',
+            (owner, application_id, raw, now()),
+        )
+    return {'text': raw, 'notes_hash': digest(raw), 'versions': versions(store, owner, 'application', application_id)}
+
+
 def application_note_cards(store, owner, record):
     """Read existing notes for a Tracking page, without copying or creating them."""
+    app_text = application_note_text(store, owner, record['id'])
+    app_key = record.get('creation_key') or record['created_at']
+    cards = [dict(
+        scope='application',
+        text=app_text,
+        target=f'application:{record["id"]}:{app_key}',
+        notes_hash=digest(app_text),
+        versions=versions(store, owner, 'application', record['id']),
+        company_name=None,
+    )]
     if record['job_id'] is None:
         data = manual_notes(store,owner,record['id'])
-        if not data:return []
+        if not data:return cards
         values = [('position',data['position_text'],'manual_position',record['id'],None),
                   ('company',data['company_text'],'manual_company',data['company_id'],data['company_name'])]
     else:
@@ -224,13 +263,18 @@ def application_note_cards(store, owner, record):
         if job['company_id'] is not None:
             company = company_note_text(store,owner,job['company_id'])
             values.append(('company',company['text'],'company',job['company_id'],job['source_name']))
-    return [dict(scope=scope,text=text,target=f'{version_scope}:{target}'+(':'+data['position_key'] if version_scope=='manual_position' else ''),notes_hash=digest(text),
-                 versions=versions(store,owner,version_scope,target),company_name=name)
-            for scope,text,version_scope,target,name in values]
+    cards.extend(
+        dict(scope=scope,text=text,target=f'{version_scope}:{target}'+(':'+data['position_key'] if version_scope=='manual_position' else ''),notes_hash=digest(text),
+             versions=versions(store,owner,version_scope,target),company_name=name)
+        for scope,text,version_scope,target,name in values
+    )
+    return cards
 
 
 def save_application_note(store, owner, record, scope, text, expected_hash, expected_target):
     """Caller holds the write transaction, including note identity validation."""
+    if scope == 'application':
+        return save_application_scope_note(store, owner, record, text, expected_hash, expected_target)
     if record['job_id'] is None:
         return save_manual_note(store,owner,record['id'],scope,text,expected_hash,expected_target)
     cards = application_note_cards(store,owner,record)

@@ -46,12 +46,11 @@ def test_next_stage_action_and_required_closure_reason(platform,manual):
     with TestClient(create_app(db,key)) as web:
         csrf=sign_in(web)
         page=web.get(target).text
-        status=page.split('<section class="application-progress"')[1].split('</section>')[0]
-        actions=page.split('<section class="application-actions"')[1].split('</section>')[0]
-        assert 'Proceed to Screening' in actions and 'Close application' in actions
-        assert '<form' not in status and '<select name="stage"' not in actions
-        assert '<select name="outcome" aria-label="Reason" required>' in actions and 'Choose a reason' in actions
-        assert 'Note (optional)' in actions and 'offer_accepted' not in actions
+        bar=page.split('<section class="application-status-bar"')[1].split('</section>')[0]
+        assert 'aria-current="step">Applied<' in bar and 'Close application' in bar
+        assert '<select name="stage"' not in bar
+        assert '<select name="outcome" aria-label="Reason" required>' in bar and 'Choose a reason' in bar
+        assert 'Note (optional)' in bar and 'offer_accepted' not in bar
         before=read()
         base={'csrf':csrf,'revision':before['revision'],'application_key':applications.record_key(before),'action':'advance','stage':'screening'}
         assert web.post(target,data=base|{'csrf':'wrong'}).status_code==403
@@ -59,7 +58,7 @@ def test_next_stage_action_and_required_closure_reason(platform,manual):
         assert web.post(target,data=base|{'stage':'offer'}).status_code==409
         assert read()==before
         response=web.post(target,data=base)
-        assert response.status_code==200 and 'Proceed to Interviewing' in response.text
+        assert response.status_code==200 and 'aria-current="step">Screening<' in response.text
         current=read()
         assert current['stage']=='screening'
         assert current['milestones']['screening']==applications.today()
@@ -70,7 +69,7 @@ def test_next_stage_action_and_required_closure_reason(platform,manual):
             response=web.post(target,data=base|{'revision':current['revision'],'stage':destination})
             assert response.status_code==200
             current=read()
-        assert 'Proceed to ' not in response.text
+        assert 'aria-current="step">Offer<' in response.text
         assert 'offer_accepted' in response.text and set(current['milestones'])==set(applications.ORDER)
         assert web.post(target,data=base|{'revision':current['revision'],'stage':'offer'}).status_code==409
         assert read()==current
@@ -229,10 +228,10 @@ def test_followups_dates_closed_notes_and_revision_conflicts_remain_independent(
         note=cards(store,owner,record)['position']
     with TestClient(create_app(db,key)) as web:
         csrf=sign_in(web)
-        data={'csrf':csrf,'revision':record['revision'],'action':'progress','stage':'interviewing','stage_on':'2999-01-01'}
+        data={'csrf':csrf,'revision':record['revision'],'action':'dates','applied_on':'2999-01-01'}
         invalid=web.post('/tracking/1',data=data)
-        assert invalid.status_code==400 and '2999-01-01' in invalid.text and 'application-editor" open' in invalid.text
-        valid=data|{'stage_on':applications.today()}
+        assert invalid.status_code==400 and '2999-01-01' in invalid.text and 'application-maintenance" open' in invalid.text
+        valid=data|{'applied_on':past(1)}
         assert web.post('/tracking/1',data=valid).status_code==200
         assert web.post('/tracking/1',data=valid).status_code==409
         with Store(db) as store:current=applications.get(store,owner,1)
@@ -268,7 +267,7 @@ def test_manual_notes_erasure_and_application_deletion_preserve_shared_company_n
 def test_upgrade_backfills_distinct_manual_note_identities_and_preserves_existing_history(tmp_path,row,monkeypatch):
     original_glob=Path.glob
     with monkeypatch.context() as older:
-        older.setattr(Path,'glob',lambda path,pattern:(p for p in original_glob(path,pattern) if p.name!='011_tracking_workspace_notes.sql'))
+        older.setattr(Path,'glob',lambda path,pattern:(p for p in original_glob(path,pattern) if p.name not in {'011_tracking_workspace_notes.sql','012_application_notes.sql'}))
         db,key,owner,other=create_platform(tmp_path,row)
         with Store(db) as store,store.transaction():
             for _ in range(2):store.db.execute("INSERT INTO applications(user_id,manual_title,manual_company,created_at,updated_at) VALUES (?,'Engineer','Same company','before','before')",(owner,))
@@ -315,3 +314,93 @@ def test_invalid_manual_company_selection_is_rejected_without_changes(platform,c
             applications.update_by_id(store,owner,record['id'],record['revision'],'company_notes',{'company_id':company_id})
         assert notes.manual_notes(store,owner,record['id'])==before
         assert applications.get_by_id(store,owner,record['id'])['revision']==record['revision']
+
+
+def test_application_note_lifecycle_export_conflict_and_deletion_cascade(platform):
+    db,key,owner,other=platform
+    with Store(db) as store:
+        state(store,owner)
+        app_record=applications.get(store,owner,1)
+        initial=cards(store,owner,app_record)
+        assert {'application','position','company'}<=set(initial)
+    with TestClient(create_app(db,key)) as web:
+        csrf=sign_in(web)
+        page=web.get(f"/tracking/{app_record['id']}").text
+        assert 'id="close-application-dialog"' in page
+        assert 'Next action' not in page
+        assert 'Application note' in page
+        saved=web.post(f"/tracking/{app_record['id']}/notes/application",
+                       headers={'Accept':'application/json'},
+                       data={'csrf':csrf,'text':'Recruiter call went well; system design next.',
+                             'notes_hash':initial['application']['notes_hash'],
+                             'note_target':initial['application']['target']})
+        assert saved.status_code==200
+        assert saved.json()['text']=='Recruiter call went well; system design next.'
+        assert len(saved.json()['versions'])==1
+        # Stale hash fails closed with 409
+        conflict=web.post(f"/tracking/{app_record['id']}/notes/application",
+                          headers={'Accept':'application/json'},
+                          data={'csrf':csrf,'text':'Overwrite','notes_hash':initial['application']['notes_hash'],
+                                'note_target':initial['application']['target']})
+        assert conflict.status_code==409
+        exported=web.get('/exports/notes').json()
+        assert len(exported['application_notes'])==1
+        assert exported['application_notes'][0]['text']=='Recruiter call went well; system design next.'
+        # Other tenant cannot read or write this application note
+        other_csrf=sign_in(web,'bob@example.test')
+        assert web.post(f"/tracking/{app_record['id']}/notes/application",
+                        data={'csrf':other_csrf,'text':'Foreign','notes_hash':saved.json()['notes_hash'],
+                              'note_target':initial['application']['target']}).status_code==404
+        assert 'Recruiter call went well' not in web.get('/exports/notes').text
+    # Deleting the application cascades application_notes and erases its note_versions
+    with Store(db) as store,store.transaction():
+        current=applications.get_by_id(store,owner,app_record['id'])
+        applications.delete_record(store,owner,app_record['id'],current['revision'],target_state='new')
+        assert not store.db.execute('SELECT 1 FROM application_notes WHERE application_id=?',(app_record['id'],)).fetchone()
+        assert not store.db.execute("SELECT 1 FROM note_versions WHERE scope='application' AND target_id=?",(app_record['id'],)).fetchone()
+
+
+def test_history_entries_can_be_edited_and_deleted_with_owner_and_revision_checks(platform):
+    db,key,owner,other=platform
+    with Store(db) as store:
+        state(store,owner)
+        app_record=applications.get(store,owner,1,history=True)
+        event_id=app_record['events'][0]['id']
+    with TestClient(create_app(db,key)) as web:
+        csrf=sign_in(web)
+        with Store(db) as store:
+            current=applications.get_by_id(store,owner,app_record['id'])
+        # Edit event date and note
+        res=web.post(f"/tracking/{app_record['id']}",
+                     data={'csrf':csrf,'revision':current['revision'],'application_key':applications.record_key(current),
+                           'action':'edit_event','event_id':str(event_id),'occurred_on':past(2),'note':'Applied via referral'},
+                     follow_redirects=False)
+        assert res.status_code==303
+        with Store(db) as store:
+            updated=applications.get_by_id(store,owner,app_record['id'],history=True)
+            assert updated['revision']==current['revision']+1
+            assert len(updated['events'])==1
+            assert updated['events'][0]['occurred_on']==past(2)
+            assert updated['events'][0]['note']=='Applied via referral'
+        # Stale revision rejected
+        stale=web.post(f"/tracking/{app_record['id']}",
+                       data={'csrf':csrf,'revision':current['revision'],'application_key':applications.record_key(current),
+                             'action':'delete_event','event_id':str(event_id)})
+        assert stale.status_code==409
+        # Cross-tenant delete rejected
+        other_csrf=sign_in(web,'bob@example.test')
+        assert web.post(f"/tracking/{app_record['id']}",
+                        data={'csrf':other_csrf,'revision':updated['revision'],
+                              'action':'delete_event','event_id':str(event_id)}).status_code==404
+        # Owner delete removes history entry without changing current stage
+        csrf=sign_in(web)
+        deleted=web.post(f"/tracking/{app_record['id']}",
+                         data={'csrf':csrf,'revision':updated['revision'],'application_key':applications.record_key(updated),
+                               'action':'delete_event','event_id':str(event_id)},
+                         follow_redirects=False)
+        assert deleted.status_code==303
+        with Store(db) as store:
+            after=applications.get_by_id(store,owner,app_record['id'],history=True)
+            assert after['event_count']==0
+            assert after['stage']=='applied'
+            assert after['revision']==updated['revision']+1

@@ -37,9 +37,4 @@ def open_application(page):
 
 def update_application_stage(page, stage):
     panel=page.locator('#application')
-    order=['Applied','Screening','Interviewing','Offer']
-    target=order.index(stage.capitalize())
-    current=order.index(panel.locator('[aria-current=step]').inner_text())
-    assert current < target
-    for label in order[current+1:target+1]:
-        submit_native(page,panel.get_by_role('button',name=f'Proceed to {label} →',exact=True))
+    submit_native(page,panel.locator('.stage-pills').get_by_role('button',name=stage.capitalize(),exact=True))

@@ -233,7 +233,7 @@ def delete_record(store, user_id, application_id, revision, target_state=None, e
         raise TrackerError('Manual applications are deleted directly.')
     store.db.execute('DELETE FROM application_events WHERE user_id=? AND application_id=?', (user_id, application_id))
     store.db.execute('DELETE FROM application_milestones WHERE user_id=? AND application_id=?', (user_id, application_id))
-    store.db.execute("DELETE FROM note_versions WHERE user_id=? AND scope='manual_position' AND target_id=?", (user_id,application_id))
+    store.db.execute("DELETE FROM note_versions WHERE user_id=? AND scope IN ('manual_position','application') AND target_id=?", (user_id, application_id))
     store.db.execute('DELETE FROM applications WHERE user_id=? AND id=?', (user_id, application_id))
     if job_id is not None:
         store.db.execute(
@@ -423,6 +423,34 @@ def update_by_id(store, user_id, application_id, revision, action, data):
         _check_source_url(store, user_id, key)
         store.db.execute('UPDATE applications SET manual_title=?,manual_company=?,manual_url=?,url_key=? WHERE user_id=? AND id=?',
                          (title, company, url, key, user_id, application_id))
+    elif action in {'edit_event', 'delete_event'}:
+        raw_id = str(data.get('event_id', '')).strip()
+        if not raw_id.isascii() or not raw_id.isdigit() or len(raw_id) > 18 or not 0 < int(raw_id) < 2**63:
+            raise TrackerError('History entry not found.', 404)
+        event_id = int(raw_id)
+        existing = store.db.execute(
+            'SELECT id FROM application_events WHERE user_id=? AND application_id=? AND id=?',
+            (user_id, application_id, event_id),
+        ).fetchone()
+        if not existing:
+            raise TrackerError('History entry not found.', 404)
+        if action == 'edit_event':
+            event_date = calendar_date(data.get('occurred_on'), tz=tz)
+            event_note = _text(data.get('note'), 2000)
+            store.db.execute(
+                'UPDATE application_events SET occurred_on=?,note=? WHERE user_id=? AND application_id=? AND id=?',
+                (event_date, event_note, user_id, application_id, event_id),
+            )
+        else:
+            store.db.execute(
+                'DELETE FROM application_events WHERE user_id=? AND application_id=? AND id=?',
+                (user_id, application_id, event_id),
+            )
+        store.db.execute(
+            'UPDATE applications SET revision=revision+1,updated_at=? WHERE user_id=? AND id=?',
+            (now(), user_id, application_id),
+        )
+        return
     else:
         raise TrackerError('Choose a valid application action.')
     _chronology(milestones, closed_on)

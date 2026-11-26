@@ -12,7 +12,6 @@
     <div class="application-reference-links">
       {% if evaluation_url %}<a class="text-button" href="{{ evaluation_url }}">Evaluation at application{% if application.match_at_apply is not none %} · {{ application.match_at_apply }}/10{% endif %} →</a>
       {% elif application.job_id is not none %}<span class="small muted">No evaluation captured at application{% if application.match_at_apply is not none %} · Match when applied {{ application.match_at_apply }}/10{% endif %}</span>{% endif %}
-      {% if posting_url %}<a class="text-button" href="{{ posting_url }}">Posting evaluation →</a>{% endif %}
       {% if application.url %}<a class="text-button" href="{{ application.url }}" target="_blank" rel="noopener noreferrer">Original posting ↗</a>{% endif %}
     </div>
   </header>

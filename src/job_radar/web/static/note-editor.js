@@ -2,6 +2,18 @@
 const states = new WeakMap();
 const activeForms = new Set();
 
+function autoSize(textarea) {
+  if (!textarea) return;
+  textarea.style.height = 'auto';
+  textarea.style.height = `${textarea.scrollHeight}px`;
+}
+
+window.addEventListener('resize', () => {
+  for (const form of activeForms) {
+    if (form.isConnected) autoSize(form.querySelector('[data-note-editor]'));
+  }
+});
+
 function renderHistory(card, versions) {
   const container = card?.querySelector('[data-note-history-list]');
   if (!container) return;
@@ -125,12 +137,15 @@ export function initializeNotes() {
     if (!textarea) return;
     states.set(form, {lastSaved: textarea.value, inFlight: null, inFlightValue: null, queued: false});
     activeForms.add(form);
+    autoSize(textarea);
+    textarea.addEventListener('input', () => { autoSize(textarea); });
     textarea.addEventListener('blur', () => { saveNote(form); });
     const card = form.closest('.note-card');
     card?.addEventListener('click', event => {
       const restore = event.target.closest('[data-note-restore]');
       if (!restore) return;
       textarea.value = restore.dataset.noteRestore || '';
+      autoSize(textarea);
       const details = card.querySelector('[data-note-history]');
       if (details) details.open = false;
       saveNote(form);
