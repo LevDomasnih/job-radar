@@ -85,6 +85,14 @@ def test_application_workspace_keeps_notes_and_saved_evaluation_separate(browser
             expect(close_dialog).to_be_hidden()
             # History lives flat under Application details with edit + confirmed delete.
             page.locator('details.application-maintenance > summary').click()
+            # Custom monochrome date picker opens on click and writes ISO date.
+            applied_input=page.get_by_label('Applied on',exact=True)
+            applied_input.click()
+            popover=page.locator('.date-popover')
+            expect(popover).to_be_visible()
+            popover.get_by_role('button',name='Today',exact=True).click()
+            expect(popover).to_be_hidden()
+            assert applied_input.input_value()==applications.today()
             page.locator('.history-item-edit > summary').first.click()
             page.locator('.history-item-edit textarea[name="note"]').first.fill('Initial application note in history')
             submit_native(page,page.locator('.history-item-edit').get_by_role('button',name='Save entry',exact=True).first)

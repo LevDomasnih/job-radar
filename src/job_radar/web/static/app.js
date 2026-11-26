@@ -3,6 +3,7 @@ import {validateCV} from './cv-upload.js';
 import {saveCriterion} from './criterion-switch.js';
 import {updateLiveRegions} from './live-regions.js';
 import {initializeNotes, flushNotes} from './note-editor.js';
+import {initializeDatePickers, closeDatePicker} from './date-picker.js';
 
 document.documentElement.classList.add('enhanced');
 try {
@@ -151,6 +152,7 @@ function initializeView() {
   initializeLocations();
   initializeLanguages();
   initializeNotes();
+  initializeDatePickers();
   initializeAutoFilters();
   initializeFactEditors();
   document.querySelectorAll('[data-criterion-kind], [name="screening"]').forEach(select => {
@@ -243,7 +245,7 @@ function initializeAutoFilters() {
   document.querySelectorAll('form[data-auto-filter]').forEach(form => {
     if (initialized.has(form)) return;
     initialized.add(form);
-    const isTextControl = target => target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="date"])');
+    const isTextControl = target => target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="date"]):not([data-date-enhanced])');
     const schedule = delay => {
       clearTimeout(filterTimer);
       if (!delay) { applyAutoFilter(form); return; }
@@ -257,7 +259,7 @@ function initializeAutoFilters() {
       if (isTextControl(event.target)) schedule(200);
     });
     form.addEventListener('change', event => {
-      if (event.target.matches('select, input[type="checkbox"], input[type="radio"], input[type="date"]')) schedule(0);
+      if (event.target.matches('select, input[type="checkbox"], input[type="radio"], input[type="date"], input[data-date-enhanced]')) schedule(0);
     });
   });
 }
@@ -602,7 +604,9 @@ async function submitAsyncStage(form) {
     if (curMaint && nextMaint) {
       nextMaint.open = curMaint.open;
       curMaint.replaceWith(nextMaint);
+      initializeDatePickers(nextMaint);
     }
+    closeDatePicker();
     clearPrefetches();
   } catch (_) {
     location.reload();
@@ -816,6 +820,7 @@ function scrollView(url, position) {
   else window.scrollTo(...(position || [0, 0]));
 }
 async function navigate(value, options = {}) {
+  closeDatePicker();
   const url = workspaceURL(value);
   if (!url) { location.assign(value); return false; }
   const dirty = [...dirtyForms].filter(form => form !== options.ignoreForm);
