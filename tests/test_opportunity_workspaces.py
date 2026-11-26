@@ -425,4 +425,39 @@ def test_label_filter_matches_visible_card_tags_case_insensitively_and_exposes_c
         assert 'Senior Backend Engineer' not in client.get('/?view=all&label=met').text
 
 
+def test_multiple_triage_reasons_render_as_list_items_on_cards(platform):
+    from job_radar.platform.models import Assessment, BenefitFlag, Finding
+    from job_radar.platform.results import save_evaluation
+    from job_radar.platform.evaluation import evaluation_key
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.product_anti_interests = 'old-school banks'
+        store.save_settings(alice, settings)
+        job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        assessment = Assessment(
+            findings=[
+                Finding(criterion_id='location', value='unknown', confidence=0.5, evidence=['p1'], reason='Remote eligibility for Germany is unclear.'),
+                Finding(criterion_id='engineering_role', value='met', confidence=0.9, evidence=['p1'], reason='Backend fit.'),
+                Finding(criterion_id='technical_fit', value=8.0, confidence=0.9, evidence=['p1'], reason='Strong stack fit.'),
+                Finding(criterion_id='language_fit', value='not_applicable', confidence=0.9, evidence=['p1'], reason='No mandatory language.'),
+            ],
+            position_summary='Backend services for financial trading.',
+            product_caution=BenefitFlag(value='yes', confidence=0.9, evidence=['p1'], reason='Provides financial advice and trades.'),
+            stage='complete',
+        )
+        save_evaluation(store, alice, job, evaluation_key(job, settings), assessment, settings)
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        inbox_html = client.get('/?view=review').text
+        triage_block = re.search(r'<div class="triage-note[^"]*" data-triage-note>(.*?)</div>', inbox_html, re.S)
+        assert triage_block is not None
+        items = re.findall(r'<li>(.*?)</li>', triage_block[1], re.S)
+        assert len(items) == 2
+        assert '<strong>Location fit:</strong>' in items[0]
+        assert '<strong>Product anti-interests:</strong>' in items[1]
+        assert ' · ' not in triage_block[1]
+
+
+
 
