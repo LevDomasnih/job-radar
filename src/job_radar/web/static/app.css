@@ -659,7 +659,8 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .note-restore { font-size: .875rem; }
 .note-editor-form { margin: 0; }
 .note-editor-field { display: block; margin: 0; }
-.note-editor { width: 100%; min-height: 7rem; resize: vertical; background: transparent; border: 1px solid transparent; border-radius: var(--control-radius); padding: .5rem .6rem; margin: 0; color: var(--ink); font: inherit; line-height: 1.5; }
+.note-editor { width: 100%; min-height: 7rem; field-sizing: content; overflow-y: hidden; resize: none; background: transparent; border: 1px solid transparent; border-radius: var(--control-radius); padding: .5rem .6rem; margin: 0; color: var(--ink); font: inherit; line-height: 1.5; }
+html:not(.enhanced) .note-editor { overflow-y: auto; resize: vertical; }
 .note-editor:hover { border-color: var(--line); }
 .note-editor:focus { border-color: var(--ink); background: var(--surface); outline: none; }
 .note-fallback-save { margin-top: .75rem; }

@@ -49,7 +49,14 @@ def test_application_workspace_keeps_notes_and_saved_evaluation_separate(browser
         expect(page.get_by_label('Company note',exact=True)).to_have_value('Ask about engineering decisions.')
         page.get_by_label('Application note',exact=True).fill('Recruiter screening scheduled for Tuesday.')
         if javascript:
-            page.get_by_label('Application note',exact=True).blur()
+            app_note=page.get_by_label('Application note',exact=True)
+            before_h=app_note.bounding_box()['height']
+            long_text='\n'.join(f'Round {i}: notes about architecture and team.' for i in range(1,16))
+            app_note.fill(long_text)
+            assert app_note.bounding_box()['height']>before_h
+            assert app_note.evaluate('e=>e.scrollHeight<=e.clientHeight+2')
+            app_note.fill('Recruiter screening scheduled for Tuesday.')
+            app_note.blur()
             expect(page.locator('#application-notes [data-note-status]')).to_have_text('Saved')
         else:submit_native(page,page.get_by_role('button',name='Save application note',exact=True))
         page.get_by_label('Company note',exact=True).fill('Shared note updated in Tracking.')
