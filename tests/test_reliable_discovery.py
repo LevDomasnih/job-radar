@@ -92,6 +92,10 @@ def test_run_deadline_interrupts_slow_trickle_and_retains_reservation(platform,m
     import job_radar.platform.deadlines as deadlines
     db,key,alice,bob=platform
     monkeypatch.setattr(deadlines,'RUN_SECONDS',.06)
+    wall_clock=time.monotonic
+    # Queue/database setup must not consume the tiny simulated run allowance.
+    # HTTP still uses the real SIGALRM timer to interrupt the response stream.
+    monkeypatch.setattr(time,'monotonic',lambda:100.0)
     closed=[]
     class Trickle(httpx.SyncByteStream):
         def __iter__(self):
@@ -101,9 +105,9 @@ def test_run_deadline_interrupts_slow_trickle_and_retains_reservation(platform,m
         def close(self):closed.append(True)
     with Store(db) as store:
         prepare(store,key,alice)
-        started=time.monotonic()
+        started=wall_clock()
         _,status=evaluate(store,key,alice,lambda _:httpx.Response(200,stream=Trickle()))
-        assert status=='partial' and time.monotonic()-started<1
+        assert status=='partial' and wall_clock()-started<1
         assert closed and store.spending(alice)>0
         assert store.db.execute('SELECT status FROM usage_ledger').fetchone()[0]=='uncertain'
         assert not plan_queue(store,alice,store.settings(alice)).selected
