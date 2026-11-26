@@ -84,7 +84,7 @@ def test_bad_job_does_not_block_next_jobs_and_preserves_charge_and_private_error
     with TestClient(create_app(db, key)) as client:
         sign_in(client)
         page = client.get(f"/runs/{run_id}")
-        assert page.status_code == 200 and "Assessment incomplete:" in page.text
+        assert page.status_code == 200 and "Assessment incomplete in this run:" in page.text
         assert "fake-openrouter-only" not in page.text
 
 

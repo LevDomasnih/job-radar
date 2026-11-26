@@ -216,6 +216,7 @@ def test_dashboard_responsive_surfaces(browser_factory, browser_artifacts, platf
                 page.screenshot(path=str(directory / f"{path.strip('/').replace('/', '-')}-{width}.png"), full_page=True)
             if path == f"/runs/{run_id}":
                 assert page.locator('.run-result').count() == 6
+                page.locator('[data-technical-details] > summary').click()
                 page.get_by_text('Job evaluation · Answer was not a JSON object', exact=True).click()
                 assert page.get_by_text('Provider reference:', exact=False).is_visible()
                 assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')

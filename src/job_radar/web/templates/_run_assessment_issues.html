@@ -1,0 +1,16 @@
+{% if run.mode in ['pipeline', 'evaluate'] %}
+<p class="small" data-assessment-outcome>{{ run.progress.get('evaluated', 0) }} assessed successfully · {{ run.progress.get('cached', 0) }} reused · {{ unresolved_assessments }} failed assessment{{ 's' if unresolved_assessments != 1 else '' }} {{ 'so far' if run.status in ['queued','running','cancel_requested'] else 'in this run' }}.</p>
+{% endif %}
+{% if assessment_events %}
+<details class="spacing-top" data-assessment-issues {{ 'open' if unresolved_assessments else '' }}>
+  <summary>Assessment issues and recovery · {{ assessment_events|length }}</summary>
+  {% for event in assessment_events %}
+  <div class="spacing-top" data-assessment-event data-run-issue>
+    <a href="/runs/{{ run.id }}?job={{ event.id }}#job-{{ event.id }}">{{ event.title }} · View assessment {{ icon('arrow') }}</a>
+    <p>{{ event.cause }} {{ event.recovery }}</p>
+    {% if event.current %}<p class="small muted">Current status:</p>{{ recovery_guidance(event.current) }}{% endif %}
+    {% if event.unresolved %}<a class="text-button" href="/jobs/{{ event.id }}">Current position and retry options {{ icon('arrow') }}</a>{% endif %}
+  </div>
+  {% endfor %}
+</details>
+{% endif %}

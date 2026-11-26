@@ -161,14 +161,19 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                     record_result(store, user_id, run_id, job, result, settings, pending=True, queue=item.queue)
                     status, error = "partial", str(exc)
                     progress['stop_reason'] = 'budget'
+                    failure_code = 'budget_reached'
                     break
                 except JobAssessmentError as exc:
                     failure_code = 'assessment_error'
-                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     progress["failed"] += 1
                     failed_items[job['id']] = (item, result, str(exc))
-                    if evaluator.last_ledger is not None and not attempts.reason(store,user_id,job['id'],'text',key,run_id=run_id,recovery_of=evaluator.last_ledger):
-                        recoveries.append((item, result, evaluator.last_ledger))
+                    recovery_reason = 'not_recoverable'
+                    if evaluator.last_ledger is not None and attempts.recoverable(evaluator.request_diagnostic):
+                        recovery_reason = attempts.reason(store,user_id,job['id'],'text',key,run_id=run_id,recovery_of=evaluator.last_ledger)
+                        if recovery_reason is None:
+                            recoveries.append((item, result, evaluator.last_ledger))
+                    item.queue['recovery_status'] = recovery_reason or 'waiting'
+                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     consecutive_job_errors += 1
                     status, error = "partial", f"{progress['failed']} assessment(s) failed and remain pending. Latest failure: {exc}"
                     store.progress(run_id, progress)
@@ -181,6 +186,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                     continue
                 except (ProviderError, CVError) as exc:
                     failure_code = exc.code if isinstance(exc, ProviderError) else 'cv_error'
+                    item.queue['recovery_status'] = 'stopped'
                     record_result(store, user_id, run_id, job, result, settings, pending=True, error=str(exc), queue=item.queue)
                     failed_items[job['id']] = (item, result, str(exc))
                     progress["failed"] += 1
@@ -196,6 +202,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                     check_deadline()
                     if cancelled():raise CollectionCancelled
                     job, key = item.job, item.key
+                    evaluator.last_ledger = None
                     try:
                         live = store.job_review_state(user_id,job['id'])
                         decision = review_stop_reason(live)
@@ -206,11 +213,13 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                         state = context(job,settings,cv_text=cv_text(settings,vault,user_id))
                         overrides = json.loads(live['overrides_json']) if live else {}
                         if settings.screening == 'jev' and not brief_required(result.model_dump(),settings,overrides):
+                            item.queue['recovery_status'] = 'no_longer_required'
                             result.stage = 'brief_skipped'
                             rank = score(result.model_dump(),settings,overrides)
                             result.summary = 'Review required: ' + ', '.join(rank['unmet']) + '. The paid brief was skipped because a requirement is unmet.'
                         else:
                             result = evaluator.text(state, result if settings.screening == 'jev' else None)
+                            item.queue['recovery_status'] = 'succeeded'
                         save_evaluation(store,user_id,job,key,result,settings,run_id)
                         snapshot = record_result(store,user_id,run_id,job,result,settings,queue=item.queue)
                         progress['recovered'] += 1
@@ -220,20 +229,25 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                         progress['excluded'] += snapshot['ranking']['status'] == 'excluded'
                         failed_items.pop(job['id'],None)
                         consecutive_job_errors = 0
-                    except RecoveryUnavailable:
+                    except RecoveryUnavailable as exc:
+                        item.queue['recovery_status'] = str(exc)
                         continue
                     except ReviewStopped as exc:
                         item.queue = queue_metadata(job|store.job_review_state(user_id,job['id']),settings)|{'selected':True,'deferred':exc.reason}
+                        item.queue['recovery_status'] = 'decision'
                         record_result(store,user_id,run_id,job,result,settings,pending=True,queue=item.queue)
                         progress['pending'] -= 1
                         progress['deferred'] += 1
                         progress['failed'] -= 1
                         failed_items.pop(job['id'],None)
                     except BudgetReached as exc:
+                        item.queue['recovery_status'] = 'budget'
                         progress['stop_reason'] = 'budget'
+                        failure_code = 'budget_reached'
                         status,error = 'partial',str(exc)
                         break
                     except JobAssessmentError as exc:
+                        item.queue['recovery_status'] = 'failed'
                         failed_items[job['id']] = (item,result,str(exc))
                         consecutive_job_errors += 1
                         if consecutive_job_errors >= 3:
@@ -242,6 +256,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                             error = 'Stopped after three consecutive assessment failures; completed results are retained.'
                             break
                     except (ProviderError, CVError) as exc:
+                        item.queue['recovery_status'] = 'failed' if evaluator.last_ledger is not None else 'stopped'
                         failure_code = exc.code if isinstance(exc,ProviderError) else 'cv_error'
                         failed_items[job['id']] = (item,result,str(exc))
                         progress['stop_reason'] = 'provider' if isinstance(exc,ProviderError) else 'cv'
@@ -260,6 +275,8 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                 from job_radar.platform.workspace import Inputs
                 inputs = Inputs(store,user_id)
                 for item,result,message in failed_items.values():
+                    if item.queue.get('recovery_status') == 'waiting':
+                        item.queue['recovery_status'] = 'stopped'
                     item.queue['recovery'] = attempts.pending_state(store,user_id,item.job,settings,inputs=inputs,final_key=item.key,screen_key=screening_key(item.job,settings))
                     record_result(store,user_id,run_id,item.job,result,settings,pending=True,error=message,queue=item.queue)
             if progress["pending"] > progress['failed'] and not progress.get('stop_reason') and status != 'cancelled':

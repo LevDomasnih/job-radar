@@ -399,9 +399,9 @@ class Evaluator:
         attempt=(self.job_attempt[0],stage,self.job_attempt[1][stage]) if self.job_attempt else None
         try:
             ledger = self.store.reserve(self.user_id, self.run_id, provider, reserved, self.settings, attempt=attempt, recovery_of=self.recovery_of)
-        except RetryBlocked:
+        except RetryBlocked as exc:
             if self.recovery_of is not None:
-                raise RecoveryUnavailable from None
+                raise RecoveryUnavailable(str(exc)) from None
             raise ProviderError("This assessment needs a confirmed retry or its cooldown to expire; no request was made.") from None
         if ledger is None:
             raise BudgetReached("Run or monthly budget reached; remaining work is pending.")

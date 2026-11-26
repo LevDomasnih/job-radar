@@ -4,6 +4,7 @@ Read this guide before changing OpenRouter providers/protocols, Jev → Luna eva
 
 ## Key modules
 
+- `src/job_radar/platform/run_information.py` — safe user-facing assessment/recovery and discovery explanations ([0113](../0113-actionable-pipeline-error-information.md)); run snapshots preserve recovery outcome/skip codes, while run pages read current Inbox eligibility separately without writing or making paid calls.
 - `src/job_radar/platform/models.py` — user settings (`snapshot_version: 1`), criteria, assessments, semantic cache keys, local weighted ranking.
 - `src/job_radar/platform/evaluation.py`, `assessment_contract.py`, `compensation.py` — OpenRouter-only Jev/text adapters, typed criterion schemas, compact handoffs, base-pay/bonus/equity rules.
 - `src/job_radar/platform/providers.py`, `provider_protocol.py` — reviewed OpenRouter allowlist, price ceilings, 2 MiB bounded streaming JSON parser, safe diagnostics.

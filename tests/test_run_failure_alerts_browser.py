@@ -13,6 +13,7 @@ from test_run_failure_alerts import setup, fail_run
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
 @pytest.mark.parametrize('width,javascript',[(320,False),(1440,True)])
 def test_completed_assessment_issues_and_backlog_are_readable(browser_factory,platform,payload,width,javascript):
+    import json
     import httpx
     from playwright.sync_api import expect
     from job_radar.platform.security import Vault
@@ -21,6 +22,10 @@ def test_completed_assessment_issues_and_backlog_are_readable(browser_factory,pl
     with Store(db) as store,httpx.Client(transport=httpx.MockTransport(lambda r:malformed(r,'schema'))) as client:
         prepare(store,Vault(key),owner,payload,count=1)
         _,run,_,_=perform(store,Vault(key),owner,client)
+        with store.transaction():
+            store.db.execute('''INSERT INTO ingestion_runs(id,batch_id,search_id,config_json,started_at,status,app_run_id,errors)
+                VALUES ('browser-failed-search','batch','S01',?,'now','failed',?,?)''',
+                (json.dumps({'search':{'name':'Backend query'}}),run['id'],json.dumps(['http_error: private-source-token (HTTP 429)'])))
     with dashboard_server(platform) as origin:
         browser=browser_factory('chromium')
         page=browser.new_page(viewport={'width':width,'height':1000},java_script_enabled=javascript)
@@ -33,7 +38,17 @@ def test_completed_assessment_issues_and_backlog_are_readable(browser_factory,pl
             page.goto(origin+path)
             expect(page.locator('span.tag:visible').filter(has_text='Completed with assessment issues').first).to_be_visible()
             if path!='/runs/'+run['id']:expect(page.locator('[data-assessment-backlog]')).to_contain_text('Cooling down: 1')
-            else:expect(page.locator('[data-assessment-recovery]')).to_contain_text('Eligible after')
+            else:
+                expect(page.locator('[data-assessment-recovery]')).to_contain_text('Eligible after')
+                expect(page.locator('[data-assessment-event]')).to_contain_text('One automatic recovery attempt did not produce an accepted assessment.')
+                expect(page.locator('[data-assessment-outcome]')).to_contain_text('1 failed assessment in this run')
+                expect(page.locator('[data-technical-details]')).not_to_have_attribute('open')
+                expect(page.locator('[data-live=discovery-coverage]')).to_contain_text('rate-limited this search')
+                assert 'private-source-token' not in page.content()
+                page.locator('[data-assessment-event] a').first.click()
+                expect(page.locator('#job-1')).to_be_in_viewport()
+                page.locator('[data-technical-details] > summary').click()
+                expect(page.locator('[data-technical-details]')).to_have_attribute('open', '')
             for size in ['100%','200%']:
                 page.evaluate('(s)=>document.documentElement.style.fontSize=s',size)
                 overflow = page.evaluate("""() => ({width:document.documentElement.scrollWidth, viewport:innerWidth, elements:[...document.querySelectorAll('body *')].filter(e => !e.closest('.table-scroll') && (e.getBoundingClientRect().right > innerWidth + .01 || e.scrollWidth > e.clientWidth + 1)).map(e => ({tag:e.tagName,cls:e.className,text:e.textContent.slice(0,60),width:e.getBoundingClientRect().width,scroll:e.scrollWidth})).slice(-5)})""")

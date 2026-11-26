@@ -21,7 +21,7 @@
 </section>{% endif %}
 {% if failure_alert and not active_run %}<section class="notice notice-error overview-setup" aria-labelledby="run-failure-heading">
   <div><h2 id="run-failure-heading">Your last run needs attention{% if failure_alert.at %} <span class="small muted">· {{ failure_alert.at }} UTC</span>{% endif %}</h2><p>{{ failure_alert.message }}</p></div>
-  <div class="connection-actions"><a class="button" href="/runs/{{ failure_alert.run_id }}">Review run →</a><a class="text-button" href="/connections?section=keys">Connections →</a><form action="/overview/dismiss-alert" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ failure_alert.run_id }}"><button class="text-button" type="submit">Dismiss</button></form></div>
+  <div class="connection-actions"><a class="button" href="/runs/{{ failure_alert.run_id }}">Review run →</a>{% if failure_alert.action %}<a class="text-button" href="{{ failure_alert.action.href }}">{{ failure_alert.action.label }} →</a>{% endif %}<form action="/overview/dismiss-alert" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="run_id" value="{{ failure_alert.run_id }}"><button class="text-button" type="submit">Dismiss</button></form></div>
 </section>{% endif %}
 {% macro summary_link(value, label, description, url, result=none) -%}
 <a class="overview-count-link" href="{{ url }}"><span class="overview-count-label"><span>{{ label }}</span><small>{{ description }}</small></span><strong class="overview-count {{ status_class(result, 'assessment') if result and value else '' }} {{ 'is-empty' if not value else '' }}">{{ value }}</strong>{{ icon('arrow') }}</a>

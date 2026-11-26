@@ -64,6 +64,8 @@ def test_text_recovery_runs_after_unaffected_jobs_and_reuses_jev(platform,payloa
         assert progress['execution_outcome'] == 'completed' and 'failure_code' not in progress
         assert [stage for stage,_ in calls] == ['jev','text','jev','text','jev','text','text']
         assert calls[1] == calls[-1] and all(not r['pending'] and not r.get('error') for r in results)
+        recovered_job = next(r for r in results if r['title']==calls[-1][1])
+        assert recovered_job['queue']['recovery_status'] == 'succeeded'
         diagnostics = store.provider_diagnostics(owner,run['id'])
         failed,recovered = diagnostics[1],diagnostics[-1]
         assert recovered['diagnostic']['recovery_of'] == failed['id']
@@ -198,6 +200,7 @@ def test_live_manual_requirement_correction_can_skip_the_recovery_call(platform,
         assert status=='complete' and len(calls)==4 and progress['recovery_attempts']==0
         corrected=next(r for r in results if r['id']==failed_id)
         assert not corrected['pending'] and corrected['assessment']['stage']=='brief_skipped'
+        assert corrected['queue']['recovery_status']=='no_longer_required'
 
 
 def test_run_wide_count_cap_spans_multiple_postings(platform,payload):

@@ -279,16 +279,16 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
             for row in runs:row['progress'] = json.loads(row['progress_json'])
             from job_radar.platform.inbox import assessment_backlog
             backlog = assessment_backlog(jobs)
-            from job_radar.platform.run_alerts import message as failure_message
+            from job_radar.platform.run_alerts import message as failure_message, failure_code, action as failure_action
             latest = store.db.execute("SELECT id,status,ended_at,created_at,progress_json FROM app_runs WHERE user_id=? AND mode IN ('pipeline','evaluate','collect') AND status IN ('complete','partial','failed','cancelled','interrupted') ORDER BY COALESCE(ended_at,created_at) DESC,created_at DESC,id DESC LIMIT 1",(user['id'],)).fetchone()
             dismissed_row = store.db.execute('SELECT dismissed_failure_run_id FROM workspace_state WHERE user_id=?', (user['id'],)).fetchone()
             dismissed_run_id = dismissed_row[0] if dismissed_row else None
             failure_alert = None
             if latest and latest['status'] in {'partial', 'failed'} and latest['id'] != dismissed_run_id:
-                code = json.loads(latest['progress_json']).get('failure_code')
+                code = failure_code(json.loads(latest['progress_json']))
                 if code:
                     stamp = (latest['ended_at'] or latest['created_at'] or '')[:16].replace('T', ' ')
-                    failure_alert = {'run_id':latest['id'], 'message':failure_message(code), 'at': stamp}
+                    failure_alert = {'run_id':latest['id'], 'message':failure_message(code), 'at': stamp, 'action':failure_action(code)}
             costs=dict(store.db.execute('''SELECT COALESCE(SUM(charged_usd),0) AS charged,
                 COALESCE(SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END),0) AS held
                 FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?''',(user['id'],today[:7])).fetchone())

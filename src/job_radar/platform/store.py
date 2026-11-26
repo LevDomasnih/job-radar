@@ -213,7 +213,9 @@ class Store(Repository):
                 recovery = self.db.execute('''SELECT count(*),COALESCE(SUM(MAX(reserved_usd,COALESCE(charged_usd,0))),0)
                     FROM usage_ledger WHERE user_id=? AND run_id=? AND json_extract(diagnostics_json,'$.recovery_of') IS NOT NULL''', (user_id,run_id)).fetchone()
                 cap = min(MAX_RECOVERY_USD, RECOVERY_BUDGET_SHARE * min(settings.run_budget, current.run_budget))
-                if recovery[0] >= MAX_RUN_RECOVERIES or recovery[1] + amount > cap:
+                if recovery[0] >= MAX_RUN_RECOVERIES:
+                    raise RetryBlocked('recovery_limit')
+                if recovery[1] + amount > cap:
                     raise RetryBlocked('recovery_budget')
             diagnostic = {'scope': attempt[1], 'code': 'requested', 'recovery_of': recovery_of} if recovery_of is not None else {}
             ledger=self.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,created_at,diagnostics_json) VALUES (?,?,?,?,?,?)", (user_id, run_id, provider, amount, now(),json.dumps(diagnostic))).lastrowid
