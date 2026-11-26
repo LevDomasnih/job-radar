@@ -180,6 +180,20 @@ document.addEventListener('keydown', event => {
 
 window.addEventListener('resize', positionPopover);
 
+function clickedOnText(input, event) {
+  const text = input.value.trim();
+  if (!text) return false;
+  const style = getComputedStyle(input);
+  const paddingLeft = parseFloat(style.paddingLeft) || 0;
+  const canvas = clickedOnText._c || (clickedOnText._c = document.createElement('canvas'));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return false;
+  ctx.font = style.font;
+  const textWidth = ctx.measureText(text).width;
+  const clickX = event.clientX - input.getBoundingClientRect().left;
+  return clickX >= paddingLeft && clickX <= paddingLeft + textWidth + 6;
+}
+
 export function initializeDatePickers(root = document) {
   root.querySelectorAll('input[type="date"]:not([data-date-enhanced])').forEach(input => {
     input.dataset.dateEnhanced = '1';
@@ -232,7 +246,8 @@ export function initializeDatePickers(root = document) {
 
     wrapper.append(clear, toggle);
 
-    input.addEventListener('click', () => {
+    input.addEventListener('click', event => {
+      if (clickedOnText(input, event)) return;
       if (activeInput !== input || !popover || popover.hidden) openDatePicker(input);
     });
     input.addEventListener('input', () => {

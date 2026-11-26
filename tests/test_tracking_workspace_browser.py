@@ -85,10 +85,12 @@ def test_application_workspace_keeps_notes_and_saved_evaluation_separate(browser
             expect(close_dialog).to_be_hidden()
             # History lives flat under Application details with edit + confirmed delete.
             page.locator('details.application-maintenance > summary').click()
-            # Custom monochrome date picker opens on click and writes ISO date.
+            # Clicking date text edits text without opening popover; clicking empty space or calendar button opens popover.
             applied_input=page.get_by_label('Applied on',exact=True)
-            applied_input.click()
             popover=page.locator('.date-popover')
+            applied_input.click(position={'x':24,'y':20})
+            expect(popover).to_be_hidden()
+            page.locator('.date-toggle').first.click()
             expect(popover).to_be_visible()
             popover.get_by_role('button',name='Today',exact=True).click()
             expect(popover).to_be_hidden()
