@@ -166,6 +166,34 @@ def test_corrections_dates_closure_and_restoration_preserve_history(platform):
         assert tracker.get(store, alice, 1, history=True) == restored
 
 
+@pytest.mark.parametrize('difference', ['version', 'settings', 'posting', 'screened', 'owner'])
+def test_apply_snapshot_reuses_only_owner_current_complete_assessments(platform, difference):
+    path, _, alice, bob = platform
+    with Store(path) as store:
+        settings = store.settings(alice)
+        settings.criteria = [c for c in settings.criteria if c.id == 'technical_fit']
+        store.save_settings(alice, settings)
+        job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        assessment = Assessment(stage='screened' if difference == 'screened' else 'complete',
+                                findings=[Finding(criterion_id='technical_fit', value=8, confidence=.9)])
+        save_evaluation(store, bob if difference == 'owner' else alice, job, 'prior-evaluator-version', assessment, settings)
+        if difference == 'settings':
+            settings.background = 'New candidate background'
+            store.save_settings(alice, settings)
+        elif difference == 'posting':
+            with store.transaction():
+                store.db.execute("UPDATE jobs SET content_hash='new-posting-version' WHERE id=1")
+        state(store, alice)
+        record = tracker.get(store, alice, 1)
+        if difference == 'version':
+            assert record['match_at_apply'] == 8 and record['evaluation_id']
+            saved = store.db.execute('SELECT evaluation_key FROM evaluations WHERE id=?', (record['evaluation_id'],)).fetchone()
+            assert saved[0] == 'prior-evaluator-version'
+        else:
+            assert record['match_at_apply'] is None and record['evaluation_id'] is None
+        assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+
+
 def test_snapshot_is_frozen_and_competing_updates_use_exact_revision(platform):
     path, _, alice, _ = platform
     with Store(path) as store:

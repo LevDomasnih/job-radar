@@ -177,11 +177,14 @@ def _score_snapshot(store, user_id, job_id):
     # application time. Future reweighting never changes this snapshot.
     from job_radar.platform.evaluation import evaluation_key
     from job_radar.platform.models import assessment_complete, score
+    from job_radar.platform.workspace import resolve_evaluation
     job = dict(store.db.execute('SELECT * FROM jobs WHERE id=?', (job_id,)).fetchone())
     settings = store.settings(user_id)
-    evaluation = store.db.execute('SELECT * FROM evaluations WHERE user_id=? AND job_id=? AND evaluation_key=?',
-                                 (user_id, job_id, evaluation_key(job, settings))).fetchone()
-    if not evaluation:
+    rows = [dict(row) for row in store.db.execute(
+        'SELECT * FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC', (user_id, job_id))]
+    resolved = resolve_evaluation(rows, job['content_hash'], evaluation_key(job, settings), fingerprint(settings.evaluation_config()))
+    evaluation = resolved['row']
+    if not evaluation or resolved['old_settings'] or resolved['posting_updated']:
         return None, None
     assessment = json.loads(evaluation['result_json'])
     marks = store.db.execute('SELECT overrides_json FROM user_jobs WHERE user_id=? AND job_id=?', (user_id, job_id)).fetchone()
