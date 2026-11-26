@@ -42,19 +42,52 @@ def test_application_workspace_keeps_notes_and_saved_evaluation_separate(browser
         expect(page.locator('.application-workspace')).to_be_visible()
         assert '/tracking/'+str(application['id']) in page.url
         expect(page.get_by_role('heading',name='Posting summary',exact=True)).to_have_count(0)
-        expect(page.get_by_role('heading',name='Activity',exact=True)).to_be_visible()
+        expect(page.get_by_role('heading',name='Next action',exact=True)).to_have_count(0)
+        expect(page.get_by_role('heading',name='Activity',exact=True)).to_have_count(0)
+        expect(page.get_by_label('Application note',exact=True)).to_be_visible()
         expect(page.get_by_label('Private notes',exact=True)).to_have_value('Prepare an example of backend ownership.')
         expect(page.get_by_label('Company note',exact=True)).to_have_value('Ask about engineering decisions.')
+        page.get_by_label('Application note',exact=True).fill('Recruiter screening scheduled for Tuesday.')
+        if javascript:
+            page.get_by_label('Application note',exact=True).blur()
+            expect(page.locator('#application-notes [data-note-status]')).to_have_text('Saved')
+        else:submit_native(page,page.get_by_role('button',name='Save application note',exact=True))
         page.get_by_label('Company note',exact=True).fill('Shared note updated in Tracking.')
         if javascript:
             page.get_by_label('Company note',exact=True).blur()
             expect(page.locator('#company-notes [data-note-status]')).to_have_text('Saved')
         else:submit_native(page,page.get_by_role('button',name='Save company note',exact=True))
         assert '/tracking/'+str(application['id']) in page.url
+        if javascript:
+            # Close application opens a modal popup without shifting the action button row.
+            before_box=page.locator('.application-controls').bounding_box()
+            page.locator('.application-controls').get_by_role('button',name='Close application',exact=True).click()
+            close_dialog=page.locator('#close-application-dialog')
+            expect(close_dialog).to_be_visible()
+            after_box=page.locator('.application-controls').bounding_box()
+            assert abs(before_box['height']-after_box['height'])<2
+            close_dialog.get_by_role('button',name='Cancel',exact=True).click()
+            expect(close_dialog).to_be_hidden()
+            # History lives collapsed under Application details with edit + confirmed delete.
+            page.locator('details.application-maintenance > summary').click()
+            page.locator('details.application-maintenance summary').filter(has_text='History').click()
+            page.locator('.history-item-edit > summary').first.click()
+            page.locator('.history-item-edit textarea[name="note"]').first.fill('Initial application note in history')
+            submit_native(page,page.locator('.history-item-edit').get_by_role('button',name='Save entry',exact=True).first)
+            page.locator('details.application-maintenance > summary').click()
+            page.locator('details.application-maintenance summary').filter(has_text='History').click()
+            expect(page.locator('.application-timeline')).to_contain_text('Initial application note in history')
+            page.locator('.history-item-actions').get_by_role('button',name='Delete',exact=True).first.click()
+            remove_dialog=page.locator('#remove-dialog')
+            expect(remove_dialog).to_be_visible()
+            submit_native(page,remove_dialog.get_by_role('button',name='Delete entry',exact=True))
+            page.locator('details.application-maintenance > summary').click()
+            expect(page.locator('details.application-maintenance summary').filter(has_text='History · 0')).to_be_visible()
         page.get_by_role('link',name='Evaluation at application · 8.0/10 →',exact=True).click()
         expect(page.get_by_text('Saved evaluation for the original application.',exact=True)).to_be_visible()
         expect(page.get_by_text('Evaluation saved for this application. Match when applied: 8.0/10.',exact=True)).to_be_visible()
         page.get_by_role('link',name='← Application',exact=True).click()
+        expect(page.get_by_label('Application note',exact=True)).to_have_value('Recruiter screening scheduled for Tuesday.')
         expect(page.get_by_label('Company note',exact=True)).to_have_value('Shared note updated in Tracking.')
         for scale in ['100%','200%']:
             page.evaluate('scale=>document.documentElement.style.fontSize=scale',scale)

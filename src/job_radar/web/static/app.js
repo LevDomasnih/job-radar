@@ -490,6 +490,10 @@ document.addEventListener('click', event => {
   removeForm.querySelector('input[name="application_revision"]').value = trigger.dataset.removeAppRevision || '';
   const applicationKey = removeForm.querySelector('input[name="application_key"]');
   if (applicationKey) applicationKey.value = trigger.dataset.removeKey || '';
+  const actionInput = removeForm.querySelector('input[name="action"]');
+  if (actionInput) actionInput.value = '';
+  const eventIdInput = removeForm.querySelector('input[name="event_id"]');
+  if (eventIdInput) eventIdInput.value = '';
   if (kind === 'shortlist') {
     removeTitle.textContent = 'Remove from Want to Apply?';
     removeCopy.textContent = 'Choose whether to return this position to your Inbox or move it to Ignored.';
@@ -498,19 +502,64 @@ document.addEventListener('click', event => {
     removeDirect.hidden = true;
   } else if (kind === 'tracked') {
     removeTitle.textContent = 'Delete this application?';
-    removeCopy.textContent = 'This permanently deletes the application, milestones, and activity from Tracking and Insights. Your notes and AI evaluation stay intact.';
+    removeCopy.textContent = 'This permanently deletes the application, application note, milestones, and history from Tracking and Insights. Your position note, company note, and AI evaluation stay intact.';
     removeInbox.hidden = false; removeInbox.name = 'target_state'; removeInbox.value = 'new'; removeInbox.textContent = 'Delete & return to Inbox';
     removeIgnore.hidden = false; removeIgnore.name = 'target_state'; removeIgnore.value = 'ignore'; removeIgnore.textContent = 'Delete & ignore';
     removeDirect.hidden = true;
-  } else {
-    removeTitle.textContent = 'Delete this application?';
-    removeCopy.textContent = 'This permanently deletes the application, position note, milestones, and activity from Tracking and Insights. Company notes are kept.';
+  } else if (kind === 'history_event') {
+    removeTitle.textContent = 'Delete this history entry?';
+    removeCopy.textContent = 'This permanently removes this entry from the application history. Current stage and milestone dates are not changed.';
+    if (actionInput) actionInput.value = 'delete_event';
+    if (eventIdInput) eventIdInput.value = trigger.dataset.removeEventId || '';
     removeInbox.hidden = true; removeInbox.removeAttribute('name');
     removeIgnore.hidden = true; removeIgnore.removeAttribute('name');
-    removeDirect.hidden = false;
+    removeDirect.hidden = false; removeDirect.textContent = 'Delete entry';
+  } else {
+    removeTitle.textContent = 'Delete this application?';
+    removeCopy.textContent = 'This permanently deletes the application, application note, position note, milestones, and history from Tracking and Insights. Company notes are kept.';
+    removeInbox.hidden = true; removeInbox.removeAttribute('name');
+    removeIgnore.hidden = true; removeIgnore.removeAttribute('name');
+    removeDirect.hidden = false; removeDirect.textContent = 'Delete application';
   }
   removeDialog.showModal();
 });
+
+function openModalDialog(dialog) {
+  if (!dialog?.showModal) return;
+  const formId = dialog.dataset.dialogForm;
+  if (formId) {
+    const form = document.getElementById(formId);
+    if (form && form.parentElement !== dialog) dialog.append(form);
+  }
+  dialog.showModal();
+  dialog.querySelector('select, input, textarea, button')?.focus();
+}
+
+document.addEventListener('click', event => {
+  const opener = event.target.closest('[data-open-dialog]');
+  if (opener) {
+    const dialog = document.getElementById(opener.dataset.openDialog);
+    if (dialog?.showModal) {
+      event.preventDefault();
+      openModalDialog(dialog);
+    }
+    return;
+  }
+  const closer = event.target.closest('[data-close-dialog]');
+  if (closer) {
+    const dialog = closer.closest('dialog');
+    const form = dialog?.querySelector('form');
+    if (form) { form.reset(); dirtyForms.delete(form); }
+    dialog?.close('cancel');
+  }
+});
+
+function openAutoDialogs() {
+  document.querySelectorAll('dialog[data-auto-open]').forEach(dialog => {
+    if (!dialog.open && dialog.showModal) openModalDialog(dialog);
+  });
+}
+openAutoDialogs();
 
 document.addEventListener('submit', event => {
   const form = event.target;

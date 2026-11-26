@@ -1,5 +1,6 @@
 # Documentation
 
+- [0117: Tracking modal closure, application notes, and editable history](0117-tracking-modal-closure-application-notes-and-history-controls.md): modal popup for closing applications, owner-private `application_notes` (`012_application_notes.sql`), notes-first layout without Next action/Activity feed, and collapsed editable/deletable History under Application details; supersedes the inline close disclosure and main Activity/Next action sections in [0115](0115-dedicated-tracking-workspace-and-shared-notes.md) and [0116](0116-direct-application-progression-and-closure.md).
 - [0116: Direct application progression and closure](0116-direct-application-progression-and-closure.md): separate application actions, one-step stage progression and required closing reasons with optional notes; supersedes the primary stage editor in [0115](0115-dedicated-tracking-workspace-and-shared-notes.md).
 - [0115: Dedicated Tracking workspace and shared notes](0115-dedicated-tracking-workspace-and-shared-notes.md): independent application pages, linked captured evaluations, visible shared notes/activity and private manual company-note sharing.
 - [Tracking workspace verification](../reports/tracking-workspace-verification-2026-11-26.md): migration and privacy checks, shared notes, saved evaluations, native/mobile flows and rendering timings.

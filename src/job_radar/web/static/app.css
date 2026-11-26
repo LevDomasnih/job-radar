@@ -689,6 +689,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .country-chip:focus-within { outline: 2px solid var(--ink); outline-offset: 2px; }
 .enhanced .country-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; padding: 0; }
 .enhanced .native-only { display: none; }
+html:not(.enhanced) .enhanced-only { display: none; }
 
 .picker-status { display: block; margin-top: .5rem; overflow-wrap: anywhere; }
 
@@ -753,25 +754,28 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .application-stage-path li { display: flex; gap: 1rem; align-items: center; color: var(--muted); }
 .application-stage-path li:not(:last-child)::after { content: '→'; color: var(--muted); }
 .application-stage-path [aria-current=step] span { color: var(--ink); text-decoration: underline; text-underline-offset: .4rem; }
+.application-stage-date { color: var(--muted); font-size: .85em; text-decoration: none; }
 .application-controls { display: flex; flex-wrap: wrap; gap: var(--control-gap); align-items: start; }
 .application-controls > .application-editor[open] { flex-basis: 100%; }
 .application-editor { min-width: 0; }
 .application-editor > summary { min-height: var(--control-size); align-content: center; cursor: pointer; }
 .application-editor[open] > summary { margin-bottom: 1rem; }
 .application-editor > form { max-width: 60rem; margin: .5rem 0 1rem; }
-.application-workspace-grid { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); grid-template-areas: 'actions notes' 'next notes' 'activity notes'; gap: 1.5rem; align-items: start; margin-top: 1.5rem; }
-.application-workspace-grid.is-closed { grid-template-areas: 'actions notes' 'activity notes'; }
-.application-workspace .application-actions { grid-area: actions; min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 1.25rem; }
-.application-next { grid-area: next; min-width: 0; }
-.application-notes { grid-area: notes; min-width: 0; display: grid; gap: 1.25rem; }
-.application-activity { grid-area: activity; min-width: 0; }
-.application-note-scope { margin-top: -.75rem; overflow-wrap: anywhere; }
+.application-workspace-body { display: grid; gap: 1.5rem; margin-top: 1.5rem; }
+.application-workspace .application-actions { min-width: 0; border-bottom: 1px solid var(--line); padding-bottom: 1.25rem; }
+.application-notes { min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; align-items: start; }
+.application-note-slot { min-width: 0; display: grid; gap: .5rem; }
+.application-note-application { grid-column: 1 / -1; }
+.application-note-scope { margin: 0; overflow-wrap: anywhere; }
 .application-notes .note-editor { field-sizing: content; min-height: 9rem; }
+.history-item-actions { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: flex-start; margin-top: .5rem; }
+.history-item-actions > form { margin: 0; }
+.history-item-edit[open] { flex-basis: 100%; }
+.history-item-edit > summary { min-height: 0; }
 .application-maintenance { border-top: 1px solid var(--line); padding-top: 1rem; margin-top: 1.5rem; }
 .application-maintenance > summary { min-height: var(--control-size); align-content: center; cursor: pointer; }
 .application-maintenance[open] > summary { margin-bottom: 1rem; }
 .application-remove { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; margin-top: 1rem; }
 @media (max-width: 1000px) {
-  .application-workspace-grid { grid-template-columns: minmax(0,1fr); grid-template-areas: 'actions' 'next' 'notes' 'activity'; }
-  .application-workspace-grid.is-closed { grid-template-areas: 'actions' 'notes' 'activity'; }
+  .application-notes { grid-template-columns: minmax(0,1fr); }
 }
