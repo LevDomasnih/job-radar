@@ -167,13 +167,14 @@ def test_history_links_help_and_start_are_private_and_do_not_queue_work(platform
         for i, name in enumerate(["history", "links", "help", "start", "unknown", "help@mockbot"], 1):
             bot.accept_update(store, vault, KEY, update(i, name), ORIGIN, CLOCK)
         history = json.loads(commands(store)[0]["reply_json"])
-        assert other not in history["text"] and "/runs/" not in history["text"]
-        assert history["text"].count(ORIGIN + "/overview") == 5
+        assert other not in history["text"]
+        assert all(f"{ORIGIN}/runs/{run_id}" in history["text"] for run_id in own[-5:])
+        assert all(run_id not in history["text"] for run_id in own[:2])
         assert history["reply_markup"]["inline_keyboard"][0][0]["url"] == ORIGIN + "/overview"
         assert "00:00 UTC" not in history["text"] and "01:00 UTC" not in history["text"]
         assert "UTC" in history["text"] and "6 evaluated" in history["text"]
         links = json.loads(commands(store)[1]["reply_json"])
-        assert {b["url"] for row in links["reply_markup"]["inline_keyboard"] for b in row} == {ORIGIN+path for path in ["/", "/runs", "/preferences", "/connections", "/companies", "/tracking"]}
+        assert {b["url"] for row in links["reply_markup"]["inline_keyboard"] for b in row} == {ORIGIN+path for path in ["/overview", "/", "/runs", "/connections", "/companies", "/tracking"]}
         assert all("/run" in json.loads(r["reply_json"])["text"] for r in commands(store)[2:])
         assert all(r["run_id"] is None for r in commands(store))
 

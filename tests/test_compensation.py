@@ -224,7 +224,7 @@ def test_benefits_render_in_current_views_saved_runs_history_export_and_telegram
             store.db.execute("UPDATE app_runs SET status='complete' WHERE id=?", (run,))
         snapshot = store.run_results(alice, run)[0]
         messages = digest_messages([snapshot], url='https://jobs.example.test/runs/'+run, status='complete', progress={}, mode='evaluate', created_at=now())
-        assert 'Bonuses: Yes' in messages[0]['text'] and 'Equity: No' in messages[0]['text']
+        assert 'Bonuses' in messages[0]['text'] and 'Equity' not in messages[0]['text']
     with TestClient(create_app(db, key)) as client:
         sign_in(client)
         for path in ['/', '/jobs/1', '/runs/'+run, f'/jobs/1/evaluations/{evaluation}/view']:
