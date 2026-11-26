@@ -27,3 +27,16 @@ def reveal_navigation(page, path):
     if group:
         open_navigation_group(page, group)
     return link
+
+
+def open_application(page):
+    from playwright.sync_api import expect
+    page.get_by_role('link',name='Open application →',exact=True).click()
+    expect(page.locator('.application-workspace')).to_be_visible()
+
+
+def update_application_stage(page, stage):
+    panel=page.locator('#application')
+    panel.locator('summary').filter(has_text=__import__('re').compile('^Update stage$')).click()
+    panel.get_by_label('Stage',exact=True).select_option(stage)
+    submit_native(page,panel.get_by_role('button',name='Save stage',exact=True))

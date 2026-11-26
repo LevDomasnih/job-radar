@@ -67,7 +67,7 @@ Automatic exclusion is **off by default** while quality is being reviewed. A req
 
 ## Work through opportunities
 
-- After marking Applied, use [Tracking](applications.md) for manual screening/interview/offer milestones, rejection or ghosting, optional follow-up details and funnel insights. Updates make no AI requests and send no messages.
+- After marking Applied, use [Tracking](applications.md) for a dedicated application workspace with shared position/company notes, linked saved evaluation, progress, next action, activity and funnel insights. Updates make no AI requests and send no messages.
 - For applications submitted elsewhere, use **Tracking → Add application** or your linked private bot's **`/track`** command. Enter the position, company and optional link; they share the same Tracking stages and Insights.
 - The inbox searches company/title/your notes, filters personal or AI labels, segment and discovery date, and sorts by match or individual ratings. Working arrangements remain labels. AI approval does not add jobs to Want to Apply; your selection is required. All positions retains jobs regardless of personal state.
 - Job details show the brief, component ratings, model confidence, source passages, original stored description and application link. Passage references establish provenance, not semantic correctness or employer verification.

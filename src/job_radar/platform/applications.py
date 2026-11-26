@@ -12,7 +12,8 @@ from statistics import median
 from zoneinfo import ZoneInfo
 
 from job_radar.platform.locations import display_location
-from job_radar.platform.models import DEFAULT_TIMEZONE, normalize_timezone
+from job_radar.platform import notes
+from job_radar.platform.models import DEFAULT_TIMEZONE, fingerprint, normalize_timezone
 from job_radar.storage.repository import now
 
 STAGES = {'applied': 'Applied', 'screening': 'Screening', 'interviewing': 'Interviewing', 'offer': 'Offer'}
@@ -21,7 +22,13 @@ OUTCOMES = {'rejected': 'Rejected', 'ghosted': 'Ghosted', 'withdrawn': 'Withdraw
 EVENTS = {'tracked': 'Marked applied', 'restored': 'Tracking restored', 'untracked': 'Removed from tracker',
           'progress': 'Stage updated', 'close': 'Application closed', 'reopen': 'Application reopened',
           'details': 'Details updated', 'note': 'Note', 'manual': 'Application added manually', 'position': 'Position details updated'}
+EVENTS.update(dates='Dates updated', followup='Next action updated', company_notes='Company notes linked')
 ORDER = tuple(STAGES)
+
+
+def record_key(record):
+    """Bind new workspace forms to this record, including after numeric ID reuse."""
+    return fingerprint([record['user_id'],record['id'],record['created_at'],record['creation_key'],record['job_id']])
 
 
 class TrackerError(ValueError):
@@ -115,6 +122,7 @@ def create_manual(store, user_id, data, *, creation_key=None):
         application_id = store.db.execute('''INSERT INTO applications
             (user_id,manual_title,manual_company,manual_url,url_key,creation_key,stage,applied_on,created_at,updated_at)
             VALUES (?,?,?,?,?,?,?,?,?,?)''', (user_id, title, company, url, key, creation_key, stage, applied_on, stamp, stamp)).lastrowid
+        notes.create_manual_notes(store,user_id,application_id,company)
         store.db.execute("INSERT INTO application_milestones VALUES (?,?,'applied',?)", (user_id, application_id, applied_on))
         if stage != 'applied':
             store.db.execute('INSERT INTO application_milestones VALUES (?,?,?,NULL)', (user_id, application_id, stage))
@@ -195,18 +203,20 @@ def sync_state(store, user_id, job_id, state):
         _event(store, user_id, record['id'], 'restored' if tracked else 'untracked', record['stage'], record['outcome'], today(tz))
 
 
-def delete_record(store, user_id, application_id, revision, target_state=None):
+def delete_record(store, user_id, application_id, revision, target_state=None, expected_key=None):
     """Caller owns the write transaction. Permanently removes an application added by mistake."""
     if type(application_id) is not int or not 0 < application_id < 2**63:
         raise TrackerError('Application not found.', 404)
     record = store.db.execute(
-        'SELECT id,job_id,tracked,revision FROM applications WHERE user_id=? AND id=?',
+        'SELECT * FROM applications WHERE user_id=? AND id=?',
         (user_id, application_id),
     ).fetchone()
     if not record or not record['tracked']:
         raise TrackerError('Application not found.', 404)
     if str(record['revision']) != str(revision):
         raise TrackerError('This application changed in another tab. Reload before deleting it.', 409)
+    if expected_key is not None and expected_key != record_key(record):
+        raise TrackerError('This application changed. Reload before deleting it.',409)
     job_id = record['job_id']
     if job_id is not None:
         if target_state not in {'new', 'ignore'}:
@@ -215,6 +225,7 @@ def delete_record(store, user_id, application_id, revision, target_state=None):
         raise TrackerError('Manual applications are deleted directly.')
     store.db.execute('DELETE FROM application_events WHERE user_id=? AND application_id=?', (user_id, application_id))
     store.db.execute('DELETE FROM application_milestones WHERE user_id=? AND application_id=?', (user_id, application_id))
+    store.db.execute("DELETE FROM note_versions WHERE user_id=? AND scope='manual_position' AND target_id=?", (user_id,application_id))
     store.db.execute('DELETE FROM applications WHERE user_id=? AND id=?', (user_id, application_id))
     if job_id is not None:
         store.db.execute(
@@ -320,6 +331,8 @@ def update_by_id(store, user_id, application_id, revision, action, data):
         raise TrackerError('Application not found.', 404)
     if str(revision) != str(record['revision']):
         raise TrackerError('This application changed in another tab. Reload it before saving again.', 409)
+    if 'application_key' in data and data['application_key'] != record_key(record):
+        raise TrackerError('This application changed. Reload it before saving again.',409)
     tz = _owner_timezone(store, user_id)
     milestones = record['milestones'].copy()
     stage, outcome, closed_on = record['stage'], record['outcome'], record['closed_on']
@@ -350,18 +363,29 @@ def update_by_id(store, user_id, application_id, revision, action, data):
         if not outcome:
             raise TrackerError('This application is already active.', 409)
         outcome, closed_on, record['closure_reason'] = None, None, ''
-    elif action == 'details':
+    elif action in {'details','dates'}:
         record['applied_on'] = calendar_date(data.get('applied_on'), tz=tz)
         milestones['applied'] = record['applied_on']
         for key in ORDER[1:]:
             if key in milestones:
                 milestones[key] = calendar_date(data.get('date_' + key), tz=tz)
-        record['next_action'] = _text(data.get('next_action'), 500)
-        record['follow_up_on'] = calendar_date(data.get('follow_up_on'), future=True, tz=tz)
+        if action == 'details':
+            record['next_action'] = _text(data.get('next_action'), 500)
+            record['follow_up_on'] = calendar_date(data.get('follow_up_on'), future=True, tz=tz)
         if outcome:
             closed_on = calendar_date(data.get('closed_on'), tz=tz)
         for key, value in milestones.items():
             store.db.execute('UPDATE application_milestones SET occurred_on=? WHERE user_id=? AND application_id=? AND stage=?', (value, user_id, application_id, key))
+    elif action == 'followup':
+        if outcome:raise TrackerError('Reopen the application before changing its next action.',409)
+        record['next_action'] = _text(data.get('next_action'),500)
+        record['follow_up_on'] = calendar_date(data.get('follow_up_on'),future=True,tz=tz)
+    elif action == 'company_notes':
+        if record['job_id'] is not None:raise TrackerError('Source positions already share their company notes.')
+        try:
+            notes.link_manual_company(store,user_id,application_id,data.get('company_id'),record['company'])
+        except notes.NoteError as exc:
+            raise TrackerError(str(exc),exc.status) from None
     elif action == 'note':
         note = _text(data.get('note'), 2000)
         if not note:

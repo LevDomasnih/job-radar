@@ -28,6 +28,8 @@ Read this guide before changing templates, CSS, fonts, JavaScript modules, route
 
 ## Workspace layout, Overview, Inbox and Tracking
 
+- Application workspace ([0115](../0115-dedicated-tracking-workspace-and-shared-notes.md)): Tracking cards and application actions open `/tracking/{id}` for both source/manual applications. Lead with compact identity/reference links and a stage path; one Update stage editor replaces shortcut/correction flows. Keep next action and recent activity visible; notes sit alongside on desktop and above activity on narrow screens. Reuse note cards/autosave/history with a `note_target` guard for reassociation. Move date/identity/company-note selection/removal to Application details. Posting detail has a compact Open application link instead of the editing panel. Captured evaluation pages link back to the same filtered application context; never display current rescoring as the historical match.
+
 - Navigation structure ([0051](../0051-position-activity-and-single-shortlist.md), [0079](../0079-how-it-works-address-and-single-column.md)):
   - Daily links: **Overview**, **Inbox**, **Want to Apply** and **Tracking**; Execution and Notes keep their groups; `/how-it-works` is the reusable guide (6 single-column cards).
   - `/matches` is the single explicit-selection shortlist route (no tabs or view picker).

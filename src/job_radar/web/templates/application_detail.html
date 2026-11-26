@@ -1,17 +1,22 @@
 {% extends 'base.html' %}
+{% from '_application_components.html' import outcome_tag, application_delete_control %}
+{% from '_note_card.html' import note_card %}
 {% block title %}{{ application.title }} · Tracking · Job Radar{% endblock %}
 {% block content %}
-<div class="page-heading"><h1>{{ application.title }}</h1><a class="button" href="{{ back_to }}">Tracking →</a></div>
-<p>{{ application.company }} <span class="tag">Manually added</span></p>
-{% if existing %}<p class="notice notice-info" role="status">This application is already recorded. Its progress and history have been kept.</p>{% endif %}
-{% if application.url %}<p><a class="button" href="{{ application.url }}" target="_blank" rel="noopener noreferrer">Open job link →</a></p>{% endif %}
-<details class="panel application-disclosure" {{ 'open' if draft.get('action')=='position' else '' }}>
-  <summary>Edit position details</summary>
-  <form action="{{ application_action_url }}" method="post">
-    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="revision" value="{{ application.revision }}"><input type="hidden" name="action" value="position"><input type="hidden" name="return_to" value="{{ return_to }}">
-    {% set position_draft = draft if draft.get('action')=='position' else application %}{% include '_manual_position_fields.html' %}
-    <button class="button">Save position details</button>
-  </form>
-</details>
-{% include '_application_panel.html' %}
+<a class="back-link" href="{{ back_to }}">← {{ back_label }}</a>
+<article class="application-workspace" id="application">
+  <header class="application-identity">
+    <p class="eyebrow">{{ application.company }}</p>
+    <h1>{{ application.title }}</h1>
+    <p class="small muted">{% if application.location %}{{ application.location }} · {% endif %}Applied {{ application.applied_on or '· date unknown' }}{% if application.job_id is none %} · <span>Manually added</span>{% endif %}</p>
+    <div class="application-reference-links">
+      {% if evaluation_url %}<a class="text-button" href="{{ evaluation_url }}">Evaluation at application{% if application.match_at_apply is not none %} · {{ application.match_at_apply }}/10{% endif %} →</a>
+      {% elif application.job_id is not none %}<span class="small muted">No evaluation captured at application{% if application.match_at_apply is not none %} · Match when applied {{ application.match_at_apply }}/10{% endif %}</span>{% endif %}
+      {% if posting_url %}<a class="text-button" href="{{ posting_url }}">Posting evaluation →</a>{% endif %}
+      {% if application.url %}<a class="text-button" href="{{ application.url }}" target="_blank" rel="noopener noreferrer">Original posting ↗</a>{% endif %}
+    </div>
+  </header>
+  {% if existing %}<p class="notice notice-info" role="status">This application is already recorded. Its progress and history have been kept.</p>{% endif %}
+  {% include '_application_panel.html' %}
+</article>
 {% endblock %}

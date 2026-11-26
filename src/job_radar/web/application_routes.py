@@ -3,15 +3,16 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 import uuid
 
 from fastapi import HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.concurrency import run_in_threadpool
 
-from job_radar.platform import applications
+from job_radar.platform import applications, notes
+from job_radar.platform.telegram import http_url
 from job_radar.platform.store import Store
-from job_radar.web.navigation import application_url, detail_destination, destination, job_url, list_destination
+from job_radar.web.navigation import application_url, application_destination, destination, job_url, list_destination
 
 
-def install(app, db_path, render, form, auth, detail, read_page):
+def install(app, db_path, render, form, auth, read_page):
     def link(view='applied', **values):
         return '/tracking?' + urlencode({k: v for k, v in {'view': view, **values}.items() if v})
 
@@ -95,23 +96,65 @@ def install(app, db_path, render, form, auth, detail, read_page):
             return response
         return RedirectResponse('/tracking/'+str(record['id'])+('' if created else '?existing=1'), 303)
 
-    def manual_detail(request: Request, application_id: int):
+    def application_detail(request: Request, application_id: int):
         user = auth(request)
-        with Store(db_path) as store:
+        with Store(db_path) as store, store.transaction(write=False):
             record = applications.get_by_id(store, user['id'], application_id, history=True)
+            if not record or not record['tracked']:
+                raise HTTPException(404, 'Application not found.')
             tz = store.settings(user['id']).timezone
-        if not record or not record['tracked']:
-            raise HTTPException(404, 'Application not found.')
+            cards = notes.application_note_cards(store,user['id'],record)
+            companies = notes.manual_companies(store,user['id']) if record['job_id'] is None else []
+            current_company = notes.manual_notes(store,user['id'],application_id) if record['job_id'] is None else None
+            evaluation = store.db.execute('SELECT id FROM evaluations WHERE id=? AND user_id=? AND job_id=?',
+                                         (record['evaluation_id'],user['id'],record['job_id'])).fetchone()
         back_to = list_destination(request.query_params.get('from') or getattr(request.state, 'tracking_back_to', None), '/tracking')
-        if record['job_id'] is not None:
-            return RedirectResponse(job_url(record['job_id'], back_to)+'#application', 303)
+        record['url']=http_url(record['url'])
         return render(request, 'application_detail.html', active='tracking', application=record,
                       today=applications.today(tz), back_to=back_to,
+                      back_label='Tracking' if back_to.startswith(('/tracking','/applications')) else 'Want to Apply' if back_to.startswith('/matches') else 'Company notes' if back_to.startswith('/companies') else 'Position notes' if back_to.startswith('/position-notes') else 'Inbox',
+                      note_cards=cards,manual_companies=companies,manual_company=current_company,
+                      evaluation_url='/tracking/'+str(application_id)+'/evaluation?'+urlencode({'from':back_to}) if evaluation else None,
+                      posting_url=job_url(record['job_id'],back_to) if record['job_id'] is not None else None,
                       return_to=application_url(record, back_to),
                       application_action_url='/tracking/'+str(application_id),
                       existing=request.query_params.get('existing') == '1')
 
-    read_page('/tracking/{application_id}')(manual_detail)
+    read_page('/tracking/{application_id}')(application_detail)
+
+    @read_page('/tracking/{application_id}/evaluation')
+    def application_evaluation(request: Request, application_id: int):
+        import json
+        user=auth(request)
+        with Store(db_path) as store,store.transaction(write=False):
+            record=applications.get_by_id(store,user['id'],application_id)
+            if not record or not record['tracked']:raise HTTPException(404,'Application not found.')
+            row=store.db.execute('SELECT e.* FROM evaluations e WHERE e.user_id=? AND e.id=? AND e.job_id=?',
+                                 (user['id'],record['evaluation_id'],record['job_id'])).fetchone()
+            if not row:raise HTTPException(404,'No evaluation was captured for this application.')
+        config=json.loads(row['config_json'])
+        return render(request,'assessment.html',active='tracking',record=dict(row)|{'title':record['title'],'company':record['company']},
+                      assessment=json.loads(row['result_json']),criteria={c['id']:c for c in config.get('criteria',[])},
+                      job_id=record['job_id'],back_to=application_url(record,list_destination(request.query_params.get('from'),'/tracking')),back_label='Application',
+                      match_at_apply=record['match_at_apply'],application_assessment=True)
+
+    @app.post('/tracking/{application_id}/notes/{scope}')
+    async def save_tracking_note(request: Request, application_id: int, scope: str):
+        user=auth(request)
+        data=await form(request)
+        def save():
+            with Store(db_path) as store,store.transaction():
+                record=applications.get_by_id(store,user['id'],application_id)
+                if not record or not record['tracked']:raise HTTPException(404,'Application not found.')
+                return notes.save_application_note(store,user['id'],record,scope,data.get('text',''),
+                                                   data.get('notes_hash'),data.get('note_target'))
+        try:
+            result=await run_in_threadpool(save)
+        except notes.NoteError as exc:
+            raise HTTPException(exc.status,str(exc)) from None
+        if request.headers.get('accept')=='application/json':return JSONResponse(result)
+        target=application_destination(data.get('return_to'),application_id).partition('#')[0]
+        return RedirectResponse(target+'#'+scope+'-notes',303)
 
     @app.post('/tracking/{application_id}/delete')
     async def delete_application(request: Request, application_id: int):
@@ -120,18 +163,20 @@ def install(app, db_path, render, form, auth, detail, read_page):
         target_state = str(data.get('target_state', '')).strip() or None
         def remove():
             with Store(db_path) as store, store.transaction():
-                return applications.delete_record(store, user['id'], application_id, data.get('revision'), target_state=target_state)
+                return applications.delete_record(store, user['id'], application_id, data.get('revision'), target_state=target_state,expected_key=data.get('application_key'))
         try:
             result = await run_in_threadpool(remove)
         except applications.TrackerError as exc:
             raise HTTPException(exc.status, str(exc)) from None
         target = destination(data.get('return_to'), '/tracking')
-        if result['job_id'] is None and urlsplit(target).path == '/tracking/' + str(application_id):
+        if urlsplit(target).path == '/tracking/' + str(application_id):
+            target=list_destination(parse_qs(urlsplit(target).query).get('from',[None])[0],'/tracking')
+        if urlsplit(target).path == '/tracking/'+str(application_id)+'/evaluation':
             target = '/tracking'
         return RedirectResponse(target.partition('#')[0], 303)
 
     @app.post('/tracking/{application_id}')
-    async def manual_action(request: Request, application_id: int):
+    async def application_action_by_id(request: Request, application_id: int):
         user = auth(request)
         data = await form(request)
         target = destination(data.get('return_to'), '/tracking/'+str(application_id))
@@ -141,8 +186,8 @@ def install(app, db_path, render, form, auth, detail, read_page):
         def update_manual():
             with Store(db_path) as store, store.transaction():
                 record = applications.get_by_id(store, user['id'], application_id)
-                if not record or record['job_id'] is not None:
-                    raise applications.TrackerError('Manual application not found.', 404)
+                if not record:
+                    raise applications.TrackerError('Application not found.', 404)
                 applications.update_by_id(store, user['id'], application_id, data.get('revision'), str(data.get('action', '')), data)
         try:
             await run_in_threadpool(update_manual)
@@ -150,7 +195,7 @@ def install(app, db_path, render, form, auth, detail, read_page):
             if exc.status not in {400, 409}:
                 raise HTTPException(exc.status, str(exc)) from None
             request.state.errors = {'form': str(exc)}
-            response = await run_in_threadpool(manual_detail, request, application_id)
+            response = await run_in_threadpool(application_detail, request, application_id)
             response.status_code = exc.status
             return response
         return RedirectResponse(target.partition('#')[0]+'#application', 303)
@@ -159,6 +204,10 @@ def install(app, db_path, render, form, auth, detail, read_page):
     async def application_action(request: Request, job_id: int):
         user = auth(request)
         data = await form(request)
+        with Store(db_path) as store:
+            record=applications.get(store,user['id'],job_id)
+        if not record:raise HTTPException(404,'Application not found.')
+        request.state.tracking_back_to=parse_qs(urlsplit(destination(data.get('return_to'))).query).get('from',[None])[0]
         def update():
             with Store(db_path) as store, store.transaction():
 
@@ -169,8 +218,7 @@ def install(app, db_path, render, form, auth, detail, read_page):
             if exc.status not in {400, 409}:
                 raise HTTPException(exc.status, str(exc)) from None
             request.state.errors = {'form': str(exc)}
-            response = await detail(request, job_id)
+            response = await run_in_threadpool(application_detail, request, record['id'])
             response.status_code = exc.status
             return response
-        target=detail_destination(data.get('return_to'),job_id).partition('#')[0]
-        return RedirectResponse(target+('&' if '?' in target else '?')+'saved=1#application',303)
+        return RedirectResponse(application_url(record,request.state.tracking_back_to or '/tracking'),303)

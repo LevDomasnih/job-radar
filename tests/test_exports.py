@@ -98,7 +98,7 @@ def test_empty_downloads_are_valid_and_standalone_notes_are_not_lost(platform):
         sign_in(client)
         assert client.get('/exports/jobs').json() == []
         assert client.get('/exports/executions').json() == []
-        assert client.get('/exports/notes').json() == {'company_notes': [], 'position_notes': []}
+        assert client.get('/exports/notes').json() == {'company_notes': [], 'position_notes': [], 'manual_position_notes': [], 'manual_company_notes': []}
 
 
 def test_admin_export_cannot_select_other_owners_jobs_or_private_history(platform):

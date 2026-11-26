@@ -2,7 +2,7 @@
 {% macro status_actions(job, csrf, return_to, workspace='detail') %}
 {% if job.state=='applied' and job.application %}
 {% if workspace!='detail' %}
-<div class="quick-status"><a class="button" href="{{ job_url(job.id,return_to) }}#application">Update application →</a></div>
+<div class="quick-status"><a class="button" href="{{ application_url(job.application,return_to) }}">Update application →</a></div>
 {% endif %}
 {% elif workspace=='matches' %}
 <div class="quick-status">

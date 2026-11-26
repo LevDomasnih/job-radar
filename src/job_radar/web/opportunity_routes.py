@@ -172,7 +172,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             history = [dict(r) for r in store.db.execute("SELECT id,created_at,evaluation_key FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC", (user["id"], job_id))]
             state=store.db.execute('SELECT inbox_query FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone()
             back_to=list_destination(request.query_params.get('from'), inbox_url(state[0]) if state else '/')
-            application=applications.get(store,user['id'],job_id,history=True)
+            application=applications.get(store,user['id'],job_id)
         label='Want to Apply' if back_to.startswith('/matches') else 'Tracking' if back_to.startswith(('/tracking','/applications')) else 'Position notes' if back_to.startswith('/position-notes') else 'Company notes' if back_to.startswith('/companies') else 'Inbox'
         return render(request, "detail.html", job=job, application=application, today=applications.today(settings.timezone), settings=settings, history=history, company_notes=company_notes,
                       company_note=company_note, company_note_hash=digest(company_note['text']), company_note_versions=company_note_versions, position_note_versions=position_note_versions,

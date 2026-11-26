@@ -42,7 +42,8 @@ def jobs(store, owner, workspace_inbox, *, legacy=False):
                    state='applied', labels=[], overrides={}, effective_overrides={}, stale=False,
                    application=applications.get_by_id(store, owner, record['id'], history=True, history_limit=None))
         if legacy:
-            row.update(notes='', company_notes=[])
+            manual=notes.manual_notes(store,owner,record['id'])
+            row.update(notes=manual['position_text'] if manual else '',company_notes=[{'company':manual['company_name'],'text':manual['company_text']}] if manual else [])
         else:
             row.update({key: None for key in POSTING_FIELDS})
             row.update(description='', countries=[], regions=[])
@@ -59,7 +60,12 @@ def note_records(store, owner):
         SELECT u.job_id,j.public_slug,j.title,j.company,j.original_url AS url,u.notes AS text,u.updated_at
         FROM user_jobs u JOIN jobs j ON j.id=u.job_id
         WHERE u.user_id=? AND trim(u.notes)!='' ORDER BY u.updated_at DESC,u.job_id DESC''', (owner,))]
-    return {'company_notes': company, 'position_notes': position}
+    manual_positions=[dict(row) for row in store.db.execute('''SELECT n.application_id,a.manual_title AS title,a.manual_company AS company,n.text,n.updated_at
+        FROM manual_position_notes n JOIN applications a ON a.user_id=n.user_id AND a.id=n.application_id
+        WHERE n.user_id=? AND trim(n.text)!='' ORDER BY n.updated_at DESC,n.application_id DESC''',(owner,))]
+    manual_companies=[dict(row) for row in store.db.execute('SELECT id,name AS company,text,updated_at FROM manual_company_notes WHERE user_id=? ORDER BY updated_at DESC,id DESC',(owner,))]
+    return {'company_notes': company, 'position_notes': position,
+            'manual_position_notes':manual_positions,'manual_company_notes':manual_companies}
 
 
 def executions(store, owner):

@@ -45,7 +45,7 @@ def test_web_progress_ghosting_reopen_private_export_and_no_pipeline_side_effect
         assert client.get('/applications', follow_redirects=False).headers['location'].startswith('/login?next=')
         csrf = sign_in(client)
         response = client.post('/jobs/1/state', data={'csrf': csrf, 'state': 'applied', 'expected': 'new', 'return_to': '/jobs/1'})
-        assert response.status_code == 200 and 'Update application' in response.text
+        assert response.status_code == 200 and 'Open application' in response.text
         assert client.get('/applications').status_code == 200
         with Store(path) as store:
             record = tracker.get(store, alice, 1)
@@ -201,7 +201,7 @@ def test_history_is_bounded_on_page_but_complete_in_export(platform):
         assert len(tracker.get(store, alice, 1, history=True)['events']) == 100
     with TestClient(create_app(path, key)) as client:
         sign_in(client)
-        assert 'Most recent 100 events shown' in client.get('/jobs/1').text
+        assert 'Most recent 100 events shown' in client.get('/tracking/1').text
         exported = client.get('/export').json()[0]['application']
         assert len(exported['events']) == 106 and exported['event_count'] == 106
 
