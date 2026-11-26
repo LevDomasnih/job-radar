@@ -148,9 +148,15 @@ def card_tags(job, settings=None):
     label_ids = {'specialization', 'work_mode', 'product_category'}
     if settings is not None:
         label_ids |= {c.id for c in settings.criteria if c.kind == 'label'}
+    effective_overrides = job.get('effective_overrides') or {}
     for finding in assessment.get('findings') or ():
-        if finding.get('criterion_id') in label_ids and isinstance(finding.get('value'), str):
-            add(finding['value'])
+        cid = finding.get('criterion_id')
+        value = effective_overrides.get(cid, finding.get('value'))
+        if cid in label_ids and isinstance(value, str) and value != 'unknown':
+            add(value)
+    for cid, value in effective_overrides.items():
+        if cid in label_ids and isinstance(value, str) and value != 'unknown':
+            add(value)
     for personal in job.get('labels') or ():
         add(personal)
     return tags

@@ -34,7 +34,8 @@ def test_status_form_transitions_filters_export_and_tenant_boundaries(platform):
                 'labels': 'my-label', 'override_technical_fit': '0', 'snoozed_until': 'not-a-date', 'user_id': bob})
             assert response.status_code == 200
             assert 'Snooze until' not in response.text and 'name="snoozed_until"' not in response.text
-            assert all('value="' + value + '"' in response.text for value in JOB_STATES)
+            assert 'aria-label="Status"' not in response.text
+            assert 'data-manual-override-badge' in response.text
             exported = client.get('/export').json()[0]
             assert exported['state'] == state and exported['notes'] == 'Private application note'
             assert exported['labels'] == ['my-label'] and exported['overrides']['technical_fit'] == 0

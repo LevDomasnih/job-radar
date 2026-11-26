@@ -115,9 +115,12 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         if javascript:assert page.evaluate('window.splitNavigationMarker')==1
         reveal_navigation(page,'/tracking').click()
         page.get_by_role('link',name='approved-role',exact=True).click()
-        page.goto(f"{origin}/jobs/{evaluated_pool['approved-role']}")
-        page.get_by_label('Status',exact=True).select_option('ignore')
-        submit_native(page, page.get_by_role('button',name='Save changes',exact=True))
+        page.locator('details.application-maintenance > summary').click()
+        page.locator('.application-remove [data-remove-trigger]').click()
+        if javascript:
+            submit_native(page, page.locator('#remove-dialog').get_by_role('button',name='Delete & ignore',exact=True))
+        else:
+            submit_native(page, page.locator('.application-remove .trash-fallback').get_by_role('button',name='Delete & ignore',exact=True))
         reveal_navigation(page,'/matches').click()
         reveal_navigation(page,'/').click()
         choose(page,'Inbox','Ignored',width,javascript)
