@@ -66,7 +66,7 @@ def test_handled_positions_have_no_automatic_work_or_digest_job_cards(platform, 
             store.db.execute('INSERT INTO user_jobs (user_id,job_id,state,updated_at) VALUES (?,1,?,?)', (alice, state, 'now'))
         assert estimate_work(store, alice, settings)['planned_jobs'] == 0
         assert estimate_work(store, alice, settings)['pending'] == 0
-        assessment = Assessment(findings=[Finding(criterion_id=c.id, value='met' if c.kind == 'requirement' else 9 if c.kind == 'rating' else c.options[0]) for c in settings.criteria])
+        assessment = Assessment(findings=[Finding(criterion_id=c.id, value='met' if c.kind == 'requirement' else 9 if c.kind == 'rating' else c.options[0], confidence=.9) for c in settings.criteria])
         key_before = evaluation_key(job, settings)
         save_evaluation(store, alice, job, key_before, assessment, settings)
         assert inbox(store, alice, settings)[0]['ranking']['match'] == 9

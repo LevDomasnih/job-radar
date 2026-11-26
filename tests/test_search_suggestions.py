@@ -47,12 +47,14 @@ def response(value=None):
         'usage': {'cost': .0004, 'prompt_tokens': 500, 'completion_tokens': 300}})
 
 
-def source_factory(payload, calls, *, total=12, ignored=False, error=False):
+def source_factory(payload, calls, *, total=12, ignored=False, error=False, invalid=False):
     def handler(request):
         calls.append(request)
         if error:
             return httpx.Response(503)
-        return httpx.Response(200, json={'data': [payload | {'title': '<b>Backend role</b>', 'url': 'javascript:alert(1)'}] if total else [],
+        records = [payload | {'title': '<b>Backend role</b>', 'url': 'javascript:alert(1)'}] if total else []
+        if invalid:records.append(payload | {'title': None})
+        return httpx.Response(200, json={'data': records,
             'meta': {'total': total, 'total_is_lower_bound': True, 'limit': int(request.url.params['limit']),
                      'offset': 0, 'ignored_params': ['category'] if ignored else []}})
     def factory(**kwargs):
@@ -217,6 +219,22 @@ def test_empty_or_unavailable_sources_preserve_valid_draft(platform, payload, fa
         assert store.settings(alice).searches == saved_searches() and store.spending(alice) == .0004
         if failure == 'ignored':
             with pytest.raises(ValueError, match='rejected'): suggestions.apply(store, alice, ident)
+
+
+def test_invalid_sample_records_preserve_valid_examples_with_visible_warning(platform, payload):
+    db, key, alice, _ = platform
+    with Store(db) as store, httpx.Client(transport=httpx.MockTransport(lambda _: response())) as client:
+        prepare(store, key, alice)
+        ident = enqueue(store, alice)
+        assert suggestions.execute(store, Vault(key), store.claim(), client=client,
+            source_factory=source_factory(payload, [], invalid=True)) == 'partial'
+        view = suggestions.present(suggestions.get(store, alice, ident), store.settings(alice))
+        assert view['previews'][0]['rejected_count'] == 1 and len(view['previews'][0]['samples']) == 1
+    with TestClient(create_app(db, key)) as web:
+        sign_in(web)
+        page = web.get('/searches?suggestion='+ident).text
+        assert '1 invalid source record skipped in this sample.' in page
+        assert 'Backend role' in page
 
 
 @pytest.mark.parametrize('failure', ['invalid_category', 'operator', 'blank_name', 'timeout', 'credit', 'truncated'])

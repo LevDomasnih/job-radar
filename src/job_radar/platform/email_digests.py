@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from html import escape
 
 from job_radar.platform import mail
+from job_radar.platform.assessment_components import component_notice
 from job_radar.platform.locations import clean_location
 from job_radar.platform.telegram import http_url, run_url
 from job_radar.storage.repository import now
@@ -69,6 +70,7 @@ def content(payload, origin, unsubscribe_url=None):
         scope = ' · '.join(str(v) for v in [job['company'],location,mode.capitalize() if mode and mode.casefold() not in location.casefold() else ''] if v)
         summary = str(job['summary'] or 'No summary available.')
         fit_summary = str(job.get('fit_summary') or '')
+        component_warning = component_notice(job.get('assessment') or {})
         coverage = f"{float(job['ranking']['coverage']):.0%} evidence coverage"
         benefits = ' · '.join(name+': '+{'yes':'Yes','no':'No'}.get(job.get('assessment',{}).get(key,{}).get('value'),'Unknown') for key,name in [('bonus','Bonuses'),('equity','Equity')])
         issues = job['ranking'].get('unmet',[])+job['ranking'].get('unknown',[])+job['ranking'].get('cautions',[]) if job.get('review') else []
@@ -76,6 +78,7 @@ def content(payload, origin, unsubscribe_url=None):
         original = http_url(job.get('url'))
         plain += ['',f'{match:.1f}/10 · {label}',str(job['title']),scope,summary]
         if fit_summary:plain.append('Posting fit: '+fit_summary)
+        if component_warning:plain.append(component_warning)
         plain += [benefits,coverage,f'Assessment: {detail}']
         if checks:plain.append(checks)
         if original:plain.append('Original posting: '+original)
@@ -87,6 +90,7 @@ def content(payload, origin, unsubscribe_url=None):
             f'<p style="margin:0 0 16px;color:#555;font-size:14px;overflow-wrap:anywhere">{escape(scope)}</p>'
             f'<p style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere">{escape(summary).replace(chr(10),"<br>")}</p>'
             +(f'<p style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere"><strong>Posting fit:</strong> {escape(fit_summary).replace(chr(10),"<br>")}</p>' if fit_summary else '')
+            +(f'<p style="color:#856600;font-size:14px">{escape(component_warning)}</p>' if component_warning else '')
             +f'<p style="margin:0 0 6px;color:#555;font-size:14px">{escape(benefits)}</p>'
             f'<p style="margin:0 0 16px;color:#555;font-size:14px">{escape(coverage)}</p>'
             +(f'<p style="margin:0 0 16px;color:#856600;font-size:14px">{escape(checks)}</p>' if checks else '')
@@ -154,6 +158,7 @@ def enqueue(store,user_id,run_id,settings,progress,status):
         store.db.execute('INSERT INTO run_results VALUES (?,?,?) ON CONFLICT(run_id,job_id) DO NOTHING',(run_id,job['id'],json.dumps(job)))
         brief = {k:job.get(k) for k in ['id','signature','title','company','location','work_mode','summary','fit_summary','url','ranking','match','review']}
         brief['assessment'] = {k:{'value':job.get('assessment',{}).get(k,{}).get('value','unknown')} for k in ['bonus','equity']}
+        brief['assessment']['issues'] = job.get('assessment',{}).get('issues',[])
         briefs.append(brief)
     payload = {'version':1,'run_id':run_id,'created_at':run['created_at'],'mode':run['mode'],'status':status,'progress':progress,'jobs':briefs}
     if failure:

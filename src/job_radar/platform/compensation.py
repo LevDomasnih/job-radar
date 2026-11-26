@@ -85,8 +85,18 @@ def target_with_evidence(metadata, passages, target, currency):
         return pay, []
     if not (claim['annual'] or claim['period']):
         return pay, []
-    codes = {'€': 'EUR', '$': 'USD', '£': 'GBP'}
-    currencies = {codes.get(c.upper(), c.upper()) for c in (claim['currency1'], claim['currency_range'], claim['currency2']) if c}
+    codes = {'€': 'EUR', '£': 'GBP'}
+    tokens = [c.upper() for c in (claim['currency1'], claim['currency_range'], claim['currency2']) if c]
+    currencies = {codes.get(c, c) for c in tokens if c != '$'}
+    if '$' in tokens:
+        # A dollar symbol does not identify USD. Require a corroborating ISO
+        # currency in the same claim or explicit source currency metadata.
+        dollar_codes = {'USD', 'CAD', 'AUD', 'NZD', 'SGD', 'HKD'}
+        source = str(metadata.get('salary_currency') or '').strip().upper()
+        if not currencies and source in dollar_codes:
+            currencies.add(source)
+        if len(currencies) != 1 or not currencies <= dollar_codes:
+            return pay, []
     if len(currencies) != 1:
         return pay, []
     source_currency = next(iter(currencies))

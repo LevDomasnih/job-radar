@@ -4,6 +4,8 @@ from html import escape
 import re
 from urllib.parse import quote, urlsplit
 
+from job_radar.platform.assessment_components import component_notice
+
 UNSAFE_URL_CHAR = re.compile(r'[\s\x00-\x1f]')
 
 
@@ -117,6 +119,8 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
         if rating_line:
             segments.append((rating_line, "i", "\n\n"))
         assessment = job.get('assessment') or {}
+        if notice := component_notice(assessment):
+            segments.append((notice, 'i', '\n'))
         if 'bonus' in assessment or 'equity' in assessment:
             benefits = ' · '.join(f"{label}: " + {'yes': 'Yes', 'no': 'No'}.get(assessment.get(name, {}).get('value'), 'Unknown')
                                   for name, label in [('bonus', 'Bonuses'), ('equity', 'Equity')])

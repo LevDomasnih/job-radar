@@ -119,7 +119,7 @@ def test_manual_requirement_values_govern_exclusion(override, excluded, unmet, u
     settings = Settings(auto_reject=True, criteria=[
         Criterion(id='required', name='Required', kind='requirement', instructions='Required condition'),
         Criterion(id='fit', name='Fit', kind='rating', instructions='Fit rating')])
-    result = Assessment(findings=[Finding(criterion_id='required', value='unmet', confidence=.99), Finding(criterion_id='fit', value=8)])
+    result = Assessment(findings=[Finding(criterion_id='required', value='unmet', confidence=.99), Finding(criterion_id='fit', value=8, confidence=.9)])
     ranking = score(result.model_dump(), settings, {} if override is None else {'required':override})
     assert (ranking['status'] == 'excluded') == excluded
     assert bool(ranking['unmet']) == unmet

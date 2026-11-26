@@ -40,6 +40,11 @@ def neutral_requirement(c, settings):
         (c.id, c.instructions) in {('language_fit', LANGUAGE_INSTRUCTIONS), ('education_fit', EDUCATION_INSTRUCTIONS)})
 
 
+def derived_criterion(criterion):
+    """The built-in salary target rating has always been computed locally."""
+    return criterion.id == 'compensation_fit' and criterion.kind == 'rating'
+
+
 def fingerprint(value) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
@@ -158,6 +163,9 @@ class Settings(BaseModel):
     def active_criteria(self):
         return [criterion for criterion in self.criteria if criterion.enabled]
 
+    def ai_criteria(self):
+        return [criterion for criterion in self.active_criteria() if not derived_criterion(criterion)]
+
     def evaluation_config(self):
         # Only semantic review inputs: weights, filenames, ciphertext nonces,
         # source-query configuration and UI state never invalidate paid results.
@@ -204,6 +212,7 @@ class Assessment(BaseModel):
     bonus: BenefitFlag = Field(default_factory=BenefitFlag)
     equity: BenefitFlag = Field(default_factory=BenefitFlag)
     product_caution: BenefitFlag = Field(default_factory=lambda: BenefitFlag(reason='No product anti-interest overlap established.'))
+    issues: list[Literal['position_summary', 'fit_summary', 'concerns', 'questions', 'bonus', 'equity', 'product_caution']] = Field(default_factory=list, max_length=7)
     provider: str = "rules"
     model: str = "deterministic"
     stage: Literal["screened", "complete", "brief_skipped"] = "complete"
@@ -214,7 +223,8 @@ def confirmed_requirement_failure(assessment: dict, settings: Settings, override
     overrides = overrides or {}
     return any(
         (overrides[c.id] == 'unmet' if c.id in overrides else
-         findings.get(c.id, {}).get('value') == 'unmet' and findings[c.id].get('confidence', 0) >= settings.reject_threshold)
+         assessment.get('stage') != 'screened' and assessment.get('provider') != 'jev'
+         and findings.get(c.id, {}).get('value') == 'unmet' and findings[c.id].get('confidence', 0) >= settings.reject_threshold)
         for c in settings.active_criteria() if c.kind == 'requirement')
 
 
@@ -223,7 +233,7 @@ def brief_required(assessment: dict, settings: Settings, overrides: dict | None 
         return True
     return settings.summaries and not (
         settings.screening == 'jev'
-        and confirmed_requirement_failure(assessment, settings, overrides))
+        and any((overrides or {}).get(c.id) == 'unmet' for c in settings.active_criteria() if c.kind == 'requirement'))
 
 
 def assessment_complete(assessment: dict, settings: Settings, overrides: dict | None = None) -> bool:
@@ -241,6 +251,8 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
     for c in settings.active_criteria():
         finding = findings.get(c.id, {})
         value = overrides.get(c.id, finding.get("value"))
+        if c.id not in overrides and finding.get('confidence') == 0:
+            value = 'unknown' if c.kind == 'requirement' else None
         if c.kind == "requirement":
             if value == "unmet":
                 unmet.append(c.name)
@@ -267,6 +279,8 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
     flag = assessment.get('product_caution') or {}
     if settings.product_anti_interests.strip() and flag.get('value') == 'yes' and flag.get('confidence', 0) > 0 and flag.get('evidence'):
         cautions.append('Product overlaps your anti-interests')
+    if settings.product_anti_interests.strip() and 'product_caution' in assessment.get('issues', []):
+        cautions.append('Product anti-interest check unavailable')
     coverage = known / total if total else 0
     match = round(weighted / known, 1) if known else None
     rejected = confirmed_requirement_failure(assessment, settings, overrides)

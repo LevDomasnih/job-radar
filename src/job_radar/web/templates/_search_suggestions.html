@@ -23,6 +23,7 @@
         {% if query.employment or query.languages %}<p class="small muted">{{ query.employment }}{% if query.employment and query.languages %} · {% endif %}{{ query.languages }}</p>{% endif %}
           {% if sample and sample.status=='ready' %}
           <p><strong>{{ sample.total }}{{ '+' if sample.lower_bound else '' }}</strong> source positions</p>
+          {% if sample.rejected_count %}<p class="notice notice-warning">{{ sample.rejected_count }} invalid source record{{ 's' if sample.rejected_count != 1 else '' }} skipped in this sample. Valid examples are shown below when available.</p>{% endif %}
           {% if sample.additional_sample_count is defined %}<p class="small muted">{{ sample.additional_sample_count }} additional in this sample · {{ sample.overlapping_sample_count }} seen in earlier samples</p>{% endif %}
           {% if not sample.total %}<p class="notice notice-warning">No positions found in this sample check. Broaden the terms or location before applying.</p>{% endif %}
           {% if sample.total>10000 %}<p class="notice notice-warning">This query exceeds Freehire’s 10,000-position paging window. Narrow or split it to improve coverage.</p>{% endif %}

@@ -234,6 +234,24 @@ def test_checkpoint_failure_after_acceptance_recovers_uncertain_without_acking(p
         assert not digest.process_one(store,config,lambda *_:pytest.fail('Duplicate'))
 
 
+def test_optional_issue_notice_survives_outbox_snapshot_and_both_digest_formats(platform):
+    from test_telegram import render
+    db,key,owner,_=platform
+    with Store(db) as store:
+        settings=enable(store,owner)
+        _,assessment=seed(store,owner)
+        assessment.issues=['bonus']
+        job=dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        save_evaluation(store,owner,job,evaluation_key(job,settings),assessment,settings)
+        run_digest(store,key,owner)
+        payload=json.loads(store.db.execute('SELECT payload_json FROM email_deliveries').fetchone()[0])
+    assert payload['jobs'][0]['assessment']['issues']==['bonus']
+    _,plain,html=digest.content(payload,'https://jobs.example.test')
+    notice='Assessment saved. Unavailable details: bonus details.'
+    assert notice in plain and notice in html
+    assert notice in render(payload['jobs'])[0]['text']
+
+
 def test_mail_rendering_escapes_source_preserves_full_summary_and_uses_safe_run_links(platform,config):
     db,key,alice,_=platform
     summary='A complete summary with <script>untrusted</script> & evidence. '*35

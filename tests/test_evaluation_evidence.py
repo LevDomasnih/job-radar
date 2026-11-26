@@ -28,8 +28,9 @@ def test_provider_booleans_cannot_become_ratings_but_numeric_zero_is_real(row, v
                 getattr(evaluator, stage)(context(row, settings))
         else:
             result = getattr(evaluator, stage)(context(row, settings))
-            assert result.findings[0].value == 0
-            assert score(result.model_dump(), settings)['match'] == 0
+            expected = None if field == 'confidence' else 0
+            assert result.findings[0].value == expected
+            assert score(result.model_dump(), settings)['match'] == expected
 
 
 @pytest.mark.parametrize("pay", [
@@ -73,7 +74,7 @@ def test_retired_product_interest_and_career_growth_are_excluded_from_match_and_
     settings = Settings.model_validate(legacy)
     assert "product_interest" not in {c.id for c in settings.criteria}
     assessment = Assessment(findings=[
-        Finding(criterion_id="technical_fit", value=8),
+        Finding(criterion_id="technical_fit", value=8, confidence=.9),
         Finding(criterion_id="product_interest", value=2),
         Finding(criterion_id="career_growth", value=6),
     ])
@@ -141,7 +142,7 @@ def test_long_evidence_lists_and_oversized_prose_normalize_without_discarding_as
     assert [ev.split("]", 1)[0] for ev in result.equity.evidence] == ["[p1", "[p2", "[p3"]
 
 
-def test_invalid_benefit_field_still_fails_validation_and_reports_benefit_path(row):
+def test_invalid_benefit_field_is_unavailable_without_discarding_valid_core(row):
     settings = Settings(criteria=[Criterion(id="fit", name="Fit", kind="rating", instructions="Compare explicit technical scope.")])
     state = context(row, settings)
     payload = {
@@ -151,5 +152,6 @@ def test_invalid_benefit_field_still_fails_validation_and_reports_benefit_path(r
     with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail("No provider request"))) as client:
         evaluator = Evaluator(None, None, "owner", "run", settings, client=client)
         evaluator.request = lambda *_: {"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(payload)}}]}
-        with pytest.raises(JobAssessmentError, match=r"literal_error at bonus\.value"):
-            evaluator.text(state)
+        result = evaluator.text(state)
+        assert result.findings[0].value == 7 and result.bonus.value == 'unknown'
+        assert 'bonus' in result.issues

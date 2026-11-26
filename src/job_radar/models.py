@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 
 class Enrichment(BaseModel):
-    model_config = ConfigDict(extra="allow")
+    model_config = ConfigDict(extra="allow", allow_inf_nan=False)
     seniority: str | None = None
     category: str | None = None
     employment_type: str | None = None
@@ -49,6 +49,18 @@ class PageMeta(BaseModel):
 
 class SearchPage(BaseModel):
     data: list[WireJob]
+    meta: PageMeta
+    received_count: int | None = Field(default=None, exclude=True)
+    rejected_records: list[int] = Field(default_factory=list, exclude=True)
+
+    @property
+    def source_count(self):
+        return len(self.data) if self.received_count is None else self.received_count
+
+
+class SearchEnvelope(BaseModel):
+    """Validate source-wide guarantees independently of individual vacancies."""
+    data: list[Any]
     meta: PageMeta
 
 

@@ -57,6 +57,28 @@ def test_completed_assessment_issues_and_backlog_are_readable(browser_factory,pl
         page.goto(origin+'/jobs/1')
         expect(page.locator('[data-assessment-recovery]')).to_contain_text('Cooling down')
         expect(page.get_by_role('button',name='Retry evaluation')).to_be_visible()
+        # An invalid optional field retains the core assessment and has a
+        # visible notice in both native and enhanced navigation.
+        from test_openrouter import reply
+        def optional_failure(request):
+            data=reply(request).json()
+            body=json.loads(data['choices'][0]['message']['content'])
+            body['bonus']={'value':'maybe','reason':'private-optional-body'}
+            data['choices'][0]['message']['content']=json.dumps(body)
+            return httpx.Response(200,json=data)
+        with Store(db) as store,httpx.Client(transport=httpx.MockTransport(optional_failure)) as client:
+            settings=store.settings(owner);settings.filtering_notes='Fresh synthetic component context'
+            store.save_settings(owner,settings)
+            _,component_run,progress,results=perform(store,Vault(key),owner,client)
+            assert progress['recovery_attempts']==0 and not results[0]['pending']
+        for path in ['/jobs/1','/runs/'+component_run['id']]:
+            page.goto(origin+path)
+            expect(page.locator('[data-assessment-components]').first).to_contain_text('Unavailable details: bonus details')
+            assert 'private-optional-body' not in page.content()
+            for size in ['100%','200%']:
+                page.evaluate('(s)=>document.documentElement.style.fontSize=s',size)
+                assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+            page.evaluate('document.documentElement.style.fontSize="100%"')
         page.close()
 
 

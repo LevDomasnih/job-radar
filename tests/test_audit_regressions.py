@@ -100,7 +100,7 @@ def test_partial_run_match_digest_still_delivers_when_failure_alert_cap_is_activ
         assessment = Assessment(
             stage="complete",
             findings=[
-                Finding(criterion_id=c.id, value="met" if c.kind == "requirement" else 9 if c.kind == "rating" else c.options[0])
+                Finding(criterion_id=c.id, value="met" if c.kind == "requirement" else 9 if c.kind == "rating" else c.options[0], confidence=.9)
                 for c in settings.active_criteria()
             ],
             summary="Strong qualifying backend match.",

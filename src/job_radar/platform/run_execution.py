@@ -50,7 +50,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
     settings = Settings.model_validate_json(run["settings_json"])
     progress = {"collected": 0, "new": 0, "updated": 0, "evaluated": 0, "cached": 0, "excluded": 0, "pending": 0, "deferred": 0, "failed": 0,
                 "recovered": 0, "recovery_attempts": 0, "execution_outcome": "running"}
-    from job_radar.platform.deadlines import RUN_SECONDS
+    from job_radar.platform.deadlines import RUN_SECONDS, COLLECTION_SECONDS
     deadline=time.monotonic()+RUN_SECONDS
     status, error, failure_code = "complete", None, None
     collection_failed = False
@@ -70,7 +70,8 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
             if not store.search_initialized(user_id):
                 raise ProviderError(discovery.SEARCH_REQUIRED)
             token = store.secret(user_id, "freehire", vault)
-            with FreehireClient(interval=1.0, token=token, use_environment_token=False,cancelled=cancelled,deadline=deadline,
+            collection_deadline = min(deadline, time.monotonic()+COLLECTION_SECONDS) if run['mode']=='pipeline' else deadline
+            with FreehireClient(interval=1.0, token=token, use_environment_token=False,cancelled=cancelled,deadline=collection_deadline,
                                 checkpoint=lambda: store.progress(run_id, progress)) as source:
                 results = discovery.collect(store,source,settings,user_id,cancelled,run_id=run_id)
             progress.update(collected=sum(r["retrieved"] for r in results), new=sum(r["new"] for r in results), updated=sum(r["updated"] for r in results))
@@ -283,6 +284,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                 status = "partial"
                 error = (error + ' ' if error else '') + "Job limit reached; remaining evaluations are pending."
                 progress['stop_reason'] = 'job_limit'
+        progress['incomplete_details'] = sum(not j['pending'] and bool(j['assessment'].get('issues')) for j in store.run_results(user_id,run_id))
         progress['execution_outcome'] = 'stopped' if progress.get('stop_reason') or status == 'cancelled' else 'completed'
         store.progress(run_id, progress)
         delivery = None

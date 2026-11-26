@@ -173,7 +173,7 @@ def test_snapshot_is_frozen_and_competing_updates_use_exact_revision(platform):
         settings.criteria = [c for c in settings.criteria if c.id == 'technical_fit']
         store.save_settings(alice, settings)
         job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
-        assessment = Assessment(findings=[Finding(criterion_id='technical_fit', value=8)])
+        assessment = Assessment(findings=[Finding(criterion_id='technical_fit', value=8, confidence=.9)])
         save_evaluation(store, alice, job, evaluation_key(job, settings), assessment, settings)
         state(store, alice)
         record = tracker.get(store, alice, 1)

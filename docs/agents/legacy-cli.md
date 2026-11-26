@@ -20,6 +20,7 @@ A page's job upserts, classifications and request/response audit metadata commit
 
 ## Freehire API and ingestion invariants
 
+- Source row isolation ([0114](../0114-collection-isolation-and-evaluation-quality-guards.md)): validate envelope/filter/pagination guarantees before individual vacancies. Skip invalid rows, retain valid raw/typed alignment and advance by the original received row count even for all-invalid pages. Commit valid rows, safe rejected-index/count audits and cursors together; show partial coverage, never rejected payloads or raw validation errors. Database/processing faults still roll back the page.
 - Collect only through `/api/v1/agent/jobs/search`; never substitute unfiltered `/jobs`.
 - Check ignored parameters/values and pagination echoes before persisting a page. Respect the 100-row page bound, 10,000-result query bound, pacing and `Retry-After`.
 - Geography facets OR together. Germany queries use country alone; Europe-remote queries use region plus remote mode. Parameter recognition does not certify accurate source metadata.

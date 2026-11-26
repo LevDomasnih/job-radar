@@ -72,6 +72,7 @@ def test_correcting_a_skipped_brief_recovers_without_repeating_screening(platfor
         calls.append(request.url.path)
         return screening_failure(request)
     with Store(db) as store, httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        correct(store, owner, 'unmet')  # Only explicit corrections can skip verification.
         settings = store.settings(owner)
         settings.screening = 'jev'
         store.save_settings(owner, settings)
@@ -98,7 +99,7 @@ def test_reverted_settings_select_current_cache_and_fingerprint_its_actual_paylo
         settings = store.settings(owner)
         job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
         current_key = evaluation_key(job, settings)
-        result = Assessment(findings=[Finding(criterion_id='technical_fit', value=8)], summary='Cached A')
+        result = Assessment(findings=[Finding(criterion_id='technical_fit', value=8, confidence=.9)], summary='Cached A')
         save_evaluation(store, owner, job, current_key, result, settings)
         changed = settings.model_copy(update={'additional_skills':'Rust'})
         save_evaluation(store, owner, job, evaluation_key(job, changed), result.model_copy(update={'summary':'Cached B'}), changed)
@@ -149,8 +150,13 @@ def test_each_jev_confidence_is_bounded_before_combining(row, answer, invalid):
     with httpx.Client() as client:
         evaluator = Evaluator(None, None, 'owner', 'run', settings, client=client)
         evaluator.request = lambda *_: {'answers':answers}
-        with pytest.raises(JobAssessmentError):
-            evaluator.jev(context(row, settings))
+        if answer.startswith('__'):
+            result = evaluator.jev(context(row, settings))
+            field = 'product_caution' if answer.startswith('__product_') else 'equity' if 'equity' in answer else 'bonus'
+            assert field in result.issues and getattr(result,field).value == 'unknown'
+            assert result.findings[0].value == 8
+        else:
+            with pytest.raises(JobAssessmentError):evaluator.jev(context(row, settings))
 
 
 @pytest.mark.parametrize('invalid', [-1, 2.01, 10**400])

@@ -3,6 +3,7 @@ import json
 import re
 
 from job_radar.platform.queue import QUEUE_REASONS
+from job_radar.platform.assessment_components import component_notice
 
 
 RECOVERY_MESSAGES = {
@@ -38,6 +39,8 @@ def assessment_events(results, requests, *, active=False):
         if recovery == 'waiting' and not active:
             recovery = 'stopped'
         if not job.get('error') and not recovery:
+            if notice := component_notice(job.get('assessment',{})):
+                events.append({'id':job['id'],'title':job['title'],'unresolved':False,'cause':notice,'recovery':''})
             continue
         originals = [d for d in diagnostics if not d.get('recovery_of') and d['code'] != 'accepted']
         diagnostic = originals[-1] if originals else {}
@@ -95,6 +98,7 @@ def discovery_errors(raw, status):
             message = 'The vacancy source was temporarily unavailable. Try a later collection run.'
         else:
             message = {
+                'record_schema': 'Some vacancy records were invalid and skipped. Valid positions were retained and discovery continued.',
                 'transport_error': 'The vacancy source could not be reached. Try a later collection run.',
                 'deadline': 'Collection reached its time limit. Collected positions are retained; a later run can continue discovery.',
                 'http_error': 'The vacancy source rejected this search. Review the saved search before collecting again.',

@@ -49,6 +49,7 @@ Read this guide before changing the background worker, schedules/execution choic
 
 ## Actionable run failure alerts
 
+- Pipeline stage bounds and component quality ([0114](../0114-collection-isolation-and-evaluation-quality-guards.md)): collection has a 300-second pipeline sub-deadline within the 900-second run. Retained jobs can be evaluated after collection stops. Invalid optional assessment components produce fixed unavailable-detail notices in web/email/Telegram, never a paid recovery or failure email solely for that component; core assessment failures retain existing recovery/billing policy.
 - Run explanations ([0113](../0113-actionable-pipeline-error-information.md)): `run_alerts.failure_code(progress)` gives `stop_reason=budget` precedence over earlier posting errors, including historical records. Persist `budget_reached` on new budget stops and use consistent web/Telegram guidance; these expected application limits never create failure emails or suppress eligible match digests. Record safe recovery outcome/skip codes in result snapshots without changing retry admission or accounting.
 - Assessment recovery ([0112](../0112-stable-assessments-and-bounded-recovery.md)) runs once after unaffected postings with fresh atomic reservations; never replay after worker interruption. Web/email/Telegram share completed-with-issues vs stopped-early labels; `assessment_stopped` reports the three-failure circuit. Successful recoveries clear the assessment failure alert; individual failures retain eligible digests.
 
