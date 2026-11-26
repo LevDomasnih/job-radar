@@ -4,6 +4,7 @@ import {saveCriterion} from './criterion-switch.js';
 import {updateLiveRegions} from './live-regions.js';
 import {initializeNotes, flushNotes} from './note-editor.js';
 import {initializeDatePickers, closeDatePicker} from './date-picker.js';
+import {initializeLabelFilters, closeLabelFilter} from './label-filter.js';
 
 document.documentElement.classList.add('enhanced');
 try {
@@ -153,6 +154,7 @@ function initializeView() {
   initializeLanguages();
   initializeNotes();
   initializeDatePickers();
+  initializeLabelFilters();
   initializeAutoFilters();
   initializeFactEditors();
   document.querySelectorAll('[data-criterion-kind], [name="screening"]').forEach(select => {
@@ -245,7 +247,7 @@ function initializeAutoFilters() {
   document.querySelectorAll('form[data-auto-filter]').forEach(form => {
     if (initialized.has(form)) return;
     initialized.add(form);
-    const isTextControl = target => target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="date"]):not([data-date-enhanced])');
+    const isTextControl = target => target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="date"]):not([data-date-enhanced]):not([data-label-filter])');
     const schedule = delay => {
       clearTimeout(filterTimer);
       if (!delay) { applyAutoFilter(form); return; }
@@ -259,7 +261,7 @@ function initializeAutoFilters() {
       if (isTextControl(event.target)) schedule(200);
     });
     form.addEventListener('change', event => {
-      if (event.target.matches('select, input[type="checkbox"], input[type="radio"], input[type="date"], input[data-date-enhanced]')) schedule(0);
+      if (event.target.matches('select, input[type="checkbox"], input[type="radio"], input[type="date"], input[data-date-enhanced], input[data-label-filter]')) schedule(0);
     });
   });
 }
@@ -821,6 +823,7 @@ function scrollView(url, position) {
 }
 async function navigate(value, options = {}) {
   closeDatePicker();
+  closeLabelFilter();
   const url = workspaceURL(value);
   if (!url) { location.assign(value); return false; }
   const dirty = [...dirtyForms].filter(form => form !== options.ignoreForm);

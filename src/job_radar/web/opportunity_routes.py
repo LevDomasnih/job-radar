@@ -10,7 +10,7 @@ from job_radar.platform import discovery, notes
 from job_radar.platform.store import Store
 from job_radar.platform import applications
 from job_radar.web.navigation import destination, inbox_url, opportunities_url, list_destination, job_url, detail_destination
-from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, processing_result, legacy_shortlist, activity_ids, position_state, effective_state, awaiting_decision, triage_reasons
+from job_radar.web.opportunities import INBOX_VIEWS, MATCH_VIEWS, processing_result, legacy_shortlist, activity_ids, position_state, effective_state, awaiting_decision, triage_reasons, card_tags, label_catalog
 from job_radar.storage.repository import now
 
 
@@ -69,7 +69,8 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         ai_triage_view = not shortlist and view in {'match', 'review', 'excluded'}
         show_all_decisions = ai_triage_view and decision_param == 'all'
         decision = (ai_triage_view and not show_all_decisions) or (not ai_triage_view and not shortlist and decision_param == 'waiting')
-        label = params.get("label", "").lower()[:100]
+        label_raw = params.get("label", "").strip()[:100]
+        label = label_raw.casefold()
         segment = params.get("segment", "")[:80]
         with Store(db_path) as store:
             segments=[dict(r) for r in store.db.execute('SELECT id,name FROM searches WHERE owner_id=? ORDER BY updated_at DESC,id',(user['id'],))]
@@ -78,7 +79,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         if segment:
             items = [j for j in items if j["id"] in ids]
         after = params.get("after", "")[:10]
-        items = [j for j in items if (not q or q in (j["title"] + " " + j["company"] + " " + j["notes"]).lower()) and (not label or label in str(j['labels'] + list(j['criterion_values'].values())).lower()) and (not after or j["first_seen_at"][:10] >= after)]
+        items = [j for j in items if (not q or q in (j["title"] + " " + j["company"] + " " + j["notes"]).lower()) and (not after or j["first_seen_at"][:10] >= after)]
         if shortlist:
             view=view if view in MATCH_VIEWS else 'want_to_apply'
             items=[j for j in items if j['state']==view]
@@ -92,6 +93,9 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             items=[j for j in items if processing_result(j)==view]
         if decision:
             items=[j for j in items if awaiting_decision(j)]
+        catalog = label_catalog(items, settings)
+        if label:
+            items = [j for j in items if any(label in tag.casefold() for tag in card_tags(j, settings))]
         items=[dict(j, processing=processing_result(j), position_state=position_state(j), effective_state=effective_state(j), triage_reasons=triage_reasons(j, settings)) for j in items]
         def sort_key(job):
             if order == "newest":
@@ -108,7 +112,7 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         total = len(items)
         page=min(page,max(1,(total+23)//24))
         has_filters = bool(q or label or segment or after or decision_param or (not shortlist and view != 'all'))
-        response = render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, q=q, view=view, sort=order, label=label, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
+        response = render(request, "inbox.html", jobs=items[(page-1)*24:page*24], counts=counts, settings=settings, q=q, view=view, sort=order, label=label_raw, label_catalog=catalog, segment=segment, after=after, page=page, pages=max(1, (total+23)//24), filtered=total,
                       decision=decision,ai_triage_view=ai_triage_view,show_all_decisions=show_all_decisions,clear_decision=opportunities_url(path,query_string,decision='',page=''),segments=segments,return_to=opportunities_url(path,query_string,view=view if shortlist else None),view_links={v:opportunities_url(path,query_string,view=v,decision='',page='') for v in views},views=views,shortlist=shortlist,configuration_ready=configuration_ready,has_filters=has_filters,active='matches' if shortlist else 'inbox')
         if canonical:
             response.headers['X-Job-Radar-URL'] = canonical
