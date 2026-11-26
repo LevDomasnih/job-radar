@@ -22,7 +22,7 @@
 {% elif section == 'search' %}
 {% include '_collection_preferences.html' %}
 {% elif section == 'compensation' %}
-<div class="form-grid"><label>Salary currency<input name="currency" pattern="[A-Z]{3}" maxlength="3" value="{{ settings.currency }}" required></label><label>Minimum base salary target<input type="number" name="salary_min" min="0" max="10000000" value="{{ settings.salary_min }}" required></label></div>
+<div class="form-grid"><label>Salary currency<select name="currency" aria-label="Salary currency">{% for code in supported_currencies %}<option value="{{ code }}" {{ 'selected' if settings.currency == code else '' }}>{{ code }}</option>{% endfor %}{% if settings.currency and settings.currency not in supported_currencies %}<option value="{{ settings.currency }}" selected>{{ settings.currency }}</option>{% endif %}</select></label><label>Minimum base salary target<input type="number" name="salary_min" min="0" max="10000000" value="{{ settings.salary_min }}" required></label></div>
 <p class="small muted">Annual base pay; 0 disables the target. A range qualifies if its upper end reaches your target.</p>
 <input type="hidden" name="equity_expected_present" value="1"><label class="checkbox"><input type="checkbox" name="equity_expected" {{ 'checked' if settings.equity_expected else '' }}>Equity expected</label>
 <p class="small muted">Adds equity availability to Match. Undisclosed equity stays unknown.</p>

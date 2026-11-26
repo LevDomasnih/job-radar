@@ -152,6 +152,8 @@ p { margin: 8px 0 16px; }
 label { display: block; color: var(--secondary); font-size: var(--text-ui); margin: 17px 0; }
 input, textarea, select { display: block; width: 100%; min-width: 0; min-height: var(--control-size); padding: var(--control-padding-y) var(--control-padding-x); margin-top: .5rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: var(--control-radius); }
 select { appearance: none; padding-inline-end: 2.75rem; background-image: url('chevron-down.svg'); background-repeat: no-repeat; background-position: right var(--control-padding-x) center; background-size: 1rem; }
+input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+input[type="number"]::-webkit-outer-spin-button, input[type="number"]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
 input[type="date"] { block-size: var(--control-size); }
 .date-field-group { display: block; margin: 0 0 12px; min-width: 0; }
 .date-field-group > label { margin: 0 0 6px; }

@@ -97,7 +97,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     from job_radar.platform.assessment_components import component_notice
     templates.env.globals['component_notice'] = component_notice
     templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES, job_url=job_url, application_url=application_url, result_labels=RESULT_LABELS)
-    templates.env.globals.update(application_stages=applications.STAGES, application_outcomes=applications.OUTCOMES, application_events=applications.EVENTS, application_record_key=applications.record_key)
+    from job_radar.platform.compensation import EUR_PER_UNIT
+    templates.env.globals.update(application_stages=applications.STAGES, application_outcomes=applications.OUTCOMES, application_events=applications.EVENTS, application_record_key=applications.record_key, supported_currencies=tuple(EUR_PER_UNIT))
     from job_radar.web.criterion_cards import description as criterion_description
     templates.env.globals['criterion_description']=criterion_description
 

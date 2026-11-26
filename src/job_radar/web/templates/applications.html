@@ -2,15 +2,16 @@
 {% block title %}Tracking · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading application-heading"><h1>Tracking<span class="heading-dot">.</span></h1><div class="application-stage-actions"><a class="button primary" href="/tracking/new">Add application</a><a class="button" href="/matches?view=want_to_apply">Want to apply →</a></div></div>
-<nav class="tabs" aria-label="Tracking views">{% for key,label in tracking_views.items() %}<a href="{{ view_links[key] }}" class="{{ 'active' if view==key else '' }}" {{ 'aria-current=page' if view==key else '' }}>{{ label }}{% if key=='applied' %} · {{ stats.total }}{% elif key=='active' %} · {{ progress_count }}{% elif key=='offer' %} · {{ offer_count }}{% elif key in ['rejected','ghosted'] %} · {{ stats.outcomes[key] }}{% endif %}</a>{% endfor %}</nav>
-{% if stats.total>stats.active and view!='closed' %}<a class="text-button" href="{{ view_links.closed }}">All closed · {{ stats.total-stats.active }} →</a>{% endif %}
-<form class="filters" action="/tracking" method="get">
+<div data-filter-sync="tracking-tabs"><nav class="tabs" aria-label="Tracking views">{% for key,label in tracking_views.items() %}<a href="{{ view_links[key] }}" class="{{ 'active' if view==key else '' }}" {{ 'aria-current=page' if view==key else '' }}>{{ label }}{% if key=='applied' %} · {{ stats.total }}{% elif key=='active' %} · {{ progress_count }}{% elif key=='offer' %} · {{ offer_count }}{% elif key in ['rejected','ghosted'] %} · {{ stats.outcomes[key] }}{% endif %}</a>{% endfor %}</nav></div>
+<div data-filter-sync="tracking-closed">{% if stats.total>stats.active and view!='closed' %}<a class="text-button" href="{{ view_links.closed }}">All closed · {{ stats.total-stats.active }} →</a>{% endif %}</div>
+<form class="filters" action="/tracking" method="get" data-auto-filter>
   <input type="hidden" name="view" value="{{ view }}">{% if stage %}<input type="hidden" name="stage" value="{{ stage }}">{% endif %}
-  <label class="search-field">Role or company<input name="q" value="{{ q }}" maxlength="200"></label>
+  <label class="search-field">Role or company<input name="q" value="{{ q }}" maxlength="200" placeholder="Filter by role or company"></label>
   <label>Applied from<input type="date" name="after" value="{{ after }}"></label>
   <label>Applied through<input type="date" name="before" value="{{ before }}"></label>
-  <button class="button">Filter</button>{% if q or after or before or stage %}<a class="button" href="/tracking?view={{ view }}">Clear filters</a>{% endif %}
+  <button class="button native-only">Filter</button>{% if q or after or before or stage %}<a class="button" href="/tracking?view={{ view }}">Clear filters</a>{% endif %}
 </form>
+<div data-filter-sync="tracking-results">
 {% if selection_label %}<p class="small muted">{{ 'Recorded follow-ups due today or overdue. Closed applications excluded.' if view=='followups' else 'Current applications. Closed applications excluded.' }} <a href="/tracking?view=applied">All applications →</a></p>{% endif %}
 {% if unknown_dates and (after or before) %}<p class="small muted">{{ unknown_dates }} application{{ 's' if unknown_dates!=1 else '' }} with unknown dates excluded from this period.</p>{% endif %}
 {% if view=='insights' %}
@@ -43,4 +44,5 @@
 <div class="job-grid">{% for item in items %}{{ application_card(item,return_to,csrf) }}{% else %}<div class="panel empty-state"><h2>No applications in this view.</h2></div>{% endfor %}</div>
 {% if pages>1 %}<div class="pagination"><span>Page {{ page }} of {{ pages }}</span>{% if page>1 %}<a class="button" href="{{ previous }}">← Previous</a>{% endif %}{% if page<pages %}<a class="button" href="{{ following }}">Next →</a>{% endif %}</div>{% endif %}
 {% endif %}
+</div>
 {% endblock %}

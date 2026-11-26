@@ -197,8 +197,8 @@ function clickedOnText(input, event) {
 export function initializeDatePickers(root = document) {
   root.querySelectorAll('input[type="date"]:not([data-date-enhanced])').forEach(input => {
     input.dataset.dateEnhanced = '1';
-    input.dataset.dateMin = input.getAttribute('min') || '';
-    input.dataset.dateMax = input.getAttribute('max') || '';
+    input.dataset.dateMin = input.getAttribute('min') || input.getAttribute('data-min') || '';
+    input.dataset.dateMax = input.getAttribute('max') || input.getAttribute('data-max') || '';
     input.type = 'text';
     input.inputMode = 'numeric';
     input.autocomplete = 'off';
