@@ -36,5 +36,8 @@ def open_application(page):
 
 
 def update_application_stage(page, stage):
+    from playwright.sync_api import expect
     panel=page.locator('#application')
-    submit_native(page,panel.locator('.stage-pills').get_by_role('button',name=stage.capitalize(),exact=True))
+    label=stage.capitalize()
+    panel.locator('.stage-pills').get_by_role('button',name=label,exact=True).click()
+    expect(panel.locator('.stage-pills [aria-current=step]')).to_have_text(label)

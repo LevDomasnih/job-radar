@@ -8,7 +8,7 @@
         {% if app_record.stage==key %}
         <span class="stage-pill is-current" aria-current="step">{{ label }}</span>
         {% elif not app_record.outcome %}
-        <form action="{{ action_url }}" method="post">{{ proof('progress') }}<input type="hidden" name="stage" value="{{ key }}"><input type="hidden" name="stage_on" value="{{ app_record.milestones.get(key) or today }}"><button type="submit" class="stage-pill">{{ label }}</button></form>
+        <form action="{{ action_url }}" method="post" data-async-stage>{{ proof('progress') }}<input type="hidden" name="stage" value="{{ key }}"><input type="hidden" name="stage_on" value="{{ app_record.milestones.get(key) or today }}"><button type="submit" class="stage-pill">{{ label }}</button></form>
         {% else %}
         <span class="stage-pill is-muted">{{ label }}</span>
         {% endif %}

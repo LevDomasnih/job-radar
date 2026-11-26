@@ -561,6 +561,57 @@ function openAutoDialogs() {
 }
 openAutoDialogs();
 
+let stageBusy = false;
+async function submitAsyncStage(form) {
+  if (stageBusy) return;
+  stageBusy = true;
+  const bar = form.closest('.application-status-bar');
+  const buttons = bar ? [...bar.querySelectorAll('.stage-pills button')] : [];
+  buttons.forEach(btn => { btn.disabled = true; });
+  try {
+    await flushNotes();
+    const response = await fetch(form.getAttribute('action') || location.href, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: new FormData(form),
+    });
+    if (new URL(response.url).pathname === '/login') {
+      location.assign(response.url);
+      return;
+    }
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || !contentType.includes('text/html')) {
+      location.reload();
+      return;
+    }
+    const html = await response.text();
+    const nextDoc = new DOMParser().parseFromString(html, 'text/html');
+    const nextBar = nextDoc.querySelector('#application .application-status-bar');
+    const nextDialog = nextDoc.getElementById('close-application-dialog');
+    const nextMaint = nextDoc.querySelector('#application .application-maintenance');
+    const curBar = document.querySelector('#application .application-status-bar');
+    const curDialog = document.getElementById('close-application-dialog');
+    const curMaint = document.querySelector('#application .application-maintenance');
+    if (!nextBar || !curBar) {
+      location.reload();
+      return;
+    }
+    curBar.replaceWith(nextBar);
+    if (curDialog && nextDialog) curDialog.replaceWith(nextDialog);
+    if (curMaint && nextMaint) {
+      nextMaint.open = curMaint.open;
+      curMaint.replaceWith(nextMaint);
+    }
+    clearPrefetches();
+  } catch (_) {
+    location.reload();
+  } finally {
+    stageBusy = false;
+    buttons.forEach(btn => { if (btn.isConnected) btn.disabled = false; });
+  }
+}
+
 document.addEventListener('submit', event => {
   const form = event.target;
   if (form === reauthForm || form === unsavedForm) return;
@@ -596,6 +647,11 @@ document.addEventListener('submit', event => {
       if (submitter && form.contains(submitter)) form.requestSubmit(submitter);
       else form.requestSubmit();
     });
+    return;
+  }
+  if (form.matches('[data-async-stage]')) {
+    event.preventDefault();
+    submitAsyncStage(form);
     return;
   }
   if (form.hasAttribute('data-recent-auth') && reauthDialog?.showModal && !form.querySelector('input[name="current_password"]')?.value) {
