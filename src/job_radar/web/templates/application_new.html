@@ -13,7 +13,7 @@
       <label>Applied on<input type="date" name="applied_on" max="{{ today }}" value="{{ draft.get('applied_on', today) }}"></label>
       <label>Current stage<select name="stage" aria-label="Current stage">{% for key,label in application_stages.items() %}<option value="{{ key }}" {{ 'selected' if draft.get('stage', 'applied')==key else '' }}>{{ label }}</option>{% endfor %}</select></label>
     </div>
-    <label class="checkbox"><input type="checkbox" name="date_unknown" {{ 'checked' if draft.get('date_unknown')=='on' else '' }}> Application date unknown</label>
+    <label class="checkbox native-only"><input type="checkbox" name="date_unknown" {{ 'checked' if draft.get('date_unknown')=='on' else '' }}> Application date unknown</label>
     <label>Note (optional)<textarea name="note" rows="3" maxlength="2000">{{ draft.get('note', '') }}</textarea></label>
     <p class="small muted">Private to your account. Adding an application does not start AI review. Dates for later stages stay unknown until you record them.</p>
     <button class="button primary">Add application</button>

@@ -479,6 +479,8 @@ def insights(items):
     delays = [(date.fromisoformat(r['milestones']['interviewing'])-date.fromisoformat(r['applied_on'])).days
               for r in items if r['applied_on'] and r['milestones'].get('interviewing')]
     return {'total': total, 'active': sum(not r['outcome'] for r in items), 'funnel': funnel, 'closed': closed,
+            'closed_total': sum(r['total'] for r in closed),
             'max_closed': max((r['total'] for r in closed), default=0),
+            'responded': funnel[1]['count'], 'response_rate': funnel[1]['percent'],
             'outcomes': {key: sum(r['outcome'] == key for r in items) for key in OUTCOMES},
             'median_interview_days': median(delays) if delays else None, 'interview_date_count': len(delays)}

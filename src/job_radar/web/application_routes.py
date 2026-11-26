@@ -60,6 +60,7 @@ def install(app, db_path, render, form, auth, read_page):
                       active='tracking',progress_count=len(in_progress),offer_count=len(offers),return_to=destination(str(request.url.path)+('?' + request.url.query if request.url.query else '')),tracking_views={'applied':'Applied','active':'In progress','rejected':'Rejected','ghosted':'Ghosted','offer':'Offer','insights':'Insights'},stats=stats, board=board, items=selected[(page-1)*24:page*24], filtered=len(selected), page=page, pages=pages,
                       unknown_dates=sum(not r['applied_on'] for r in all_records), today=application_day,
                       view_links={key: link(key, **filters) for key in ['applied', 'active', 'rejected', 'ghosted', 'offer', 'closed', 'insights']},
+                      stage_links={key: link('applied', stage=key, **filters) for key in applications.STAGES},
                       selection_label={'open':'Open applications', 'followups':'Follow-ups due'}.get(view),
                       clear_stage=link(view, **filters), previous=link(view, stage=stage, page=page-1, **filters),
                       following=link(view, stage=stage, page=page+1, **filters))

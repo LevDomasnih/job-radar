@@ -41,8 +41,8 @@
     {% if not shortlist_count %}<p class="small muted">No saved positions.</p>{% endif %}
   </section>
   <section class="overview-section" aria-labelledby="overview-tracking-heading">
-    <div class="overview-section-heading"><h2 id="overview-tracking-heading">Tracking</h2><a class="small muted" href="/tracking?view=open">{{ active_count }} open application{{ '' if active_count==1 else 's' }} →</a></div>
-    <p class="small muted overview-description">Current stages. Closed applications excluded.</p>
+    <div class="overview-section-heading"><h2 id="overview-tracking-heading">Tracking</h2></div>
+    <p class="small muted overview-description">Current applications. Closed applications excluded.</p>
     <div class="overview-stages">
       {% for stage in application_stages_summary %}<a class="overview-stage" href="/tracking?view=open&amp;stage={{ stage.id }}"><strong class="overview-count {{ 'is-empty' if not stage.count else '' }}">{{ stage.count }}</strong><span>{{ stage.label }}</span></a>{% endfor %}
     </div>
@@ -85,7 +85,6 @@
   {% elif pipeline_state == 'automatic' and schedule.next_run_at %}<p>Next run {{ schedule.next_run_at|int|datetime }}.</p>{% endif %}
   {% if pipeline_action %}<a class="text-button" href="{{ pipeline_url }}">{{ pipeline_action }} →</a>{% endif %}
   <div class="overview-subsection">
-    {% include "_assessment_backlog.html" %}
     <h3>Latest runs</h3>
     {% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run_status(run) }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}
     {% if runs %}<a class="text-button" href="/runs?view=runs">Complete history →</a>{% endif %}
@@ -94,7 +93,7 @@
 <section class="panel" aria-labelledby="budget-heading" data-budget-summary>
   <div class="section-bar"><h2 id="budget-heading">Budget</h2>{% if settings.monthly_budget > 0 %}{% set budget_pct = ((spending / settings.monthly_budget) * 100)|round|int %}<span class="tag {{ 'tone-negative' if budget_pct >= 90 else 'tone-review' if budget_pct >= 75 else 'tone-positive' }}" data-budget-percent>{{ budget_pct }}%</span>{% endif %}</div>
   <p class="budget-headline">This month <strong>${{ '%.3f'|format(spending) }}</strong> / ${{ '%.2f'|format(settings.monthly_budget) }}</p>
-  <p class="small muted">${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.run_budget) }} per-run limit</p>
+  <p class="small muted budget-detail">${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.run_budget) }} per-run limit</p>
   <div class="overview-card-actions"><a class="text-button" href="/connections?section=ai">AI &amp; spending →</a><a class="text-button" href="/runs?view=usage">Usage history →</a></div>
 </section></div>
 {% endblock %}

@@ -37,6 +37,10 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         assert page.locator('.overview-grid > section h2').all_text_contents() == ['Pipeline', 'Budget']
         expect(page.locator('[data-pipeline-summary]').get_by_role('heading', name='Latest runs', exact=True)).to_be_visible()
         expect(page.locator('[data-budget-summary]')).to_contain_text('This month $0.000 / $5.00')
+        expect(page.locator('[data-budget-summary] .budget-detail')).to_have_css('opacity', '0')
+        if width >= 1024:
+            page.locator('[data-budget-summary]').hover()
+            expect(page.locator('[data-budget-summary] .budget-detail')).to_have_css('opacity', '1')
         selected = summary.locator('a[href="/?view=match"]')
         review = summary.locator('a[href="/?view=review"]')
         processing = summary.locator('a[href="/?view=pending"]')

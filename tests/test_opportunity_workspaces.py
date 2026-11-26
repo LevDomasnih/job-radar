@@ -388,3 +388,41 @@ def test_triage_reasons_truncate_on_cards_but_show_full_text_on_detail_page(plat
         assert long_reason in detail_html
 
 
+def test_label_filter_matches_visible_card_tags_case_insensitively_and_exposes_catalog(platform):
+    from job_radar.platform.models import Assessment, BenefitFlag, Finding
+    from job_radar.platform.results import save_evaluation
+    from job_radar.platform.evaluation import evaluation_key
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        settings = store.settings(alice)
+        job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        assessment = Assessment(
+            position_summary='Distributed backend role with equity.',
+            equity=BenefitFlag(value='yes', confidence=0.95, evidence=['p1'], reason='Equity mentioned.'),
+            bonus=BenefitFlag(value='no', confidence=0.9, evidence=[], reason='No bonus.'),
+            findings=[
+                Finding(
+                    criterion_id=c.id,
+                    value='met' if c.kind == 'requirement' else 8.0 if c.kind == 'rating' else ('hybrid' if c.id == 'work_mode' else 'distributed systems' if c.id == 'specialization' else None),
+                    confidence=0.9,
+                    evidence=['p1'],
+                )
+                for c in settings.active_criteria()
+            ],
+            stage='complete',
+        )
+        save_evaluation(store, alice, job, evaluation_key(job, settings), assessment, settings)
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        page = client.get('/?view=all')
+        assert ['Equity', 1] in page.context['label_catalog']
+        assert ['hybrid', 1] in page.context['label_catalog']
+        # Matches Equity and hybrid case-insensitively
+        assert 'Senior Backend Engineer' in client.get('/?view=all&label=Equity').text
+        assert 'Senior Backend Engineer' in client.get('/?view=all&label=equity').text
+        assert 'Senior Backend Engineer' in client.get('/?view=all&label=HYBRID').text
+        # Never accidentally matches internal requirement status strings like 'met'
+        assert 'Senior Backend Engineer' not in client.get('/?view=all&label=met').text
+
+
+

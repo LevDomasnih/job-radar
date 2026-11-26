@@ -1,1 +1,0 @@
-{% if assessment_backlog.values()|sum %}<div class="notice" data-assessment-backlog><strong>Assessment backlog</strong><p class="small">{% for label,count in assessment_backlog.items() if count %}{{ label }}: {{ count }}{{ ' · ' if not loop.last else '' }}{% endfor %}</p><a class="text-button" href="/?view=pending">Review pending positions →</a></div>{% endif %}

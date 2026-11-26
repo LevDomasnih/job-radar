@@ -3,6 +3,8 @@ import {validateCV} from './cv-upload.js';
 import {saveCriterion} from './criterion-switch.js';
 import {updateLiveRegions} from './live-regions.js';
 import {initializeNotes, flushNotes} from './note-editor.js';
+import {initializeDatePickers, closeDatePicker} from './date-picker.js';
+import {initializeLabelFilters, closeLabelFilter} from './label-filter.js';
 
 document.documentElement.classList.add('enhanced');
 try {
@@ -151,6 +153,8 @@ function initializeView() {
   initializeLocations();
   initializeLanguages();
   initializeNotes();
+  initializeDatePickers();
+  initializeLabelFilters();
   initializeAutoFilters();
   initializeFactEditors();
   document.querySelectorAll('[data-criterion-kind], [name="screening"]').forEach(select => {
@@ -243,7 +247,7 @@ function initializeAutoFilters() {
   document.querySelectorAll('form[data-auto-filter]').forEach(form => {
     if (initialized.has(form)) return;
     initialized.add(form);
-    const isTextControl = target => target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="date"])');
+    const isTextControl = target => target.matches('input:not([type="checkbox"]):not([type="radio"]):not([type="date"]):not([data-date-enhanced]):not([data-label-filter])');
     const schedule = delay => {
       clearTimeout(filterTimer);
       if (!delay) { applyAutoFilter(form); return; }
@@ -257,7 +261,7 @@ function initializeAutoFilters() {
       if (isTextControl(event.target)) schedule(200);
     });
     form.addEventListener('change', event => {
-      if (event.target.matches('select, input[type="checkbox"], input[type="radio"], input[type="date"]')) schedule(0);
+      if (event.target.matches('select, input[type="checkbox"], input[type="radio"], input[type="date"], input[data-date-enhanced], input[data-label-filter]')) schedule(0);
     });
   });
 }
@@ -561,6 +565,59 @@ function openAutoDialogs() {
 }
 openAutoDialogs();
 
+let stageBusy = false;
+async function submitAsyncStage(form) {
+  if (stageBusy) return;
+  stageBusy = true;
+  const bar = form.closest('.application-status-bar');
+  const buttons = bar ? [...bar.querySelectorAll('.stage-pills button')] : [];
+  buttons.forEach(btn => { btn.disabled = true; });
+  try {
+    await flushNotes();
+    const response = await fetch(form.getAttribute('action') || location.href, {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      body: new FormData(form),
+    });
+    if (new URL(response.url).pathname === '/login') {
+      location.assign(response.url);
+      return;
+    }
+    const contentType = response.headers.get('content-type') || '';
+    if (!response.ok || !contentType.includes('text/html')) {
+      location.reload();
+      return;
+    }
+    const html = await response.text();
+    const nextDoc = new DOMParser().parseFromString(html, 'text/html');
+    const nextBar = nextDoc.querySelector('#application .application-status-bar');
+    const nextDialog = nextDoc.getElementById('close-application-dialog');
+    const nextMaint = nextDoc.querySelector('#application .application-maintenance');
+    const curBar = document.querySelector('#application .application-status-bar');
+    const curDialog = document.getElementById('close-application-dialog');
+    const curMaint = document.querySelector('#application .application-maintenance');
+    if (!nextBar || !curBar) {
+      location.reload();
+      return;
+    }
+    curBar.replaceWith(nextBar);
+    if (curDialog && nextDialog) curDialog.replaceWith(nextDialog);
+    if (curMaint && nextMaint) {
+      nextMaint.open = curMaint.open;
+      curMaint.replaceWith(nextMaint);
+      initializeDatePickers(nextMaint);
+    }
+    closeDatePicker();
+    clearPrefetches();
+  } catch (_) {
+    location.reload();
+  } finally {
+    stageBusy = false;
+    buttons.forEach(btn => { if (btn.isConnected) btn.disabled = false; });
+  }
+}
+
 document.addEventListener('submit', event => {
   const form = event.target;
   if (form === reauthForm || form === unsavedForm) return;
@@ -596,6 +653,11 @@ document.addEventListener('submit', event => {
       if (submitter && form.contains(submitter)) form.requestSubmit(submitter);
       else form.requestSubmit();
     });
+    return;
+  }
+  if (form.matches('[data-async-stage]')) {
+    event.preventDefault();
+    submitAsyncStage(form);
     return;
   }
   if (form.hasAttribute('data-recent-auth') && reauthDialog?.showModal && !form.querySelector('input[name="current_password"]')?.value) {
@@ -760,6 +822,8 @@ function scrollView(url, position) {
   else window.scrollTo(...(position || [0, 0]));
 }
 async function navigate(value, options = {}) {
+  closeDatePicker();
+  closeLabelFilter();
   const url = workspaceURL(value);
   if (!url) { location.assign(value); return false; }
   const dirty = [...dirtyForms].filter(form => form !== options.ignoreForm);

@@ -127,6 +127,46 @@ def triage_reasons(job: dict, settings, *, brief: bool = True) -> list[dict[str,
     return reasons
 
 
+def card_tags(job, settings=None):
+    """Canonical visible tag labels for a job card, used by both label filtering and suggestions."""
+    tags, seen = [], set()
+    def add(value):
+        text = str(value or '').strip()
+        key = text.casefold()
+        if text and key not in seen:
+            seen.add(key)
+            tags.append(text)
+    assessment = job.get('assessment') or {}
+    if isinstance(assessment.get('bonus'), dict) and assessment['bonus'].get('value') == 'yes':
+        add('Bonuses')
+    if isinstance(assessment.get('equity'), dict) and assessment['equity'].get('value') == 'yes':
+        add('Equity')
+    if job.get('stale') and not job.get('review_stopped'):
+        add('Evaluated with old settings' if job.get('old_settings') else 'Posting has updates')
+    if (job.get('ranking') or {}).get('cautions'):
+        add('Product review')
+    label_ids = {'specialization', 'work_mode', 'product_category'}
+    if settings is not None:
+        label_ids |= {c.id for c in settings.criteria if c.kind == 'label'}
+    for finding in assessment.get('findings') or ():
+        if finding.get('criterion_id') in label_ids and isinstance(finding.get('value'), str):
+            add(finding['value'])
+    for personal in job.get('labels') or ():
+        add(personal)
+    return tags
+
+
+def label_catalog(jobs, settings=None):
+    """Sorted [label, count] pairs for all visible card tags in the current view."""
+    counts, display = {}, {}
+    for job in jobs:
+        for tag in card_tags(job, settings):
+            key = tag.casefold()
+            counts[key] = counts.get(key, 0) + 1
+            display.setdefault(key, tag)
+    return [[display[key], count] for key, count in sorted(counts.items(), key=lambda item: (-item[1], item[0]))]
+
+
 def legacy_shortlist(query):
     view = LEGACY_VIEWS.get(dict(parse_qsl(query)).get('view'), dict(parse_qsl(query)).get('view'))
     if view=='applied':

@@ -66,6 +66,14 @@ def test_application_workspace_keeps_notes_and_saved_evaluation_separate(browser
         else:submit_native(page,page.get_by_role('button',name='Save company note',exact=True))
         assert '/tracking/'+str(application['id']) in page.url
         if javascript:
+            # Stage pills update in place without a full page reload.
+            page.evaluate('window.__noStageReload=1')
+            page.locator('.stage-pills').get_by_role('button',name='Screening',exact=True).click()
+            expect(page.locator('.stage-pills [aria-current=step]')).to_have_text('Screening')
+            assert page.evaluate('window.__noStageReload')==1
+            page.locator('.stage-pills').get_by_role('button',name='Applied',exact=True).click()
+            expect(page.locator('.stage-pills [aria-current=step]')).to_have_text('Applied')
+            assert page.evaluate('window.__noStageReload')==1
             # Close application opens a modal popup without shifting the action button row.
             before_box=page.locator('.application-controls').bounding_box()
             page.locator('.application-controls').get_by_role('button',name='Close application',exact=True).click()
@@ -77,6 +85,16 @@ def test_application_workspace_keeps_notes_and_saved_evaluation_separate(browser
             expect(close_dialog).to_be_hidden()
             # History lives flat under Application details with edit + confirmed delete.
             page.locator('details.application-maintenance > summary').click()
+            # Clicking date text edits text without opening popover; clicking empty space or calendar button opens popover.
+            applied_input=page.get_by_label('Applied on',exact=True)
+            popover=page.locator('.date-popover')
+            applied_input.click(position={'x':24,'y':20})
+            expect(popover).to_be_hidden()
+            page.locator('.date-toggle').first.click()
+            expect(popover).to_be_visible()
+            popover.get_by_role('button',name='Today',exact=True).click()
+            expect(popover).to_be_hidden()
+            assert applied_input.input_value()==applications.today()
             page.locator('.history-item-edit > summary').first.click()
             page.locator('.history-item-edit textarea[name="note"]').first.fill('Initial application note in history')
             submit_native(page,page.locator('.history-item-edit').get_by_role('button',name='Save entry',exact=True).first)
@@ -87,7 +105,7 @@ def test_application_workspace_keeps_notes_and_saved_evaluation_separate(browser
             expect(remove_dialog).to_be_visible()
             submit_native(page,remove_dialog.get_by_role('button',name='Delete entry',exact=True))
             page.locator('details.application-maintenance > summary').click()
-            expect(page.get_by_role('heading',name='History · 0',exact=True)).to_be_visible()
+            expect(page.get_by_role('heading',name='History · 2',exact=True)).to_be_visible()
         page.get_by_role('link',name='Evaluation at application · 8.0/10 →',exact=True).click()
         expect(page.get_by_text('Saved evaluation for the original application.',exact=True)).to_be_visible()
         expect(page.get_by_text('Evaluation saved for this application. Match when applied: 8.0/10.',exact=True)).to_be_visible()
