@@ -275,7 +275,7 @@ def test_mail_rendering_escapes_source_preserves_full_summary_and_uses_safe_run_
         assert config.origin+'/overview' in part and config.origin+'/jobs/1' in part and 'Notification preferences' in part
         assert '/runs/' not in part
         assert '/login?token=' not in part and 'private-smtp-secret' not in part
-    assert 'Based on unverified posting claims.' in html and 'Consolas' in html and 'role="presentation"' in html
+    assert 'Consolas' in html and 'role="presentation"' in html and 'Based on unverified posting claims.' not in html and 'evidence coverage' not in html
     assert msg['To']=='alice@example.test' and msg['Message-ID']==f"<digest-{row['id']}@example.test>"
     again=BytesParser(policy=policy.default).parsebytes(mail.message(config,row|{'purpose':'digest','payload':payload}))
     assert again['Message-ID']==msg['Message-ID']

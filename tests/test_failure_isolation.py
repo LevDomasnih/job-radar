@@ -288,7 +288,7 @@ def test_partial_batch_still_sends_completion_digest_with_failed_count(platform,
         store.save_secret(alice, "telegram", "fake-telegram-only", vault)
         status, _, progress, _ = perform(store, vault, alice, client, delivery)
         assert status == "partial" and progress["evaluated"] == 2 and progress["failed"] == 1
-        assert len(sent) == 1 and "1 failed" in sent[0]["text"]
+        assert len(sent) == 1 and "completed with assessment issues" in sent[0]["text"] and "Action needed" in sent[0]["text"]
         assert store.db.execute("SELECT status FROM deliveries").fetchone()[0] == "sent"
 
 

@@ -115,9 +115,9 @@ def _safe_keyboard(keyboard):
 
 def command_reply(store, user_id, command, origin, clock, sender):
     root = run_url(origin, "placeholder").rsplit("/runs/", 1)[0]
-    links = [[button("Dashboard →", root + "/"), button("Run history →", root + "/runs")],
-             [button("Preferences →", root + "/preferences"), button("Connections →", root + "/connections")],
-             [button("Company library →", root + "/companies"), button("Tracking →", root + "/tracking")]]
+    links = [[button("Overview →", root + "/overview"), button("Inbox →", root + "/")],
+             [button("Tracking →", root + "/tracking"), button("Company notes →", root + "/companies")],
+             [button("Runs →", root + "/runs"), button("Settings →", root + "/connections")]]
     run_id = None
     if command == "run":
         setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user_id,)).fetchone()
@@ -137,24 +137,25 @@ def command_reply(store, user_id, command, origin, clock, sender):
         store.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,created_at) VALUES (?,?,?,?,?)", (run_id, user_id, "pipeline", settings.model_dump_json(), now()))
         from .scheduling import record_manual_pipeline
         record_manual_pipeline(store, user_id)
-        text = f"<b>Pipeline queued.</b>\nUp to {settings.max_jobs} new or changed vacancies · ${settings.run_budget:.2f} run limit.\n\nYou will receive a completion digest here, including when there are no new matches."
+        text = f"<b>Pipeline queued.</b>\nUp to {settings.max_jobs} jobs · ${settings.run_budget:.2f} limit."
         return text, [[button("Open Overview →", root + "/overview")]], run_id
     if command == "links":
-        return "<b>Your Job Radar workspace</b>\nSign in with your Job Radar account to open your dashboard, runs and settings.", links, None
+        return "<b>Job Radar</b>", links, None
     if command == "history":
         rows = store.db.execute("""SELECT r.id,r.mode,r.status,r.created_at,r.progress_json,
             COALESCE((SELECT SUM(COALESCE(charged_usd,reserved_usd)) FROM usage_ledger l WHERE l.run_id=r.id AND l.user_id=r.user_id),0) AS cost
             FROM app_runs r WHERE r.user_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 5""", (user_id,)).fetchall()
-        lines = ["<b>Your last five runs</b>"]
+        lines = ["<b>Last five runs</b>"]
         for row in rows:
             stamp = datetime.fromisoformat(row["created_at"]).astimezone(UTC).strftime("%d %b · %H:%M UTC")
             progress = json.loads(row["progress_json"])
-            counts = " · ".join(f"{progress.get(k,0)} {k}" for k in ("collected", "evaluated", "cached", "pending", "deferred", "failed") if progress.get(k))
-            lines.append(f'<a href="{escape(root + "/overview", quote=True)}">{escape(stamp)} · {escape(row["mode"])}</a>\n<b>{escape(row["status"].capitalize())}</b> · ${row["cost"]:.4f} spent/reserved' + ("\n" + escape(counts) if counts else ""))
+            evaluated = progress.get("evaluated", 0)
+            detail = f" · {evaluated} evaluated" if evaluated else ""
+            lines.append(f'<a href="{escape(run_url(origin, row["id"]), quote=True)}">{escape(stamp)} · {escape(row["mode"])}</a>\n<b>{escape(row["status"].capitalize())}</b> · ${row["cost"]:.2f}{detail}')
         if not rows:
             lines.append("No runs yet. Send /run to start your first pipeline.")
         return "\n\n".join(lines), [[button("Open Overview →", root + "/overview")]], None
-    return ("<b>Job Radar commands</b>\n\n/run — collect vacancies, evaluate within your limits and send a digest\n/track — add an application to Tracking\n/cancel — discard an application draft\n/links — open your dashboard and settings\n/history — show your last five runs\n/help — show this message\n\nCommands work in this authorized private conversation. Your profile, criteria and spending limits come from the dashboard.", links[:1], None)
+    return ("<b>Job Radar commands</b>\n\n/run — collect and evaluate new vacancies\n/track — add an application to Tracking\n/cancel — discard an application draft\n/links — open Job Radar pages\n/history — show your last five runs\n/help — show this message", links[:1], None)
 
 
 def _reply_intent(store, bot_key, update_id, user_id, command, clock, sender, reply):

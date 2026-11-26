@@ -41,6 +41,10 @@ def notify(store, vault, user_id, run_id, settings, progress, status, client=Non
     if existing:
         return dict(existing)  # Never regenerate a partially sent digest or replay it implicitly.
     selected = select_notifications(store,user_id,settings)
+    from job_radar.platform.run_alerts import failure_code
+    scheduled = bool(store.db.execute("SELECT 1 FROM pipeline_schedules WHERE user_id=? AND last_run_id=?", (user_id, run_id)).fetchone())
+    if scheduled and not selected and not failure_code(progress):
+        return None
     run = store.db.execute("SELECT mode,created_at FROM app_runs WHERE id=? AND user_id=?", (run_id, user_id)).fetchone()
     if not run:
         raise ValueError("Run not found")

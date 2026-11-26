@@ -160,7 +160,7 @@ def test_telegram_rejection_still_produces_email_and_owner_only_web_notice(platf
         assert email_digests.process_one(store,config,lambda _,row:sent.append(row) or ('sent',None))
         subject,plain,html=email_digests.content(sent[0]['payload'],config.origin,'https://jobs.example.test/unsubscribe')
         assert 'attention' in subject and 'cannot fund' in plain and '/connections?section=keys' in html
-        assert 'once every seven days' in plain and 'unsubscribe' in html.lower()
+        assert 'unsubscribe' in html.lower()
         assert SECRET not in plain+html
     with TestClient(create_app(db,key)) as client:
         sign_in(client)

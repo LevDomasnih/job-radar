@@ -78,15 +78,10 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
     label = status_label(status, progress)
     task = "Digest" if mode == "notify" else "Run"
     timestamp = datetime.fromisoformat(created_at).astimezone(UTC).strftime("%d %b %Y · %H:%M UTC")
-    activity = " · ".join(f"{progress.get(k, 0)} {name}" for k, name in [("new", "new"), ("evaluated", "evaluated"), ("cached", "cached"), ("pending", "pending"), ("deferred", "deferred"), ("failed", "failed")] if progress.get(k))
     header = f"<b>JOB RADAR</b> · {escape(title)}\n{task} {escape(label.lower())} · {timestamp}"
-    if activity:
-        header += "\n" + escape(activity)
     from job_radar.platform.run_alerts import message, failure_code
     if failure := failure_code(progress):
         header += "\n\n<b>Action needed</b>\n" + escape(message(failure))
-    if jobs:
-        header += "\n<i>Based on unverified posting claims.</i>"
     pages = [{"body": [], "used": 0, "jobs": []}]
     # Leave room for the header, footer and part label, measured in visible UTF-16.
     capacity = 3400
@@ -102,30 +97,24 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
 
     for index, job in enumerate(jobs, 1):
         rank = job["ranking"]
-        state = "Needs review" if job.get("review") else "Provisional match" if rank["provisional"] else "Match"
+        state = "Needs review" if job.get("review") else "Match"
         marker = "🟡" if job.get("review") else "🟢"
+        assessment = job.get('assessment') or {}
         scope = [caption(job["company"], 200)]
         if job.get("work_mode"):
             scope.append(job["work_mode"].capitalize())
+        for name, benefit_label in [('bonus', 'Bonuses'), ('equity', 'Equity')]:
+            if isinstance(assessment.get(name), dict) and assessment[name].get('value') == 'yes':
+                scope.append(benefit_label)
         score_line = f"{marker} {job['match']:.1f}/10 · {state}"
-        rating_line = " · ".join(f"{c['name']} {c['value']:g}/10" for c in rank["components"] if c["id"] in {"technical_fit"})
-        evidence = f"{rank['coverage']:.0%} evidence coverage"
         # (visible text, HTML wrapper). User/model data is escaped only here.
         segments = [(score_line, "b", "\n\n"), (caption(job["title"], 500), "b", "\n"), (" · ".join(scope), "", "\n"),
                     (job["summary"] or "No summary available. Open the assessment for evidence.", "", "\n\n")]
-        fit_summary = job.get("fit_summary") or (job.get("assessment") or {}).get("fit_summary") or ""
+        fit_summary = job.get("fit_summary") or assessment.get("fit_summary") or ""
         if fit_summary:
             segments.append(("Fit: " + fit_summary, "", "\n\n"))
-        if rating_line:
-            segments.append((rating_line, "i", "\n\n"))
-        assessment = job.get('assessment') or {}
         if notice := component_notice(assessment):
             segments.append((notice, 'i', '\n'))
-        if 'bonus' in assessment or 'equity' in assessment:
-            benefits = ' · '.join(f"{label}: " + {'yes': 'Yes', 'no': 'No'}.get(assessment.get(name, {}).get('value'), 'Unknown')
-                                  for name, label in [('bonus', 'Bonuses'), ('equity', 'Equity')])
-            segments.append((benefits, '', '\n'))
-        segments.append((evidence, "i", "\n"))
         if job.get("review"):
             issues = rank["unmet"] + rank["unknown"] + rank.get("cautions", [])
             if issues:
@@ -163,7 +152,7 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
         append(links, link_length)
         pages[-1]["jobs"].append(job)
     if not jobs:
-        append("No new vacancies meet your notification settings.", units("No new vacancies meet your notification settings."))
+        append("No new matches.", units("No new matches."))
     messages = []
     for i, page in enumerate(pages, 1):
         part = f"\n<i>Part {i} of {len(pages)}</i>" if len(pages) > 1 else ""
