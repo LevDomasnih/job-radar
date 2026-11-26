@@ -11,7 +11,7 @@
   <label>Applied through<input type="date" name="before" value="{{ before }}"></label>
   <button class="button">Filter</button>{% if q or after or before or stage %}<a class="button" href="/tracking?view={{ view }}">Clear filters</a>{% endif %}
 </form>
-{% if selection_label %}<p class="small muted">{{ 'Recorded follow-ups due today or overdue. Closed applications excluded.' if view=='followups' else 'Current stages. Closed applications excluded.' }} <a href="/tracking?view=applied">All applications →</a></p>{% endif %}
+{% if selection_label %}<p class="small muted">{{ 'Recorded follow-ups due today or overdue. Closed applications excluded.' if view=='followups' else 'Current applications. Closed applications excluded.' }} <a href="/tracking?view=applied">All applications →</a></p>{% endif %}
 {% if unknown_dates and (after or before) %}<p class="small muted">{{ unknown_dates }} application{{ 's' if unknown_dates!=1 else '' }} with unknown dates excluded from this period.</p>{% endif %}
 {% if view=='insights' %}
 <section class="metrics application-totals" aria-label="Application totals">

@@ -41,8 +41,8 @@
     {% if not shortlist_count %}<p class="small muted">No saved positions.</p>{% endif %}
   </section>
   <section class="overview-section" aria-labelledby="overview-tracking-heading">
-    <div class="overview-section-heading"><h2 id="overview-tracking-heading">Tracking</h2><a class="small muted" href="/tracking?view=open">{{ active_count }} open application{{ '' if active_count==1 else 's' }} →</a></div>
-    <p class="small muted overview-description">Current stages. Closed applications excluded.</p>
+    <div class="overview-section-heading"><h2 id="overview-tracking-heading">Tracking</h2></div>
+    <p class="small muted overview-description">Current applications. Closed applications excluded.</p>
     <div class="overview-stages">
       {% for stage in application_stages_summary %}<a class="overview-stage" href="/tracking?view=open&amp;stage={{ stage.id }}"><strong class="overview-count {{ 'is-empty' if not stage.count else '' }}">{{ stage.count }}</strong><span>{{ stage.label }}</span></a>{% endfor %}
     </div>
