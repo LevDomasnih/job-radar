@@ -137,6 +137,8 @@ p { margin: 8px 0 16px; }
 .match-number small { font-size: var(--text-meta); }
 .match-evidence { margin-left: auto; color: var(--muted); font-size: var(--text-meta); text-align: right; opacity: 0; pointer-events: none; transition: opacity .15s ease; }
 .match-number:hover + .match-evidence { opacity: 1; }
+.budget-detail { opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+[data-budget-summary]:hover .budget-detail, [data-budget-summary]:focus-within .budget-detail { opacity: 1; }
 .pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 13px; margin: 26px 0 0; color: var(--muted); font-size: var(--text-meta); }
 .panel { min-width: 0; padding: 26px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .two-column { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
