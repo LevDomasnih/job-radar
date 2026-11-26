@@ -34,6 +34,8 @@ def install(app, auth, db_path, forms, read_page, render):
             from job_radar.platform.profile import needs_cv as profile_needs_cv
             missing_profile=profile_needs_cv(settings)
             notifications_enabled=bool(settings.email_enabled or settings.telegram_enabled)
+            from job_radar.platform.inbox import inbox, assessment_backlog
+            backlog = assessment_backlog(inbox(store,user['id'],settings,baselines=app.state.baselines,full=False))
         return render(request,'runs.html',runs=histories.get('runs',{}).get('rows',[]),
             search_initialized=search_initialized,missing_profile=missing_profile,notifications_enabled=notifications_enabled,
             deliveries=histories.get('telegram',{}).get('rows',[]),email_deliveries=histories.get('email',{}).get('rows',[]),
@@ -41,7 +43,7 @@ def install(app, auth, db_path, forms, read_page, render):
             history_views=history.VIEWS,history_statuses=history.STATUSES.get(selection['view'],()),
             email_errors=email_digests.ERRORS,emailing=any(d['status'] in {'queued','sending'} for d in histories.get('email',{}).get('rows',[])),
             delivering=any(d['status'] in {'queued','sending'} for d in histories.get('telegram',{}).get('rows',[])),
-            estimate=estimate,old_settings_estimate=old_settings_estimate,posting_updated_estimate=posting_updated_estimate,
+            estimate=estimate,assessment_backlog=backlog,old_settings_estimate=old_settings_estimate,posting_updated_estimate=posting_updated_estimate,
             worker_online=bool(heartbeat and time.time()-heartbeat[0]<180),
             running=any(r['status'] in {'queued','running','cancel_requested'} for r in histories.get('runs',{}).get('rows',[])))
 

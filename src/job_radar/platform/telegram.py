@@ -72,7 +72,8 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
     if reviews:
         counts.append(f"{reviews} for review")
     title = " · ".join(counts) or "No new matches"
-    label = {"complete": "Complete", "partial": "Partially complete", "failed": "Failed", "interrupted": "Interrupted"}.get(status, status.capitalize())
+    from .run_alerts import status_label
+    label = status_label(status, progress)
     task = "Digest" if mode == "notify" else "Run"
     timestamp = datetime.fromisoformat(created_at).astimezone(UTC).strftime("%d %b %Y · %H:%M UTC")
     activity = " · ".join(f"{progress.get(k, 0)} {name}" for k, name in [("new", "new"), ("evaluated", "evaluated"), ("cached", "cached"), ("pending", "pending"), ("deferred", "deferred"), ("failed", "failed")] if progress.get(k))

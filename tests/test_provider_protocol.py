@@ -91,7 +91,7 @@ def test_valid_assessment_survives_harmless_response_wrappers(platform, variant)
 @pytest.mark.parametrize('fault,expected', [('empty','empty_content'),('json','answer_json'),
     ('duplicate','answer_json'),('schema','schema'),('length','finish'),('tools','finish'),
     ('refusal','refusal')])
-def test_answer_failures_are_diagnosed_without_disclosing_content_or_retry(platform, fault, expected):
+def test_answer_failures_are_diagnosed_privately_with_at_most_one_recovery(platform, fault, expected):
     db, vault, alice, bob, company = prepare(platform)
     calls=[]
     def mutate(data, envelope):
@@ -114,7 +114,8 @@ def test_answer_failures_are_diagnosed_without_disclosing_content_or_retry(platf
         return httpx.Response(200,json=envelope)
     with Store(db) as store:
         status,run_id=run_assessment(store,vault,alice,company,transport)
-        assert status=='partial' and len(calls)==1
+        expected_calls = 1 if fault in {'tools', 'refusal'} else 2
+        assert status=='partial' and len(calls)==expected_calls
         diagnostics=store.provider_diagnostics(alice,run_id)
         assert diagnostics[-1]['diagnostic']['code']==expected
         if fault=='duplicate':
@@ -122,7 +123,7 @@ def test_answer_failures_are_diagnosed_without_disclosing_content_or_retry(platf
         if fault=='json':
             assert diagnostics[-1]['diagnostic']['parse_error']=='json_syntax'
         assert diagnostics[0]['diagnostic']['response_id']=='gen-12345-abcDEF012'
-        assert store.spending(alice)==.009
+        assert store.spending(alice)==pytest.approx(.009*expected_calls)
         assert 'fake-openrouter-only' not in json.dumps(diagnostics)
         assert 'unexpected_secret_key' not in json.dumps(diagnostics)
         assert not store.db.execute('SELECT 1 FROM evaluations').fetchone()

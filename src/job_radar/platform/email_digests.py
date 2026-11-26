@@ -39,7 +39,8 @@ def content(payload, origin, unsubscribe_url=None):
     matches = sum(not job.get('review') for job in jobs)
     reviews = len(jobs)-matches
     heading = ' · '.join(x for x in [f'{matches} match'+('es' if matches!=1 else '') if matches else '',f'{reviews} for review' if reviews else ''] if x) or 'No new matches'
-    status = {'complete':'Complete','partial':'Partially complete','failed':'Failed','interrupted':'Interrupted'}.get(payload['status'],'Run results')
+    from .run_alerts import status_label
+    status = status_label(payload['status'], payload.get('progress',{}))
     color = '#216c3b' if payload['status']=='complete' else '#a12e2e' if payload['status']=='failed' else '#856600'
     activity = ' · '.join(f'{int(payload.get("progress",{}).get(k,0))} {label}' for k,label in [('new','new'),('evaluated','evaluated'),('cached','cached'),('pending','pending'),('failed','failed')] if payload.get('progress',{}).get(k))
     plain = [f'JOB RADAR — {heading}',f'{status} · {stamp}',activity,'Based on unverified posting claims.',f'Overview: {overview_url}']

@@ -50,7 +50,7 @@ def test_both_ai_stages_exclude_retired_questions_and_share_source_claim_policy(
                     if q['type']=='score':answers[cid]={'score':1.4,'confidence':.8}
                     else:answers[cid]={'choice':'p1' if cid.endswith('__evidence') else 'unknown','confidence':.8}
                 return {'answers':answers}
-            prompt=json.loads(payload['messages'][0]['content'])
+            prompt=json.loads(payload['messages'][-1]['content'])
             return {'choices':[{'finish_reason':'stop','message':{'content':Assessment(
                 findings=[Finding(criterion_id=c.id,value='unknown' if c.kind=='requirement' else None)
                           for c in settings.active_criteria()],
@@ -61,11 +61,11 @@ def test_both_ai_stages_exclude_retired_questions_and_share_source_claim_policy(
             evaluator.jev(state);evaluator.text(state)
         questions=captured[0][1]['questions']
         assert not UNCONFIGURED_CRITERIA.intersection(questions)
-        prompt=json.loads(captured[1][1]['messages'][0]['content'])
+        prompt=json.loads(captured[1][1]['messages'][-1]['content'])
         assert not UNCONFIGURED_CRITERIA.intersection(c['id'] for c in prompt['criteria'])
         assert 'potentially misleading' in captured[0][1]['state']['instructions']
         for question in questions.values():
             assert 'potentially misleading' not in question['instructions']
-        assert 'whether the employer tells the truth' in prompt['task']
+        assert 'whether the employer tells the truth' in captured[1][1]['messages'][0]['content']
         assert 'Do not reward promises' in prompt['state']['instructions']
         assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()

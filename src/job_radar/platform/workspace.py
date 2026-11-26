@@ -131,7 +131,7 @@ class Inputs:
         }
         self.names = {r['source_name']: r['id'] for r in self.companies.values()}
         self.attempts = defaultdict(list)
-        for r in store.db.execute('''SELECT a.job_id,a.stage,a.semantic_key,a.created_at,l.charged_usd
+        for r in store.db.execute('''SELECT a.job_id,a.stage,a.semantic_key,a.created_at,l.charged_usd,l.diagnostics_json
             FROM ai_attempts a JOIN usage_ledger l ON l.id=a.ledger_id AND l.user_id=a.user_id
             WHERE a.user_id=? ORDER BY a.ledger_id DESC''', (owner,)):
             self.attempts[(r['job_id'], r['stage'], r['semantic_key'])].append(dict(r))

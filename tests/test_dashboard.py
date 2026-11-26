@@ -77,7 +77,7 @@ def sign_in(client, email="alice@example.test"):
 def fake_text(request):
     assert request.url.host == "openrouter.ai"
     payload = json.loads(request.content)
-    prompt = json.loads(payload["messages"][0]["content"])
+    prompt = json.loads(payload["messages"][-1]["content"])
     summary_only = "findings" not in payload["response_format"]["json_schema"]["schema"]["properties"]
     result = {"summary": "Build backend services and own distributed systems.", "concerns": ["Confirm compensation"], "questions": ["What is the on-call rotation?"]}
     if not summary_only:

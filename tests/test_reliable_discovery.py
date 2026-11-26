@@ -73,13 +73,13 @@ def test_known_charge_cooldown_attempt_cap_and_new_semantics(platform):
             'usage':{'cost':.001,'prompt_tokens':1,'completion_tokens':1}})
     with Store(db) as store:
         settings=prepare(store,key,alice)
-        for i in range(3):
+        for i in range(2):
             evaluate(store,key,alice,malformed)
             blocked=plan_queue(store,alice,settings).items[0].queue['deferred']
-            assert blocked==('attempt_limit' if i==2 else 'retry_cooldown')
-            if i<2:
+            assert blocked==('attempt_limit' if i==1 else 'retry_cooldown')
+            if i<1:
                 evaluate(store,key,alice,malformed)
-                assert len(calls)==i+1
+                assert len(calls)==2
                 with store.db:store.db.execute("UPDATE ai_attempts SET created_at=?",((datetime.now(UTC)-timedelta(days=2)).isoformat(),))
         assert len(calls)==3
         # Actual material posting changes also create a distinct stage key.

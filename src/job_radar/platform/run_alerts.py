@@ -12,7 +12,8 @@ MESSAGES = {
     'openrouter_forbidden': 'OpenRouter blocked this request. Check key permissions, workspace budgets and provider restrictions.',
     'provider_error': 'AI evaluation could not finish. Check Connections and the run details before trying again.',
     'collection_error': 'Some vacancy searches failed. Collected positions are retained; review the run details.',
-    'assessment_error': 'Some AI assessments failed and remain pending. Review the run details before retrying.',
+    'assessment_error': 'Some AI assessments need attention. Completed results are retained; review pending assessments and their recovery status.',
+    'assessment_stopped': 'Evaluation stopped after three consecutive assessment failures. Completed results are retained; check the model route before retrying.',
     'cv_error': 'Your saved CV could not be used. Check your profile and the run details.',
     'run_error': 'The run stopped unexpectedly. Completed work is retained; review the run details.',
     'email_error': 'Your email digest could not be queued. Results are retained; review the run details and notification settings.',
@@ -27,6 +28,14 @@ NON_EMAIL_FAILURES = {'openrouter_busy', 'openrouter_payment_rejected'}
 
 def message(code):
     return MESSAGES.get(code, MESSAGES['run_error'])
+
+
+def status_label(status, progress):
+    if status == 'partial' and progress.get('execution_outcome') == 'stopped':
+        return 'Stopped early'
+    if status == 'partial' and progress.get('execution_outcome') == 'completed':
+        return 'Completed with assessment issues' if progress.get('failure_code') == 'assessment_error' else 'Completed with issues'
+    return status.replace('_', ' ').capitalize()
 
 
 def should_email(code):

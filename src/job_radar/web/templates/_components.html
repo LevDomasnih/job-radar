@@ -17,6 +17,14 @@
 tone-{{ status_tones.get(context, {}).get(value, 'neutral') }}
 {%- endmacro %}
 
+{% macro run_status(run) -%}
+{{ run_status_label(run.status, run.progress) }}
+{%- endmacro %}
+
+{% macro recovery_guidance(state) -%}
+{% if state %}<p class="small muted" data-assessment-recovery><strong>{{ state.label }}</strong>{% if state.next_retry_at %} · Eligible after {{ state.next_retry_at[:16]|replace('T',' ') }} UTC; a later run can retry within your limits.{% elif state.reason == 'billing_uncertain' %} · Confirm another charge on the vacancy before retrying; the earlier reservation stays held.{% elif state.reason == 'attempt_limit' %} · Automatic attempts exhausted; review and confirm another charge on the vacancy.{% elif state.attempts %} · A later run can retry within your limits.{% endif %}</p>{% endif %}
+{%- endmacro %}
+
 {% macro score_class(value, subdued=false) -%}
 score tone-{{ 'neutral' if subdued or value is not number or value is boolean else 'positive' if value >= 8 else 'notice' if value >= 5 else 'negative' }}
 {%- endmacro %}

@@ -43,8 +43,9 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
             job['queue'] = queue_metadata(job, settings)
             if job['pending'] or job['stale']:
                 final, screen = cached['retry_keys'][str(job['id'])]
-                job['retry_reason'] = attempts.pending_reason(store,user_id,job,settings,
+                job['retry_state'] = attempts.pending_state(store,user_id,job,settings,
                     inputs=inputs,final_key=final,screen_key=screen)
+                job['retry_reason'] = job['retry_state']['reason']
                 if not job['queue']['deferred']: job['queue']['deferred'] = job['retry_reason']
         return cached['items']
     items = []
@@ -81,7 +82,8 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
         job['pending'] = eval_row is None or not assessment_complete(job['assessment'], settings, job['effective_overrides'])
         if job['pending'] or job['stale']:
             retry_keys[str(job['id'])] = [key, screen]
-            job['retry_reason']=attempts.pending_reason(store,user_id,job,settings,inputs=inputs,final_key=key,screen_key=screen)
+            job['retry_state']=attempts.pending_state(store,user_id,job,settings,inputs=inputs,final_key=key,screen_key=screen)
+            job['retry_reason']=job['retry_state']['reason']
             if not job['queue']['deferred']:job['queue']['deferred']=job['retry_reason']
         job["company_record"] = company
         job["location"] = display_location(job)
@@ -90,3 +92,12 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
         items.append(job)
     if signature is not None: baselines.remember(user_id, signature, items, retry_keys)
     return items
+
+
+def assessment_backlog(jobs):
+    counts = dict.fromkeys(('Awaiting assessment', 'Awaiting retry', 'Cooling down', 'Billing unconfirmed', 'Needs attention'), 0)
+    for job in jobs:
+        if job.get('pending') and not job.get('review_stopped') and job.get('retry_state'):
+            if job['queue']['deferred'] in {None, 'retry_cooldown', 'billing_uncertain', 'attempt_limit'}:
+                counts[job['retry_state']['label']] += 1
+    return counts

@@ -18,11 +18,11 @@ def assessment_schema(settings, passages):
         'description': 'At most 5 unique passage IDs supporting this finding. For not_applicable, cite 1 representative posting passage (e.g. p1).',
         'items': {'type': 'string', 'enum': list(passages)},
     }
-    variants = []
+    criteria = {}
     for criterion in settings.active_criteria():
         variant = deepcopy(finding)
         props = variant['properties']
-        props['criterion_id'] = {'type': 'string', 'enum': [criterion.id]}
+        props.pop('criterion_id')
         props['evidence'] = {'$ref': '#/$defs/PassageReferences'}
         if criterion.kind == 'requirement':
             props['value'] = {'type': 'string', 'enum': requirement_values(criterion, settings)}
@@ -30,12 +30,11 @@ def assessment_schema(settings, passages):
             props['value'] = {'type': ['string', 'null'], 'enum': [*criterion.options, None]}
         else:
             props['value'] = {'type': ['number', 'null'], 'minimum': 0, 'maximum': 10}
-        variants.append(variant)
-    # Empty rubrics remain valid; an impossible item schema plus maxItems=0
-    # cannot invent an unknown criterion or require an empty anyOf.
+        criteria[criterion.id] = variant
+    # Required object properties enforce exactly one answer per criterion even
+    # on routes that do not support array cardinality constraints.
     schema['properties']['findings'] = {
-        'type': 'array', 'minItems': len(variants), 'maxItems': len(variants),
-        'items': {'anyOf': variants} if variants else {'type': 'null'},
+        'type': 'object', 'properties': criteria,
     }
     posting_refs = [ref for ref in passages if re.fullmatch(r'p[1-9][0-9]*', ref)]
     schema['$defs']['BenefitFlag']['properties']['evidence'] = {
@@ -46,7 +45,29 @@ def assessment_schema(settings, passages):
     if not settings.product_anti_interests.strip():
         schema['properties'].pop('product_caution')
     schema['properties'].pop('summary', None)
+    for field in ('provider', 'model', 'stage'):
+        schema['properties'].pop(field)
+    schema['properties']['position_summary']['description'] = 'One direct role overview, below 200 characters, without candidate fit or boilerplate.'
+    schema['properties']['fit_summary']['description'] = 'Two or three concise sentences of candidate fit, below 70 words.'
     return strict_schema(schema)
+
+
+def assessment_from_wire(parsed, settings):
+    """Convert the generation contract to the durable, list-based domain model.
+
+    Existing array-shaped answers remain subject to exact-ID/type validation;
+    this also supports older offline fixtures and provider responses in flight.
+    """
+    if not isinstance(parsed, dict):
+        return parsed
+    parsed = deepcopy(parsed)
+    findings = parsed.get('findings')
+    if isinstance(findings, dict):
+        expected = {c.id for c in settings.active_criteria()}
+        if set(findings) != expected or any(not isinstance(v, dict) or 'criterion_id' in v for v in findings.values()):
+            raise ValueError('Expected exactly one object for every active criterion.')
+        parsed['findings'] = [dict(findings[c.id], criterion_id=c.id) for c in settings.active_criteria()]
+    return parsed
 
 
 def validate_findings(assessment, settings):
@@ -71,7 +92,9 @@ def compact_prior(assessment, settings, passages):
     """Only exact current passage references survive; never re-send source copies."""
     aliases = {ref: ref for ref in passages}
     aliases.update({f'[{ref}] {text}': ref for ref, text in passages.items()})
-    result = assessment.model_dump(exclude=set() if settings.product_anti_interests.strip() else {'product_caution'})
+    omitted = {'provider', 'model', 'stage', 'summary'}
+    if not settings.product_anti_interests.strip():omitted.add('product_caution')
+    result = assessment.model_dump(exclude=omitted)
     active = {c.id for c in settings.active_criteria()}
     result['findings'] = [f for f in result['findings'] if f['criterion_id'] in active]
     for item in [*result['findings'], result['bonus'], result['equity'], *([result['product_caution']] if 'product_caution' in result else [])]:

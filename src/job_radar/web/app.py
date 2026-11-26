@@ -92,6 +92,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     )).hexdigest()[:16]
     templates.env.filters['datetime']=lambda stamp:datetime.fromtimestamp(stamp,UTC).strftime('%d %b %Y %H:%M UTC')
     templates.env.globals["queue_reasons"] = QUEUE_REASONS
+    from job_radar.platform.run_alerts import status_label
+    templates.env.globals['run_status_label'] = status_label
     templates.env.globals.update(job_states=JOB_STATES, queue_lanes=QUEUE_LANES, job_url=job_url, application_url=application_url, result_labels=RESULT_LABELS)
     templates.env.globals.update(application_stages=applications.STAGES, application_outcomes=applications.OUTCOMES, application_events=applications.EVENTS)
     from job_radar.web.criterion_cards import description as criterion_description

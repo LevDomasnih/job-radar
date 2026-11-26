@@ -80,6 +80,8 @@
     "tests/test_profiles_browser.py::test_cv_setup_enrichment_private_replace_and_reflow[1440-chromium-True]": 6.7120638294145465,
     "tests/test_profiles_browser.py::test_cv_setup_enrichment_private_replace_and_reflow[320-chromium-False]": 6.554818073287606,
     "tests/test_profiles_browser.py::test_cv_setup_enrichment_private_replace_and_reflow[375-webkit-True]": 6.537217975594103,
+    "tests/test_run_failure_alerts_browser.py::test_completed_assessment_issues_and_backlog_are_readable[1440-True]": 3.679,
+    "tests/test_run_failure_alerts_browser.py::test_completed_assessment_issues_and_backlog_are_readable[320-False]": 4.558,
     "tests/test_run_failure_alerts_browser.py::test_credential_guidance_and_failed_run_notice[1440-True]": 3.077197637408972,
     "tests/test_run_failure_alerts_browser.py::test_credential_guidance_and_failed_run_notice[320-False]": 2.3689041938632727,
     "tests/test_search_suggestions_browser.py::test_advanced_collection_limit_saves_independently[1440-chromium-True]": 2.9379906631074846,

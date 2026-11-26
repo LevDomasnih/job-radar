@@ -239,7 +239,7 @@ def test_type_meanings_match_scoring_and_disabled_criteria_do_not_enter_ai(platf
             called=[]
             def inspect(request):
                 body=json.loads(request.content)
-                prompt=json.loads(body['messages'][0]['content'])
+                prompt=json.loads(body['messages'][-1]['content'])
                 assert rating.id not in {c['id'] for c in prompt['criteria']}
                 assert {req.id,label.id}=={c['id'] for c in prompt['criteria']}
                 called.append(1);return fake_text(request)

@@ -28,7 +28,7 @@ def reply(request):
     assert payload["provider"]["require_parameters"] and not payload["provider"]["allow_fallbacks"]
     assert payload["provider"]["max_price"]["request"] == 0
     assert payload["response_format"]["json_schema"]["strict"]
-    prompt = json.loads(payload["messages"][0]["content"])
+    prompt = json.loads(payload["messages"][-1]["content"])
     result = {"position_summary": "Build backend services and own distributed systems.", "fit_summary": "Strong backend overlap with your Python experience.", "concerns": ["Confirm on-call"], "questions": ["What is the promotion path?"]}
     if payload["response_format"]["json_schema"]["name"] != "job_brief":
         result["findings"] = [{"criterion_id": c["id"], "value": "met" if c["kind"] == "requirement" else 8 if c["kind"] == "rating" else c["options"][0], "confidence": .99, "evidence": ["p1" if c["id"] == "technical_fit" else "p0"], "reason": "Supplied evidence."} for c in prompt["criteria"]]
@@ -74,7 +74,7 @@ def test_supported_text_model_choices(platform, model):
 
 
 @pytest.mark.parametrize("failure", ["timeout", "refusal", "length", "bad_json", "bad_choice", "bad_usage", "invalid_schema"])
-def test_failures_keep_work_pending_and_never_retry_or_echo_tokens(platform, failure):
+def test_failures_keep_work_pending_and_only_recover_confirmed_output_errors(platform, failure):
     db, key, alice, _ = platform
     vault, calls = Vault(key), []
     def transport(request):
@@ -92,7 +92,7 @@ def test_failures_keep_work_pending_and_never_retry_or_echo_tokens(platform, fai
         store.save_settings(alice, settings)
         store.save_secret(alice, "openrouter", "fake-openrouter-only", vault)
         status, run = run_job(store, vault, alice, client)
-        assert status == "partial" and len(calls) == 1
+        assert status == "partial" and len(calls) == (2 if failure == "invalid_schema" else 1)
         assert inbox(store, alice)[0]["pending"]
         assert "fake-openrouter-only" not in store.db.execute("SELECT error FROM app_runs WHERE id=?", (run["id"],)).fetchone()[0]
 

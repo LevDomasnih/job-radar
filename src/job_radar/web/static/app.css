@@ -142,7 +142,7 @@ p { margin: 8px 0 16px; }
 .two-column { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .spacing-top { margin-top: 20px; }
 .run-results { display: grid; gap: 20px; margin-top: 20px; }
-.run-result { scroll-margin-top: 24px; }
+.run-result { scroll-margin-top: 24px; overflow-wrap: anywhere; }
 .run-result h2, .run-summary { overflow-wrap: anywhere; }
 .run-summary { white-space: pre-wrap; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 15px; }
@@ -429,7 +429,6 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .run-mobile { display: none; }
 .run-mobile-card { padding: 18px 0; border-top: 1px solid var(--line); }
 .tag { white-space: normal; }
-.run-mobile-card .tag { white-space: nowrap; }
 .small { font-size: var(--text-meta); }
 .job-excerpt, .brief-text, .run-summary { font-size: var(--text-reading); line-height: 1.75; }
 .job-location, .job-card .job-tags .tag, .match-evidence { font-size: var(--text-meta); }
