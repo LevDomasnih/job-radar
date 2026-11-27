@@ -14,7 +14,24 @@ from job_radar.platform.locations import Place
 def install(app, auth):
     slots=asyncio.BoundedSemaphore(4)
     recent=OrderedDict()
+    city_cache=OrderedDict()
     owners=set()
+    cache_ttl=86400.0
+    cache_max=2000
+
+    def _freehire_cooling_down():
+        db_path = getattr(app.state, 'db_path', None)
+        if not db_path or str(db_path) == ':memory:':
+            return False
+        try:
+            from job_radar.platform import diagnostics, rate_limits
+            conn = diagnostics.open_readonly(db_path)
+            try:
+                return rate_limits.cooldown_remaining(conn, rate_limits.FREEHIRE_PROVIDER) > 0
+            finally:
+                conn.close()
+        except Exception:
+            return False
 
     @app.get('/locations/suggest')
     async def suggest(request:Request):
@@ -28,6 +45,16 @@ def install(app, auth):
         recent[user['id']]=calls if limited else calls+[now]
         while len(recent)>2000:recent.popitem(last=False)
         if limited:return JSONResponse({'cities':[],'available':False},status_code=429)
+        cache_key=query.casefold()
+        cached=city_cache.get(cache_key)
+        if cached is not None:
+            expires_at, cached_values = cached
+            if expires_at > now:
+                city_cache.move_to_end(cache_key)
+                return JSONResponse({'cities':list(cached_values),'available':True})
+            city_cache.pop(cache_key, None)
+        if _freehire_cooling_down():
+            return JSONResponse({'cities':[],'available':False})
         owners.add(user['id'])
         try:
             async with slots, asyncio.timeout(4):
@@ -36,7 +63,7 @@ def install(app, auth):
                             headers={'Accept':'application/json','Accept-Encoding':'identity'}) as response:
                         if response.status_code!=200 or response.headers.get('content-encoding','identity')!='identity':raise ValueError
                         body=bytearray()
-                        chunks=response.aiter_bytes() if response.is_stream_consumed else response.aiter_raw()
+                        chunks=response.aiter_bytes() if response.is_stream_consumed else response.iter_raw()
                         async for part in chunks:
                             body.extend(part)
                             if len(body)>65536:raise ValueError
@@ -49,6 +76,8 @@ def install(app, auth):
                         if not choice.country:raise ValueError
                         label=choice.label()
                         if label not in values:values.append(label)
+                    city_cache[cache_key]=(now+cache_ttl, tuple(values))
+                    while len(city_cache)>cache_max:city_cache.popitem(last=False)
                     return JSONResponse({'cities':values,'available':True})
         except (ValueError,TypeError,KeyError,OSError,httpx.HTTPError,TimeoutError):
             return JSONResponse({'cities':[],'available':False})

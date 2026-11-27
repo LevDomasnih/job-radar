@@ -1,15 +1,15 @@
 import json
 import sqlite3
 import time
-from job_radar.api.client import FreehireClient, CollectionCancelled
-from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, RecoveryUnavailable, context, screening_key, screening_config, key_builder
+from job_radar.api.client import FreehireClient, CollectionCancelled, RateLimitedError
+from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, RecoveryUnavailable, SystemicRateLimitError, context, screening_key, screening_config, key_builder
 from job_radar.platform.models import Assessment, Settings, brief_required, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
 from job_radar.platform.job_states import review_stop_reason, ReviewStopped
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.cv_contract import CVError
-from job_radar.platform import attempts, email_digests, discovery, run_alerts, telemetry
+from job_radar.platform import attempts, email_digests, discovery, rate_limits, run_alerts, telemetry
 from job_radar.storage.repository import now
 from job_radar.platform.results import record_result, save_evaluation
 from job_radar.platform.notifications import notify, send_delivery
@@ -53,6 +53,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
     from job_radar.platform.deadlines import RUN_SECONDS, COLLECTION_SECONDS
     deadline=time.monotonic()+RUN_SECONDS
     status, error, failure_code = "complete", None, None
+    deferred_until = None
     collection_failed = False
     evaluator = Evaluator(store, vault, user_id, run_id, settings, client=client)
     evaluator.deadline=deadline
@@ -71,8 +72,9 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                 raise ProviderError(discovery.SEARCH_REQUIRED)
             token = store.secret(user_id, "freehire", vault)
             collection_deadline = min(deadline, time.monotonic()+COLLECTION_SECONDS) if run['mode']=='pipeline' else deadline
-            with FreehireClient(interval=1.0, token=token, use_environment_token=False,cancelled=cancelled,deadline=collection_deadline,
-                                checkpoint=lambda: store.progress(run_id, progress)) as source:
+            with FreehireClient(interval=rate_limits.FREEHIRE_INTERVAL_SECONDS, token=token, use_environment_token=False,cancelled=cancelled,deadline=collection_deadline,
+                                checkpoint=lambda: store.progress(run_id, progress),
+                                store=store, use_cache=(token is None), rate_limit_provider=rate_limits.FREEHIRE_PROVIDER) as source:
                 results = discovery.collect(store,source,settings,user_id,cancelled,run_id=run_id)
             progress.update(collected=sum(r["retrieved"] for r in results), new=sum(r["new"] for r in results), updated=sum(r["updated"] for r in results))
             if cancelled() or any(r['status']=='cancelled' for r in results):raise CollectionCancelled
@@ -185,6 +187,17 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                         error = "Stopped after three consecutive assessment failures; check the model route. " + error
                         break
                     continue
+                except SystemicRateLimitError:
+                    if progress['evaluated'] == 0 and progress['failed'] == 0 and int(run.get('defer_count') or 0) < rate_limits.MAX_DEFERRALS:
+                        raise
+                    failure_code = 'openrouter_rate'
+                    item.queue['recovery_status'] = 'stopped'
+                    record_result(store, user_id, run_id, job, result, settings, pending=True, error=run_alerts.message('openrouter_rate'), queue=item.queue)
+                    failed_items[job['id']] = (item, result, run_alerts.message('openrouter_rate'))
+                    progress['failed'] += 1
+                    status, error = 'partial', run_alerts.message('openrouter_rate')
+                    progress['stop_reason'] = 'provider'
+                    break
                 except (ProviderError, CVError) as exc:
                     failure_code = exc.code if isinstance(exc, ProviderError) else 'cv_error'
                     item.queue['recovery_status'] = 'stopped'
@@ -297,6 +310,27 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
             status, error = "cancelled", None
         elif delivery and delivery["status"] != "sent":
             status, error = "partial", "Telegram delivery did not finish. Review its status before retrying in Runs & delivery."
+    except RateLimitedError as exc:
+        if int(run.get('defer_count') or 0) < rate_limits.MAX_DEFERRALS and progress['evaluated'] == 0:
+            deferred_until = time.time() + min(rate_limits.MAX_COOLDOWN_SECONDS, max(5.0, float(exc.retry_after)))
+            progress['execution_outcome'] = 'deferred'
+            progress['stop_reason'] = 'rate_limit'
+        else:
+            status, error = "partial", "Some collection segments failed; available jobs were retained."
+            failure_code = 'collection_error'
+            progress['stop_reason'] = 'provider'
+            progress['execution_outcome'] = 'stopped'
+    except SystemicRateLimitError as exc:
+        if int(run.get('defer_count') or 0) < rate_limits.MAX_DEFERRALS and progress['evaluated'] == 0:
+            wait = min(rate_limits.MAX_COOLDOWN_SECONDS, max(5.0, float(exc.retry_after or rate_limits.DEFAULT_COOLDOWN_SECONDS)))
+            deferred_until = time.time() + wait
+            progress['execution_outcome'] = 'deferred'
+            progress['stop_reason'] = 'rate_limit'
+        else:
+            status, error = "partial", str(exc)
+            failure_code = exc.code
+            progress.setdefault('stop_reason', 'provider')
+            progress['execution_outcome'] = 'stopped'
     except ProviderError as exc:
         status,error="partial",str(exc)
         failure_code = exc.code
@@ -316,7 +350,22 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                        meta={'mode': run['mode']})
     finally:
         evaluator.close()
-        if cancelled():status,error='cancelled',None
+        if cancelled():
+            status, error, deferred_until = 'cancelled', None, None
+        if deferred_until is not None:
+            with store.transaction():
+                store.db.execute(
+                    "UPDATE app_runs SET status='queued',started_at=NULL,ended_at=NULL,heartbeat=NULL,"
+                    "not_before=?,defer_count=defer_count+1,progress_json=?,error=NULL WHERE id=?",
+                    (deferred_until, json.dumps(progress), run_id),
+                )
+            telemetry.emit(
+                'worker', 'run.deferred', level='info', db_path=getattr(store, 'path', None),
+                store=store, code='rate_limit', run_id=run_id, user_id=user_id, vault=vault,
+                meta={'mode': run['mode'], 'defer_count': int(run.get('defer_count') or 0) + 1,
+                      'delay_seconds': max(1, int(deferred_until - time.time()))},
+            )
+            return 'deferred'
         bot_requested=bool(store.db.execute('SELECT 1 FROM telegram_command_updates WHERE user_id=? AND run_id=?',(user_id,run_id)).fetchone())
         if failure_code and status != 'cancelled':
             progress['failure_code'] = failure_code

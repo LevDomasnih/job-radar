@@ -107,7 +107,7 @@ class Store(Repository):
         with self.transaction():
             self.db.execute("INSERT INTO user_secrets VALUES (?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at", (user_id, kind, encrypted, now()))
 
-    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False, retry_ai: bool = False, refresh_scope: str | None = None):
+    def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False, retry_ai: bool = False, refresh_scope: str | None = None, priority: int = 0):
         if mode not in {"evaluate", "collect", "pipeline", "notify"}:
             raise ValueError("Unknown run mode")
         if retry_ai and (mode!="evaluate" or target_job_id is None):
@@ -142,7 +142,7 @@ class Store(Repository):
                 raise ValueError("An active run is already queued for your account")
             if retry_delivery_id is not None:
                 self.db.execute("UPDATE deliveries SET status='queued',updated_at=? WHERE id=? AND user_id=?", (now(), retry_delivery_id, user_id))
-            self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at,retry_delivery_id,refresh_scope) VALUES (?,?,?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now(), retry_delivery_id, refresh_scope))
+            self.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,target_job_id,created_at,retry_delivery_id,refresh_scope,priority) VALUES (?,?,?,?,?,?,?,?,?)", (run_id, user_id, mode, self.settings(user_id).model_dump_json(), target_job_id, now(), retry_delivery_id, refresh_scope, int(priority)))
             if mode == 'pipeline':
                 from .scheduling import record_manual_pipeline
                 record_manual_pipeline(self, user_id)
@@ -169,13 +169,20 @@ class Store(Repository):
         return [json.loads(r[0]) for r in self.db.execute("""SELECT x.snapshot_json FROM run_results x JOIN app_runs r ON r.id=x.run_id
             WHERE r.user_id=? AND x.run_id=? ORDER BY x.job_id""", (user_id, run_id))]
 
-    def claim(self):
+    def claim(self, *, now_ts: float | None = None):
+        from job_radar.platform import rate_limits
+        stamp = time.time() if now_ts is None else now_ts
         with self.transaction():
-
-            row = self.db.execute("SELECT * FROM app_runs WHERE status='queued' ORDER BY created_at LIMIT 1").fetchone()
+            freehire_blocked = int(rate_limits.cooldown_remaining(self, rate_limits.FREEHIRE_PROVIDER, now_ts=stamp) > 0)
+            row = self.db.execute(
+                "SELECT * FROM app_runs WHERE status='queued' AND not_before<=? "
+                "AND NOT (mode IN ('collect','pipeline') AND ?>0) "
+                "ORDER BY priority ASC, created_at ASC LIMIT 1",
+                (stamp, freehire_blocked),
+            ).fetchone()
             if not row:
                 return None
-            self.db.execute("UPDATE app_runs SET status='running',started_at=?,heartbeat=? WHERE id=?", (now(), time.time(), row["id"]))
+            self.db.execute("UPDATE app_runs SET status='running',started_at=?,heartbeat=? WHERE id=?", (now(), stamp, row["id"]))
         return dict(row)
 
     def progress(self, run_id: str, progress: dict):

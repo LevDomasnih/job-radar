@@ -32,9 +32,14 @@ PRODUCT_CAUTION_INSTRUCTIONS = "Does the product or problem explicitly described
 class ProviderError(Exception):
     """Systemic failure: stop the batch. Messages never contain upstream bodies."""
 
-    def __init__(self, message, *, code='provider_error'):
+    def __init__(self, message, *, code='provider_error', retry_after=None):
         super().__init__(message)
         self.code = code
+        self.retry_after = retry_after
+
+
+class SystemicRateLimitError(ProviderError):
+    """Pre-reservation systemic model cooldown; run may be deferred without holding budget."""
 
 
 class JobAssessmentError(ProviderError):
@@ -397,6 +402,14 @@ class Evaluator:
         max_output = payload.get("max_tokens", MAX_OUTPUT) if stage in {"text", "search"} else 0
         reserved = (upper_input * input_price + max_output * output_price) / 1_000_000
         provider = f"openrouter:{payload['model']}"
+        from job_radar.platform import rate_limits, telemetry
+        model_cooldown = rate_limits.cooldown_remaining(self.store, provider)
+        if model_cooldown > 0:
+            raise SystemicRateLimitError(
+                run_alerts.message('openrouter_rate'),
+                code='openrouter_rate',
+                retry_after=max(1, int(model_cooldown)),
+            )
         from job_radar.platform.attempts import RetryBlocked
         from job_radar.platform.deadlines import AI_REQUEST_SECONDS
         seconds=min(AI_REQUEST_SECONDS, self.deadline-time.monotonic()) if self.deadline is not None else AI_REQUEST_SECONDS
@@ -416,6 +429,7 @@ class Evaluator:
         try:
             endpoint = "systemone" if stage == "jev" else "chat/completions"
             in_flight_retried = False
+            rate_retried = False
             while True:
                 seconds = min(AI_REQUEST_SECONDS, self.deadline - time.monotonic()) if self.deadline is not None else AI_REQUEST_SECONDS
                 if seconds <= 0:
@@ -448,6 +462,27 @@ class Evaluator:
                     if response.status_code in {400, 404, 422}:
                         raise ProviderError(f"OpenRouter rejected this model request (HTTP {response.status_code}). Check model availability and structured-output support. No automatic paid retry was made.")
                     code = run_alerts.openrouter_failure(response.status_code, failure)
+                    if response.status_code == 429 and not settled:
+                        rate_limits.record_rate_limit(
+                            self.store,
+                            provider,
+                            retry_after=retry_seconds,
+                            status_code=429,
+                            user_hash=telemetry.user_hash(self.user_id, vault=self.vault),
+                            systemic_only=True,
+                        )
+                        if (
+                            retry_seconds is not None
+                            and 0 <= retry_seconds <= rate_limits.OPENROUTER_PREFLIGHT_RETRY_MAX_SECONDS
+                            and not rate_retried
+                        ):
+                            remaining = (self.deadline - time.monotonic()) if self.deadline is not None else AI_REQUEST_SECONDS
+                            if remaining > retry_seconds + 1 and not (self.cancelled and self.cancelled()):
+                                rate_retried = True
+                                if retry_seconds > 0:
+                                    sleep(retry_seconds)
+                                if not (self.cancelled and self.cancelled()):
+                                    continue
                     if response.status_code == 402 and code == 'openrouter_busy' and not settled and not in_flight_retried:
                         wait = min(retry_seconds if retry_seconds is not None else IN_FLIGHT_RETRY_DEFAULT_SECONDS, IN_FLIGHT_RETRY_MAX_SECONDS)
                         remaining = (self.deadline - time.monotonic()) if self.deadline is not None else AI_REQUEST_SECONDS
@@ -458,7 +493,7 @@ class Evaluator:
                             if not (self.cancelled and self.cancelled()):
                                 continue
                     connections.record_failure(self.store, self.user_id, secret_revision, code)
-                    raise ProviderError(run_alerts.message(code) + f" OpenRouter returned HTTP {response.status_code}. No automatic paid retry was made.", code=code)
+                    raise ProviderError(run_alerts.message(code) + f" OpenRouter returned HTTP {response.status_code}. No automatic paid retry was made.", code=code, retry_after=retry_seconds)
                 break
             self.diagnostic('response_json')
             data = object_json(response.content.decode('utf-8'))

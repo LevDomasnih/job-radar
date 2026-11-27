@@ -25,6 +25,14 @@ class APIError(RuntimeError):
         super().__init__(f"{code}: {message}" + (f" (HTTP {status})" if status else ""))
 
 
+class RateLimitedError(APIError):
+    """Upstream 429/cooldown; callers may defer queued work instead of failing."""
+
+    def __init__(self, code: str, message: str, status: int | None = 429, *, retry_after: float = 60.0):
+        self.retry_after = max(1.0, float(retry_after))
+        super().__init__(code, message, status)
+
+
 class CollectionCancelled(Exception):
     """Cooperative stop; never a provider error or reason to retry."""
 
@@ -49,8 +57,13 @@ class FreehireClient:
                  sleep: Callable[[float], None] = time.sleep,
                  clock: Callable[[], float] = time.monotonic,
                  cancelled: Callable[[], bool] | None = None, deadline: float | None = None,
-                 checkpoint: Callable[[], None] | None = None):
+                 checkpoint: Callable[[], None] | None = None,
+                 store=None, use_cache: bool = False, rate_limit_provider: str | None = None):
         token = token or (os.environ.get("FREEHIRE_API_TOKEN") if use_environment_token else None)
+        self.has_token = bool(token)
+        self.store = store
+        self.use_cache = bool(use_cache)
+        self.rate_limit_provider = rate_limit_provider
         self.deadline = deadline if deadline is not None else time.monotonic() + RUN_SECONDS
         headers = {"Accept-Encoding": "identity", "Accept": "application/json", "User-Agent": "JobRadar/0.1 personal-research"}
         if token:
@@ -105,12 +118,59 @@ class FreehireClient:
             seconds-=delay
         self._check()
 
+    def _parse_raw(self, raw: dict, params: dict) -> tuple[SearchPage, dict]:
+        try:
+            envelope = SearchEnvelope.model_validate(raw)
+        except (ValueError, ValidationError) as exc:
+            raise APIError("schema_error", "invalid JSON or vacancy schema") from exc
+        ignored = [v if isinstance(v, str) else v.get("param", "?") for v in envelope.meta.ignored_params]
+        if ignored or envelope.meta.ignored_values:
+            raise APIError("ignored_filter", "source ignored a requested filter or value")
+        if envelope.meta.offset != params["offset"] or envelope.meta.limit != params["limit"]:
+            raise APIError("pagination_mismatch", "response limit/offset differs from request")
+        if len(envelope.data) > params["limit"]:
+            raise APIError("pagination_mismatch", "response exceeds requested limit")
+        accepted, records, rejected = [], [], []
+        for index, record in enumerate(envelope.data):
+            try:
+                job = WireJob.model_validate(record)
+                if not all(value.strip() for value in (job.public_slug, job.title, job.company)):
+                    raise ValueError('Blank vacancy identity')
+            except (ValidationError, ValueError):
+                rejected.append(index)
+                continue
+            accepted.append(job)
+            records.append(record)
+        page = SearchPage(data=accepted, meta=envelope.meta, received_count=len(envelope.data), rejected_records=rejected)
+        # Keep accepted records aligned with typed rows. Rejected upstream
+        # content is never persisted or echoed; only bounded row indexes.
+        cleaned = dict(raw, data=records)
+        if rejected:
+            cleaned['meta'] = dict(cleaned['meta'], job_radar_records={'received':len(envelope.data), 'rejected_indexes':rejected})
+        return page, cleaned
+
     def page(self, params: dict) -> tuple[SearchPage, dict]:
+        from job_radar.platform import rate_limits
+        if self.store is not None and self.use_cache and not self.has_token:
+            cached = rate_limits.cache_get(self.store, params, provider=self.rate_limit_provider or rate_limits.FREEHIRE_PROVIDER)
+            if cached is not None:
+                try:
+                    return self._parse_raw(cached, params)
+                except APIError:
+                    pass
         for attempt in range(self.retries + 1):
             self._check()
             # Outside the HTTP signal deadline and all page transactions.
             self._checkpoint(force=True)
-            self._pace()
+            if self.store is not None and self.rate_limit_provider:
+                wait_s, cooldown_s = rate_limits.acquire_slot(self.store, self.rate_limit_provider, interval=self.interval)
+                if cooldown_s > 0:
+                    raise RateLimitedError("retry_later", "source rate-limit cooldown active", 429, retry_after=cooldown_s)
+                if wait_s > 0:
+                    self._wait(wait_s)
+                self.last_request = self.clock()
+            else:
+                self._pace()
             self._check()
             self.requests += 1
             try:
@@ -121,47 +181,34 @@ class FreehireClient:
                 self._wait(2 ** attempt + random.uniform(0, .25))
                 continue
             self._check()
-            if response.status_code in {429, 500, 502, 503, 504} and attempt < self.retries:
+            if response.status_code in {429, 500, 502, 503, 504}:
                 delay = retry_after(response.headers.get("Retry-After"))
-                if delay is not None and delay >= 30:
-                    raise APIError('retry_later', 'source cooldown exceeds bounded retry window', response.status_code)
-                delay = delay if delay is not None else 2 ** attempt + random.uniform(0, .25)
-                logger.warning("retry status=%d attempt=%d delay=%.2fs", response.status_code, attempt + 1, delay)
-                self._wait(delay)
-                continue
+                if response.status_code == 429 and (attempt >= self.retries or (delay is not None and delay >= 30)):
+                    if self.store is not None and self.rate_limit_provider:
+                        wait = rate_limits.record_rate_limit(self.store, self.rate_limit_provider, retry_after=delay, status_code=429)
+                        raise RateLimitedError("retry_later", "source cooldown exceeds bounded retry window", 429, retry_after=wait)
+                    if delay is not None and delay >= 30:
+                        raise APIError('retry_later', 'source cooldown exceeds bounded retry window', response.status_code)
+                if attempt < self.retries:
+                    if delay is not None and delay >= 30:
+                        raise APIError('retry_later', 'source cooldown exceeds bounded retry window', response.status_code)
+                    delay = delay if delay is not None else 2 ** attempt + random.uniform(0, .25)
+                    logger.warning("retry status=%d attempt=%d delay=%.2fs", response.status_code, attempt + 1, delay)
+                    self._wait(delay)
+                    continue
             if response.status_code != 200:
                 # Do not echo arbitrary upstream bodies or request/auth headers.
                 raise APIError("http_error", "search request failed", response.status_code)
             try:
                 raw = object_json(response.content.decode("utf-8"))
-                envelope = SearchEnvelope.model_validate(raw)
-            except (ValueError, ValidationError) as exc:
+            except ValueError as exc:
                 raise APIError("schema_error", "invalid JSON or vacancy schema") from exc
-            ignored = [v if isinstance(v, str) else v.get("param", "?") for v in envelope.meta.ignored_params]
-            if ignored or envelope.meta.ignored_values:
-                raise APIError("ignored_filter", "source ignored a requested filter or value")
-            if envelope.meta.offset != params["offset"] or envelope.meta.limit != params["limit"]:
-                raise APIError("pagination_mismatch", "response limit/offset differs from request")
-            if len(envelope.data) > params["limit"]:
-                raise APIError("pagination_mismatch", "response exceeds requested limit")
-            accepted, records, rejected = [], [], []
-            for index, record in enumerate(envelope.data):
-                try:
-                    job = WireJob.model_validate(record)
-                    if not all(value.strip() for value in (job.public_slug, job.title, job.company)):
-                        raise ValueError('Blank vacancy identity')
-                except (ValidationError, ValueError):
-                    rejected.append(index)
-                    continue
-                accepted.append(job)
-                records.append(record)
-            page = SearchPage(data=accepted, meta=envelope.meta, received_count=len(envelope.data), rejected_records=rejected)
-            # Keep accepted records aligned with typed rows. Rejected upstream
-            # content is never persisted or echoed; only bounded row indexes.
-            raw = dict(raw, data=records)
-            if rejected:
-                raw['meta'] = dict(raw['meta'], job_radar_records={'received':len(envelope.data), 'rejected_indexes':rejected})
-            return page, raw
+            page, cleaned = self._parse_raw(raw, params)
+            if self.store is not None and self.rate_limit_provider:
+                rate_limits.record_success(self.store, self.rate_limit_provider)
+            if self.store is not None and self.use_cache and not self.has_token:
+                rate_limits.cache_put(self.store, params, raw)
+            return page, cleaned
         raise AssertionError("unreachable")
 
     def _response(self, params):

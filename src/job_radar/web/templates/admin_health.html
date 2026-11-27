@@ -57,6 +57,26 @@
 </section>
 
 <section class="panel spacing-top">
+<h2>Rate limits &amp; query cache</h2>
+<div class="operations-totals">
+<div class="panel"><span class="small muted">Cached Freehire pages</span><strong>{{ health.rate_limits.cache_entries }}</strong></div>
+<div class="panel"><span class="small muted">Deferred queued runs</span><strong>{{ health.rate_limits.deferred_runs }}</strong></div>
+<div class="panel"><span class="small muted">Active cooldowns</span><strong>{{ health.rate_limits.active_cooldowns|length }}</strong></div>
+</div>
+{% if health.rate_limits.providers %}
+<div class="table-scroll spacing-top"><table><thead><tr><th>Provider</th><th>Cooldown</th><th>Consecutive / total 429</th><th>Cache hits / misses</th><th>Hit rate</th></tr></thead><tbody>
+{% for pname, pinfo in health.rate_limits.providers.items() %}<tr>
+<td><code>{{ pname }}</code></td>
+<td>{% if pinfo.cooldown_seconds %}<span class="tag tone-review">{{ pinfo.cooldown_seconds }}s</span>{% else %}<span class="small muted">None</span>{% endif %}</td>
+<td>{{ pinfo.consecutive_429 }} / {{ pinfo.total_429 }}</td>
+<td>{{ pinfo.cache_hits }} / {{ pinfo.cache_misses }}</td>
+<td class="small muted">{{ ('%.0f%%'|format(pinfo.cache_hit_rate * 100)) if pinfo.cache_hit_rate is not none else '—' }}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+</section>
+
+<section class="panel spacing-top">
 <h2>Delivery outboxes</h2>
 <div class="table-scroll"><table><thead><tr><th>Queue</th><th>Queued</th><th>Sending</th><th>Failed</th><th>Uncertain</th><th>Oldest queued</th><th>Error codes</th></tr></thead><tbody>
 {% for name, box in health.outboxes.items() %}<tr>

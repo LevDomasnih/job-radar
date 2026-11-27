@@ -7,7 +7,7 @@ from pathlib import Path
 
 from job_radar.platform.security import Vault
 from job_radar.platform import mail, email_verification, email_digests, scheduling, unsubscribe
-from job_radar.platform import password_recovery, account_deletion, cv, diagnostics, telemetry
+from job_radar.platform import password_recovery, account_deletion, cv, diagnostics, rate_limits, telemetry
 from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -96,6 +96,7 @@ def worker(db_path, key_path, once=False):
             email_digests.recover(store)
             password_recovery.recover(store)
             diagnostics.recover_alerts(store)
+            telemetry.touch_heartbeat('admin_alerts', store=store, status=diagnostics.alert_email_status()[0])
             telemetry.emit('worker','worker.started',level='info',db_path=db_path,persist=False,meta={'once':bool(once)})
             # Owning the file lock proves the previous worker is gone. Never replay ambiguous paid requests.
             with store.transaction():
@@ -116,11 +117,16 @@ def worker(db_path, key_path, once=False):
                         store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (stamp,))
                     if once or stamp-last_health_check>=60:
                         last_health_check=stamp
+                        telemetry.touch_heartbeat('admin_alerts', store=store, status=diagnostics.alert_email_status()[0])
                         try:
                             diagnostics.evaluate_health(store,now_ts=stamp)
                         except sqlite3.Error as exc:
                             telemetry.emit('worker','sqlite.error',level='error',db_path=db_path,exc=exc,meta={'loop':'health_eval'},persist=False)
-                        telemetry.maybe_prune(store,key=str(db_path),now_ts=stamp)
+                        if telemetry.maybe_prune(store,key=str(db_path),now_ts=stamp):
+                            try:
+                                rate_limits.prune(store,now_ts=stamp)
+                            except sqlite3.Error:
+                                pass
                     if once:mail_cycle(store,vault,mail_config,mail_stopping)
                     if stopping:break
                     # Cancellation can invalidate a claimed proof during SMTP.

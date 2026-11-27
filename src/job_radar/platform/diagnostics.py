@@ -9,7 +9,7 @@ import re
 import sqlite3
 import time
 
-from job_radar.platform import mail, telemetry
+from job_radar.platform import mail, rate_limits, telemetry
 from job_radar.storage.repository import now
 
 HEARTBEAT_STALE_SECONDS = 180
@@ -157,6 +157,8 @@ def snapshot(
                 "online": age < HEARTBEAT_STALE_SECONDS and row["status"] == "ok",
                 "meta": json.loads(row["meta_json"]) if row["meta_json"] else {},
             }
+    if alert_email_state == "unconfigured" and "admin_alerts" in heartbeats:
+        alert_email_state = heartbeats["admin_alerts"]["status"]
 
     bot_enabled_count = db.execute("SELECT count(*) FROM telegram_command_accounts").fetchone()[0] if _table_exists(db, "telegram_command_accounts") else 0
     bot_errors = []
@@ -428,6 +430,7 @@ def snapshot(
         "services": services,
         "database": database,
         "runs": runs,
+        "rate_limits": rate_limits.status_summary(db, now_ts=stamp),
         "outboxes": outboxes,
         "events": {
             "counts_by_level": counts_by_level,
@@ -617,6 +620,21 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                 "title": "Account erasure backlog",
                 "summary": f"{stuck_del} pending account deletion(s) have waited more than 30 minutes.",
                 "meta": {"count": stuck_del},
+            }
+
+    # 11. Persistent Freehire rate-limiting (>= 3 consecutive 429 cooldowns)
+    if _table_exists(db, "provider_rate_limits"):
+        fh = db.execute(
+            "SELECT cooldown_until, consecutive_429, total_429 FROM provider_rate_limits WHERE provider=?",
+            (rate_limits.FREEHIRE_PROVIDER,),
+        ).fetchone()
+        if fh and int(fh["consecutive_429"] or 0) >= 3 and float(fh["cooldown_until"] or 0) > stamp:
+            rem = int(float(fh["cooldown_until"]) - stamp)
+            firing["freehire_rate_limited"] = {
+                "severity": "warning",
+                "title": "Freehire sustained rate limiting",
+                "summary": f"Freehire hit {fh['consecutive_429']} consecutive 429 cooldowns (active cooldown {rem}s remaining; total_429={fh['total_429']}).",
+                "meta": {"consecutive_429": fh["consecutive_429"], "cooldown_seconds": rem, "total_429": fh["total_429"]},
             }
 
     return firing
@@ -838,6 +856,19 @@ def format_markdown(report: dict) -> str:
         f"- Failure codes: {json.dumps(runs['failure_codes'])}",
         f"- Unconfirmed reservations: `{runs['unconfirmed_reservations']['count']}` (`${runs['unconfirmed_reservations']['reserved_usd']:.4f}`) | Ingestion errors: `{runs['ingestion_errors']}`",
     ]
+
+    rl = report.get("rate_limits") or {}
+    if rl:
+        lines += [
+            "\n## Rate Limits & Query Cache",
+            f"- Cached public pages: `{rl.get('cache_entries', 0)}` | Deferred queued runs: `{rl.get('deferred_runs', 0)}` | Active cooldowns: `{len(rl.get('active_cooldowns', []))}`",
+        ]
+        for pname, pinfo in (rl.get("providers") or {}).items():
+            lines.append(
+                f"- `{pname}`: cooldown=`{pinfo['cooldown_seconds']}s`, consecutive_429=`{pinfo['consecutive_429']}`, "
+                f"total_429=`{pinfo['total_429']}`, cache_hits=`{pinfo['cache_hits']}`, cache_misses=`{pinfo['cache_misses']}`, "
+                f"hit_rate=`{pinfo['cache_hit_rate']}`"
+            )
 
     lines.append("\n## Outboxes")
     for name, info in report["outboxes"].items():

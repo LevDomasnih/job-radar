@@ -51,6 +51,9 @@ def inventory():
         'system_events': 'Content-free operational events; pruned hourly to 30 days and 10,000 rows.',
         'admin_alerts': 'Deduplicated operator alert states and email delivery checkpoints.',
         'admin_alert_sends': 'Operator alert email rate-limit history; pruned hourly to 30 days.',
+        'source_query_cache': 'Shared public Freehire page cache (25m newest / 3h backfill); pruned hourly to 2,000 rows.',
+        'provider_rate_limits': 'Operator cross-process provider pacing, cooldown and cache counters.',
+        'provider_rate_events': 'Operator anonymized 429/503 event history for systemic cooldowns; pruned hourly to 24 hours.',
         'schema_migrations': 'Schema history retained; baseline never resets a database on open.',
     }
     shared = {'jobs','companies','job_classifications','job_search_matches','ingestion_runs','ingestion_pages','searches'}

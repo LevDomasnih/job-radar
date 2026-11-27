@@ -1,10 +1,23 @@
 """Durable interval schedules, serviced by the existing exclusive worker."""
+import hashlib
 import time
 import uuid
 
 from pydantic import ValidationError
 
 from job_radar.storage.repository import now
+
+SCHEDULE_QUEUE_BACKPRESSURE_LIMIT = 25
+MAX_JITTER_SECONDS = 1800
+
+
+def jitter_seconds(user_id: str, seconds: int) -> int:
+    """Deterministic non-negative stagger (0..min(30m, 5% of interval)) to avoid herds."""
+    cap = min(MAX_JITTER_SECONDS, max(0, int(seconds) // 20))
+    if cap <= 0:
+        return 0
+    digest = int.from_bytes(hashlib.sha256(f"schedule-jitter:{user_id}".encode("utf-8")).digest()[:4], "big")
+    return digest % (cap + 1)
 
 REASONS = {
     'account': 'Account access is inactive.',
@@ -48,10 +61,11 @@ def accelerates(previous, enabled, value, unit):
         interval_seconds(value, unit) < interval_seconds(previous['interval_value'], previous['interval_unit']))
 
 
-def save(store, user_id, enabled, days, clock=None, *, unit='days', start_when_ready=False):
+def save(store, user_id, enabled, days, clock=None, *, unit='days', start_when_ready=False, jitter=False):
     """Explicit owner choice. Equivalent intervals preserve cadence; legacy callers wait."""
     stamp = time.time() if clock is None else clock
     seconds = interval_seconds(days, unit)
+    stagger = jitter_seconds(user_id, seconds) if jitter else 0
     with store.transaction():
         previous = get(store, user_id)
         changed = bool(enabled) != bool(previous['enabled']) or seconds != interval_seconds(
@@ -65,7 +79,7 @@ def save(store, user_id, enabled, days, clock=None, *, unit='days', start_when_r
         elif not changed and previous['next_run_at'] is not None:
             due = previous['next_run_at']
         else:
-            due = stamp + seconds
+            due = stamp + seconds + stagger
         if previous['admin_paused']:
             due = None
         # Retain the historical day column for old readers; current scheduling uses exact units.
@@ -93,10 +107,14 @@ def record_manual_pipeline(store, user_id):
         retry_after=0,blocked_reason=NULL,updated_at=? WHERE user_id=?''', (due,now(),user_id))
 
 
-def tick(store,clock=None):
+def tick(store,clock=None,*,jitter=None):
     """Atomically enqueue at most one due run and advance its schedule. No catch-up."""
     stamp=time.time() if clock is None else clock
+    use_jitter=(clock is None) if jitter is None else bool(jitter)
     with store.transaction():
+        queued_scheduled=store.db.execute("SELECT count(*) FROM app_runs WHERE status='queued' AND priority>=1").fetchone()[0]
+        if queued_scheduled>=SCHEDULE_QUEUE_BACKPRESSURE_LIMIT:
+            return None
 
         row=store.db.execute('''SELECT s.*,u.active,u.approval_status,w.setup_complete FROM pipeline_schedules s
             JOIN users u ON u.id=s.user_id LEFT JOIN workspace_state w ON w.user_id=s.user_id
@@ -128,7 +146,9 @@ def tick(store,clock=None):
             store.db.execute('UPDATE pipeline_schedules SET blocked_reason=?,retry_after=?,updated_at=? WHERE user_id=?',(reason,stamp+(10 if row['first_run_pending'] else 60 if reason=='active_run' else 300),now(),uid))
             return None
         identity=str(uuid.uuid4())
-        store.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,created_at) VALUES (?,?,'pipeline',?,?)",(identity,uid,settings.model_dump_json(),now()))
+        store.db.execute("INSERT INTO app_runs (id,user_id,mode,settings_json,created_at,priority) VALUES (?,?,'pipeline',?,?,1)",(identity,uid,settings.model_dump_json(),now()))
+        seconds=interval_seconds(row['interval_value'],row['interval_unit'])
+        stagger=jitter_seconds(uid,seconds) if use_jitter else 0
         store.db.execute('''UPDATE pipeline_schedules SET last_run_id=?,next_run_at=?,retry_after=0,
-            blocked_reason=NULL,first_run_pending=0,updated_at=? WHERE user_id=?''',(identity,stamp+interval_seconds(row['interval_value'],row['interval_unit']),now(),uid))
+            blocked_reason=NULL,first_run_pending=0,updated_at=? WHERE user_id=?''',(identity,stamp+seconds+stagger,now(),uid))
         return identity

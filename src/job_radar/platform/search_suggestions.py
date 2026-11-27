@@ -486,8 +486,13 @@ def execute(store, vault, run, *, client=None, source_factory=None):
         with store.transaction():
             store.db.execute('UPDATE search_suggestions SET result_json=? WHERE run_id=? AND user_id=?', (draft.model_dump_json(), ident, uid))
         previews, seen = [], set()
-        with source_factory(token=store.secret(uid, 'freehire', vault), use_environment_token=False,
-                retries=1, cancelled=cancelled, deadline=deadline) as source:
+        source_token = store.secret(uid, 'freehire', vault)
+        source_kwargs = dict(token=source_token, use_environment_token=False,
+                             retries=1, cancelled=cancelled, deadline=deadline)
+        if source_factory is FreehireClient:
+            from job_radar.platform import rate_limits
+            source_kwargs.update(store=store, use_cache=(source_token is None), rate_limit_provider=rate_limits.FREEHIRE_PROVIDER)
+        with source_factory(**source_kwargs) as source:
             preview_entries=preview_searches(settings,[query.search(settings.country) for query in draft.searches])
             for index, search in enumerate(preview_entries):
                 check()

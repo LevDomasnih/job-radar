@@ -10,11 +10,11 @@ Read this guide before changing the background worker, schedules/execution choic
 - `src/job_radar/platform/telegram.py`, `telegram_transport.py`, `notifications.py` — escaped Telegram HTML, bounded pages, byte/time-bounded transport, notification selection/delivery.
 - `src/job_radar/platform/bot.py` — opt-in private command authorization, per-bot polling/cursors, atomic run/reply intents, web-entrypoint listener lifecycle.
 - `src/job_radar/platform/run_alerts.py` — credential-free actionable run failures and rolling 7-day failure email alerts.
-- `src/job_radar/platform/diagnostics.py`, `telemetry.py` — 60s worker health evaluator, deduplicated email-only admin alerts (`ADMIN_ALERT_EMAIL`, optional `ADMIN_HEALTH_DIGEST_UTC_HOUR`), hourly `system_events` retention pruning.
+- `src/job_radar/platform/diagnostics.py`, `telemetry.py`, `rate_limits.py` — 60s worker health evaluator, deduplicated email-only admin alerts (`ADMIN_ALERT_EMAIL`, optional `ADMIN_HEALTH_DIGEST_UTC_HOUR`), hourly retention pruning, shared public Freehire query cache (`source_query_cache`) and global provider pacing/cooldown coordination (`provider_rate_limits`).
 
 ## Durable single worker
 
-- Own exactly one durable worker per database (`worker.py`). On restart, interrupt active runs rather than replaying them.
+- Own exactly one durable worker per database (`worker.py`). On restart, interrupt active runs rather than replaying them. `store.claim()` orders interactive runs (`priority=0`) ahead of scheduled runs (`priority=1`), respects `not_before` deferrals, and skips `collect`/`pipeline` during active Freehire cooldowns while allowing `evaluate`/`notify`/`suggest_searches` to proceed ([0119](../0119-provider-rate-limiting-and-query-cache.md)). Runtime schedules apply deterministic non-negative jitter (up to 30m) and backpressure at 25 queued scheduled runs.
 - Collection callbacks check access and run cancellation state between requests, pages and segments and interrupt retry/pacing waits while preserving committed results and charges; in-flight requests may finish ([0040](../0040-admin-operations-and-cooperative-stop.md)).
 - Keep delivery intent and status durable; never automatically replay uncertain SMTP or Telegram sends without explicit duplicate acknowledgement.
 

@@ -3,7 +3,7 @@ import logging
 import uuid
 
 from job_radar.config import build_params
-from job_radar.api.client import CollectionCancelled, APIError
+from job_radar.api.client import CollectionCancelled, APIError, RateLimitedError
 from job_radar.filtering.classifier import classify
 from job_radar.ingestion.normalize import normalize
 from job_radar.storage.repository import now
@@ -176,6 +176,12 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                 }
         except CollectionCancelled:
             status='cancelled'
+        except RateLimitedError as exc:
+            status='failed'
+            errors.append(str(exc))
+            stop = True
+            if counts["retrieved"] == 0 and not any(s["retrieved"] > 0 for s in summaries):
+                raise
         except APIError as exc:
             status='failed'
             errors.append(str(exc))
