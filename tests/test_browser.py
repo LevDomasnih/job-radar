@@ -101,7 +101,7 @@ def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,par
         page.goto(origin + '/connections?section=queue')
         page.get_by_label("Evaluation share for older Inbox jobs, %", exact=True).fill("30")
         expect(page.get_by_text('Reserves this share of evaluation slots',exact=False)).to_be_visible()
-        page.get_by_role('button', name='Save queue priorities', exact=True).click()
+        page.get_by_role('button', name='Save collection & queue', exact=True).click()
         expect(page.get_by_text('Posting age limit: 90 days', exact=False)).to_be_visible()
         page.goto(origin + '/connections?section=telegram')
         page.get_by_label("Enable /run, /track, /links, /history and /help", exact=True).check()

@@ -13,7 +13,7 @@ def places(values):
     return '; '.join(values[:3]) + (f'; +{len(values)-3} more' if len(values)>3 else '')
 
 
-def current_search(settings):
+def current_search(settings, usefulness=None):
     result={'roles':[],'paused':[],'locations':[]}
     entries=discovery.role_searches(settings.searches)
     for entry in entries:
@@ -25,7 +25,8 @@ def current_search(settings):
         if entry.seniority:
             details.append('Career tags: '+', '.join(s.replace('_',' ').capitalize() for s in entry.seniority)+(' + unspecified' if entry.include_unspecified else ''))
         if entry.categories:details.append('Categories: '+', '.join(c.replace('_',' ').capitalize() for c in entry.categories))
-        result['roles' if entry.enabled else 'paused'].append({'name':entry.name,'details':' · '.join(details)})
+        stats = usefulness.get(discovery.role_identity(entry)) if usefulness is not None else None
+        result['roles' if entry.enabled else 'paused'].append({'name':entry.name,'details':' · '.join(details),'usefulness':stats})
     setup=settings.location_setup
     shared_office=(setup.hybrid.enabled and setup.onsite.enabled and
         setup.hybrid.anywhere==setup.onsite.anywhere and setup.hybrid.places==setup.onsite.places)

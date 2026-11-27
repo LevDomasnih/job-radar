@@ -315,3 +315,94 @@ def test_source_long_cooldown_stops_without_sleep_or_early_retry(delay):
     with FreehireClient(transport=httpx.MockTransport(lambda _:httpx.Response(429,headers={'Retry-After':delay})),interval=0,sleep=waits.append) as client:
         with pytest.raises(APIError,match='retry_later'):client.page({'limit':1,'offset':0})
         assert client.requests==1 and waits==[]
+
+
+def test_quota_redistribution_rewards_useful_queries_skips_low_yield_and_displays_usefulness(platform, payload):
+    from job_radar.ingestion.normalize import normalize
+    from job_radar.models import WireJob
+    from job_radar.platform.evaluation import evaluation_key
+    from job_radar.platform.models import Assessment, Finding
+    from job_radar.platform.results import save_evaluation
+    from job_radar.storage.repository import now
+
+    db, key, alice, bob = platform
+    strong = discovery.DiscoverySearch(name='Strong Backend', query='backend')
+    noisy = discovery.DiscoverySearch(name='Noisy Broad', query='broad')
+    dry = discovery.DiscoverySearch(name='Dry Niche', query='niche')
+
+    with Store(db) as store:
+        settings = store.settings(alice).model_copy(update={
+            'searches': [strong, noisy, dry], 'collection_limit': 4, 'max_jobs': 30, 'redistribute_collection_quota': True,
+        })
+        store.save_settings(alice, settings)
+        expanded = {s.name: discovery.segment_id(alice, s) for s in discovery.effective_searches(settings)}
+        # Seed historical evaluations for Strong (5 match, 1 mismatch -> 83% useful) and Noisy (1 match, 9 mismatch -> 10% useful, low yield).
+        for label, sid, count, match_count in [
+            ('strong', expanded['Strong Backend'], 6, 5),
+            ('noisy', expanded['Noisy Broad'], 10, 1),
+        ]:
+            seg = discovery.PersonalSegment(id=sid, name=label, search=strong if label == 'strong' else noisy)
+            with store.transaction():
+                store.search(seg)
+                store.db.execute('UPDATE searches SET owner_id=? WHERE id=?', (alice, sid))
+            for i in range(count):
+                row_data = normalize(WireJob.model_validate(payload | {'public_slug': f'hist-{label}-{i}'}), payload | {'public_slug': f'hist-{label}-{i}'})
+                with store.transaction():
+                    jid, _ = store.upsert(row_data, sid)
+                    store.db.execute('INSERT OR IGNORE INTO user_discoveries VALUES (?,?,?)', (alice, jid, now()))
+                job_row = dict(store.db.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone())
+                loc_val = 'met' if i < match_count else 'unmet'
+                assessment = Assessment(
+                    findings=[
+                        Finding(criterion_id='location', value=loc_val, confidence=0.95, evidence=['p1'], reason='Location check.'),
+                        Finding(criterion_id='engineering_role', value='met', confidence=0.95, evidence=['p1'], reason='Role check.'),
+                        Finding(criterion_id='language_fit', value='not_applicable', confidence=0.95, evidence=['p1'], reason='Language check.'),
+                        Finding(criterion_id='technical_fit', value=8.5, confidence=0.9, evidence=['p1'], reason='Stack check.'),
+                    ],
+                    position_summary='Historical evaluated job.',
+                    stage='complete',
+                )
+                save_evaluation(store, alice, job_row, evaluation_key(job_row, settings), assessment, settings)
+
+        def page(request):
+            q = request.url.params['q']
+            limit, offset = int(request.url.params['limit']), int(request.url.params['offset'])
+            total = 25 if q in ('backend', 'broad') else 1
+            items = [payload | {'public_slug': f'live-{q}-{i}'} for i in range(offset, min(offset + limit, total))]
+            return httpx.Response(200, json={'data': items, 'meta': {'total': total, 'limit': limit, 'offset': offset}})
+
+        run_id = store.enqueue(alice, 'collect')
+        with FreehireClient(transport=httpx.MockTransport(page), interval=0) as client:
+            results = discovery.collect(store, client, settings, alice, lambda: False, run_id=run_id)
+        by_sid = {r['search']: r for r in results}
+        strong_res = by_sid[expanded['Strong Backend']]
+        noisy_res = by_sid[expanded['Noisy Broad']]
+        dry_res = by_sid[expanded['Dry Niche']]
+        assert dry_res['retrieved'] == 1
+        assert noisy_res['retrieved'] == 4
+        assert noisy_res['coverage'][0].get('redistribution_skipped') == 'low_yield'
+        assert strong_res['retrieved'] == 7
+        assert strong_res['coverage'][0]['base_retrieved'] == 4
+        assert strong_res['coverage'][0]['redistributed_retrieved'] == 3
+
+        # Disabling redistribution enforces strict base collection_limit per query.
+        settings_off = settings.model_copy(update={'redistribute_collection_quota': False})
+        with FreehireClient(transport=httpx.MockTransport(page), interval=0) as client:
+            results_off = discovery.collect(store, client, settings_off, alice, lambda: False)
+        assert all(r['retrieved'] <= 4 for r in results_off)
+
+        # Bob's usefulness map stays isolated from Alice's evaluations.
+        assert discovery.segment_usefulness(store, bob, settings) == {}
+
+    with TestClient(create_app(db, key)) as web:
+        sign_in(web)
+        searches_html = web.get('/searches').text
+        assert '83% useful' in searches_html
+        assert '10% useful · low yield' in searches_html
+        assert '5 matches · 0 review · 1 mismatch' in searches_html
+        run_html = web.get(f'/runs/{run_id}').text
+        assert '4 base + 3 redistributed' in run_html
+        assert 'skipped bonus quota (low historical yield)' in run_html
+        assert '83% useful' in run_html
+        assert '10% useful · low yield' in run_html
+
