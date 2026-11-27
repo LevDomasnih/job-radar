@@ -101,7 +101,7 @@ def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,par
         page.goto(origin + '/connections?section=queue')
         page.get_by_label("Evaluation share for older Inbox jobs, %", exact=True).fill("30")
         expect(page.get_by_text('Reserves this share of evaluation slots',exact=False)).to_be_visible()
-        page.get_by_role('button', name='Save queue priorities', exact=True).click()
+        page.get_by_role('button', name='Save collection & queue', exact=True).click()
         expect(page.get_by_text('Posting age limit: 90 days', exact=False)).to_be_visible()
         page.goto(origin + '/connections?section=telegram')
         page.get_by_label("Enable /run, /track, /links, /history and /help", exact=True).check()
@@ -118,8 +118,9 @@ def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,par
         reveal_navigation(page, "/").click()
         page.get_by_role("link", name="Senior Backend Engineer", exact=True).click()
         page.get_by_label("Private notes").fill("Ask about team ownership")
-        page.get_by_label("Status", exact=True).select_option("want_to_apply")
-        page.get_by_role("button", name="Save changes").click()
+        page.get_by_label("Private notes").blur()
+        page.wait_for_load_state("networkidle")
+        page.locator(".application-actions").get_by_role("button", name="Want to apply", exact=True).click()
         page.wait_for_load_state("networkidle")
         assert page.get_by_label("Private notes").input_value() == "Ask about team ownership"
         page.screenshot(path=str(directory / "job-desktop.png"), full_page=True)
@@ -252,22 +253,25 @@ def test_application_status_tracking_and_private_feedback(browser_factory, brows
         page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
         submit_native(page, page.get_by_role('button', name='Sign in'))
         page.goto(origin + '/jobs/1')
-        assert page.get_by_label('Status', exact=True).locator('option').all_text_contents() == ['New', 'Want to apply', 'Applied', 'Ignore']
+        assert page.get_by_label('Status', exact=True).count() == 0
         assert page.get_by_label('Snooze until', exact=True).count() == 0
         page.get_by_label('Private notes', exact=True).fill('My private application tracking note.')
         page.get_by_label('Private notes', exact=True).blur()
         page.wait_for_load_state('networkidle')
-        for state, label in [('want_to_apply', 'Want to apply'), ('applied', 'Applied'), ('ignore', 'Ignore')]:
-            page.get_by_label('Status', exact=True).select_option(state)
-            page.get_by_role('button', name='Save changes', exact=False).click()
-            page.wait_for_load_state('networkidle')
-            assert page.get_by_label('Status', exact=True).input_value() == state
+        for button_name, state, label in [('Want to apply', 'want_to_apply', 'Want to apply'), ('Mark applied', 'applied', 'Applied')]:
+            submit_native(page, page.locator('.application-actions').get_by_role('button', name=button_name, exact=True))
             assert page.get_by_label('Private notes', exact=True).input_value() == 'My private application tracking note.'
             page.goto(origin + '/?view=' + state)
             assert page.locator('.application-card' if state=='applied' else '.job-card').count() == 1
-            assert page.locator('.application-tags' if state=='applied' else '.job-card .card-top').get_by_text('Ignored' if label=='Ignore' else label, exact=True).is_visible()
+            assert page.locator('.application-tags' if state=='applied' else '.job-card .card-top').get_by_text(label, exact=True).is_visible()
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             page.goto(origin + '/jobs/1')
+        page.locator('.application-reference-links').get_by_role('link', name='Open application →', exact=True).click()
+        page.locator('details.application-maintenance > summary').click()
+        page.locator('.application-remove [data-remove-trigger]').click()
+        submit_native(page, page.locator('#remove-dialog').get_by_role('button', name='Delete & ignore', exact=True))
+        page.goto(origin + '/jobs/1')
+        assert page.get_by_label('Private notes', exact=True).input_value() == 'My private application tracking note.'
         page.screenshot(path=str(browser_artifacts / f'application-status-{width}.png'), full_page=True)
         page.goto(origin + '/?view=all')
         assert page.locator('.job-card').count() == 1
@@ -284,5 +288,5 @@ def test_application_status_tracking_and_private_feedback(browser_factory, brows
         page.get_by_label('Password', exact=True).fill('a-long-test-password-only')
         submit_native(page, page.get_by_role('button', name='Sign in'))
         page.goto(origin + '/jobs/1')
-        assert page.get_by_label('Status', exact=True).input_value() == 'new'
+        assert page.locator('.application-actions').get_by_role('button', name='Want to apply', exact=True).is_visible()
         assert page.get_by_label('Private notes', exact=True).input_value() == ''

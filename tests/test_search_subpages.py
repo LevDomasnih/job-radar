@@ -121,7 +121,7 @@ def test_manual_review_cannot_rebase_or_apply_over_a_newer_plan(empty_platform):
         assert not store.search_initialized(alice)
 
 
-def test_collection_limit_is_advanced_and_saves_only_owner_limit(empty_platform):
+def test_collection_limit_is_unified_in_collection_and_queue_and_saves_only_owner(empty_platform):
     db, key, alice, bob = empty_platform
     with Store(db) as store:
         original=store.settings(alice).model_dump()
@@ -130,24 +130,31 @@ def test_collection_limit_is_advanced_and_saves_only_owner_limit(empty_platform)
         assert web.post('/searches/collection',data={'collection_limit':'20'},follow_redirects=False).status_code==303
         csrf=sign_in(web)
         assert 'name="collection_limit"' not in web.get('/connections?section=ai').text
+        assert 'name="max_jobs"' not in web.get('/connections?section=ai').text
         assert 'name="collection_limit"' not in web.get('/searches').text
         advanced=web.get('/searches/advanced').text
-        assert 'Postings fetched per query per run' in advanced
-        assert 'Includes previously seen postings. AI review is limited separately.' in advanced
-        assert 'name="collection_limit" min="1" max="100" step="1" required value="10"' in advanced
-        data={'csrf':csrf,'collection_previous':'10','collection_limit':'24','run_budget':'99','action':'save','0_query':'unrequested query'}
-        assert web.post('/searches/collection',data=data|{'csrf':'wrong'}).status_code==403
-        assert web.post('/searches/collection',data=data,headers={'origin':'https://other.test'}).status_code==403
+        assert 'href="/connections?section=queue#evaluation-queue"' in advanced
+        assert 'name="collection_limit"' not in advanced
+        queue_page=web.get('/connections?section=queue').text
+        assert 'Base postings fetched per query' in queue_page
+        assert 'Jobs evaluated per run' in queue_page
+        assert 'Redistribute unused fetch quota to stronger queries' in queue_page
+        assert 'name="collection_limit" min="1" max="100" step="1" required value="10"' in queue_page
+        data={'csrf':csrf,'collection_options_present':'1','max_jobs':'45','collection_limit':'24','queue_backlog_percent':'20','run_budget':'99'}
+        assert web.post('/connections/queue',data=data|{'csrf':'wrong'}).status_code==403
+        assert web.post('/connections/queue',data=data,headers={'origin':'https://other.test'}).status_code==403
         with Store(db) as store:
             assert store.settings(alice).model_dump()==original
-        saved=web.post('/searches/collection',data=data,follow_redirects=False)
-        assert saved.status_code==303 and saved.headers['location']=='/searches/advanced?saved=1#collection-limit'
+        saved=web.post('/connections/queue',data=data,follow_redirects=False)
+        assert saved.status_code==303 and saved.headers['location']=='/connections?section=queue&saved=1'
         with Store(db) as store:
-            assert store.settings(alice).model_dump()==original|{'collection_limit':24}
-        # The existing AI form no longer sends this field and must retain it.
+            assert store.settings(alice).model_dump()==original|{'max_jobs':45,'collection_limit':24,'redistribute_collection_quota':False}
+        # The existing AI form no longer sends collection_limit/max_jobs and must retain them.
         assert web.post('/connections/ai',data={'csrf':csrf}).status_code==200
     with Store(db) as store:
         assert store.settings(alice).collection_limit==24
+        assert store.settings(alice).max_jobs==45
+        assert store.settings(alice).redistribute_collection_quota is False
         assert store.settings(bob).model_dump_json()==other
         assert not store.search_initialized(alice)
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
@@ -179,7 +186,6 @@ def test_collection_limit_rejects_a_stale_form_and_preserves_other_edits(empty_p
             store.save_settings(alice,current)
         response=web.post('/searches/collection',data={'csrf':csrf,'collection_previous':'10','collection_limit':'20'})
         assert response.status_code==409 and 'The fetch limit changed to 15.' in response.text
-        assert 'name="collection_previous" value="15"' in response.text
         response=web.post('/searches/collection',data={'csrf':csrf,'collection_previous':'15','collection_limit':'20'})
         assert response.status_code==200
     with Store(db) as store:

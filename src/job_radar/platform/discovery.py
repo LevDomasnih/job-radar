@@ -156,20 +156,149 @@ def effective_searches(settings, searches=None):
     return result
 
 
+def role_identity(search):
+    from .models import fingerprint
+    role = search.model_copy(update={'geography': 'anywhere', 'countries': [], 'cities': [], 'regions': [],
+        'region': 'eu', 'country': 'DE', 'work_mode': []})
+    return fingerprint(identity(role))
+
+
+def segment_id(user_id, search):
+    from .models import fingerprint
+    return 'P' + digest(user_id)[:20] + '-' + fingerprint(identity(search))[:20]
+
+
+def _summarize_usefulness(job_ids, outcomes):
+    discovered = len(job_ids)
+    matches = sum(1 for jid in job_ids if outcomes.get(jid) == 'match')
+    review = sum(1 for jid in job_ids if outcomes.get(jid) == 'review')
+    mismatches = sum(1 for jid in job_ids if outcomes.get(jid) == 'mismatch')
+    evaluated = matches + review + mismatches
+    useful = matches + review
+    useful_rate = (useful / evaluated) if evaluated else None
+    useful_pct = round(useful_rate * 100) if useful_rate is not None else None
+    low_yield = evaluated >= 10 and useful_rate is not None and useful_rate < 0.25
+    quality_weight = 0.5 if evaluated < 5 else (0.0 if low_yield else max(0.15, (matches + 0.5 * review) / evaluated))
+    if evaluated == 0:
+        label, tone = 'No evaluations yet', 'tone-neutral'
+    elif evaluated < 5:
+        label, tone = f'{useful_pct}% useful ({evaluated} evaluated)', 'tone-neutral'
+    elif low_yield:
+        label, tone = f'{useful_pct}% useful · low yield', 'tone-negative'
+    elif useful_rate >= 0.5:
+        label, tone = f'{useful_pct}% useful', 'tone-positive'
+    else:
+        label, tone = f'{useful_pct}% useful', 'tone-review'
+    if evaluated:
+        breakdown = (
+            f"{matches} match{'es' if matches != 1 else ''} · "
+            f"{review} review · "
+            f"{mismatches} mismatch{'es' if mismatches != 1 else ''} · "
+            f"{discovered} discovered"
+        )
+    elif discovered:
+        breakdown = f'{discovered} discovered · not evaluated yet'
+    else:
+        breakdown = ''
+    return {
+        'discovered': discovered,
+        'evaluated': evaluated,
+        'matches': matches,
+        'review': review,
+        'mismatches': mismatches,
+        'useful': useful,
+        'useful_rate': useful_rate,
+        'useful_pct': useful_pct,
+        'low_yield': low_yield,
+        'quality_weight': quality_weight,
+        'label': label,
+        'tone': tone,
+        'breakdown': breakdown,
+    }
+
+
+def _owner_job_outcomes(store, user_id, settings):
+    """Owner-scoped historical outcomes per job_id for query usefulness & quota redistribution."""
+    import json
+    from .models import score
+    by_segment = {}
+    for row in store.db.execute(
+        'SELECT m.search_id, m.job_id FROM job_search_matches m JOIN searches s ON s.id=m.search_id WHERE s.owner_id=?',
+        (user_id,),
+    ):
+        by_segment.setdefault(row['search_id'], set()).add(row['job_id'])
+    if not by_segment:
+        return by_segment, {}
+    decisions = {}
+    for row in store.db.execute('SELECT job_id, state, overrides_json FROM user_jobs WHERE user_id=?', (user_id,)):
+        decisions[row['job_id']] = (row['state'], json.loads(row['overrides_json'] or '{}'))
+    tracked = {
+        row[0] for row in store.db.execute(
+            'SELECT DISTINCT job_id FROM applications WHERE user_id=? AND job_id IS NOT NULL', (user_id,)
+        )
+    }
+    latest_evals = {}
+    for row in store.db.execute(
+        '''SELECT e.job_id, e.result_json FROM evaluations e
+           WHERE e.user_id=? AND e.id=(SELECT MAX(e2.id) FROM evaluations e2 WHERE e2.user_id=e.user_id AND e2.job_id=e.job_id)''',
+        (user_id,),
+    ):
+        latest_evals[row['job_id']] = row['result_json']
+    outcomes = {}
+    all_job_ids = set().union(*by_segment.values())
+    for jid in all_job_ids:
+        state, overrides = decisions.get(jid, ('new', {}))
+        if state in ('want_to_apply', 'applied') or jid in tracked:
+            outcomes[jid] = 'match'
+        elif state == 'ignore':
+            outcomes[jid] = 'mismatch'
+        elif jid in latest_evals:
+            try:
+                assessment = json.loads(latest_evals[jid])
+            except ValueError:
+                continue
+            status = score(assessment, settings, overrides)['status']
+            outcomes[jid] = 'match' if status == 'match' else 'review' if status == 'review' else 'mismatch'
+    return by_segment, outcomes
+
+
+def segment_usefulness(store, user_id, settings):
+    """Historical usefulness metrics per owner-scoped search segment ID."""
+    by_segment, outcomes = _owner_job_outcomes(store, user_id, settings)
+    return {sid: _summarize_usefulness(jids, outcomes) for sid, jids in by_segment.items()}
+
+
+def role_usefulness(store, user_id, settings):
+    """Historical usefulness aggregated per role query across its active location/work-mode variants."""
+    by_segment, outcomes = _owner_job_outcomes(store, user_id, settings)
+    by_role = {}
+    for search in effective_searches(settings):
+        rkey = role_identity(search)
+        sid = segment_id(user_id, search)
+        by_role.setdefault(rkey, set()).update(by_segment.get(sid, ()))
+    return {rkey: _summarize_usefulness(jids, outcomes) for rkey, jids in by_role.items()}
+
+
 def collect(store, source, settings, user_id, cancelled, *, run_id=None):
     """Use the proven ingestion transaction/protocol, with opaque owner-scoped IDs."""
     from job_radar.config import Profile
     from job_radar.ingestion.pipeline import ingest
-    from job_radar.platform.models import fingerprint
+    from job_radar.platform.queue import plan_queue
     searches=[]
     for search in effective_searches(settings):
         if not search.enabled:continue
-        ident='P'+digest(user_id)[:20]+'-'+fingerprint(identity(search))[:20]
-        searches.append(PersonalSegment(id=ident,name=search.name,search=search))
+        searches.append(PersonalSegment(id=segment_id(user_id, search),name=search.name,search=search))
     config=PersonalConfig(searches=searches,open_within_days=settings.queue_max_age_days,
                         max_records_per_search=settings.collection_limit)
+    redistribute = bool(settings.redistribute_collection_quota and len(searches) > 1)
+    quality = segment_usefulness(store, user_id, settings) if redistribute else None
+    def pending_needed():
+        plan = plan_queue(store, user_id, settings, run_id=run_id)
+        ready = sum(1 for item in plan.items if not item.complete and not item.queue['deferred'])
+        return max(0, settings.max_jobs - ready)
     return ingest(store,source,config,Profile(),discovery_country=settings.country,
-                  cancelled=cancelled,owner_id=user_id,cursor_owner=user_id,app_run_id=run_id,classify_jobs=False)
+                  cancelled=cancelled,owner_id=user_id,cursor_owner=user_id,app_run_id=run_id,classify_jobs=False,
+                  redistribute=redistribute,segment_quality=quality,pending_needed=pending_needed if redistribute else None)
 
 
 class PersonalSegment(BaseModel):

@@ -55,11 +55,11 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             section='keys'
         values=settings.model_dump()
         draft=getattr(request.state,'safe_form',{})
-        allowed={'openrouter_model','openrouter_jev_model','screening','summaries','auto_reject','run_budget','monthly_budget','max_jobs','reject_threshold','queue_fresh_days','queue_max_age_days','queue_backlog_percent','telegram_chat','telegram_command_user','telegram_enabled','telegram_commands_enabled','notification_min','notification_limit','notify_review','email_enabled'}
+        allowed={'openrouter_model','openrouter_jev_model','screening','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','redistribute_collection_quota','reject_threshold','queue_fresh_days','queue_max_age_days','queue_backlog_percent','telegram_chat','telegram_command_user','telegram_enabled','telegram_commands_enabled','notification_min','notification_limit','notify_review','email_enabled'}
         for key in allowed:
             if key in draft:
                 values[key]=draft[key]=='on' if isinstance(values[key],bool) else draft[key]
-            elif draft and isinstance(values[key],bool) and (key in {'summaries','auto_reject'} and section=='ai' or key=='telegram_commands_enabled' and section=='telegram' or key in {'email_enabled','telegram_enabled','notify_review'} and section=='notifications'):
+            elif draft and isinstance(values[key],bool) and (key in {'summaries','auto_reject'} and section=='ai' or key=='redistribute_collection_quota' and section=='queue' and draft.get('collection_options_present')=='1' or key=='telegram_commands_enabled' and section=='telegram' or key in {'email_enabled','telegram_enabled','notify_review'} and section=='notifications'):
                 values[key]=False
         if draft and section=='schedule':
             schedule['draft_mode']=draft.get('mode', 'automatic' if draft.get('enabled')=='on' else 'manual')
@@ -198,7 +198,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
     @app.post('/connections/{section}')
     def save_connections(request: Request,section:str='all', data=Depends(forms.authenticated)):
         user = auth(request)
-        groups={'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','reject_threshold'},'queue':{'queue_backlog_percent'},'telegram':{'telegram_chat','telegram_command_user','telegram_commands_enabled'},'notifications':{'email_enabled','telegram_enabled','notification_min','notification_limit','notify_review'}}
+        groups={'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','reject_threshold'},'queue':{'max_jobs','collection_limit','redistribute_collection_quota','queue_backlog_percent'},'telegram':{'telegram_chat','telegram_command_user','telegram_commands_enabled'},'notifications':{'email_enabled','telegram_enabled','notification_min','notification_limit','notify_review'}}
         if section not in {*groups,'all'}:
             raise HTTPException(404,'Settings section not found')
         allowed=set().union(*groups.values()) if section=='all' else groups[section].copy()
@@ -210,6 +210,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             values=dict(before)
             for key in allowed:
                 if key == 'auto_reject' and key not in data: continue
+                if key == 'redistribute_collection_quota' and key not in data and data.get('collection_options_present') != '1': continue
                 if key=='email_enabled' and section!='notifications' and key not in data:continue
                 if section=='telegram' and key in {'telegram_chat','telegram_command_user'} and data.get('update_destination')!='on':continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])

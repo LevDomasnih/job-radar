@@ -110,10 +110,12 @@ def install(app, auth, db_path, forms, read_page, render):
                 payload = json.loads(raw["payload_json"])
                 deliveries.append({"id": raw["id"], "status": raw["status"], "sent": payload.get("sent_count", 1 if raw["status"] == "sent" else 0), "total": len(payload.get("messages") or [None])})
             email_deliveries=[dict(r) for r in store.db.execute('SELECT d.*,r.status AS run_status FROM email_deliveries d JOIN app_runs r ON r.id=d.run_id AND r.user_id=d.user_id WHERE d.user_id=? AND d.run_id=? ORDER BY d.created_at',(user['id'],run_id))]
-            collection=[dict(r) for r in store.db.execute("SELECT json_extract(i.config_json,'$.search.name') AS name,i.status,i.new_records,i.updated_records,i.duplicate_records,i.records_retrieved,i.coverage_json,i.errors FROM ingestion_runs i JOIN searches s ON s.id=i.search_id JOIN app_runs a ON a.id=i.app_run_id WHERE a.id=? AND a.user_id=? ORDER BY i.started_at,i.id",(run_id,user['id']))]
+            collection=[dict(r) for r in store.db.execute("SELECT i.search_id,json_extract(i.config_json,'$.search.name') AS name,i.status,i.new_records,i.updated_records,i.duplicate_records,i.records_retrieved,i.coverage_json,i.errors FROM ingestion_runs i JOIN searches s ON s.id=i.search_id JOIN app_runs a ON a.id=i.app_run_id WHERE a.id=? AND a.user_id=? ORDER BY i.started_at,i.id",(run_id,user['id']))]
+            segment_stats = discovery.segment_usefulness(store, user['id'], store.settings(user['id'])) if collection else {}
             for segment in collection:
                 segment['coverage']=json.loads(segment['coverage_json'])
                 segment['issues']=run_information.discovery_errors(segment['errors'],segment['status'])
+                segment['usefulness']=segment_stats.get(segment['search_id'])
             original_run = None
             if run["retry_delivery_id"]:
                 row = store.db.execute("SELECT run_id FROM deliveries WHERE id=? AND user_id=?", (run["retry_delivery_id"], user["id"])).fetchone()

@@ -115,9 +115,12 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         if javascript:assert page.evaluate('window.splitNavigationMarker')==1
         reveal_navigation(page,'/tracking').click()
         page.get_by_role('link',name='approved-role',exact=True).click()
-        page.goto(f"{origin}/jobs/{evaluated_pool['approved-role']}")
-        page.get_by_label('Status',exact=True).select_option('ignore')
-        submit_native(page, page.get_by_role('button',name='Save changes',exact=True))
+        page.locator('details.application-maintenance > summary').click()
+        page.locator('.application-remove [data-remove-trigger]').click()
+        if javascript:
+            submit_native(page, page.locator('#remove-dialog').get_by_role('button',name='Delete & ignore',exact=True))
+        else:
+            submit_native(page, page.locator('.application-remove .trash-fallback').get_by_role('button',name='Delete & ignore',exact=True))
         reveal_navigation(page,'/matches').click()
         reveal_navigation(page,'/').click()
         choose(page,'Inbox','Ignored',width,javascript)
@@ -143,3 +146,86 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         with Store(db) as store:
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
+
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline workspace flow')
+def test_review_triage_note_alignment_and_detail_notice_alignment(browser_factory, platform, row):
+    from playwright.sync_api import expect
+    from job_radar.platform.evaluation import evaluation_key
+    from job_radar.platform.models import Assessment, BenefitFlag, Finding
+    from job_radar.platform.results import save_evaluation
+    from test_opportunity_workspaces import add_job
+
+    db, _, alice, _ = platform
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.product_anti_interests = 'old-school banks'
+        store.save_settings(alice, settings)
+        short_id = add_job(store, row, 'Backend Developer')
+        long_id = add_job(
+            store,
+            row,
+            'Staff Product Engineer (Backend / Full Stack) | Python, TypeScript, AWS | High Ownership, 0 to 1 Product Builds | Europe Fully Remote',
+        )
+        for jid, summary, caution in [
+            (
+                short_id,
+                'Short backend summary.',
+                BenefitFlag(value='yes', confidence=0.9, evidence=['p1'], reason='Overlaps stated anti-interest in old-school banks.'),
+            ),
+            (
+                long_id,
+                'Much longer backend-leaning full-stack B2B product engineering role owning APIs, cloud systems, distributed services, and customer-facing applications across teams.',
+                BenefitFlag(),
+            ),
+        ]:
+            job_row = dict(store.db.execute('SELECT * FROM jobs WHERE id=?', (jid,)).fetchone())
+            assessment = Assessment(
+                findings=[
+                    Finding(criterion_id='location', value='unknown', confidence=0.5, evidence=['p1'], reason='Remote eligibility for Germany is not explicitly confirmed.'),
+                    Finding(criterion_id='engineering_role', value='met', confidence=0.9, evidence=['p1'], reason='Backend fit.'),
+                    Finding(criterion_id='technical_fit', value=8.0, confidence=0.9, evidence=['p1'], reason='Strong stack fit.'),
+                    Finding(criterion_id='language_fit', value='not_applicable', confidence=0.9, evidence=['p1'], reason='No mandatory language.'),
+                ],
+                position_summary=summary,
+                product_caution=caution,
+                stage='complete',
+            )
+            save_evaluation(store, alice, job_row, evaluation_key(job_row, settings), assessment, settings)
+        token = sessions.issue(store, alice)
+
+    with dashboard_server(platform) as origin:
+        browser = browser_factory('chromium')
+        context = browser.new_context(viewport={'width': 1440, 'height': 900})
+        context.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin + '/') else route.abort())
+        context.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
+        page = context.new_page()
+        page.goto(origin + '/?view=review')
+        expect(page.locator('.job-card')).to_have_count(2)
+
+        card_metrics = page.locator('.job-card').evaluate_all('''cards => cards.map(card => ({
+            triageTop: card.querySelector('.triage-note').getBoundingClientRect().top,
+            tagsTop: card.querySelector('.job-tags').getBoundingClientRect().top,
+            items: Array.from(card.querySelectorAll('.triage-note-list li')).map(li => {
+                const r = li.getBoundingClientRect();
+                return { top: r.top, bottom: r.bottom };
+            })
+        }))''')
+        # Upper borders of the orange review blocks and tags align across the row
+        assert abs(card_metrics[0]['triageTop'] - card_metrics[1]['triageTop']) < 1
+        assert abs(card_metrics[0]['tagsTop'] - card_metrics[1]['tagsTop']) < 1
+        # Card with two reasons stacks them on separate lines
+        multi = next(m for m in card_metrics if len(m['items']) == 2)
+        assert multi['items'][1]['top'] >= multi['items'][0]['bottom'] - 0.5
+
+        # On Job Detail, "Why this needs human review" aligns at the top with "Position note"
+        page.goto(f'{origin}/jobs/{short_id}')
+        expect(page.locator('[data-triage-note]')).to_be_visible()
+        expect(page.locator('#position-notes')).to_be_visible()
+        detail_tops = page.evaluate('''() => ({
+            noticeTop: document.querySelector('[data-triage-note]').getBoundingClientRect().top,
+            noteTop: document.querySelector('#position-notes').getBoundingClientRect().top,
+        })''')
+        assert abs(detail_tops['noticeTop'] - detail_tops['noteTop']) < 1
+

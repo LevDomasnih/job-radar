@@ -425,4 +425,108 @@ def test_label_filter_matches_visible_card_tags_case_insensitively_and_exposes_c
         assert 'Senior Backend Engineer' not in client.get('/?view=all&label=met').text
 
 
+def test_multiple_triage_reasons_render_as_list_items_on_cards(platform):
+    from job_radar.platform.models import Assessment, BenefitFlag, Finding
+    from job_radar.platform.results import save_evaluation
+    from job_radar.platform.evaluation import evaluation_key
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.product_anti_interests = 'old-school banks'
+        store.save_settings(alice, settings)
+        job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        assessment = Assessment(
+            findings=[
+                Finding(criterion_id='location', value='unknown', confidence=0.5, evidence=['p1'], reason='Remote eligibility for Germany is unclear.'),
+                Finding(criterion_id='engineering_role', value='met', confidence=0.9, evidence=['p1'], reason='Backend fit.'),
+                Finding(criterion_id='technical_fit', value=8.0, confidence=0.9, evidence=['p1'], reason='Strong stack fit.'),
+                Finding(criterion_id='language_fit', value='not_applicable', confidence=0.9, evidence=['p1'], reason='No mandatory language.'),
+            ],
+            position_summary='Backend services for financial trading.',
+            product_caution=BenefitFlag(value='yes', confidence=0.9, evidence=['p1'], reason='Provides financial advice and trades.'),
+            stage='complete',
+        )
+        save_evaluation(store, alice, job, evaluation_key(job, settings), assessment, settings)
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        inbox_html = client.get('/?view=review').text
+        triage_block = re.search(r'<div class="triage-note[^"]*" data-triage-note>(.*?)</div>', inbox_html, re.S)
+        assert triage_block is not None
+        items = re.findall(r'<li>(.*?)</li>', triage_block[1], re.S)
+        assert len(items) == 2
+        assert '<strong>Location fit:</strong>' in items[0]
+        assert '<strong>Product anti-interests:</strong>' in items[1]
+        assert ' · ' not in triage_block[1]
+
+
+def test_detail_labels_panel_shows_all_labels_and_inline_overrides_work_independently(platform):
+    from job_radar.platform.models import Assessment, BenefitFlag, Finding
+    from job_radar.platform.results import save_evaluation
+    from job_radar.platform.evaluation import evaluation_key
+    db, key, alice, _ = platform
+    with Store(db) as store:
+        settings = store.settings(alice)
+        settings.product_anti_interests = 'insurances'
+        store.save_settings(alice, settings)
+        job = dict(store.db.execute('SELECT * FROM jobs WHERE id=1').fetchone())
+        assessment = Assessment(
+            position_summary='Backend systems role with equity.',
+            equity=BenefitFlag(value='yes', confidence=0.9, evidence=['p1'], reason='Equity offered.'),
+            product_caution=BenefitFlag(value='yes', confidence=0.9, evidence=['p1'], reason='Insurance platform.'),
+            findings=[
+                Finding(criterion_id='location', value='met', confidence=0.9, evidence=['p1'], reason='Remote in Germany.'),
+                Finding(criterion_id='engineering_role', value='met', confidence=0.9, evidence=['p1'], reason='Backend engineering.'),
+                Finding(criterion_id='language_fit', value='not_applicable', confidence=0.9, evidence=['p1'], reason='English only.'),
+                Finding(criterion_id='technical_fit', value=6.0, confidence=0.9, evidence=['p1'], reason='Good match.'),
+                Finding(criterion_id='specialization', value='backend', confidence=0.9, evidence=['p1'], reason='Backend focus.'),
+                Finding(criterion_id='work_mode', value='remote', confidence=0.9, evidence=['p1'], reason='Remote role.'),
+            ],
+            stage='complete',
+        )
+        save_evaluation(store, alice, job, evaluation_key(job, settings), assessment, settings)
+
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        # Detail page omits sidebar Status select and shows all position labels in Labels panel.
+        initial = client.get('/jobs/1').text
+        assert 'aria-label="Status"' not in initial
+        assert 'data-manual-override-badge' not in initial
+        labels_block = re.search(r'data-position-labels>(.*?)</div>', initial, re.S)[1]
+        for expected in ('Equity', 'Product review', 'backend', 'remote'):
+            assert f'>{expected}<' in labels_block
+
+        # Save personal labels without clobbering status or overrides.
+        res = client.post('/jobs/1', data={'csrf': csrf, 'return_to': '/jobs/1', 'labels': 'team-lead, follow-up'}, follow_redirects=False)
+        assert res.status_code == 303 and res.headers['location'].endswith('#position-details')
+        after_labels = client.get('/jobs/1').text
+        labels_block = re.search(r'data-position-labels>(.*?)</div>', after_labels, re.S)[1]
+        for expected in ('Equity', 'Product review', 'backend', 'remote', 'team-lead', 'follow-up'):
+            assert f'>{expected}<' in labels_block
+
+        # Apply an inline per-criterion override inside Ratings & supporting evidence.
+        res = client.post('/jobs/1', data={
+            'csrf': csrf, 'return_to': '/jobs/1',
+            'override_criterion': 'technical_fit', 'override_technical_fit': '9.5',
+        }, follow_redirects=False)
+        assert res.status_code == 303 and res.headers['location'].endswith('#finding-technical_fit')
+        after_override = client.get('/jobs/1').text
+        assert 'data-manual-override-badge' in after_override
+        assert 'Manually adjusted' in after_override
+        assert '9.5' in after_override
+        # Personal labels were preserved when saving an override.
+        assert 'team-lead, follow-up' in after_override
+
+        # Reset that criterion back to the model result.
+        res = client.post('/jobs/1', data={
+            'csrf': csrf, 'return_to': '/jobs/1',
+            'override_criterion': 'technical_fit', 'clear_override': '1',
+        }, follow_redirects=False)
+        assert res.status_code == 303
+        after_reset = client.get('/jobs/1').text
+        assert 'data-manual-override-badge' not in after_reset
+        assert 'team-lead, follow-up' in after_reset
+
+
+
+
 

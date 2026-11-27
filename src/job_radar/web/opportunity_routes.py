@@ -178,9 +178,38 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             back_to=list_destination(request.query_params.get('from'), inbox_url(state[0]) if state else '/')
             application=applications.get(store,user['id'],job_id)
         label='Want to Apply' if back_to.startswith('/matches') else 'Tracking' if back_to.startswith(('/tracking','/applications')) else 'Position notes' if back_to.startswith('/position-notes') else 'Company notes' if back_to.startswith('/companies') else 'Inbox'
+        findings_by_id = {f['criterion_id']: f for f in job['assessment'].get('findings') or ()}
+        enabled_by_id = {c.id: c for c in settings.criteria if c.enabled}
+        detail_criteria = [enabled_by_id[fid] for fid in findings_by_id if fid in enabled_by_id] + [
+            c for c in settings.criteria if c.enabled and c.id not in findings_by_id
+        ]
+        manual_override_ids = {c.id for c in detail_criteria if c.id in job['overrides']}
+        position_labels, seen_labels = [], set()
+        def add_position_label(text, tone=''):
+            clean = str(text or '').strip()
+            key = clean.casefold()
+            if clean and key not in seen_labels:
+                seen_labels.add(key)
+                position_labels.append((clean, tone))
+        assessment_data = job.get('assessment') or {}
+        if isinstance(assessment_data.get('bonus'), dict) and assessment_data['bonus'].get('value') == 'yes':
+            add_position_label('Bonuses', 'tone-positive')
+        if isinstance(assessment_data.get('equity'), dict) and assessment_data['equity'].get('value') == 'yes':
+            add_position_label('Equity', 'tone-positive')
+        if (job.get('ranking') or {}).get('cautions'):
+            add_position_label('Product review', 'tone-review')
+        for c in detail_criteria:
+            if c.kind == 'label':
+                f = findings_by_id.get(c.id)
+                val = job['effective_overrides'].get(c.id, f.get('value') if f else None)
+                if isinstance(val, str) and val != 'unknown':
+                    add_position_label(val)
+        for personal in job.get('labels') or ():
+            add_position_label(personal)
         return render(request, "detail.html", job=job, application=application, today=applications.today(settings.timezone), settings=settings, history=history, company_notes=company_notes,
                       company_note=company_note, company_note_hash=digest(company_note['text']), company_note_versions=company_note_versions, position_note_versions=position_note_versions,
                       company_id=company_id, notes_hash=digest(job['notes']), back_to=back_to,back_label=label,return_to=job_url(job_id,back_to),criteria={c.id: c for c in settings.criteria},
+                      findings_by_id=findings_by_id, detail_criteria=detail_criteria, manual_override_ids=manual_override_ids, position_labels=position_labels,
                       neutral_criteria={c.id for c in settings.criteria if neutral_requirement(c, settings)})
 
     @read_page('/position-notes')
@@ -315,48 +344,85 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
     @app.post("/jobs/{job_id}")
     def feedback(request: Request, job_id: int, data=Depends(forms.authenticated)):
         user = auth(request)
-        state = str(data.get("state", "new"))
-        if state not in JOB_STATES:
+        has_state = "state" in data
+        state = str(data.get("state", "new")) if has_state else None
+        if has_state and state not in JOB_STATES:
             raise HTTPException(400, "Invalid state")
         has_notes = 'notes' in data
         position_note = str(data.get("notes", "")) if has_notes else None
         if position_note is not None and len(position_note)>6000:
             raise HTTPException(400,'Keep position notes within 6,000 characters.')
-        labels = [x.strip()[:80] for x in str(data.get("labels", "")).split(",") if x.strip()][:20]
+        has_labels = 'labels' in data
+        labels = [x.strip()[:80] for x in str(data.get("labels", "")).split(",") if x.strip()][:20] if has_labels else None
+        override_criterion = str(data.get("override_criterion", "")).strip()
+        clear_override = bool(str(data.get("clear_override", "")).strip())
+        has_bulk_overrides = any(str(k).startswith("override_") and k != "override_criterion" for k in data.keys())
         with Store(db_path) as store:
             if not discovery.in_scope(store, user["id"], job_id):
                 raise HTTPException(404, "Vacancy not found")
             current_settings = store.settings(user["id"])
-            overrides = {}
-            for c in current_settings.criteria:
-                value = str(data.get("override_"+c.id, "")).strip()
-                if value:
-                    if c.kind == "rating" and value != "unknown":
-                        value = float(value)
-                        if not 0 <= value <= 10:
-                            raise HTTPException(400, "Rating must be 0–10")
-                    elif c.kind != "rating":
-                        allowed = ({"met", "unmet", "unknown"} | ({"not_applicable"} if neutral_requirement(c, current_settings) else set())) if c.kind == "requirement" else set(c.options) | {"unknown"}
-                        if value not in allowed:
-                            raise HTTPException(400, "Invalid override")
-                    overrides[c.id] = value
+            criteria_by_id = {c.id: c for c in current_settings.criteria}
+            def parse_override_value(c, raw_value):
+                value = str(raw_value or "").strip()
+                if not value:
+                    return None
+                if c.kind == "rating" and value != "unknown":
+                    try:
+                        parsed = float(value)
+                    except ValueError:
+                        raise HTTPException(400, "Rating must be 0–10") from None
+                    if not 0 <= parsed <= 10:
+                        raise HTTPException(400, "Rating must be 0–10")
+                    return parsed
+                if c.kind != "rating":
+                    allowed = ({"met", "unmet", "unknown"} | ({"not_applicable"} if neutral_requirement(c, current_settings) else set())) if c.kind == "requirement" else set(c.options) | {"unknown"}
+                    if value not in allowed:
+                        raise HTTPException(400, "Invalid override")
+                return value
+            parsed_single = None
+            if override_criterion:
+                if override_criterion not in criteria_by_id:
+                    raise HTTPException(400, "Invalid override")
+                parsed_single = None if clear_override else parse_override_value(criteria_by_id[override_criterion], data.get("override_" + override_criterion, ""))
+            elif has_bulk_overrides:
+                parsed_bulk = {}
+                for c in current_settings.criteria:
+                    val = parse_override_value(c, data.get("override_" + c.id, ""))
+                    if val is not None:
+                        parsed_bulk[c.id] = val
             with store.transaction():
-
-                previous=store.db.execute('SELECT state,notes FROM user_jobs WHERE user_id=? AND job_id=?',(user['id'],job_id)).fetchone()
+                previous = store.db.execute('SELECT state,notes,labels_json,overrides_json FROM user_jobs WHERE user_id=? AND job_id=?', (user['id'], job_id)).fetchone()
+                old_state = previous['state'] if previous else 'new'
                 old_notes = previous['notes'] if previous else ''
-                if has_notes and 'notes_hash' in data and data['notes_hash']!=digest(old_notes):
-                    raise HTTPException(409,'These position notes changed in another tab. Reload before editing them again.')
-                if 'expected' in data and data['expected']!=(previous[0] if previous else 'new'):
-                    raise HTTPException(409,'This status changed in another tab. Reload the vacancy before saving again.')
-                current_application=applications.get(store,user['id'],job_id)
-                if state!=(previous[0] if previous else 'new') and 'application_revision' in data and str(data['application_revision'])!=str(current_application['revision'] if current_application else 0):
-                    raise HTTPException(409,'This application changed in another tab. Reload it before changing its status.')
+                old_labels = json.loads(previous['labels_json']) if previous and previous['labels_json'] else []
+                old_overrides = json.loads(previous['overrides_json']) if previous and previous['overrides_json'] else {}
+                if has_notes and 'notes_hash' in data and data['notes_hash'] != digest(old_notes):
+                    raise HTTPException(409, 'These position notes changed in another tab. Reload before editing them again.')
+                if has_state and 'expected' in data and data['expected'] != old_state:
+                    raise HTTPException(409, 'This status changed in another tab. Reload the vacancy before saving again.')
+                final_state = state if has_state else old_state
+                current_application = applications.get(store, user['id'], job_id)
+                if has_state and final_state != old_state and 'application_revision' in data and str(data['application_revision']) != str(current_application['revision'] if current_application else 0):
+                    raise HTTPException(409, 'This application changed in another tab. Reload it before changing its status.')
                 final_notes = position_note if has_notes else old_notes
+                final_labels = labels if has_labels else old_labels
+                if override_criterion:
+                    final_overrides = dict(old_overrides)
+                    if parsed_single is None:
+                        final_overrides.pop(override_criterion, None)
+                    else:
+                        final_overrides[override_criterion] = parsed_single
+                elif has_bulk_overrides:
+                    final_overrides = parsed_bulk
+                else:
+                    final_overrides = old_overrides
                 if has_notes:
                     notes.record_version(store, user['id'], 'position', job_id, final_notes, old_notes)
-                store.db.execute("INSERT INTO user_jobs (user_id,job_id,state,notes,labels_json,overrides_json,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,notes=excluded.notes,labels_json=excluded.labels_json,overrides_json=excluded.overrides_json,updated_at=excluded.updated_at", (user["id"], job_id, state, final_notes, json.dumps(labels), json.dumps(overrides), now()))
-                applications.sync_state(store,user['id'],job_id,state)
-        target=detail_destination(data.get('return_to'),job_id)
-        return RedirectResponse(target+('&' if '?' in target else '?')+'saved=1',303)
+                store.db.execute("INSERT INTO user_jobs (user_id,job_id,state,notes,labels_json,overrides_json,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,notes=excluded.notes,labels_json=excluded.labels_json,overrides_json=excluded.overrides_json,updated_at=excluded.updated_at", (user["id"], job_id, final_state, final_notes, json.dumps(final_labels), json.dumps(final_overrides), now()))
+                if has_state:
+                    applications.sync_state(store, user['id'], job_id, final_state)
+        target = detail_destination(data.get('return_to'), job_id)
+        fragment = f'#finding-{override_criterion}' if override_criterion else ('#position-details' if has_labels and not has_state else '')
+        return RedirectResponse(target + ('&' if '?' in target else '?') + 'saved=1' + fragment, 303)
 
     return detail, company_detail

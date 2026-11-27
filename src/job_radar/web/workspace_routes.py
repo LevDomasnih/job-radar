@@ -45,14 +45,17 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
         if not context.get('entries'):
             context['entries']=[discovery.preset('custom',settings.country)[0].model_dump() | {'query':''}]
         selected=context.pop('starter_selected',[])
+        usefulness = discovery.role_usefulness(store, user_id, settings) if initialized else {}
         return render(request,'searches.html',library=search_presets.listing(store,user_id),
             search_initialized=initialized,search_source=source,customization=checklist,
             starters=discovery.STARTERS,starter_selected=selected,
             starter_version=search_presets.starter_version(selected),
             starter_preview=context.pop('starter_preview',False),
-            current_search=current_search(settings),search_view=view,
+            current_search=current_search(settings, usefulness=usefulness),search_view=view,
             collection_limit=context.pop('collection_limit',settings.collection_limit),
             collection_previous=settings.collection_limit,
+            max_jobs=settings.max_jobs,
+            redistribute_collection_quota=settings.redistribute_collection_quota,
             choose_search=request.query_params.get('choose')=='1',
             plan_version=context.pop('draft_version',None) or search_presets.plan_version(settings),
             suggestion=search_suggestions.present(suggestion,settings,initialized=initialized),suggestion_token=secrets.token_urlsafe(24),

@@ -35,18 +35,22 @@ def test_advanced_collection_limit_saves_independently(browser_factory, browser_
         submit_native(page,page.get_by_role('button',name='Sign in',exact=True))
         page.goto(origin+'/connections?section=ai')
         expect(page.locator('[name="collection_limit"]')).to_have_count(0)
+        expect(page.locator('[name="max_jobs"]')).to_have_count(0)
         page.goto(origin+'/searches/advanced')
-        field=page.get_by_label('Postings fetched per query per run',exact=True)
+        expect(page.locator('#collection-limit a[href="/connections?section=queue#evaluation-queue"]')).to_be_visible()
+        page.goto(origin+'/connections?section=queue')
+        field=page.get_by_label('Base postings fetched per query',exact=True)
         expect(field).to_have_value('10')
+        expect(page.get_by_label('Redistribute unused fetch quota to stronger queries',exact=True)).to_be_checked()
         for size in ('100%','200%'):
             page.evaluate('value=>document.documentElement.style.fontSize=value',size)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),(width,size)
         page.evaluate('document.documentElement.style.fontSize="100%"')
         field.fill('25')
-        submit_native(page,page.get_by_role('button',name='Save collection limit',exact=True))
+        submit_native(page,page.get_by_role('button',name='Save collection & queue',exact=True))
         expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
         expect(field).to_have_value('25')
-        page.locator('#collection-limit').screenshot(path=str(browser_artifacts/f'collection-{width}.png'))
+        page.locator('#evaluation-queue').screenshot(path=str(browser_artifacts/f'collection-{width}.png'))
         assert not errors
     with Store(db) as store:
         assert store.settings(alice).collection_limit==25
