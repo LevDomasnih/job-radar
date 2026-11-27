@@ -101,9 +101,8 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
             if width < 800:
                 expect(menu).to_have_attribute('aria-expanded', 'true')
             # A native mutation also reloads the document without losing menus.
-            page.goto(origin+'/searches/advanced')
-            page.get_by_label('Postings fetched per query per run',exact=True).fill('11')
-            submit_native(page,page.get_by_role('button',name='Save collection limit',exact=True))
+            page.goto(origin+'/account')
+            submit_native(page,page.get_by_role('button',name='Save timezone',exact=True))
             expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
             for group in ['customization','notes','settings']:
                 expect(page.locator(f'[data-navigation-group="{group}"]')).to_have_attribute('open','')
