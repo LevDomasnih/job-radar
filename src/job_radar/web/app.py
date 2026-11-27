@@ -22,7 +22,7 @@ from job_radar.platform.security import Vault, digest, password_matches
 from job_radar.platform.inbox import inbox
 from job_radar.platform.queue import QUEUE_REASONS
 from job_radar.platform.job_states import JOB_STATES, QUEUE_LANES
-from job_radar.platform import cv
+from job_radar.platform import cv, telemetry
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
 from job_radar.platform import applications, google_auth
@@ -53,6 +53,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
                 or cv.key_required(initial)):
             raise ValueError("Master key is missing for existing credentials; restore it from backup")
         vault = Vault(key_path)
+        telemetry.touch_heartbeat("web", store=initial, status="ok")
     app = FastAPI(title="Job Radar", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db_path, app.state.vault = db_path, vault
     from job_radar.platform.workspace import Baselines
@@ -106,14 +107,53 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     async def security(request, call_next):
         request.state.user = None
         request.state.force_rotation = False
+        req_id = secrets.token_hex(6)
+        request.state.request_id = req_id
+        started = time.monotonic()
         token = request.cookies.get("jr_session", "")
         if token:
             request.state.user = await run_in_threadpool(lookup_session, token)
         length=request.headers.get('content-length','0')
         body_limit = 5*1024*1024+16000 if request.url.path == '/preferences/cv/upload' else 128000
         if request.method == "POST" and (not length.isascii() or not length.isdigit() or len(length)>10 or int(length) > body_limit):
-            return HTMLResponse("Request too large", status_code=413)
-        response = await call_next(request)
+            telemetry.emit("web", "http.4xx", level="warning", db_path=db_path, request_id=req_id,
+                           user_id=request.state.user["id"] if request.state.user else None, vault=vault,
+                           route=request.url.path.split("?", 1)[0], status_code=413, meta={"method": "POST"})
+            resp = HTMLResponse("Request too large", status_code=413)
+            resp.headers["X-Request-Id"] = req_id
+            return resp
+        try:
+            response = await call_next(request)
+        except Exception as exc:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            route_obj = request.scope.get("route")
+            route_path = getattr(route_obj, "path", None) or "<unmatched>"
+            telemetry.emit(
+                "web", "http.5xx", level="error", db_path=db_path, request_id=req_id,
+                user_id=request.state.user["id"] if request.state.user else None, vault=vault,
+                route=route_path, status_code=500, duration_ms=duration_ms, exc=exc,
+                meta={"method": request.method},
+            )
+            raise
+        else:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            route_obj = request.scope.get("route")
+            route_path = getattr(route_obj, "path", None) or ("<static>" if request.url.path.startswith("/static/") else "<unmatched>")
+            uid = request.state.user["id"] if request.state.user else None
+            if response.status_code >= 500:
+                telemetry.emit("web", "http.5xx", level="error", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
+                               route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method})
+            elif response.status_code in {403, 413, 429}:
+                telemetry.emit("web", "http.4xx", level="warning", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
+                               route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method})
+            elif duration_ms >= 1500 and not request.url.path.startswith("/static/"):
+                telemetry.emit("web", "http.slow", level="warning", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
+                               route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method})
+            elif request.method != "GET" and not request.url.path.startswith("/static/"):
+                telemetry.emit("web", "http.request", level="info", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
+                               route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method}, persist=False)
+        if response.status_code >= 400:
+            response.headers["X-Request-Id"] = req_id
         cookie_written=any(k.lower()==b'set-cookie' and v.startswith(b'jr_session=') for k,v in response.raw_headers)
         if request.state.user and not cookie_written and not request.url.path.startswith('/static/') and request.url.path!='/healthz' and not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
             renewed=await run_in_threadpool(renew_session,token,request.state.force_rotation)
@@ -292,6 +332,29 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     @app.exception_handler(RequestValidationError)
     async def bad_request(request, exc):
         return HTMLResponse("Invalid request", status_code=400)
+
+    @app.exception_handler(Exception)
+    async def server_error(request, exc):
+        req_id = getattr(request.state, "request_id", None) or secrets.token_hex(6)
+        try:
+            response = await run_in_threadpool(
+                render, request, "error.html",
+                error="An unexpected server error occurred. Please try again later.",
+                code=500, request_id=req_id,
+            )
+            response.status_code = 500
+        except Exception:
+            response = HTMLResponse(f"Internal server error (reference: {req_id})", status_code=500)
+        response.headers.update({
+            "X-Request-Id": req_id,
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "same-origin",
+            "Cache-Control": "no-store",
+        })
+        if secure_cookies:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        return response
 
     @app.post('/navigation/context')
     def navigation_context(request: Request, data=Depends(forms.authenticated)):

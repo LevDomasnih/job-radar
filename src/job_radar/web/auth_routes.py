@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.concurrency import run_in_threadpool
 
-from job_radar.platform import accounts, google_auth, sessions, mail, operations, email_verification as verification
+from job_radar.platform import accounts, diagnostics, google_auth, sessions, mail, operations, email_verification as verification
 from job_radar.platform.models import normalize_timezone
 from job_radar.platform.security import digest, password_hash
 from job_radar.platform.store import Store
@@ -260,6 +260,12 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
         auth(request,True)
         selected=request.query_params.get('view','pending')
         if request.url.path.startswith('/admin/operations/') or getattr(request.state,'safe_form',{}).get('return_operations')=='on':selected='operations'
+        if selected=='health':
+            window=request.query_params.get('window','24h')
+            if window not in {'1h','24h','7d','30d'}:window='24h'
+            with Store(db_path) as store:
+                health=diagnostics.snapshot(store,db_path=db_path,since_seconds=diagnostics.parse_since(window),limit=40,vault=vault)
+            return render(request,'admin_health.html',active='admin',selected='health',window=window,health=health)
         if selected=='operations':
             draft=getattr(request.state,'safe_form',{}) if request.method=='POST' else {}
             query=draft.get('ops_q',request.query_params.get('q',''))[:200].strip()

@@ -18,6 +18,20 @@ docker compose stats --no-stream
 
 On this VM use `sudo` for Docker. Avoid dumping container environments or database secret columns. Web readiness is `http://127.0.0.1:8805/healthz`; worker readiness is its durable heartbeat. Test restarts with `docker compose restart`, then check health and data/key persistence. The first administrator is created with the interactive `create-user` command; there is no default password.
 
+## System health, logs and alerting
+
+- **Structured logs**: `web` and `worker` write sanitized rotating JSONL logs (`5 × 10 MB`, mode `0600`) to `data/logs/web.jsonl` and `data/logs/worker.jsonl` (ignored by Git, surviving container replacement). Logs contain route templates, anonymized `user_hash` values and frame-only stack traces — never credentials, bearer URLs, emails, CV text or raw upstream bodies.
+- **Email-only admin alerts**: configure `ADMIN_ALERT_EMAIL` (and optional `ADMIN_HEALTH_DIGEST_UTC_HOUR=0..23`) alongside `SMTP_*` in the private application `.env` (passed to `worker` only). In-app health checks run every 60s in `worker`; out-of-band container/host checks run via the `job-radar-watchdog.timer` systemd unit from `personal-infra`.
+- **Single-command troubleshooting (for operators and agents)**:
+  ```bash
+  # On the VPS (combines in-app DB/logs + Docker + host disk/RAM/WAL + watchdog state):
+  job-radar-diagnose --since 24h
+  job-radar-diagnose --trace <request_id_or_run_id>
+  # In-app read-only CLI directly (works on local/dev DBs too):
+  uv run job-radar diagnose --since 24h --format md
+  ```
+- **Dashboard view**: sign in as an administrator and open **Administration → System health** (`/admin?view=health`) for service heartbeats, active alerts, delivery outbox queues, run failure codes and recent system events.
+
 ## Schema changes
 
 The pre-launch schema starts at `001_prelaunch.sql`; older development databases are intentionally rejected. Opening a database never resets or converts it implicitly. Preserve any needed historical data with the previous release before using a fresh database. See [0068](0068-prelaunch-current-contract-and-schema.md) and the [entity inventory](schema-inventory.md).

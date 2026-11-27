@@ -3,6 +3,7 @@ import os
 import re
 import smtplib
 import ssl
+import threading
 import time
 from dataclasses import dataclass, field
 from email.headerregistry import Address
@@ -67,12 +68,26 @@ def recover(store):
         store.db.execute("UPDATE approval_emails SET status='uncertain',error_code='worker_restarted',updated_at=? WHERE status='sending'",(now(),))
 
 
+_LAST_SEND_DIAG = threading.local()
+
+
+def last_send_diagnostic():
+    return getattr(_LAST_SEND_DIAG, 'value', None)
+
+
 def message(config,row):
     row=dict(row)
     msg=EmailMessage(policy=SMTP)
     msg['From']=Address('Job Radar',addr_spec=mailbox(config.sender).addr_spec)
     msg['To']=mailbox(row['recipient'])
     msg['Date']=formatdate(localtime=False)
+    if row.get('purpose')=='admin-alert':
+        msg['Subject']=str(row['subject'])[:200]
+        safe_id=re.sub(r'[^a-zA-Z0-9._-]','-',str(row.get('id','alert')))[:80] or 'alert'
+        msg['Message-ID']=f"<{safe_id}@{config.sender.rsplit('@',1)[1]}>"
+        plain=str(row.get('plain','')).rstrip()+'\n\n--\nOperator system alert for '+(config.origin or 'Job Radar')+'. Configure or disable via ADMIN_ALERT_EMAIL on the host.\n'
+        msg.set_content(plain)
+        return msg.as_bytes()
     unsubscribe_url=row.get('unsubscribe_url') or config.origin+'/email/unsubscribe'
     optout_plain,optout_html=footer(unsubscribe_url)
     if row.get('purpose')=='digest':
@@ -135,6 +150,8 @@ def send(config,row):
     """Return fixed outcome/code, never upstream text. A lost DATA reply is ambiguous."""
     client=None
     data_started=False
+    stage='prepare'
+    _LAST_SEND_DIAG.value=None
     try:
         payload=message(config,row)
         context=ssl.create_default_context()
@@ -147,26 +164,36 @@ def send(config,row):
         # to __init__. Preserve SNI and certificate hostname verification when
         # connecting separately for reliable cleanup on failure.
         client._host=config.host
+        stage='connect'
         code,_=client.connect(config.host,config.port)
         if code!=220:raise smtplib.SMTPConnectError(code,b'')
         client.ehlo_or_helo_if_needed()
         if config.port!=465:
+            stage='starttls'
             client.starttls(context=context)
             client.ehlo_or_helo_if_needed()
-        if config.username:client.login(config.username,config.password)
+        if config.username:
+            stage='login'
+            client.login(config.username,config.password)
+        stage='mail'
         code,_=client.mail(config.sender)
         if code!=250:raise smtplib.SMTPResponseException(code,b'')
+        stage='rcpt'
         code,_=client.rcpt(row['recipient'])
         if code not in (250,251):raise smtplib.SMTPResponseException(code,b'')
+        stage='data'
         data_started=True
         code,_=client.data(payload)
         if code!=250:raise smtplib.SMTPDataError(code,b'')
         return 'sent',None
     except smtplib.SMTPResponseException as error:
+        _LAST_SEND_DIAG.value={'stage':stage,'smtp_code':error.smtp_code,'exc_type':type(error).__name__}
         return ('retry' if 400<=error.smtp_code<500 else 'failed'),'smtp_rejected'
-    except (smtplib.SMTPNotSupportedError,ssl.SSLCertVerificationError,ValueError,UnicodeError):
+    except (smtplib.SMTPNotSupportedError,ssl.SSLCertVerificationError,ValueError,UnicodeError) as error:
+        _LAST_SEND_DIAG.value={'stage':stage,'exc_type':type(error).__name__}
         return 'failed','configuration_or_address'
-    except (OSError,smtplib.SMTPException):
+    except (OSError,smtplib.SMTPException) as error:
+        _LAST_SEND_DIAG.value={'stage':stage,'exc_type':type(error).__name__}
         return ('uncertain','acceptance_unknown') if data_started else ('retry','connection_failed')
     finally:
         # No QUIT round trip after acceptance: its failure cannot change a sent result.

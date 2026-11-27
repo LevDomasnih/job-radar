@@ -12,6 +12,7 @@ Read this guide before changing authentication, sessions, Google OAuth, password
 - `src/job_radar/platform/password_recovery.py` — hashed single-use mailbox recovery, encrypted bounded outbox, session revocation.
 - `src/job_radar/platform/account_deletion.py` — immediate stop and exclusive-worker private-data erasure after senders drain.
 - `src/job_radar/platform/operations.py` — admin-only operational aggregates, persistent schedule holds, cancellation, audit records.
+- `src/job_radar/platform/telemetry.py`, `diagnostics.py` — sanitized rotating JSONL logs, bounded `system_events`, read-only health snapshots (`job-radar diagnose`, `/admin?view=health`) and email-only admin alerts.
 - `src/job_radar/platform/development.py` — opt-in `.env` test-account bootstrap.
 - `src/job_radar/web/requests.py`, `auth_routes.py`, `login_routes.py`, `account_routes.py` — bounded synchronous form/password admission and auth routes.
 
@@ -66,3 +67,4 @@ Read this guide before changing authentication, sessions, Google OAuth, password
 - Administrators manage accounts/shared identity and may view bounded per-user operational aggregates (counts, reported charges kept separate from unconfirmed reservations, tokens, schedule/current-run metadata) — never another user's private workspace, prompts, job content, tracking stages/outcomes or credentials ([0040](../0040-admin-operations-and-cooperative-stop.md)).
 - Admin schedule holds are separate from user opt-in and survive user saves and account re-enabling; releasing a hold preserves manual-only mode or restarts after one interval.
 - Admin mutations require admin + CSRF/origin + recent auth, exact owner/state checks and same-transaction audit (`admin_operation_events`). Disabling an account requests running cancellation and pauses automation atomically.
+- System health & telemetry ([0118](../0118-system-health-telemetry-and-admin-alerts.md)): `GET /admin?view=health` and `job-radar diagnose` expose operator-only heartbeats, outbox counts, failure-code rollups, active alerts and sanitized events (`user_hash` only, route templates, frame-only tracebacks). Never log secrets, bearer URLs, emails, CV text or raw upstream exception text. Normal `GET` requests remain SQLite write-free.

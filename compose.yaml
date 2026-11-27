@@ -63,6 +63,8 @@ services:
       SMTP_USERNAME: ${SMTP_USERNAME:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-}
+      ADMIN_HEALTH_DIGEST_UTC_HOUR: ${ADMIN_HEALTH_DIGEST_UTC_HOUR:-}
     command: [worker]
     depends_on:
       web:

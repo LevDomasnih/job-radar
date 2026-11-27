@@ -47,6 +47,10 @@ def inventory():
         'telegram_bot_state': 'Shared content-free bot cursor/readiness retained; owner bindings/replies erased separately.',
         'mail_state': 'Operator readiness singleton, overwritten by worker.',
         'worker_state': 'Worker heartbeat singleton, overwritten by worker.',
+        'service_heartbeats': 'Operator service liveness timestamps, overwritten in place.',
+        'system_events': 'Content-free operational events; pruned hourly to 30 days and 10,000 rows.',
+        'admin_alerts': 'Deduplicated operator alert states and email delivery checkpoints.',
+        'admin_alert_sends': 'Operator alert email rate-limit history; pruned hourly to 30 days.',
         'schema_migrations': 'Schema history retained; baseline never resets a database on open.',
     }
     shared = {'jobs','companies','job_classifications','job_search_matches','ingestion_runs','ingestion_pages','searches'}

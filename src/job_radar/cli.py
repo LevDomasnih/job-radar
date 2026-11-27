@@ -65,6 +65,11 @@ def parser():
     first.add_argument('--output',required=True)
     bootstrap = commands.add_parser("bootstrap-test-user", help="Provision an isolated development account from a private .env")
     bootstrap.add_argument("--env-file", default=".env")
+    diag = commands.add_parser("diagnose", help="Read-only system health and sanitized log summary")
+    diag.add_argument("--since", default="24h")
+    diag.add_argument("--trace")
+    diag.add_argument("--format", choices=["json", "md"], default="json")
+    diag.add_argument("--limit", type=int, default=50)
     return root
 
 
@@ -94,6 +99,27 @@ def main(argv=None):
                 output.unlink(missing_ok=True)
                 raise
             print('Private setup link written. Open the protected output file; no development credentials were imported.')
+            return 0
+        if args.command == "diagnose":
+            from job_radar.platform import diagnostics
+            since_seconds = diagnostics.parse_since(args.since)
+            if not 1 <= args.limit <= 500:
+                raise ValueError("limit must be 1..500")
+            conn = diagnostics.open_readonly(args.db)
+            try:
+                report = diagnostics.snapshot(
+                    conn,
+                    db_path=args.db,
+                    since_seconds=since_seconds,
+                    trace_id=args.trace,
+                    limit=args.limit,
+                )
+            finally:
+                conn.close()
+            if args.format == "md":
+                print(diagnostics.format_markdown(report), end="")
+            else:
+                print(json.dumps(report, indent=2, ensure_ascii=True))
             return 0
         if args.command == "bootstrap-test-user":
             from job_radar.platform.development import bootstrap_test_user

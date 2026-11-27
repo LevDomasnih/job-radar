@@ -15,6 +15,7 @@ def now() -> str:
 
 class Repository:
     def __init__(self, path: str | Path):
+        self.path = str(path)
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.db = sqlite3.connect(path, timeout=30)

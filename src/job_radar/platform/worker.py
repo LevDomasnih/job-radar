@@ -7,7 +7,7 @@ from pathlib import Path
 
 from job_radar.platform.security import Vault
 from job_radar.platform import mail, email_verification, email_digests, scheduling, unsubscribe
-from job_radar.platform import password_recovery, account_deletion, cv
+from job_radar.platform import password_recovery, account_deletion, cv, diagnostics, telemetry
 from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -19,7 +19,15 @@ def mail_cycle(store,vault,config,stopping):
     def deliver(config,row):
         row=dict(row)
         row['unsubscribe_url']=unsubscribe.link(vault,row['user_id'],row['recipient'],config.origin)
-        return mail.send(config,row)
+        outcome,code=mail.send(config,row)
+        if outcome!='sent':
+            diag=mail.last_send_diagnostic() or {}
+            telemetry.emit('worker','smtp.failed',level='warning' if outcome=='retry' else 'error',
+                           db_path=store.path,store=store,code=code or outcome,
+                           user_id=row.get('user_id'),vault=vault,
+                           exc_type=diag.get('exc_type'),
+                           meta={'purpose':row.get('purpose','approval'),'outcome':outcome,**{k:v for k,v in diag.items() if k!='exc_type'}})
+        return outcome,code
     processed=email_verification.process_one(store,vault,config,send_mail=deliver)
     if not stopping.is_set():
         processed=password_recovery.process_one(store,vault,config,send_mail=deliver) or processed
@@ -27,6 +35,8 @@ def mail_cycle(store,vault,config,stopping):
         processed=mail.process_one(store,config,send_mail=deliver) or processed
     if not stopping.is_set():
         processed=email_digests.process_one(store,config,send_mail=deliver) or processed
+    if not stopping.is_set():
+        processed=diagnostics.process_alert_email(store,config,send_mail=mail.send) or processed
     return processed
 
 
@@ -38,7 +48,8 @@ def mail_loop(db_path,key_path,config,stopping,send_lock):
             try:
                 with send_lock:
                     processed=mail_cycle(store,vault,config,stopping)
-            except sqlite3.Error:
+            except sqlite3.Error as exc:
+                telemetry.emit('worker','sqlite.error',level='error',db_path=db_path,exc=exc,meta={'loop':'mail'},persist=False)
                 # A failed checkpoint after SMTP may have sent the message.
                 # Mark that outcome uncertain, never replay a claimed message.
                 try:
@@ -46,6 +57,7 @@ def mail_loop(db_path,key_path,config,stopping,send_lock):
                     email_verification.recover(store)
                     email_digests.recover(store)
                     password_recovery.recover(store)
+                    diagnostics.recover_alerts(store)
                 except sqlite3.Error:
                     pass
                 processed=False
@@ -83,6 +95,8 @@ def worker(db_path, key_path, once=False):
             email_verification.recover(store)
             email_digests.recover(store)
             password_recovery.recover(store)
+            diagnostics.recover_alerts(store)
+            telemetry.emit('worker','worker.started',level='info',db_path=db_path,persist=False,meta={'once':bool(once)})
             # Owning the file lock proves the previous worker is gone. Never replay ambiguous paid requests.
             with store.transaction():
                 store.db.execute("UPDATE app_runs SET status='interrupted',ended_at=?,error='Worker restarted; completed assessments and cost reservations were retained.' WHERE status IN ('running','cancel_requested')", (now(),))
@@ -91,12 +105,22 @@ def worker(db_path, key_path, once=False):
             if not once:
                 sender=threading.Thread(target=mail_loop,args=(db_path,key_path,mail_config,mail_stopping,send_lock),name='job-radar-mail',daemon=True)
                 sender.start()
+            last_health_check=0.0
             try:
                 while not stopping:
                     if sender and not sender.is_alive():
+                        telemetry.emit('worker','worker.mail_thread_stopped',level='critical',db_path=db_path,store=store)
                         raise RuntimeError("Email sender stopped; worker restart required")
+                    stamp=time.time()
                     with store.transaction():
-                        store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (time.time(),))
+                        store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (stamp,))
+                    if once or stamp-last_health_check>=60:
+                        last_health_check=stamp
+                        try:
+                            diagnostics.evaluate_health(store,now_ts=stamp)
+                        except sqlite3.Error as exc:
+                            telemetry.emit('worker','sqlite.error',level='error',db_path=db_path,exc=exc,meta={'loop':'health_eval'},persist=False)
+                        telemetry.maybe_prune(store,key=str(db_path),now_ts=stamp)
                     if once:mail_cycle(store,vault,mail_config,mail_stopping)
                     if stopping:break
                     # Cancellation can invalidate a claimed proof during SMTP.

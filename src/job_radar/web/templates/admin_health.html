@@ -1,0 +1,101 @@
+{% extends 'base.html' %}{% from '_components.html' import status_class %}
+{% block title %}System health · Administration · Job Radar{% endblock %}
+{% block content %}
+<div class="page-heading"><h1>System health.</h1><span class="tag {{ status_class(health.status, 'health') }}">{{ health.status|capitalize }}</span></div>
+{% include '_admin_navigation.html' %}
+<form method="get" class="filters"><input type="hidden" name="view" value="health"><label>Window<select name="window" aria-label="Window">{% for value,label in [('1h','Last hour'),('24h','Last 24 hours'),('7d','Last 7 days'),('30d','Last 30 days')] %}<option value="{{ value }}" {{ 'selected' if window==value else '' }}>{{ label }}</option>{% endfor %}</select></label><button class="button">Refresh</button></form>
+
+<section class="panel spacing-top">
+<h2>Services</h2>
+<dl class="operations-metrics">
+<div><dt>Worker</dt><dd><span class="tag {{ status_class(health.services.worker.status, 'health') }}">{{ health.services.worker.status|capitalize }}</span>{% if health.services.worker.age_seconds is not none %} <span class="small muted">{{ health.services.worker.age_seconds }}s ago</span>{% endif %}</dd></div>
+<div><dt>Web</dt><dd><span class="tag {{ status_class('online' if health.services.web.online else health.services.web.status, 'health') }}">{{ 'Online' if health.services.web.online else health.services.web.status|capitalize }}</span>{% if health.services.web.age_seconds is not none %} <span class="small muted">{{ health.services.web.age_seconds }}s ago</span>{% endif %}</dd></div>
+<div><dt>Mail sender</dt><dd><span class="tag {{ status_class(health.services.mail.status, 'health') }}">{{ health.services.mail.status|capitalize }}</span> <span class="small muted">Alert email: {{ health.services.mail.admin_alert_email }}</span></dd></div>
+<div><dt>Telegram listener</dt><dd><span class="tag {{ status_class('online' if health.services.telegram_listener.online else health.services.telegram_listener.status, 'health') }}">{{ 'Online' if health.services.telegram_listener.online else health.services.telegram_listener.status|capitalize }}</span> <span class="small muted">{{ health.services.telegram_listener.enabled_accounts }} bot account(s){% if health.services.telegram_listener.bot_errors %}, {{ health.services.telegram_listener.bot_errors|length }} error(s){% endif %}</span></dd></div>
+<div><dt>CV parser</dt><dd><span class="tag {{ status_class('online' if health.services.cv_parser.online else health.services.cv_parser.status, 'health') }}">{{ 'Online' if health.services.cv_parser.online else health.services.cv_parser.status|capitalize }}</span></dd></div>
+<div><dt>Database</dt><dd>{{ health.database.schema_version or 'Unknown' }}{% if health.database.file_bytes is not none %} <span class="small muted">· DB {{ '%.1f'|format(health.database.file_bytes / 1048576) }} MB · WAL {{ '%.1f'|format((health.database.wal_bytes or 0) / 1048576) }} MB · Logs {{ '%.1f'|format((health.database.logs_bytes or 0) / 1048576) }} MB</span>{% endif %}</dd></div>
+</dl>
+</section>
+
+<section class="panel spacing-top">
+<h2>Active alerts</h2>
+{% if health.alerts.active %}
+<div class="table-scroll"><table><thead><tr><th>Severity</th><th>Alert</th><th>Summary</th><th>Occurrences</th><th>Email</th><th>Last seen</th></tr></thead><tbody>
+{% for alert in health.alerts.active %}<tr>
+<td><span class="tag {{ status_class(alert.severity, 'health') }}">{{ alert.severity|capitalize }}</span></td>
+<td><strong>{{ alert.title }}</strong></td>
+<td>{{ alert.summary }}</td>
+<td>{{ alert.occurrences }}</td>
+<td><span class="tag {{ status_class(alert.email_status) }}">{{ alert.email_status }}</span>{% if alert.email_error_code %} <span class="small muted">{{ alert.email_error_code }}</span>{% endif %}</td>
+<td class="small muted">{{ alert.last_seen_at[:16]|replace('T',' ') }} UTC</td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% else %}
+<p class="small muted">No active alerts.</p>
+{% endif %}
+{% if health.alerts.recently_resolved %}
+<details class="spacing-top"><summary class="small muted">Recently resolved ({{ health.alerts.recently_resolved|length }})</summary>
+<div class="table-scroll spacing-top"><table><thead><tr><th>Alert</th><th>Resolved</th><th>Occurrences</th></tr></thead><tbody>
+{% for alert in health.alerts.recently_resolved %}<tr><td>{{ alert.title }}</td><td class="small muted">{{ (alert.resolved_at or '')[:16]|replace('T',' ') }} UTC</td><td>{{ alert.occurrences }}</td></tr>{% endfor %}
+</tbody></table></div></details>
+{% endif %}
+</section>
+
+<section class="panel spacing-top">
+<h2>Runs &amp; failure codes</h2>
+<div class="operations-totals">
+<div class="panel"><span class="small muted">Queued / running</span><strong>{{ health.runs.active.queued }} / {{ health.runs.active.running }}</strong></div>
+<div class="panel"><span class="small muted">Complete / partial</span><strong>{{ health.runs.window_statuses.complete }} / {{ health.runs.window_statuses.partial }}</strong></div>
+<div class="panel"><span class="small muted">Failed / interrupted</span><strong>{{ health.runs.window_statuses.failed }} / {{ health.runs.window_statuses.interrupted }}</strong></div>
+<div class="panel"><span class="small muted">Unconfirmed holds</span><strong>{{ health.runs.unconfirmed_reservations.count }} (${{ '%.4f'|format(health.runs.unconfirmed_reservations.reserved_usd) }})</strong></div>
+</div>
+{% if health.runs.failure_codes %}
+<div class="table-scroll spacing-top"><table><thead><tr><th>Failure code</th><th>Runs</th><th>Distinct accounts</th></tr></thead><tbody>
+{% for code, info in health.runs.failure_codes.items() %}<tr><td><code>{{ code }}</code></td><td>{{ info.runs }}</td><td>{{ info.users }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+</section>
+
+<section class="panel spacing-top">
+<h2>Delivery outboxes</h2>
+<div class="table-scroll"><table><thead><tr><th>Queue</th><th>Queued</th><th>Sending</th><th>Failed</th><th>Uncertain</th><th>Oldest queued</th><th>Error codes</th></tr></thead><tbody>
+{% for name, box in health.outboxes.items() %}<tr>
+<td><code>{{ name }}</code></td>
+<td>{{ box.queued }}</td>
+<td>{{ box.sending }}</td>
+<td>{{ box.failed }}</td>
+<td>{{ box.uncertain }}</td>
+<td class="small muted">{{ (box.oldest_queued_seconds ~ 's') if box.oldest_queued_seconds is not none else '—' }}</td>
+<td class="small muted">{% if box.error_codes %}{% for k, v in box.error_codes.items() %}<code>{{ k }}</code>×{{ v }} {% endfor %}{% else %}—{% endif %}</td>
+</tr>{% endfor %}
+</tbody></table></div>
+</section>
+
+<section class="panel spacing-top">
+<h2>System events</h2>
+<p class="small muted">Counts in window: info {{ health.events.counts_by_level.info }}, warning {{ health.events.counts_by_level.warning }}, error {{ health.events.counts_by_level.error }}, critical {{ health.events.counts_by_level.critical }}. Events contain anonymized account hashes only; no private workspace content or credentials are stored.</p>
+{% if health.events.grouped_errors %}
+<div class="table-scroll spacing-top"><table><thead><tr><th>Level</th><th>Service / event</th><th>Route / location</th><th>Type</th><th>Count</th><th>Users</th><th>Ref</th><th>Last seen</th></tr></thead><tbody>
+{% for item in health.events.grouped_errors %}<tr>
+<td><span class="tag {{ status_class(item.level, 'health') }}">{{ item.level }}</span></td>
+<td><code>{{ item.service }}.{{ item.event }}</code>{% if item.code %} <span class="small muted">({{ item.code }})</span>{% endif %}</td>
+<td class="small"><code>{{ item.route or item.location or '—' }}</code></td>
+<td class="small"><code>{{ item.exc_type or '—' }}</code></td>
+<td>{{ item.count }}</td>
+<td>{{ item.distinct_users }}</td>
+<td class="small"><code>{{ item.sample_request_id or item.sample_run_id or '—' }}</code></td>
+<td class="small muted">{{ item.last_seen[:16]|replace('T',' ') }} UTC</td>
+</tr>{% endfor %}
+</tbody></table></div>
+{% else %}
+<p class="small muted spacing-top">No warnings or errors recorded in this window.</p>
+{% endif %}
+{% if health.events.slow_routes %}
+<details class="spacing-top"><summary class="small muted">Slow routes ({{ health.events.slow_routes|length }})</summary>
+<div class="table-scroll spacing-top"><table><thead><tr><th>Route</th><th>Count</th><th>Avg ms</th><th>Max ms</th></tr></thead><tbody>
+{% for row in health.events.slow_routes %}<tr><td><code>{{ row.route }}</code></td><td>{{ row.c }}</td><td>{{ row.avg_ms }}</td><td>{{ row.max_ms }}</td></tr>{% endfor %}
+</tbody></table></div></details>
+{% endif %}
+</section>
+<p class="small muted spacing-top">On the VPS, run <code>job-radar-diagnose --since {{ window }}</code> for the full host, container and log bundle.</p>
+{% endblock %}

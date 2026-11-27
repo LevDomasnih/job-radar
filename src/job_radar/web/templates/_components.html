@@ -10,7 +10,8 @@
   'connection': {'not_configured':'notice', 'unverified':'review', 'valid':'positive', 'online':'positive', 'invalid':'negative', 'expired':'negative', 'insufficient_funds':'negative', 'budget_exhausted':'review', 'blocked':'review', 'offline':'negative', 'unavailable':'review'},
   'pipeline': {'setup':'notice', 'waiting':'notice', 'attention':'negative'},
   'account': {'approved':'positive', 'pending':'review'},
-  'requirement': {'met':'positive', 'unmet':'negative', 'unknown':'review'}
+  'requirement': {'met':'positive', 'unmet':'negative', 'unknown':'review'},
+  'health': {'healthy':'positive', 'online':'positive', 'ready':'positive', 'ok':'positive', 'resolved':'positive', 'degraded':'review', 'warning':'review', 'unconfigured':'notice', 'unknown':'notice', 'info':'notice', 'critical':'negative', 'offline':'negative', 'invalid':'negative', 'error':'negative', 'firing':'negative'}
 } %}
 
 {% macro status_class(value, context='operation') -%}

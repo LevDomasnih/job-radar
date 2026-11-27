@@ -37,6 +37,13 @@ def test_admin_statistics_pause_cancel_and_revoke_access(browser_factory, browse
         submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         page.goto(origin+'/admin')
         page.evaluate('window.__operationsMarker=1')
+        page.get_by_role('link',name='System health',exact=True).click()
+        expect(page.get_by_role('heading',name='System health.',exact=True)).to_be_visible()
+        assert page.evaluate('window.__operationsMarker')==1
+        for scale in ['100%','200%']:
+            page.evaluate('(scale)=>document.documentElement.style.fontSize=scale',scale)
+            assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        page.evaluate('document.documentElement.style.fontSize="100%"')
         page.get_by_role('link',name='Operations',exact=True).click()
         expect(page.get_by_role('heading',name='Operations.',exact=True)).to_be_visible()
         assert page.evaluate('window.__operationsMarker')==1

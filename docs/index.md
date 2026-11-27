@@ -1,5 +1,6 @@
 # Documentation
 
+- [0118: System health telemetry, email-only admin alerts and read-only diagnostics](0118-system-health-telemetry-and-admin-alerts.md): operator-owned observability tables (`013_observability.sql`), persistent sanitized JSONL logs (`5 × 10 MB`), 60s worker health checks with deduplicated email-only admin alerts (`ADMIN_ALERT_EMAIL`, optional daily digest), **Administration → System health**, and read-only `job-radar diagnose`.
 - [0117: Tracking modal closure, application notes, and editable history](0117-tracking-modal-closure-application-notes-and-history-controls.md): modal popup for closing applications, owner-private `application_notes` (`012_application_notes.sql`), notes-first layout without Next action/Activity feed, and collapsed editable/deletable History under Application details; supersedes the inline close disclosure and main Activity/Next action sections in [0115](0115-dedicated-tracking-workspace-and-shared-notes.md) and [0116](0116-direct-application-progression-and-closure.md).
 - [0116: Direct application progression and closure](0116-direct-application-progression-and-closure.md): separate application actions, one-step stage progression and required closing reasons with optional notes; supersedes the primary stage editor in [0115](0115-dedicated-tracking-workspace-and-shared-notes.md).
 - [0115: Dedicated Tracking workspace and shared notes](0115-dedicated-tracking-workspace-and-shared-notes.md): independent application pages, linked captured evaluations, visible shared notes/activity and private manual company-note sharing.
@@ -147,6 +148,7 @@
 - [Functionality plan](functionality-plan.md): original scope and implementation status, including later extensions.
 - [Usage](usage.md): installation, CLI commands, configuration and public API behavior.
 - [Operations](operations.md): persistence, migrations, backups, tests, packaging and GitHub setup.
+- [System health & alert setup](observability-setup.md): `.env` admin alert email, optional daily digest, VPS watchdog installation and `job-radar-diagnose`.
 - [Project guide for agents](../AGENTS.md): slim root workflow, cross-cutting invariants and routing to modular `docs/agents/` subsystem guides.
 
 ## Design decisions

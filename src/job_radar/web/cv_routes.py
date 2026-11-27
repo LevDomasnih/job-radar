@@ -6,7 +6,7 @@ from fastapi.responses import RedirectResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from job_radar.platform import cv
+from job_radar.platform import cv, telemetry
 from job_radar.platform.cv_contract import CVError, ERRORS, MAX_UPLOAD
 from job_radar.platform.store import Store
 
@@ -28,7 +28,14 @@ def install(app, db_path, vault, form, auth, preference_page, public_origin=''):
             if expected != (current['revision'] if current else 'none'):
                 raise CVError('Your CV changed in another tab. Reload before replacing it.')
         name = cv.filename(name)
-        result = cv.parse(name.rsplit('.', 1)[1].lower(), data)
+        try:
+            result = cv.parse(name.rsplit('.', 1)[1].lower(), data)
+            telemetry.touch_heartbeat('cv_parser', db_path=db_path, status='ok')
+        except CVError as exc:
+            if str(exc) == ERRORS['unavailable']:
+                telemetry.touch_heartbeat('cv_parser', db_path=db_path, status='error')
+                telemetry.emit('web', 'cv.sandbox_error', level='error', db_path=db_path, user_id=owner, vault=vault, code='cv_unavailable')
+            raise
         with Store(db_path) as store:
             cv.replace(store, vault, owner, expected, name, data, result)
 

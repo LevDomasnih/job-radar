@@ -365,22 +365,31 @@ async def poll_bot(store, vault, bot_key, token, client, origin, clock=None, *, 
     except BotAPIError as exc:
         with store.transaction():
             store.db.execute("UPDATE telegram_bot_state SET error=?,last_poll=?,next_attempt=? WHERE bot_key=?", (exc.code, time.time(), time.time()+30, bot_key))
+        from job_radar.platform import telemetry
+        telemetry.emit("web", "telegram.poll_error", level="warning", db_path=getattr(store, "path", None), store=store, code=exc.code)
 
 
 async def listen(db_path, key_path, stopping):
     origin = os.getenv("JOB_RADAR_PUBLIC_ORIGIN") or "http://localhost:8805"
     # Validate before any bot can be used for command-triggered work.
     run_url(origin, "placeholder")
+    from job_radar.platform import telemetry
     with Store(db_path) as store:
         vault = Vault(key_path)
         with store.transaction():
             store.db.execute("UPDATE telegram_command_updates SET status='uncertain' WHERE status='sending'")
         synced_commands = set()
+        last_heartbeat = 0.0
         async with httpx.AsyncClient(timeout=httpx.Timeout(10, connect=5), follow_redirects=False, trust_env=False) as client:
             while not stopping.is_set():
                 accounts = enabled_accounts(store, vault)
                 synchronize(store, accounts, time.time())
                 bots = {a["bot_key"]: a["token"] for a in accounts}
+                now_stamp = time.time()
+                if now_stamp - last_heartbeat >= 60:
+                    last_heartbeat = now_stamp
+                    telemetry.touch_heartbeat("web", store=store, status="ok")
+                    telemetry.touch_heartbeat("telegram_listener", store=store, status="ok", meta={"bots": len(bots)})
                 await asyncio.gather(*(poll_bot(store, vault, key, token, client, origin, synced_commands=synced_commands) for key, token in bots.items()))
                 for _ in range(10):
                     if stopping.is_set():
@@ -410,6 +419,8 @@ def listener_thread(db_path, key_path):
             except Exception as exc:
                 # Never log third-party exception text: bot URLs contain tokens.
                 logger.warning("Telegram listener error: %s", type(exc).__name__)
+                from job_radar.platform import telemetry
+                telemetry.emit("web", "telegram.listener_error", level="error", db_path=db_path, exc=exc)
                 stopping.wait(5)
     thread = threading.Thread(target=runner, name="telegram-commands", daemon=True)
     thread.start()

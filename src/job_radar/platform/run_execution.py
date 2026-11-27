@@ -9,7 +9,7 @@ from job_radar.platform.queue import plan_queue, queue_metadata
 from job_radar.platform.job_states import review_stop_reason, ReviewStopped
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS
 from job_radar.platform.cv_contract import CVError
-from job_radar.platform import attempts, email_digests, discovery, run_alerts
+from job_radar.platform import attempts, email_digests, discovery, run_alerts, telemetry
 from job_radar.storage.repository import now
 from job_radar.platform.results import record_result, save_evaluation
 from job_radar.platform.notifications import notify, send_delivery
@@ -311,6 +311,9 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
         failure_code = 'run_error'
         progress['execution_outcome'] = 'stopped'
         progress['stop_reason'] = 'unexpected'
+        telemetry.emit('worker', 'run.unexpected_error', level='error', db_path=getattr(store, 'path', None),
+                       store=store, code='run_error', run_id=run_id, user_id=user_id, vault=vault, exc=exc,
+                       meta={'mode': run['mode']})
     finally:
         evaluator.close()
         if cancelled():status,error='cancelled',None
