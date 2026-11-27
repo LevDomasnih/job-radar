@@ -507,3 +507,39 @@ def test_cli_dry_run_uses_profile_country(tmp_path, capsys):
     assert main(["--profile", str(profile), "ingest", "--search", "S01", "--dry-run"]) == 0
     result = json.loads(capsys.readouterr().out)
     assert result[0]["params"]["countries"] == "FR"
+
+
+def test_account_wide_panels_and_connections_saved_credential_ux(platform):
+    db, key, alice, _ = platform
+    vault = Vault(key)
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        account_html = client.get("/account").text
+        assert account_html.count('class="panel wide-panel') == 5
+        assert "<summary>Session limits</summary>" not in account_html
+        assert "Trusted devices: 90-day maximum, 30-day inactivity limit." in account_html
+
+        before_keys = client.get("/connections?section=keys").text
+        assert 'data-saved-credential="openrouter"' not in before_keys
+        assert 'data-saved-credential="telegram"' not in before_keys
+        assert "Save securely" in before_keys
+
+        with Store(db) as store:
+            store.save_secret(alice, "openrouter", "sk-secret-openrouter-test", vault)
+            store.save_secret(alice, "telegram", "123456:secret-telegram-token", vault)
+
+        after_keys = client.get("/connections?section=keys").text
+        assert "sk-secret-openrouter-test" not in after_keys
+        assert "123456:secret-telegram-token" not in after_keys
+        assert 'data-saved-credential="openrouter"' in after_keys
+        assert "API key saved (encrypted)" in after_keys
+        assert 'data-saved-credential="telegram"' in after_keys
+        assert "Bot token saved (encrypted)" in after_keys
+        assert "Check OpenRouter key" in after_keys
+        assert "Check Telegram token" in after_keys
+        assert 'class="button danger" name="action" value="delete"' in after_keys
+        assert "Remove key" in after_keys
+        assert "Remove token" in after_keys
+        assert "<summary>Replace API key</summary>" in after_keys
+        assert "<summary>Replace bot token</summary>" in after_keys
+

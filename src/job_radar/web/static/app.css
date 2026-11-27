@@ -251,6 +251,13 @@ textarea { resize: vertical; min-height: 80px; line-height: 1.8; }
 .connection-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
 .connection-fields { display: grid; grid-template-columns: minmax(0, 1fr); }
 .connection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--control-gap); }
+.connection-actions form { margin: 0; }
+.saved-credential { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 14px 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
+.saved-credential-label { color: var(--ink); font-size: var(--text-ui); }
+.saved-credential-mask { color: var(--muted); letter-spacing: 2px; font-size: var(--text-meta); user-select: none; }
+.credential-replace { margin-top: 12px; }
+.credential-replace > summary { color: var(--secondary); font-size: var(--text-meta); cursor: pointer; }
+.credential-replace > summary:hover { color: var(--ink); }
 .connection-card .section-bar h2 { margin: 0; }
 .run-buttons, .detail-actions { display: flex; align-items: center; flex-wrap: wrap; gap: var(--control-gap); }
 .table-scroll { position: relative; max-width: 100%; overflow-x: auto; }
