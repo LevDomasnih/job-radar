@@ -1,11 +1,13 @@
-<p class="small muted">Employment types guide suggested searches. Languages apply to every query from your next run.</p>
-<p class="small muted">Defaults: all employment types · all posting languages (no language filter; AI review reads languages from your CV) · 60-day age limit · 14-day fresh window · balanced breadth.</p>
+<p class="small muted">Employment types and languages apply to every query from your next run. Role duration and working languages also guide AI review.</p>
+<p class="small muted">Defaults: all employment types · all role durations · all posting languages (no language filter; AI review reads languages from your CV) · 60-day age limit · 14-day fresh window · balanced breadth.</p>
 <input type="hidden" name="search_options_present" value="1">
 <fieldset class="collection-employment"><legend>Employment types to collect · none selected means all (default)</legend><div class="search-options">{% for value,label in employment_types.items() %}<label class="checkbox"><input type="checkbox" name="employment_types" value="{{ value }}" {{ 'checked' if value in collection.employment_types else '' }}>{{ label }}</label>{% endfor %}</div></fieldset>
+<label>Role duration<select name="contract_duration" aria-label="Role duration">{% for value,label in contract_durations.items() %}<option value="{{ value }}" {{ 'selected' if collection.contract_duration==value else '' }}>{{ label }}</option>{% endfor %}</select></label>
+<p class="small muted">Choose Unlimited duration to treat fixed-term or time-limited contracts (such as 1-year contracts) as an AI mismatch.</p>
 {% from '_language_picker.html' import language_picker %}
 <input type="hidden" name="language_selector_present" value="1">
 {{ language_picker(posting_languages, collection.selected_languages) }}
-<p class="small muted">Default: none selected (collects postings in any language and checks mandatory language requirements against your CV and profile). Select languages to filter source postings and add explicit working languages to AI review. Unclear mandatory languages need human review.</p>
+<p class="small muted">Default: none selected (collects postings in any language and checks mandatory language requirements against your CV only). Select your working languages to filter source postings and treat any other mandatory language as an AI mismatch.</p>
 <p class="small muted">Source language and employment filters may omit postings with missing tags.</p>
 <div class="form-grid" id="posting-age">
 <label>Posting age limit, days<input type="number" name="queue_max_age_days" min="1" max="365" required value="{{ settings.queue_max_age_days }}"></label>

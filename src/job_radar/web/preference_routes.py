@@ -66,6 +66,7 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
             country_names=locations.COUNTRIES,
             location_editor=destination_locations.draft(stored,preference_data) if section=='location' else None,
             collection=collection,employment_types=search_preferences.EMPLOYMENT,
+            contract_durations=search_preferences.CONTRACT_DURATIONS,
             posting_languages=search_preferences.LANGUAGES | {v:v for v in collection['languages'] if v not in search_preferences.LANGUAGES},
             old_settings_count=old_settings_count,
             active='preferences' if section=='profile' or section in PROFILE_SECTIONS else 'preferences_'+section)

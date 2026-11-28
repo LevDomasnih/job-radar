@@ -7,8 +7,9 @@ _DESCRIPTIONS = {
     'specialization':'Identifies the main type of work from the advertised responsibilities.',
     'product_category':'Identifies the advertised product or business area.',
     'work_mode':'Identifies whether the position requires remote, hybrid or office work.',
-    'language_fit':'Checks stated mandatory languages against your working languages and CV; uncertainty needs your confirmation.',
+    'language_fit':'Checks stated mandatory languages against your working languages and CV; unlisted mandatory languages are AI mismatches when working languages are set.',
     'education_fit':'Compares required qualifications with your CV and additional education.',
+    'employment_fit':'Checks advertised employment type and contract duration against your Search preferences (active when specific types or duration are selected).',
 }
 _PREVIEWS = {(c.id,c.kind,c.instructions):_DESCRIPTIONS[c.id] for c in default_criteria() if c.id in _DESCRIPTIONS}
 _PREVIEWS.update({

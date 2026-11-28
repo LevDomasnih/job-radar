@@ -6,6 +6,16 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 WORK_MODES = ('remote', 'hybrid', 'onsite')
 EMPLOYMENT = {'full_time': 'Full-time', 'part_time': 'Part-time', 'contract': 'Contract', 'internship': 'Internship'}
+CONTRACT_DURATIONS = {
+    'any': 'All roles (default)',
+    'unlimited': 'Unlimited duration (permanent)',
+    'limited': 'Limited duration (fixed-term / contract)',
+}
+CONTRACT_DURATION_LABELS = {
+    'any': 'All durations',
+    'unlimited': 'Unlimited duration',
+    'limited': 'Limited duration',
+}
 LANGUAGES = {'en': 'English', 'de': 'German', 'fr': 'French', 'nl': 'Dutch', 'es': 'Spanish', 'it': 'Italian',
     'pt': 'Portuguese', 'pl': 'Polish', 'sv': 'Swedish', 'da': 'Danish', 'fi': 'Finnish', 'nb': 'Norwegian',
     'cs': 'Czech', 'ro': 'Romanian', 'hu': 'Hungarian', 'el': 'Greek', 'tr': 'Turkish', 'uk': 'Ukrainian',
@@ -34,6 +44,7 @@ def city_names(values):
 class SearchPreferences(BaseModel):
     model_config = ConfigDict(extra='forbid')
     employment_types: list[Literal['full_time', 'part_time', 'contract', 'internship']] = Field(default_factory=list, max_length=4)
+    contract_duration: Literal['any', 'unlimited', 'limited'] = 'any'
     languages: list[str] = Field(default_factory=list, max_length=20)
     breadth: Literal['focused', 'balanced', 'exploratory'] = 'balanced'
 
@@ -74,6 +85,8 @@ def filtering_context(settings):
                                       key=lambda item: (item['country'], item['city'].casefold())),
                'employment_types': settings.search_preferences.employment_types,
                'working_languages': [LANGUAGES[value] for value in settings.search_preferences.languages]}
+    if settings.search_preferences.contract_duration != 'any':
+        context['contract_duration'] = settings.search_preferences.contract_duration
     if setup.remote.enabled and setup.remote_excluded_countries:
         context['remote_excluded_countries'] = setup.remote_excluded_countries
     return context
@@ -89,6 +102,8 @@ def merge(settings, data, section):
         return settings.search_preferences
     if data.get('search_options_present') == '1':
         values['employment_types'] = data.getlist('employment_types')
+    if 'contract_duration' in data:
+        values['contract_duration'] = str(data['contract_duration']).strip()
     if data.get('language_selector_present') == '1':
         values['languages'] = data.getlist('languages')
     if 'breadth' in data:
@@ -101,6 +116,8 @@ def form_draft(settings, data, section):
     if section == 'search':
         if data.get('search_options_present') == '1':
             values['employment_types'] = data.getlist('employment_types')
+        if 'contract_duration' in data:
+            values['contract_duration'] = str(data['contract_duration']).strip()
         if data.get('language_selector_present') == '1':
             values['languages'] = data.getlist('languages')
         if 'breadth' in data:

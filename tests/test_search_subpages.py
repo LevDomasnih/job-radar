@@ -89,7 +89,7 @@ def test_native_manual_review_edit_and_use_preserve_filters_and_owner(empty_plat
     with Store(db) as store:
         saved = store.settings(alice).searches
         assert saved[0].seniority == ['junior', 'senior']
-        assert saved[0].employment_types == ['full_time', 'contract']
+        assert saved[0].employment_types == store.settings(alice).search_preferences.employment_types
         assert saved[0].categories == ['backend', 'devops']
         assert not saved[0].include_unspecified
         assert not saved[1].enabled and saved[1].include_unspecified

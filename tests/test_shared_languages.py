@@ -75,7 +75,7 @@ def test_shared_selector_is_private_atomic_and_freezes_queued_runs(platform):
         page=web.get('/preferences/search')
         assert 'data-language-picker' in page.text and '<select name="posting_languages"' not in page.text
         assert 'All languages (default · no posting-language filter)' in page.text
-        assert 'Defaults: all employment types · all posting languages' in page.text
+        assert 'Defaults: all employment types · all role durations · all posting languages' in page.text
         assert 'Working languages (optional)' not in page.text and 'Fellowship' not in page.text
         with Store(db) as store:assert store.settings(alice).model_dump_json()==old
         form=options_form(csrf,language_selector_present='1',languages=['en','de'],user_id=bob)
@@ -103,7 +103,8 @@ def test_query_editor_uses_shared_languages_and_keeps_native_legacy_multichoice(
     with TestClient(create_app(db,key)) as web:
         csrf=sign_in(web)
         page=web.get('/searches/advanced')
-        assert 'Posting languages follow' in page.text and 'Posting language codes' not in page.text
+        assert 'Employment types and posting languages follow' in page.text and 'Posting language codes' not in page.text
+        assert 'name="0_employment_types"' not in page.text
         form=search_form(csrf,**{'0_languages_present':'1','0_posting_languages':['en','de']})
         assert web.post('/searches',data=form).status_code==200
         with Store(db) as store:

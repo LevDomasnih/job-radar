@@ -2,7 +2,7 @@ import json
 import sqlite3
 import time
 from job_radar.api.client import FreehireClient, CollectionCancelled, RateLimitedError
-from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError, RecoveryUnavailable, SystemicRateLimitError, context, screening_key, screening_config, key_builder
+from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, MAX_OUTPUT, ProviderError, RecoveryUnavailable, SystemicRateLimitError, context, screening_key, screening_config, key_builder
 from job_radar.platform.models import Assessment, Settings, brief_required, score
 from job_radar.platform.providers import OPENROUTER_MODELS
 from job_radar.platform.queue import plan_queue, queue_metadata
@@ -31,7 +31,7 @@ def estimate_work(store, user_id, settings, *, baselines=None, refresh_scope=Non
             estimate += (size + (len(settings.active_criteria())+len(BENEFIT_INSTRUCTIONS))*len(state["passages"])*100) * .042 / 1_000_000
         if settings.screening == "llm" or settings.summaries:
             prices = OPENROUTER_MODELS[settings.openrouter_model][1:]
-            estimate += (size * prices[0] + 6000 * prices[1]) / 1_000_000
+            estimate += (size * prices[0] + MAX_OUTPUT * prices[1]) / 1_000_000
     return {"pending": plan.pending, "deferred": plan.deferred, "planned_jobs": len(plan.selected), "estimated_usd": round(estimate, 4), "run_limit": settings.run_budget,
             "recovery_allowance_usd": round(min(attempts.MAX_RECOVERY_USD, attempts.RECOVERY_BUDGET_SHARE*settings.run_budget),4) if plan.selected and (settings.screening=='llm' or settings.summaries) else 0,
             "monthly_remaining": round(max(0, settings.monthly_budget-store.spending(user_id)), 4)}
