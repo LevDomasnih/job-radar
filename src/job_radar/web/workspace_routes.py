@@ -172,13 +172,15 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                     entries=[]
                     for i in range(count):
                         def val(key,default=''):return str(data.get(f'{i}_{key}',default)).strip()
+                        submitted_employment = data.getlist(f'{i}_employment_types')
+                        if not set(submitted_employment) <= search_preferences.EMPLOYMENT.keys():
+                            raise ValueError('Choose available employment types.')
                         entries.append(discovery.DiscoverySearch(name=val('name'),enabled=val('enabled')=='on' if val('enabled_present') else True,query=val('query'),fields=val('fields','title'),
                             geography=val('geography','country'),country=val('country','DE').upper(),region=val('region','eu'),
                             seniority=data.getlist(f'{i}_seniority'),include_unspecified=val('include_unspecified')=='on',
                             work_mode=data.getlist(f'{i}_work_mode'),categories=search_preferences.split_values(val('categories')),
                             countries=search_preferences.split_values(val('countries')),cities=search_preferences.split_values(val('cities')),
-                            employment_types=data.getlist(f'{i}_employment_types'),posting_languages=settings.search_preferences.languages))
-                        if not set(entries[-1].employment_types)<=search_preferences.EMPLOYMENT.keys():raise ValueError('Choose available employment types.')
+                            employment_types=settings.search_preferences.employment_types,posting_languages=settings.search_preferences.languages))
                     if action=='add':
                         if count>=10:raise ValueError('Keep between 1 and 10 searches.')
                         entries=discovery.role_searches(entries)

@@ -143,7 +143,13 @@ def role_searches(searches):
 
 def effective_searches(settings, searches=None):
     entries=searches if searches is not None else settings.searches
-    entries = [search.model_copy(update={'posting_languages': settings.search_preferences.languages}) for search in entries]
+    entries = [
+        search.model_copy(update={
+            'posting_languages': settings.search_preferences.languages,
+            'employment_types': settings.search_preferences.employment_types,
+        })
+        for search in entries
+    ]
     result=[]
     for role in role_searches(entries):
         for group in settings.location_setup.groups():

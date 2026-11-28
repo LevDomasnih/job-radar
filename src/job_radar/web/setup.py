@@ -8,9 +8,11 @@ def collection_preferences_detail(settings):
     prefs = settings.search_preferences
     employment = (', '.join(search_preferences.EMPLOYMENT[v] for v in prefs.employment_types)
                   if prefs.employment_types else 'All employment types (default)')
+    duration = (f' · {search_preferences.CONTRACT_DURATION_LABELS[prefs.contract_duration]}'
+                if prefs.contract_duration != 'any' else '')
     languages = (', '.join(search_preferences.LANGUAGES[v] for v in prefs.languages)
                  if prefs.languages else 'All posting languages (default · no filter)')
-    return f'{employment} · {languages} · {settings.queue_max_age_days} days max ({settings.queue_fresh_days}d fresh).'
+    return f'{employment}{duration} · {languages} · {settings.queue_max_age_days} days max ({settings.queue_fresh_days}d fresh).'
 
 
 def configuration_checklist(store, user_id, settings):

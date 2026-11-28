@@ -178,10 +178,14 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             back_to=list_destination(request.query_params.get('from'), inbox_url(state[0]) if state else '/')
             application=applications.get(store,user['id'],job_id)
         label='Want to Apply' if back_to.startswith('/matches') else 'Tracking' if back_to.startswith(('/tracking','/applications')) else 'Position notes' if back_to.startswith('/position-notes') else 'Company notes' if back_to.startswith('/companies') else 'Inbox'
+        from job_radar.platform.models import dormant_criterion
         findings_by_id = {f['criterion_id']: f for f in job['assessment'].get('findings') or ()}
-        enabled_by_id = {c.id: c for c in settings.criteria if c.enabled}
+        enabled_by_id = {
+            c.id: c for c in settings.criteria
+            if c.enabled and (not dormant_criterion(c, settings) or c.id in findings_by_id or c.id in job['overrides'])
+        }
         detail_criteria = [enabled_by_id[fid] for fid in findings_by_id if fid in enabled_by_id] + [
-            c for c in settings.criteria if c.enabled and c.id not in findings_by_id
+            c for c in settings.criteria if c.id in enabled_by_id and c.id not in findings_by_id
         ]
         manual_override_ids = {c.id for c in detail_criteria if c.id in job['overrides']}
         position_labels, seen_labels = [], set()

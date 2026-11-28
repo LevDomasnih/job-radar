@@ -27,17 +27,34 @@ def normalize_timezone(value: str | None, default: str = DEFAULT_TIMEZONE) -> st
     return tz if tz in _ALL_TIMEZONES else default
 
 PROFILE_ROLE_INSTRUCTIONS = "Compare the advertised responsibilities, scope and requirements with the candidate's target_roles and experience. Respect their stated expectations and exclusions. Never infer suitability from years of experience or a standardized career ladder. Unclear or conflicting scope stays unknown."
-SIMPLE_LOCATION_INSTRUCTIONS = "Compare advertised permitted work locations and mandatory attendance against any selected destination and one of its enabled work modes. Remote means physically working from that destination. Selecting a destination means willingness to work there, including moving for hybrid/office work. Current residence does not limit other destinations. Do not assess relocation or visa sponsorship, or demand work-authorization evidence. Missing or conflicting work-location/attendance evidence stays unknown."
+LEGACY_LOCATION_INSTRUCTIONS = "Compare advertised permitted work locations and mandatory attendance against any selected destination and one of its enabled work modes. Remote means physically working from that destination. Selecting a destination means willingness to work there, including moving for hybrid/office work. Current residence does not limit other destinations. Do not assess relocation or visa sponsorship, or demand work-authorization evidence. Missing or conflicting work-location/attendance evidence stays unknown."
+SIMPLE_LOCATION_INSTRUCTIONS = "Compare advertised permitted work locations and mandatory attendance against every selected destination and its enabled work modes (remote, hybrid, onsite). Remote means physically working from that destination. Selecting a destination means willingness to work there, including moving for hybrid/office work; current residence does not limit other destinations. Do not assess immigration, visa sponsorship, legal work authorization, relocation willingness or benefits. Return met when the posting explicitly permits at least one selected destination and enabled mode (including explicit worldwide/anywhere remote, or a covering region such as EU/Europe/EMEA containing a selected destination unless excluded). Return unmet when mandatory hybrid/office attendance contradicts every selected destination and enabled mode, OR when remote work is explicitly restricted to countries, states or regions that exclude every selected remote destination (for example, 'Remote - South Africa' or 'US only' when Germany is the only remote destination); a foreign work-country restriction is unmet even if that country is not listed in remote_excluded_countries, and must never be softened into unknown. Return unknown when permitted work locations or attendance are omitted, vague or conflicting — bare 'remote' or 'fully remote' with no stated country, region or explicit worldwide/anywhere permission is unknown, never met."
 
-
-LANGUAGE_INSTRUCTIONS = "Compare only explicit mandatory human-language requirements with the candidate's selected working languages and explicit CV/additions. Posting language, nationality and residence do not establish ability. Optional languages do not disqualify. If the complete supplied posting states no mandatory human-language requirement, return not_applicable. If a mandatory language or proficiency is not established by candidate evidence, return unknown for human confirmation, never unmet solely for an omission. Do not invent proficiency grades. Keep language uncertainty separate from location and role fit; it must not skip the brief or automatically exclude a position."
+LEGACY_LANGUAGE_INSTRUCTIONS = "Compare only explicit mandatory human-language requirements with the candidate's selected working languages and explicit CV/additions. Posting language, nationality and residence do not establish ability. Optional languages do not disqualify. If the complete supplied posting states no mandatory human-language requirement, return not_applicable. If a mandatory language or proficiency is not established by candidate evidence, return unknown for human confirmation, never unmet solely for an omission. Do not invent proficiency grades. Keep language uncertainty separate from location and role fit; it must not skip the brief or automatically exclude a position."
+LANGUAGE_INSTRUCTIONS = "Compare only explicit mandatory human-language requirements with the candidate's selected working_languages and explicit CV/additions. Posting language, nationality and residence do not establish language ability. Optional or nice-to-have languages never disqualify. If the complete supplied posting states no mandatory human-language requirement, return not_applicable. When working_languages is non-empty, treat working_languages (together with explicit CV/additions) as the candidate's complete set of working languages: return met when all mandatory languages are covered, unmet when a mandatory language is absent from both working_languages and explicit CV/additions, and unknown only when the requirement itself or a required proficiency tier for a listed language is genuinely unclear. When working_languages is empty, return unknown rather than unmet if a mandatory language is simply omitted from the CV. Do not invent proficiency grades."
 EDUCATION_INSTRUCTIONS = "Compare explicit mandatory education requirements with the supplied CV and additional education. Honor stated equivalent professional experience and alternatives. If the complete supplied posting states no mandatory education requirement, return not_applicable. A satisfied stated alternative is met; an explicit mandatory credential contradicted by candidate evidence is unmet. If a stated requirement or the relevant candidate qualification is unclear, return unknown. CV omissions do not prove lack of qualifications. Focus and interests are not credentials; never infer ability, seniority or institutional prestige."
+EMPLOYMENT_INSTRUCTIONS = "Compare the advertised employment type and contract duration (from title, posting body and p0.employment_type) against the candidate's selected employment_types and contract_duration preferences. Fixed-term, temporary, parental-cover, freelance, B2B or time-limited contracts (e.g. '1 Year Contract', '12-month FTC', 'befristet') are limited duration even when also described as full-time (40h/week). Return unmet when the posting explicitly conflicts with selected employment_types (e.g. part-time, internship, working student or contractor when excluded) OR conflicts with contract_duration (e.g. limited-duration/fixed-term/contract when unlimited duration is required, or permanent/unlimited when limited duration is required). Return met when the posting explicitly satisfies all active employment_types and contract_duration preferences. For a complete supplied posting with no conflicting cue, return not_applicable when duration/employment type is simply unstated and either unlimited duration is requested or full_time is among selected employment_types; otherwise return unknown when unclear or conflicting."
+
+LEGACY_PRODUCT_CATEGORY_OPTIONS = ["developer tools", "B2B SaaS", "fintech", "consumer", "infrastructure", "healthcare", "education", "commerce", "industrial", "energy", "public services", "professional services", "other"]
+PRODUCT_CATEGORY_OPTIONS = ["developer tools", "B2B SaaS", "fintech", "crypto / web3", "consumer", "infrastructure", "healthcare", "education", "commerce", "industrial", "energy", "public services", "professional services", "other"]
+PRODUCT_CAUTION_THRESHOLD = 0.75
 
 
 def neutral_requirement(c, settings):
-    # Only the exact built-in optional checks permit this neutral result.
+    # Only the exact built-in optional/dormant-safe checks permit this neutral result.
     return c.kind == 'requirement' and (
-        (c.id, c.instructions) in {('language_fit', LANGUAGE_INSTRUCTIONS), ('education_fit', EDUCATION_INSTRUCTIONS)})
+        (c.id, c.instructions) in {
+            ('language_fit', LANGUAGE_INSTRUCTIONS),
+            ('education_fit', EDUCATION_INSTRUCTIONS),
+            ('employment_fit', EMPLOYMENT_INSTRUCTIONS),
+        })
+
+
+def dormant_criterion(c, settings):
+    """Built-in employment/duration check stays dormant until a preference is set."""
+    if c.id == 'employment_fit' and c.kind == 'requirement' and c.instructions == EMPLOYMENT_INSTRUCTIONS:
+        return not settings.search_preferences.employment_types and settings.search_preferences.contract_duration == 'any'
+    return False
 
 
 def derived_criterion(criterion):
@@ -78,10 +95,11 @@ def default_criteria() -> list[Criterion]:
         dict(id="technical_fit", name="Technical fit", kind="rating", weight=4, low="Concrete core responsibilities and technologies conflict with the candidate experience and stated expectations.", middle="Some relevant experience or transferable skills support the advertised work; material gaps remain.", high="Strong concrete overlap in advertised responsibilities and technologies, including relevant transferable skills; ignore workplace promises.", instructions="Compare the advertised technical stack and concrete engineering responsibilities against the candidate background. These are unverified employer claims, not established workplace facts. Unfamiliar languages are not automatic exclusions. Generic promises about growth, learning, mentorship, team quality or culture must never improve this score."),
         dict(id="compensation_fit", name="Salary target fit", kind="rating", weight=2, instructions="Check whether the minimum base salary target is inside or below the disclosed annual base pay bracket, converting major foreign currencies approximately when an explicit currency is stated. The upper bound reaching the target is sufficient; the lower bound need not reach it. Reaching the target scores 10, a known upper bound below it scores 0, otherwise unknown. Keep bonuses and equity separate; never estimate missing pay."),
         dict(id="specialization", name="Type of work", kind="label", options=["backend", "frontend", "fullstack", "mobile", "platform", "distributed systems", "data", "AI/ML", "security", "quality engineering", "design", "product", "management", "other"], instructions="Identify the primary type of work from advertised responsibilities, without assuming a software engineering role. Use other for a clearly described type outside the available options; missing or conflicting responsibilities stay unknown."),
-        dict(id="product_category", name="Product category", kind="label", options=["developer tools", "B2B SaaS", "fintech", "consumer", "infrastructure", "healthcare", "education", "commerce", "industrial", "energy", "public services", "professional services", "other"], instructions="Identify the product category if the supplied text establishes what the company builds."),
+        dict(id="product_category", name="Product category", kind="label", options=PRODUCT_CATEGORY_OPTIONS, instructions="Identify the product category if the supplied text establishes what the company builds."),
         dict(id="work_mode", name="Work mode", kind="label", options=["remote", "hybrid", "onsite"], instructions="Identify actual mandatory attendance requirements. Explicit hybrid/office requirements override a remote source tag."),
         dict(id="education_fit", name="Education requirements", kind="requirement", enabled=False, instructions=EDUCATION_INSTRUCTIONS),
         dict(id="language_fit", name="Language requirements", kind="requirement", instructions=LANGUAGE_INSTRUCTIONS),
+        dict(id="employment_fit", name="Employment & duration fit", kind="requirement", instructions=EMPLOYMENT_INSTRUCTIONS),
     ]
     return [Criterion(**x) for x in items]
 
@@ -111,6 +129,7 @@ class Settings(BaseModel):
     screening: Literal["rules", "jev", "llm"] = "jev"
     summaries: bool = True
     openrouter_model: str = "openai/gpt-6-luna"
+    openrouter_reasoning: Literal["none", "low"] = "low"
     # Frozen generation intents only; ordinary account forms never set this.
     # None preserves historical suggestion snapshots using openrouter_model.
     search_generation_model: Literal["openai/gpt-6-luna", "openai/gpt-6.2-sol"] | None = None
@@ -153,6 +172,20 @@ class Settings(BaseModel):
     def unique(self):
         # Product interest rating is retired; drop it cleanly from legacy saved settings.
         self.criteria = [c for c in self.criteria if c.id != "product_interest"]
+        # Upgrade exact untouched built-in rubrics/options transparently; never alter custom edits.
+        upgraded = []
+        for c in self.criteria:
+            if c.id == "location" and c.kind == "requirement" and c.instructions == LEGACY_LOCATION_INSTRUCTIONS:
+                c = c.model_copy(update={"instructions": SIMPLE_LOCATION_INSTRUCTIONS})
+            elif c.id == "language_fit" and c.kind == "requirement" and c.instructions == LEGACY_LANGUAGE_INSTRUCTIONS:
+                c = c.model_copy(update={"instructions": LANGUAGE_INSTRUCTIONS})
+            elif c.id == "product_category" and c.kind == "label" and c.options == LEGACY_PRODUCT_CATEGORY_OPTIONS:
+                c = c.model_copy(update={"options": list(PRODUCT_CATEGORY_OPTIONS)})
+            upgraded.append(c)
+        ids = {c.id for c in upgraded}
+        if "employment_fit" not in ids and {"location", "engineering_role"} <= ids and len(upgraded) < 30:
+            upgraded.append(next(c for c in default_criteria() if c.id == "employment_fit"))
+        self.criteria = upgraded
         if self.openrouter_model not in OPENROUTER_MODELS or self.openrouter_jev_model not in OPENROUTER_JEV_MODELS:
             raise ValueError("Choose a supported OpenRouter model")
         if len({c.id for c in self.criteria}) != len(self.criteria):
@@ -162,7 +195,7 @@ class Settings(BaseModel):
         return self
 
     def active_criteria(self):
-        return [criterion for criterion in self.criteria if criterion.enabled]
+        return [criterion for criterion in self.criteria if criterion.enabled and not dormant_criterion(criterion, self)]
 
     def ai_criteria(self):
         return [criterion for criterion in self.active_criteria() if not derived_criterion(criterion)]
@@ -176,6 +209,8 @@ class Settings(BaseModel):
             'product_anti_interests', 'screening', 'summaries',
             'openrouter_model', 'openrouter_jev_model',
         })
+        if self.openrouter_reasoning != 'low':
+            result['openrouter_reasoning'] = self.openrouter_reasoning
         if self.cv_context:
             result['cv_text_hash'] = self.cv_context.text_hash
         result['work_preferences_structured'] = filtering_context(self)
@@ -278,7 +313,8 @@ def score(assessment: dict, settings: Settings, overrides: dict | None = None) -
             known += settings.equity_weight
             components.append({'id':'__equity_preference', 'name':'Equity availability', 'value':value, 'weight':settings.equity_weight})
     flag = assessment.get('product_caution') or {}
-    if settings.product_anti_interests.strip() and flag.get('value') == 'yes' and flag.get('confidence', 0) > 0 and flag.get('evidence'):
+    if (settings.product_anti_interests.strip() and flag.get('value') == 'yes'
+            and flag.get('confidence', 0) >= PRODUCT_CAUTION_THRESHOLD and flag.get('evidence')):
         cautions.append('Product overlaps your anti-interests')
     if settings.product_anti_interests.strip() and 'product_caution' in assessment.get('issues', []):
         cautions.append('Product anti-interest check unavailable')

@@ -28,13 +28,13 @@ def test_summary_describes_saved_searches_and_current_shared_places_and_language
     settings=Settings(searches=[discovery.DiscoverySearch(name='Backend roles',query='backend',
         employment_types=['contract'],posting_languages=['fr']),
         discovery.DiscoverySearch(name='Paused role',query='paused',enabled=False)],
-        search_preferences=SearchPreferences(languages=['de','en']),
+        search_preferences=SearchPreferences(employment_types=['full_time'],contract_duration='unlimited',languages=['de','en']),
         location_setup=WorkLocations(destinations=[{'country':'DE','city':'Leipzig','modes':['remote']},
             {'country':'GB','city':'London','modes':['hybrid','onsite']}],remote_excluded_countries=['US']))
     before=settings.model_dump_json()
     result=current_search(settings)
     assert result['roles'][0]['name']=='Backend roles'
-    assert result['roles'][0]['details']=='Job titles · Contract · German, English'
+    assert result['roles'][0]['details']=='Job titles · Full-time · Unlimited duration · German, English'
     assert result['paused'][0]['name']=='Paused role'
     assert result['locations']==[{'name':'Remote','value':'From Leipzig · Germany'},
         {'name':'Hybrid or office','value':'London · United Kingdom'},

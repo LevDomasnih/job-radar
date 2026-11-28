@@ -18,9 +18,12 @@ def current_search(settings, usefulness=None):
     entries=discovery.role_searches(settings.searches)
     for entry in entries:
         languages=settings.search_preferences.languages
+        employment=settings.search_preferences.employment_types
+        duration=settings.search_preferences.contract_duration
         details=[{'title':'Job titles','title,description':'Titles and descriptions',
                   'title,company,description,location':'All searchable text'}[entry.fields]]
-        if entry.employment_types:details.append(names(entry.employment_types,search_preferences.EMPLOYMENT))
+        if employment:details.append(names(employment,search_preferences.EMPLOYMENT))
+        if duration != 'any':details.append(search_preferences.CONTRACT_DURATION_LABELS[duration])
         if languages:details.append(names(languages,search_preferences.LANGUAGES))
         if entry.seniority:
             details.append('Career tags: '+', '.join(s.replace('_',' ').capitalize() for s in entry.seniority)+(' + unspecified' if entry.include_unspecified else ''))
