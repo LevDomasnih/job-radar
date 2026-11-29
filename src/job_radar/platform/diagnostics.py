@@ -9,7 +9,7 @@ import re
 import sqlite3
 import time
 
-from job_radar.platform import mail, rate_limits, telemetry
+from job_radar.platform import mail, maintenance, rate_limits, telemetry
 from job_radar.storage.repository import now
 
 HEARTBEAT_STALE_SECONDS = 180
@@ -428,6 +428,7 @@ def snapshot(
         "status": status,
         "issues": issues,
         "services": services,
+        "maintenance": maintenance.status(db),
         "database": database,
         "runs": runs,
         "rate_limits": rate_limits.status_summary(db, now_ts=stamp),
@@ -560,18 +561,19 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                     "meta": {"failure_code": fcode, "distinct_users": len(users)},
                 }
 
-        # 7. Stuck queued runs (> 15m)
-        stuck_runs = db.execute(
-            "SELECT count(*) FROM app_runs WHERE status='queued' AND created_at <= ?",
-            (datetime.fromtimestamp(stamp - 900, UTC).isoformat(),),
-        ).fetchone()[0]
-        if stuck_runs >= 1:
-            firing["runs_queue_stuck"] = {
-                "severity": "warning",
-                "title": "Queued runs stalled",
-                "summary": f"{stuck_runs} run(s) have been queued for more than 15 minutes.",
-                "meta": {"count": stuck_runs},
-            }
+        # 7. Stuck queued runs (> 15m); suppressed intentionally during maintenance/release drain.
+        if not maintenance.is_draining(db):
+            stuck_runs = db.execute(
+                "SELECT count(*) FROM app_runs WHERE status='queued' AND created_at <= ?",
+                (datetime.fromtimestamp(stamp - 900, UTC).isoformat(),),
+            ).fetchone()[0]
+            if stuck_runs >= 1:
+                firing["runs_queue_stuck"] = {
+                    "severity": "warning",
+                    "title": "Queued runs stalled",
+                    "summary": f"{stuck_runs} run(s) have been queued for more than 15 minutes.",
+                    "meta": {"count": stuck_runs},
+                }
 
     # 8. Outbox digest/Telegram degradation (>= 3 failed/uncertain in 1h)
     cutoff_1h = datetime.fromtimestamp(stamp - 3600, UTC).isoformat()
@@ -851,6 +853,9 @@ def format_markdown(report: dict) -> str:
     ]
     if report.get("trace_id"):
         lines.append(f"- Trace filter: `{report['trace_id']}`")
+    maint = report.get("maintenance") or {}
+    if maint.get("draining"):
+        lines.append(f"- Maintenance drain: `draining` (reason: `{maint.get('reason') or 'release'}`, in-flight: `{maint.get('in_flight_work', 0)}`, queued: `{maint.get('queued_runs', 0)}`)")
     if report["issues"]:
         lines.append("\n## Active Issues")
         for issue in report["issues"]:

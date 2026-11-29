@@ -5,28 +5,26 @@
 ## How it works
 
 ```mermaid
+%%{init: {'theme': 'neutral', 'flowchart': {'wrappingWidth': 400}}}%%
 flowchart TD
     subgraph setup ["1. Your profile (private)"]
-        direction TB
-        CV["CV & preferences<br/>Target role, locations & salary"]
-        Search["Search & evaluation setup<br/>Queries, criteria & weights"]
+        CV["`**CV & preferences**<br/>Target role, locations & salary`"]
+        Search["`**Search & evaluation setup**<br/>Queries, criteria & weights`"]
         CV --> Search
     end
 
     subgraph pipeline ["2. AI pipeline (OpenRouter · BYOK)"]
-        direction TB
-        Collect["Collect postings<br/>freehire API"]
-        Screen["Preliminary AI screening<br/>Jev"]
-        Verify["AI verification & summarization<br/>Luna · cited evidence & fit brief"]
-        Rank["Local ranking & triage"]
+        Collect["`**Collect postings**<br/>freehire API`"]
+        Screen["`**Preliminary AI screening**<br/>Jev`"]
+        Verify["`**AI verification & brief**<br/>Luna · cited evidence & fit`"]
+        Rank["`**Local ranking & triage**`"]
         Collect --> Screen --> Verify --> Rank
     end
 
     subgraph act ["3. Your workspace"]
-        direction TB
-        Inbox["Triaged inbox<br/>Match · Needs review · Mismatch"]
-        Track["Plan & track applications"]
-        Notify["Match notifications<br/>Email · Telegram bot"]
+        Inbox["`**Triaged inbox**<br/>Match · Needs review · Mismatch`"]
+        Track["`**Plan & track applications**`"]
+        Notify["`**Match notifications**<br/>Email · Telegram bot`"]
         Inbox --> Track
         Inbox -.-> Notify
     end

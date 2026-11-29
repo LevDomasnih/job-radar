@@ -4,6 +4,7 @@ import time
 import httpx
 from job_radar.platform.models import fingerprint
 from job_radar.platform.job_states import AUTOMATICALLY_DEFERRED_STATES
+from job_radar.platform import shared_telegram
 from job_radar.platform.telegram import digest_messages, run_url
 from job_radar.storage.repository import now
 from job_radar.platform.inbox import inbox
@@ -71,8 +72,7 @@ def send_delivery(store, vault, delivery, client=None, active_run_id=None):
         delivery = dict(store.db.execute("SELECT * FROM deliveries WHERE id=? AND user_id=?", (delivery["id"], user_id)).fetchone())
     try:
         with store.transaction():
-            token = store.secret(user_id, "telegram", vault)
-            token_revision = store.secret_status(user_id).get('telegram')
+            bot_info = shared_telegram.resolve_bot(store, vault, user_id)
         payload = json.loads(delivery["payload_json"])
         if not isinstance(payload, dict) or "chat_id" not in payload:
             raise ValueError
@@ -80,16 +80,26 @@ def send_delivery(store, vault, delivery, client=None, active_run_id=None):
         with store.transaction():
             store.db.execute("UPDATE deliveries SET status='failed',updated_at=? WHERE id=? AND user_id=?", (now(), delivery["id"], user_id))
         return
+    token = bot_info["token"] if bot_info else None
+    token_revision = bot_info["revision"] if bot_info else None
+    bot_mode = bot_info["mode"] if bot_info else "custom"
     if not token or not payload["chat_id"]:
         with store.transaction():
             store.db.execute("UPDATE deliveries SET status='failed',updated_at=? WHERE id=?", (now(), delivery["id"]))
+        return
+    if bot_mode == "managed" and not shared_telegram.is_private_chat_id(payload["chat_id"]):
+        payload["failure_code"] = "telegram_forbidden"
+        with store.transaction():
+            store.db.execute("UPDATE deliveries SET status='failed',payload_json=?,updated_at=? WHERE id=? AND user_id=?", (json.dumps(payload), now(), delivery["id"], user_id))
         return
     owned = client is None
     client = client or httpx.Client(timeout=20, follow_redirects=False, trust_env=False)
     state, message_id = "sent", delivery.get("message_id")
     try:
         messages = payload.get("messages") or [{"text": payload["text"], "jobs": payload["jobs"]}]
-        for index in range(payload.get("sent_count", 0), len(messages)):
+        index = payload.get("sent_count", 0)
+        page_retries = 0
+        while index < len(messages):
             if active_run_id:
                 active = store.db.execute("SELECT r.status,u.active FROM app_runs r JOIN users u ON u.id=r.user_id WHERE r.id=? AND r.user_id=?", (active_run_id, user_id)).fetchone()
                 if not active or not active["active"] or active["status"] in {"cancel_requested", "cancelled", "interrupted"}:
@@ -103,20 +113,38 @@ def send_delivery(store, vault, delivery, client=None, active_run_id=None):
             if not isinstance(data, dict):
                 raise ValueError
             if status_code != 200 or not data.get("ok"):
-                state = "uncertain" if status_code >= 500 or data.get("error_code", 0) >= 500 else "failed"
-                if status_code == 401 or data.get('error_code') == 401:
+                error_code = data.get("error_code", 0)
+                if status_code == 429 or error_code == 429:
+                    params = data.get("parameters") if isinstance(data.get("parameters"), dict) else {}
+                    retry_after = params.get("retry_after", 1)
+                    if type(retry_after) in {int, float} and 0 < retry_after <= 5 and page_retries < 2:
+                        page_retries += 1
+                        time.sleep(retry_after)
+                        continue
+                    payload["failure_code"] = "telegram_rate_limited"
+                    state = "failed"
+                    break
+                state = "uncertain" if status_code >= 500 or error_code >= 500 else "failed"
+                if status_code == 401 or error_code == 401:
                     payload['failure_code'] = 'telegram_invalid'
-                    with store.transaction():
-                        if store.secret_status(user_id).get('telegram') == token_revision:
-                            store.db.execute("INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at", (user_id,'telegram',token_revision,'invalid',now()))
-                elif status_code == 403 or data.get('error_code') == 403:
+                    if bot_mode == "managed":
+                        shared_telegram.mark_check_status(store, token_revision, "invalid")
+                        from job_radar.platform import telemetry
+                        telemetry.emit("worker", "telegram.shared_bot_invalid", level="warning", db_path=getattr(store, "path", None), store=store, code="401")
+                    else:
+                        with store.transaction():
+                            if store.secret_status(user_id).get('telegram') == token_revision:
+                                store.db.execute("INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at", (user_id,'telegram',token_revision,'invalid',now()))
+                elif status_code == 403 or error_code == 403:
                     payload['failure_code'] = 'telegram_forbidden'
                 break
             received = data["result"]["message_id"]
             if type(received) is not int or received <= 0:
                 raise ValueError
             message_id = str(received)
-            payload["sent_count"] = index + 1
+            page_retries = 0
+            index += 1
+            payload["sent_count"] = index
             payload.setdefault("message_ids", []).append(message_id)
             with store.transaction():
                 store.db.execute("UPDATE deliveries SET payload_json=?,message_id=?,updated_at=? WHERE id=? AND user_id=?", (json.dumps(payload), message_id, now(), delivery["id"], user_id))

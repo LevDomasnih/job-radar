@@ -23,6 +23,7 @@ import httpx
 logger = logging.getLogger(__name__)
 
 from job_radar.platform.security import Vault, digest
+from job_radar.platform import shared_telegram
 from job_radar.platform.store import Store
 from job_radar.platform.telegram import run_url
 from job_radar.platform import telegram_tracking
@@ -48,21 +49,50 @@ def controller(settings):
 
 def enabled_accounts(store, vault):
     accounts = []
-    rows = store.db.execute("""SELECT u.id FROM users u JOIN user_secrets s ON s.user_id=u.id AND s.kind='telegram'
-        WHERE u.active=1 ORDER BY u.id""").fetchall()
+    now_ts = time.time()
+    shared_revision = store.app_secret_status(shared_telegram.SECRET_KIND)
+    shared_token = None
+    if shared_revision:
+        try:
+            shared_token = store.app_secret(shared_telegram.SECRET_KIND, vault)
+        except ValueError:
+            shared_token = None
+    shared_key = digest(shared_token) if shared_token else None
+    rows = store.db.execute("SELECT id FROM users WHERE active=1 ORDER BY id").fetchall()
     for row in rows:
-        settings = store.settings(row[0])
+        uid = row[0]
+        settings = store.settings(uid)
         target = controller(settings) if settings.telegram_commands_enabled else None
-        pending=store.db.execute('SELECT bot_key FROM telegram_links WHERE user_id=? AND expires_at>?',(row[0],time.time())).fetchone()
+        pending = store.db.execute('SELECT bot_key FROM telegram_links WHERE user_id=? AND expires_at>?', (uid, now_ts)).fetchone()
         if not target and not pending:
             continue
-        try:
-            token = store.secret(row[0], "telegram", vault)
-        except ValueError:
-            continue
-        if token and (target or pending and pending['bot_key']==digest(token)):
-            accounts.append({"user_id": row[0], "bot_key": digest(token), "controller_id": target or '', "token": token})
+        creds = store.secret_status(uid)
+        mode = shared_telegram.effective_mode(store, uid, settings, credentials=creds, shared_configured=bool(shared_token))
+        if mode == "managed":
+            token, bot_key = shared_token, shared_key
+        else:
+            try:
+                token = store.secret(uid, "telegram", vault)
+            except ValueError:
+                continue
+            bot_key = digest(token) if token else None
+        if token and bot_key and (target or pending and pending['bot_key'] == bot_key):
+            accounts.append({"user_id": uid, "bot_key": bot_key, "controller_id": target or '', "token": token, "mode": mode})
     return accounts
+
+
+def _has_chat_collision(store, vault, bot_key, sender_id, linking_user_id, *, mode):
+    sender_text = str(sender_id)
+    if any(a['bot_key'] == bot_key and a['controller_id'] == sender_text and a['user_id'] != linking_user_id for a in enabled_accounts(store, vault)):
+        return True
+    if mode == 'managed':
+        for row in store.db.execute("SELECT id FROM users WHERE active=1 AND id!=?", (linking_user_id,)).fetchall():
+            other_settings = store.settings(row['id'])
+            if shared_telegram.effective_mode(store, row['id'], other_settings, shared_configured=True) != 'managed':
+                continue
+            if other_settings.telegram_command_user == sender_text or other_settings.telegram_chat == sender_text:
+                return True
+    return False
 
 
 def synchronize(store, accounts, clock):
@@ -229,19 +259,18 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             link=store.db.execute('SELECT l.* FROM telegram_links l JOIN users u ON u.id=l.user_id WHERE l.bot_key=? AND l.code_hash=? AND l.expires_at>? AND u.active=1',(bot_key,digest(link_match[2]),clock)).fetchone()
             if not link or sent_at < int(link['created_at']) - CLOCK_SKEW:
                 return
-            try:
-                token=store.secret(link['user_id'],'telegram',vault)
-            except ValueError:
-                return
-            if not token or digest(token)!=bot_key:
+            resolved = shared_telegram.resolve_bot(store, vault, link['user_id'])
+            if not resolved or resolved['bot_key'] != bot_key:
                 return
             # One private Telegram identity cannot silently take over another account's binding.
-            collision=any(a['bot_key']==bot_key and a['controller_id']==str(sender['id']) and a['user_id']!=link['user_id'] for a in enabled_accounts(store,vault))
-            if collision:
+            if _has_chat_collision(store, vault, bot_key, sender['id'], link['user_id'], mode=resolved['mode']):
                 return
             settings=store.settings(link['user_id'])
             settings.telegram_command_user=str(sender['id'])
-            if not settings.telegram_chat.startswith('-'):
+            if resolved['mode'] == 'managed':
+                settings.telegram_mode = 'managed'
+                settings.telegram_chat = str(sender['id'])
+            elif not settings.telegram_chat.startswith('-'):
                 settings.telegram_chat=str(sender['id'])
             settings.telegram_commands_enabled=True
             settings.telegram_enabled=True
@@ -293,7 +322,8 @@ async def api(client, token, method, body):
         status, data = await async_post(client, f"https://api.telegram.org/bot{token}/{method}", body,
                                        limit=MAX_POLL_RESPONSE if method == 'getUpdates' else MAX_RESPONSE)
         if status != 200:
-            raise BotAPIError("polling_conflict" if status == 409 else "telegram_http_error")
+            code = "polling_conflict" if status == 409 else "unauthorized" if status == 401 else "telegram_http_error"
+            raise BotAPIError(code)
         if not isinstance(data, dict) or data.get("ok") is not True:
             raise BotAPIError("invalid_response")
         return data["result"]
@@ -365,6 +395,15 @@ async def poll_bot(store, vault, bot_key, token, client, origin, clock=None, *, 
     except BotAPIError as exc:
         with store.transaction():
             store.db.execute("UPDATE telegram_bot_state SET error=?,last_poll=?,next_attempt=? WHERE bot_key=?", (exc.code, time.time(), time.time()+30, bot_key))
+        if exc.code == "unauthorized":
+            shared_rev = store.app_secret_status(shared_telegram.SECRET_KIND)
+            if shared_rev:
+                try:
+                    shared_tok = store.app_secret(shared_telegram.SECRET_KIND, vault)
+                except ValueError:
+                    shared_tok = None
+                if shared_tok and digest(shared_tok) == bot_key:
+                    shared_telegram.mark_check_status(store, shared_rev, "invalid")
         from job_radar.platform import telemetry
         telemetry.emit("web", "telegram.poll_error", level="warning", db_path=getattr(store, "path", None), store=store, code=exc.code)
 

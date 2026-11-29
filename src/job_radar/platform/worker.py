@@ -7,7 +7,7 @@ from pathlib import Path
 
 from job_radar.platform.security import Vault
 from job_radar.platform import mail, email_verification, email_digests, scheduling, unsubscribe
-from job_radar.platform import password_recovery, account_deletion, admin_notifications, cv, diagnostics, rate_limits, telemetry
+from job_radar.platform import password_recovery, account_deletion, admin_notifications, cv, diagnostics, maintenance, rate_limits, telemetry
 from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -16,6 +16,8 @@ from job_radar.storage.repository import now
 def mail_cycle(store,vault,config,stopping):
     with store.transaction():
         store.db.execute('UPDATE mail_state SET heartbeat=? WHERE id=1',(time.time(),))
+    if maintenance.is_draining(store):
+        return False
     def deliver(config,row):
         row=dict(row)
         row['unsubscribe_url']=unsubscribe.link(vault,row['user_id'],row['recipient'],config.origin)
@@ -76,6 +78,7 @@ def worker(db_path, key_path, once=False):
             raise ValueError("A worker already owns this database") from None
         with Store(db_path) as initial:
             if not Path(key_path).exists() and (initial.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone()
+                    or initial.db.execute("SELECT 1 FROM app_secrets LIMIT 1").fetchone()
                     or initial.db.execute('SELECT 1 FROM email_verifications WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
                     or initial.db.execute('SELECT 1 FROM password_resets WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
                     or cv.key_required(initial)):
@@ -133,6 +136,13 @@ def worker(db_path, key_path, once=False):
                                 pass
                     if once:mail_cycle(store,vault,mail_config,mail_stopping)
                     if stopping:break
+                    if maintenance.is_draining(store):
+                        telemetry.touch_heartbeat('worker', store=store, status='drained')
+                        if once:
+                            return
+                        mail_stopping.wait(2)
+                        continue
+                    telemetry.touch_heartbeat('worker', store=store, status='ok')
                     # Cancellation can invalidate a claimed proof during SMTP.
                     # Never erase its owner until the sender has returned too.
                     if send_lock.acquire(blocking=False):

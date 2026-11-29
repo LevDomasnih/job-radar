@@ -13,6 +13,8 @@ from cryptography.fernet import Fernet, InvalidToken
 PASSWORDS = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2)
 DUMMY_HASH = PASSWORDS.hash(secrets.token_urlsafe(24))
 SECRET_KINDS = {"openrouter", "telegram", "freehire"}
+APP_SECRET_KINDS = {"shared_telegram_bot"}
+APP_SECRET_OWNER = "__app__"
 
 
 def digest(value: str) -> str:
@@ -70,14 +72,28 @@ class Vault:
             self.fernet = Fernet(stream.read().strip())
 
     def encrypt(self, user_id: str, kind: str, value: str) -> str:
-        if kind not in SECRET_KINDS or not 1 <= len(value) <= 4000:
+        if user_id == APP_SECRET_OWNER or kind not in SECRET_KINDS or not 1 <= len(value) <= 4000:
             raise ValueError("Invalid credential")
         return self.fernet.encrypt(json.dumps([user_id, kind, value]).encode()).decode()
 
     def decrypt(self, user_id: str, kind: str, encrypted: str) -> str:
         try:
             owner, purpose, value = json.loads(self.fernet.decrypt(encrypted.encode()))
-            if owner != user_id or purpose != kind:
+            if owner != user_id or owner == APP_SECRET_OWNER or purpose != kind:
+                raise ValueError
+            return value
+        except (InvalidToken, ValueError, TypeError):
+            raise ValueError("Credential could not be unlocked") from None
+
+    def encrypt_app(self, kind: str, value: str) -> str:
+        if kind not in APP_SECRET_KINDS or not 1 <= len(value) <= 4000:
+            raise ValueError("Invalid credential")
+        return self.fernet.encrypt(json.dumps([APP_SECRET_OWNER, kind, value]).encode()).decode()
+
+    def decrypt_app(self, kind: str, encrypted: str) -> str:
+        try:
+            owner, purpose, value = json.loads(self.fernet.decrypt(encrypted.encode()))
+            if owner != APP_SECRET_OWNER or purpose != kind:
                 raise ValueError
             return value
         except (InvalidToken, ValueError, TypeError):

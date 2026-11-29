@@ -70,6 +70,16 @@ def parser():
     diag.add_argument("--trace")
     diag.add_argument("--format", choices=["json", "md"], default="json")
     diag.add_argument("--limit", type=int, default=50)
+    commands.add_parser("migrate", help="Apply forward-only SQLite migrations before starting services")
+    drain = commands.add_parser("drain", help="Manage cooperative maintenance/deployment worker drain")
+    drain_mode = drain.add_mutually_exclusive_group()
+    drain_mode.add_argument("--start", action="store_true", help="Enter drain mode without waiting")
+    drain_mode.add_argument("--wait", action="store_true", help="Enter drain mode and wait for in-flight work to finish")
+    drain_mode.add_argument("--cancel", action="store_true", help="Exit drain mode and resume normal processing")
+    drain_mode.add_argument("--status", action="store_true", help="Print current drain and in-flight work status")
+    drain.add_argument("--timeout", type=float, default=960.0, help="Max seconds to wait for in-flight work (default 960)")
+    drain.add_argument("--poll", type=float, default=2.0, help="Poll interval in seconds while waiting (default 2)")
+    drain.add_argument("--reason", default="release", help="Short reason recorded while draining")
     return root
 
 
@@ -126,6 +136,39 @@ def main(argv=None):
             enabled = bootstrap_test_user(args.db, args.master_key_file, args.env_file)
             print("Development account provisioned." if enabled else "Development bootstrap is disabled.")
             return 0
+        if args.command == "migrate":
+            from job_radar.platform.store import Store
+            with Store(args.db) as store:
+                row = store.db.execute("SELECT MAX(version) FROM schema_migrations").fetchone()
+                version = row[0] if row else None
+            print(json.dumps({"status": "ok", "schema_version": version}, ensure_ascii=True))
+            return 0
+        if args.command == "drain":
+            from job_radar.platform import maintenance
+            from job_radar.platform.store import Store
+            if args.start:
+                with Store(args.db) as store:
+                    result = maintenance.begin_drain(store, reason=args.reason)
+                print(json.dumps(result, indent=2, ensure_ascii=True))
+                return 0
+            if args.cancel:
+                with Store(args.db) as store:
+                    result = maintenance.end_drain(store)
+                print(json.dumps(result, indent=2, ensure_ascii=True))
+                return 0
+            if args.wait:
+                result = maintenance.wait_until_drained(
+                    args.db,
+                    timeout_seconds=args.timeout,
+                    poll_seconds=args.poll,
+                    reason=args.reason,
+                )
+                print(json.dumps(result, indent=2, ensure_ascii=True))
+                return 0 if result.get("drained") else 2
+            with Store(args.db) as store:
+                result = maintenance.status(store)
+            print(json.dumps(result, indent=2, ensure_ascii=True))
+            return 0
         if args.command == "serve":
             import uvicorn
             from job_radar.web.app import create_app
@@ -133,8 +176,15 @@ def main(argv=None):
             proxies = trusted_proxies(os.getenv("JOB_RADAR_TRUSTED_PROXIES", ""))
             app = create_app(args.db, args.master_key_file)
             with command_listener(args.db, args.master_key_file):
-                uvicorn.run(app, host=args.host, port=args.port,
-                            access_log=False, proxy_headers=bool(proxies), forwarded_allow_ips=proxies)
+                uvicorn.run(
+                    app,
+                    host=args.host,
+                    port=args.port,
+                    access_log=False,
+                    proxy_headers=bool(proxies),
+                    forwarded_allow_ips=proxies,
+                    timeout_graceful_shutdown=15,
+                )
             return 0
         if args.command == "worker":
             from job_radar.platform.store import Store

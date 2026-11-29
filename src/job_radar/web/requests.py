@@ -8,7 +8,10 @@ FORM_SECONDS = 20
 
 async def read_form(request: Request, *, uploads=False):
     location = request.url.path == '/preferences/location'
-    limit = 5 * 1024 * 1024 + 16000 if uploads else 128000
+    if uploads and request.url.path == '/admin/telegram-bot/icon':
+        limit = 2 * 1024 * 1024 + 16000
+    else:
+        limit = 5 * 1024 * 1024 + 16000 if uploads else 128000
     fields = 8 if uploads else 900 if location else 300
     chunks, received = [], 0
     try:
@@ -42,8 +45,8 @@ class Forms:
         return await self.form(request, False)
 
     @asynccontextmanager
-    async def password(self, request, authenticated):
-        data = await self.form(request, authenticated)
+    async def password(self, request, authenticated, *, uploads=False):
+        data = await self.form(request, authenticated, uploads=uploads)
         if self.password_slots.locked():
             raise HTTPException(429, 'Password verification is busy. Try again shortly.')
         async with self.password_slots:
@@ -51,6 +54,10 @@ class Forms:
 
     async def authenticated_password(self, request: Request):
         async with self.password(request, True) as data:
+            yield data
+
+    async def authenticated_password_upload(self, request: Request):
+        async with self.password(request, True, uploads=True) as data:
             yield data
 
     async def anonymous_password(self, request: Request):
