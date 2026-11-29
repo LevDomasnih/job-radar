@@ -72,7 +72,7 @@ async def check(kind,token,transport=None):
         identity=data.get('result')
         if not isinstance(identity,dict) or type(identity.get('id')) is not int or identity.get('is_bot') is not True or not isinstance(identity.get('username'),str) or not re.fullmatch(r'[A-Za-z0-9_]{1,32}',identity['username']):
             return {'status':'unavailable'}
-        return {'status':'valid','username':identity['username']}
+        return {'status':'valid','username':identity['username'],'bot_id':identity['id']}
     except (httpx.HTTPError,TimeoutError,ValueError,TypeError,RecursionError,UnicodeError,OverflowError):
         return {'status':'unavailable'}
 

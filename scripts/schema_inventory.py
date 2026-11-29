@@ -54,7 +54,8 @@ def inventory():
         'source_query_cache': 'Shared public Freehire page cache (25m newest / 3h backfill); pruned hourly to 2,000 rows.',
         'provider_rate_limits': 'Operator cross-process provider pacing, cooldown and cache counters.',
         'provider_rate_events': 'Operator anonymized 429/503 event history for systemic cooldowns; pruned hourly to 24 hours.',
-        'app_settings': 'Operator runtime policy overrides (e.g. registration approval mode); no private user content.',
+        'app_settings': 'Operator runtime policy overrides and shared bot metadata (e.g. registration approval mode, bot profile/icon); no private user content.',
+        'app_secrets': 'Deployment-scoped encrypted operator credentials (e.g. shared Telegram bot token); removed explicitly by administrator.',
         'admin_pending_notifications': 'Deduplicated admin Telegram pending-approval notifications; erased on admin or applicant purge.',
         'schema_migrations': 'Schema history retained; baseline never resets a database on open.',
     }

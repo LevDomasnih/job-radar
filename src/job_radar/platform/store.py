@@ -107,6 +107,43 @@ class Store(Repository):
         with self.transaction():
             self.db.execute("INSERT INTO user_secrets VALUES (?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at", (user_id, kind, encrypted, now()))
 
+    def app_secret_status(self, kind: str) -> str | None:
+        row = self.db.execute("SELECT updated_at FROM app_secrets WHERE kind=?", (kind,)).fetchone()
+        return row[0] if row else None
+
+    def app_secret(self, kind: str, vault) -> str | None:
+        row = self.db.execute("SELECT ciphertext FROM app_secrets WHERE kind=?", (kind,)).fetchone()
+        return vault.decrypt_app(kind, row[0]) if row else None
+
+    def save_app_secret(self, kind: str, value: str, vault) -> str:
+        encrypted = vault.encrypt_app(kind, value)
+        stamp = now()
+        with self.transaction():
+            self.db.execute(
+                "INSERT INTO app_secrets VALUES (?,?,?) ON CONFLICT(kind) DO UPDATE SET ciphertext=excluded.ciphertext,updated_at=excluded.updated_at",
+                (kind, encrypted, stamp),
+            )
+        return stamp
+
+    def delete_app_secret(self, kind: str) -> None:
+        with self.transaction():
+            self.db.execute("DELETE FROM app_secrets WHERE kind=?", (kind,))
+
+    def app_setting(self, key: str, default=None):
+        row = self.db.execute("SELECT value FROM app_settings WHERE key=?", (key,)).fetchone()
+        return row[0] if row else default
+
+    def save_app_setting(self, key: str, value: str) -> None:
+        with self.transaction():
+            self.db.execute(
+                "INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                (key, value, now()),
+            )
+
+    def delete_app_setting(self, key: str) -> None:
+        with self.transaction():
+            self.db.execute("DELETE FROM app_settings WHERE key=?", (key,))
+
     def enqueue(self, user_id: str, mode: str, target_job_id: int | None = None, retry_delivery_id: int | None = None, accept_duplicate: bool = False, retry_ai: bool = False, refresh_scope: str | None = None, priority: int = 0):
         if mode not in {"evaluate", "collect", "pipeline", "notify"}:
             raise ValueError("Unknown run mode")

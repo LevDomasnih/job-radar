@@ -11,6 +11,15 @@ REQUEST_SECONDS = 20
 
 def decode(response, body):
     if response.status_code != 200:
+        if response.status_code == 429 and response.headers.get('content-encoding', 'identity').lower() in {'', 'identity'}:
+            try:
+                text = body.decode('utf-8')
+                if text.lstrip().startswith('{'):
+                    parsed = object_json(text)
+                    if isinstance(parsed, dict):
+                        return 429, parsed
+            except (ValueError, UnicodeError):
+                pass
         return response.status_code, {}
     if response.headers.get('content-encoding', 'identity').lower() != 'identity':
         raise ValueError('Unsupported Telegram response encoding')
@@ -46,3 +55,15 @@ async def async_post(client, url, body, *, limit=MAX_RESPONSE):
                 if len(data) > limit:
                     raise ValueError('Telegram response too large')
             return decode(response, data)
+
+
+async def async_post_multipart(client, url, data, files, *, limit=MAX_RESPONSE):
+    async with asyncio.timeout(REQUEST_SECONDS):
+        async with client.stream('POST', url, data=data, files=files, headers={'Accept-Encoding': 'identity'}) as response:
+            raw = bytearray()
+            chunks = response.aiter_bytes() if response.is_stream_consumed else response.aiter_raw()
+            async for chunk in chunks:
+                raw.extend(chunk)
+                if len(raw) > limit:
+                    raise ValueError('Telegram response too large')
+            return decode(response, raw)

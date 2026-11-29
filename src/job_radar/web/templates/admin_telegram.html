@@ -1,0 +1,96 @@
+{% extends 'base.html' %}{% from '_forms.html' import password_confirmation with context %}{% from '_components.html' import status_class %}
+{% block title %}Telegram bot · Administration · Job Radar{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Shared Telegram bot.</h1></div><span class="tag {{ status_class(bot.check_status, 'connection') }}">{{ 'Verified' if bot.check_status=='valid' else 'Token not accepted' if bot.check_status=='invalid' else 'Check unavailable' if bot.check_status=='unavailable' else 'Saved · not verified' if bot.configured else 'Not configured' }}</span></div>
+{% include '_admin_navigation.html' %}
+
+{% if request.query_params.get('saved') == '1' %}<div class="notice notice-positive spacing-top" role="status">Shared Telegram bot saved and verified.{% if request.query_params.get('sync_warning') == '1' %} Default icon or description could not be synced to Telegram — you can retry below.{% endif %}</div>{% endif %}
+{% if request.query_params.get('removed') == '1' %}<div class="notice spacing-top" role="status">Shared Telegram bot removed. Accounts using the shared bot were unlinked; custom user bots were kept unchanged.</div>{% endif %}
+{% if request.query_params.get('checked') == '1' %}<div class="notice spacing-top" role="status">Bot token checked and profile details synced from Telegram.</div>{% endif %}
+{% if request.query_params.get('profile_saved') == '1' %}<div class="notice notice-positive spacing-top" role="status">Bot display name and description updated on Telegram.</div>{% endif %}
+{% if request.query_params.get('icon_saved') == '1' %}<div class="notice notice-positive spacing-top" role="status">Bot icon updated on Telegram.</div>{% endif %}
+
+{% if bot.webhook_active %}<div class="notice notice-warning spacing-top" role="status">This bot has an active Telegram webhook. Job Radar leaves webhooks untouched, so incoming commands and Start linking will not work until the webhook is removed.</div>{% endif %}
+{% if bot.poll_error %}<div class="notice notice-warning spacing-top" role="status">Listener reported <code>{{ bot.poll_error }}</code>.{% if bot.poll_error == 'polling_conflict' %} Keep only one deployment polling this bot token.{% elif bot.poll_error == 'unauthorized' %} Check or replace the bot token below.{% endif %}</div>{% endif %}
+
+<section class="panel spacing-top" aria-labelledby="shared-bot-heading">
+  <div class="section-bar">
+    <h2 id="shared-bot-heading">Deployment bot token</h2>
+    {% if bot.username %}<code>@{{ bot.username }}</code>{% endif %}
+  </div>
+  <p class="small muted">Configure one Telegram bot for all users so they can connect with a single click — no @BotFather setup needed. Advanced users can still opt in to their own personal bot in Connectors. In @BotFather, disable <strong>Allow Groups</strong> (<code>/setjoingroups</code>) so the shared bot accepts private chats only, and never reuse a production token in development.</p>
+
+  {% if bot.configured %}
+  <dl class="operations-metrics spacing-top">
+    <div><dt>Bot</dt><dd>{% if bot.username %}<a href="https://t.me/{{ bot.username }}" target="_blank" rel="noopener noreferrer">@{{ bot.username }} ↗</a>{% else %}Saved{% endif %}</dd></div>
+    <div><dt>Linked accounts</dt><dd><strong>{{ bot.linked_users }}</strong></dd></div>
+    <div><dt>Listener</dt><dd><span class="tag {{ status_class('online' if bot.listener_online else 'waiting', 'health') }}">{{ 'Listening' if bot.listener_online else 'Idle / waiting' }}</span></dd></div>
+    <div><dt>Icon</dt><dd>{{ 'Default Job Radar icon' if bot.icon_source == 'default' else 'Custom uploaded icon' if bot.icon_source == 'custom' else 'Not set via Job Radar' }}</dd></div>
+  </dl>
+
+  <div class="saved-credential spacing-top" data-saved-credential="shared_telegram_bot"><span class="saved-credential-label">Shared bot token saved (encrypted)</span><code class="saved-credential-mask" aria-hidden="true">••••••••</code></div>
+  <div class="connection-actions">
+    <form action="/admin/telegram-bot/check" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Check &amp; sync from Telegram</button></form>
+    <form action="/admin/telegram-bot/token" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}<button class="button danger" name="action" value="delete" data-confirm="Remove the shared Telegram bot? All accounts linked to it will be disconnected; users with their own personal bot are unaffected." formnovalidate>Remove shared bot</button></form>
+  </div>
+
+  <details class="credential-replace"><summary>Replace or rotate bot token</summary>
+    <form action="/admin/telegram-bot/token" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">
+      <label>New bot token<input type="password" name="token" autocomplete="off" maxlength="4000" placeholder="Paste new BotFather token" required></label>
+      <p class="small muted">Rotating the token for the same bot keeps all existing user links active. Switching to a different bot disconnects managed accounts so they can link the new bot.</p>
+      {{ password_confirmation(recent_auth_needed) }}
+      <button class="button primary" name="action" value="save">Save new token</button>
+    </form>
+  </details>
+  {% else %}
+  <form action="/admin/telegram-bot/token" method="post" class="spacing-top"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>BotFather token<input type="password" name="token" autocomplete="off" maxlength="4000" placeholder="123456789:AA..." required></label>
+    <label class="checkbox"><input type="checkbox" name="apply_defaults" checked><span>Apply the default Job Radar icon (black circle) and description on save</span></label>
+    {{ password_confirmation(recent_auth_needed) }}
+    <button class="button primary" name="action" value="save">Save &amp; verify shared bot</button>
+  </form>
+  {% endif %}
+</section>
+
+{% if bot.configured %}
+<section class="panel spacing-top" aria-labelledby="bot-icon-heading">
+  <h2 id="bot-icon-heading">Bot icon</h2>
+  <div class="bot-icon-row">
+    <div class="bot-icon-preview" aria-label="Current bot icon preview">
+      {% if bot.icon_source in ['default', 'custom'] %}
+      <img src="/admin/telegram-bot/icon?v={{ bot.icon_updated_at or '1' }}" alt="Current Telegram bot icon" width="80" height="80">
+      {% else %}
+      <img src="/static/bot-icon-default.jpg" alt="Default Job Radar bot icon" width="80" height="80" class="bot-icon-placeholder">
+      {% endif %}
+    </div>
+    <div>
+      <p class="small muted">{% if bot.icon_source == 'default' %}Using the default Job Radar icon (black circle).{% elif bot.icon_source == 'custom' %}Using a custom uploaded JPEG icon.{% else %}No icon applied from Job Radar yet. Telegram displays its current BotFather photo or initials.{% endif %}</p>
+      <div class="connection-actions">
+        <form action="/admin/telegram-bot/icon" method="post" enctype="multipart/form-data"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}<button class="button primary" name="action" value="default">Use default Job Radar icon</button></form>
+        <form action="/admin/telegram-bot/icon" method="post" enctype="multipart/form-data"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}<button class="button" name="action" value="remove" data-confirm="Remove the bot profile photo in Telegram?">Remove icon</button></form>
+      </div>
+    </div>
+  </div>
+  <form action="/admin/telegram-bot/icon" method="post" enctype="multipart/form-data" class="spacing-top"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Upload custom JPEG icon (square .jpg, 160–4096 px, max 2 MB)<input type="file" name="icon_file" accept=".jpg,.jpeg,image/jpeg" required></label>
+    {{ password_confirmation(recent_auth_needed) }}
+    <button class="button" name="action" value="upload">Upload icon to Telegram</button>
+  </form>
+</section>
+
+<section class="panel spacing-top" aria-labelledby="bot-profile-heading">
+  <h2 id="bot-profile-heading">Bot name &amp; description</h2>
+  <form action="/admin/telegram-bot/profile" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label>Display name (max 64 characters)<input name="name" maxlength="64" value="{{ draft.get('name', bot.name) }}" placeholder="{{ defaults.name }}"></label>
+    <label>Short description / About (max 120 characters — shown on profile &amp; shared links)<input name="short_description" maxlength="120" value="{{ draft.get('short_description', bot.short_description) }}" placeholder="{{ defaults.short_description }}"></label>
+    <label>Description / "What can this bot do?" (max 512 characters — shown before pressing Start)<textarea name="description" rows="4" maxlength="512" placeholder="{{ defaults.description }}">{{ draft.get('description', bot.description) }}</textarea></label>
+    {{ password_confirmation(recent_auth_needed) }}
+    <div class="connection-actions">
+      <button class="button primary" name="action" value="save">Save to Telegram</button>
+      <button class="button" name="action" value="defaults" formnovalidate>Apply Job Radar defaults</button>
+    </div>
+  </form>
+  <p class="small muted spacing-top">Bot username ({% if bot.username %}<code>@{{ bot.username }}</code>{% else %}set in BotFather{% endif %}), optional empty-chat banner image, and group-join permissions (<code>/setjoingroups</code>) are configured in @BotFather.</p>
+</section>
+{% endif %}
+{% endblock %}

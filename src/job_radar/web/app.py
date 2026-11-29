@@ -48,6 +48,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     public_origin = os.getenv("JOB_RADAR_PUBLIC_ORIGIN", "").rstrip("/")
     with Store(db_path) as initial:
         if not Path(key_path).exists() and (initial.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone()
+                or initial.db.execute("SELECT 1 FROM app_secrets LIMIT 1").fetchone()
                 or initial.db.execute('SELECT 1 FROM email_verifications WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
                 or initial.db.execute('SELECT 1 FROM password_resets WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
                 or cv.key_required(initial)):
@@ -114,7 +115,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if token:
             request.state.user = await run_in_threadpool(lookup_session, token)
         length=request.headers.get('content-length','0')
-        body_limit = 5*1024*1024+16000 if request.url.path == '/preferences/cv/upload' else 128000
+        body_limit = (
+            5 * 1024 * 1024 + 16000 if request.url.path == '/preferences/cv/upload'
+            else 2 * 1024 * 1024 + 16000 if request.url.path == '/admin/telegram-bot/icon'
+            else 128000
+        )
         if request.method == "POST" and (not length.isascii() or not length.isdigit() or len(length)>10 or int(length) > body_limit):
             telemetry.emit("web", "http.4xx", level="warning", db_path=db_path, request_id=req_id,
                            user_id=request.state.user["id"] if request.state.user else None, vault=vault,
@@ -187,7 +192,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         path=request.url.path
         confirm_return='/connections?section='+('telegram' if '/telegram' in path else 'schedule' if path.endswith('/schedule') else 'ai' if path.endswith('/ai') else 'keys') if path.startswith('/connections') else '/account' if path.startswith('/account') else '/companies/'+path.split('/')[2] if re.match(r'/companies/[0-9]+',path) else destination(path)
         if path.startswith('/admin'):
-            confirm_return='/admin?view='+request.query_params.get('view','pending')
+            default_view = 'telegram' if path.startswith('/admin/telegram-bot') else 'operations' if path.startswith('/admin/operations/') else 'pending'
+            confirm_return='/admin?view='+request.query_params.get('view',default_view)
             confirm_return=destination(confirm_return,'/admin')
         active='runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
         origin=list_destination(context.get('back_to'), '')
@@ -235,7 +241,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raise HTTPException(403, "Origin check failed")
         if not expected or not secrets.compare_digest(str(data.get("csrf", "")), expected):
             raise HTTPException(403, "Form expired. Reload the page and try again.")
-        request.state.safe_form={k:str(v) for k,v in data.items() if k not in {'csrf','token','password','password_confirmation','current','current_password','invite_token','cv_file'}}
+        request.state.safe_form={k:str(v) for k,v in data.items() if k not in {'csrf','token','password','password_confirmation','current','current_password','invite_token','cv_file','icon_file'}}
         return data
 
     from job_radar.web.requests import Forms
@@ -417,4 +423,6 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     install_applications(app,db_path,render,form,auth,read_page)
     from job_radar.web.auth_routes import install
     admin_page=install(app,forms,db_path,vault,google_config,render,auth,recent_auth,session_response,read_page)
+    from job_radar.web.admin_telegram_routes import install as install_admin_telegram
+    install_admin_telegram(app,auth,db_path,forms,recent_auth,vault)
     return app

@@ -76,6 +76,7 @@ def worker(db_path, key_path, once=False):
             raise ValueError("A worker already owns this database") from None
         with Store(db_path) as initial:
             if not Path(key_path).exists() and (initial.db.execute("SELECT 1 FROM user_secrets LIMIT 1").fetchone()
+                    or initial.db.execute("SELECT 1 FROM app_secrets LIMIT 1").fetchone()
                     or initial.db.execute('SELECT 1 FROM email_verifications WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
                     or initial.db.execute('SELECT 1 FROM password_resets WHERE token_ciphertext IS NOT NULL LIMIT 1').fetchone()
                     or cv.key_required(initial)):

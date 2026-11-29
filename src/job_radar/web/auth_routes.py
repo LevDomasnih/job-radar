@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.concurrency import run_in_threadpool
 
-from job_radar.platform import accounts, diagnostics, google_auth, sessions, mail, operations, email_verification as verification
+from job_radar.platform import accounts, diagnostics, google_auth, sessions, mail, operations, shared_telegram, email_verification as verification
 from job_radar.platform.models import normalize_timezone
 from job_radar.platform.security import digest, password_hash
 from job_radar.platform.store import Store
@@ -265,6 +265,16 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
         auth(request,True)
         selected=request.query_params.get('view','pending')
         if request.url.path.startswith('/admin/operations/') or getattr(request.state,'safe_form',{}).get('return_operations')=='on':selected='operations'
+        if request.url.path.startswith('/admin/telegram-bot'):selected='telegram'
+        if selected=='telegram':
+            with Store(db_path) as store:
+                bot_summary=shared_telegram.summary(store,vault)
+            defaults={
+                'name':shared_telegram.DEFAULT_BOT_NAME,
+                'short_description':shared_telegram.DEFAULT_SHORT_DESCRIPTION,
+                'description':shared_telegram.DEFAULT_DESCRIPTION,
+            }
+            return render(request,'admin_telegram.html',active='admin',selected='telegram',bot=bot_summary,defaults=defaults)
         if selected=='health':
             window=request.query_params.get('window','24h')
             if window not in {'1h','24h','7d','30d'}:window='24h'
@@ -305,7 +315,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
                 account['verification']=dict(item) if item else None
             policy=accounts.registration_policy(store)
             admin_settings=store.settings(request.state.user['id'])
-            admin_telegram_ready=bool('telegram' in store.secret_status(request.state.user['id']) and (admin_settings.telegram_chat or admin_settings.telegram_command_user))
+            admin_telegram_ready=bool(shared_telegram.is_usable(store,request.state.user['id'],admin_settings) and (admin_settings.telegram_chat or admin_settings.telegram_command_user))
         return render(request,'admin.html',users=users,counts=counts,mail_status=mail_status,selected=selected,q=query,page=page,pages=pages,policy=policy,admin_notify_telegram=admin_settings.admin_pending_approval_telegram,admin_telegram_ready=admin_telegram_ready)
 
     @app.post('/admin/notifications')

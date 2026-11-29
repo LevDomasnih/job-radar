@@ -1,5 +1,6 @@
 """Read-only saved configuration facts shared by setup and first automatic runs."""
 from job_radar.platform.bot import controller
+from job_radar.platform import shared_telegram
 
 
 def configuration(store, user_id, settings, schedule):
@@ -11,7 +12,7 @@ def configuration(store, user_id, settings, schedule):
     paid = settings.screening != 'rules' or settings.summaries
     workspace = store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?', (user_id,)).fetchone()
     profile_saved = not workspace or bool(workspace['setup_complete'])
-    telegram_ok = 'telegram' in credentials and checks.get('telegram') not in unusable
+    telegram_ok = shared_telegram.is_usable(store, user_id, settings, credentials=credentials, checks=checks)
     owner = store.db.execute('SELECT email_verified_at FROM users WHERE id=?', (user_id,)).fetchone()
     complete = {
         'cv': settings.cv_context is not None,

@@ -798,6 +798,10 @@ html:not(.enhanced) .enhanced-only { display: none; }
 .quick-status > form { margin: 0; }
 .quick-status > .trash-disclosure { margin-left: auto; }
 .trash-disclosure { position: relative; display: inline-block; }
+.bot-icon-row { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; margin-top: .75rem; }
+.bot-icon-preview { flex: 0 0 auto; width: 5rem; height: 5rem; border-radius: 50%; overflow: hidden; border: 1px solid var(--line); background: #111; display: grid; place-items: center; }
+.bot-icon-preview img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.bot-icon-placeholder { opacity: .45; }
 .trash-disclosure > summary { list-style: none; }
 .trash-disclosure > summary::-webkit-details-marker { display: none; }
 .trash-fallback { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .5rem; }

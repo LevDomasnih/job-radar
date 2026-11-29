@@ -10,9 +10,19 @@ Email and Telegram notifications are optional and configured independently per a
 
 ## Telegram setup
 
-1. Create a bot via `@BotFather` and paste its token in **Connectors → Connections** (`/connections?section=keys`).
+### Shared Job Radar bot (recommended)
+
+1. An administrator creates one bot via `@BotFather` (recommended: disable **Allow Groups** via `/setjoingroups`) and saves its token under **Administration → Telegram bot** (`/admin?view=telegram`). From the same page, the administrator can manage the bot's display name, short/full description, and profile icon (defaulting to the black-circle Job Radar icon or a custom JPEG upload).
+2. Any user opens **Connectors → Connections** (`/connections?section=keys`) or **Connectors → Telegram** (`/connections?section=telegram`) and clicks **Connect Telegram**.
+3. Job Radar generates a single-use **Start** link (valid 10 minutes). Opening it in Telegram and pressing **Start** links that private chat and enables bot commands and pipeline notifications.
+4. For multi-tenant safety, the shared bot accepts private chats only — manual chat IDs and group destinations are disabled.
+
+### Bring your own bot (optional advanced mode)
+
+1. Expand **Advanced: use your own Telegram bot** in **Connectors → Connections** (`/connections?section=keys`) and paste a personal `@BotFather` token (or use this mode directly when no shared bot is configured).
 2. Job Radar verifies the token (`getMe`) and displays a single-use **Start** link (valid 10 minutes). Open it in Telegram and press **Start** to link your private chat.
-3. Adjust digest filters in **Connectors → Notifications** and command settings in **Connectors → Telegram**.
+3. Group-chat digests and manual destination IDs remain available under **Connectors → Telegram** for personal bots.
+4. Adjust digest filters in **Connectors → Notifications** and command settings in **Connectors → Telegram**.
 
 - Scheduled runs with zero new matches and no actionable error stay silent; manual runs report `No new matches.`.
 - Failed or uncertain deliveries are never auto-replayed; retry explicitly from **Runs** (`/runs?view=telegram`).

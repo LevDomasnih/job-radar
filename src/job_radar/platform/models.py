@@ -146,6 +146,7 @@ class Settings(BaseModel):
     reject_threshold: float = Field(default=.85, ge=.5, le=1)
     auto_reject: bool = True
     email_enabled: bool = False
+    telegram_mode: Literal["managed", "custom"] | None = None
     telegram_enabled: bool = False
     telegram_chat: str = Field(default="", pattern=r"^-?\d{0,20}$")
     telegram_commands_enabled: bool = False

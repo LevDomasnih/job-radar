@@ -7,6 +7,7 @@ from job_radar.platform.bot import controller
 from job_radar.platform.models import Settings
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
 from job_radar.platform.security import SECRET_KINDS, digest
+from job_radar.platform import shared_telegram
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
 from job_radar.platform import mail, scheduling
@@ -39,24 +40,50 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         with Store(db_path) as store:
             settings, credentials = store.settings(user["id"]), store.secret_status(user["id"])
             checks={r['kind']:r['status'] for r in store.db.execute('SELECT * FROM connection_checks WHERE user_id=?',(user['id'],)) if credentials.get(r['kind'])==r['secret_updated_at']}
+            shared_bot_configured = shared_telegram.is_configured(store)
+            shared_meta = shared_telegram.get_meta(store) if shared_bot_configured else {}
+            shared_rev = store.app_secret_status(shared_telegram.SECRET_KIND) if shared_bot_configured else None
+            shared_bot_status = shared_meta.get('check_status') if shared_rev and shared_meta.get('secret_updated_at') == shared_rev else ('unverified' if shared_bot_configured else 'not_configured')
+            shared_bot_username = shared_meta.get('username') or ''
+            telegram_mode = shared_telegram.effective_mode(store, user['id'], settings, credentials=credentials, shared_configured=shared_bot_configured)
+            telegram_usable = shared_telegram.is_usable(store, user['id'], settings, credentials=credentials, checks=checks)
+            telegram_linked = bool(
+                shared_telegram.is_private_chat_id(settings.telegram_command_user) or shared_telegram.is_private_chat_id(settings.telegram_chat)
+            ) if telegram_mode == 'managed' else bool(settings.telegram_command_user or settings.telegram_chat)
             pending_link=bool(store.db.execute('SELECT 1 FROM telegram_links WHERE user_id=? AND expires_at>?',(user['id'],time.time())).fetchone())
             binding = store.db.execute("SELECT a.error AS account_error,b.error,b.last_poll FROM telegram_command_accounts a JOIN telegram_bot_state b ON b.bot_key=a.bot_key WHERE a.user_id=?", (user["id"],)).fetchone()
             if pending_link and not binding:
                 binding=store.db.execute('SELECT NULL AS account_error,b.error,b.last_poll FROM telegram_links l JOIN telegram_bot_state b ON b.bot_key=l.bot_key WHERE l.user_id=? AND l.expires_at>?',(user['id'],time.time())).fetchone()
             command_status = "Disabled"
             if settings.telegram_commands_enabled or pending_link:
-                if "telegram" not in credentials or not pending_link and not controller(settings):
-                    command_status = "Needs a saved bot token and a positive private controller ID"
-                elif binding and binding["account_error"]:
-                    command_status = "This bot and controller belong to multiple accounts; use distinct private controller IDs"
-                elif binding and binding["error"]:
-                    command_status = {"webhook_active": "An existing webhook prevents polling; it was left unchanged", "polling_conflict": "Another listener is using this bot; keep only one active deployment"}.get(binding["error"], "Telegram unavailable; the listener will reconnect")
-                elif pending_link:
-                    command_status='Waiting for Start in your private chat'
-                elif binding and binding["last_poll"] and time.time()-binding["last_poll"] < 90:
-                    command_status = "Listening · /run /track /links /history /help"
+                if telegram_mode == 'managed':
+                    if not shared_bot_configured:
+                        command_status = "Shared Telegram bot is not configured"
+                    elif not pending_link and not controller(settings):
+                        command_status = "Connect your private Telegram chat to enable commands"
+                    elif binding and binding["account_error"]:
+                        command_status = "This Telegram chat is already linked to another account"
+                    elif binding and binding["error"]:
+                        command_status = {"webhook_active": "An existing webhook prevents polling; ask an administrator to remove it", "polling_conflict": "Another listener is using this bot", "unauthorized": "Shared bot token needs administrator attention"}.get(binding["error"], "Telegram unavailable; the listener will reconnect")
+                    elif pending_link:
+                        command_status = 'Waiting for Start in your private chat'
+                    elif binding and binding["last_poll"] and time.time() - binding["last_poll"] < 90:
+                        command_status = "Listening · /run /track /links /history /help"
+                    else:
+                        command_status = "Waiting for the web listener"
                 else:
-                    command_status = "Waiting for the web listener"
+                    if "telegram" not in credentials or not pending_link and not controller(settings):
+                        command_status = "Needs a saved bot token and a positive private controller ID"
+                    elif binding and binding["account_error"]:
+                        command_status = "This bot and controller belong to multiple accounts; use distinct private controller IDs"
+                    elif binding and binding["error"]:
+                        command_status = {"webhook_active": "An existing webhook prevents polling; it was left unchanged", "polling_conflict": "Another listener is using this bot; keep only one active deployment", "unauthorized": "Telegram rejected the saved bot token"}.get(binding["error"], "Telegram unavailable; the listener will reconnect")
+                    elif pending_link:
+                        command_status='Waiting for Start in your private chat'
+                    elif binding and binding["last_poll"] and time.time()-binding["last_poll"] < 90:
+                        command_status = "Listening · /run /track /links /history /help"
+                    else:
+                        command_status = "Waiting for the web listener"
             owner=store.db.execute('SELECT email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
             email_verified=bool(owner and owner['email_verified_at'])
             state=store.db.execute('SELECT status,heartbeat FROM mail_state WHERE id=1').fetchone()
@@ -64,14 +91,31 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         section=request.query_params.get('section','keys')
         if request.method=='POST':
             section=str(request.url.path.rsplit('/',1)[-1])
-            if '/telegram/link' in request.url.path:
+            if '/telegram/' in request.url.path:
                 section='telegram'
             if section not in {'telegram','notifications'}:
                 section='keys'
         if section not in {'keys','telegram','notifications'}:
             section='keys'
         values=draft_values(settings, getattr(request.state,'safe_form',{}), section)
-        return render(request, "connections.html", settings=values, credentials=credentials,checks=checks,pending_link=pending_link,telegram_linked=bool(settings.telegram_command_user or settings.telegram_chat),section=section,command_status=command_status,email_verified=email_verified,email_available=email_available)
+        return render(
+            request,
+            "connections.html",
+            settings=values,
+            credentials=credentials,
+            checks=checks,
+            pending_link=pending_link,
+            telegram_linked=telegram_linked,
+            telegram_mode=telegram_mode,
+            telegram_usable=telegram_usable,
+            shared_bot_configured=shared_bot_configured,
+            shared_bot_username=shared_bot_username,
+            shared_bot_status=shared_bot_status,
+            section=section,
+            command_status=command_status,
+            email_verified=email_verified,
+            email_available=email_available,
+        )
 
     @read_page("/schedule")
     def schedule_page(request: Request):
@@ -124,11 +168,31 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             with Store(db_path) as store:
                 if deleting:
                     with store.transaction():
+                        prev_mode = shared_telegram.effective_mode(store, user["id"]) if kind == "telegram" else None
                         store.db.execute("DELETE FROM user_secrets WHERE user_id=? AND kind=?", (user["id"], kind))
+                        store.db.execute('DELETE FROM connection_checks WHERE user_id=? AND kind=?', (user['id'], kind))
+                        if kind == 'telegram':
+                            store.db.execute('DELETE FROM telegram_links WHERE user_id=?', (user['id'],))
+                            if prev_mode == 'custom':
+                                shared_telegram.clear_user_telegram_binding(
+                                    store,
+                                    user['id'],
+                                    new_mode='managed' if shared_telegram.is_configured(store) else None,
+                                )
+                                if not shared_telegram.is_configured(store):
+                                    cur = store.settings(user['id'])
+                                    store.save_settings(user['id'], cur.model_copy(update={'telegram_mode': None}))
                 elif token:
-                    store.save_secret(user["id"], kind, token, vault)
-                if deleting or token:
                     with store.transaction():
+                        if kind == 'telegram':
+                            prev_mode = shared_telegram.effective_mode(store, user["id"])
+                            if prev_mode == 'managed':
+                                shared_telegram.clear_user_telegram_binding(store, user['id'], new_mode='custom')
+                            else:
+                                cur = store.settings(user['id'])
+                                if cur.telegram_mode != 'custom':
+                                    store.save_settings(user['id'], cur.model_copy(update={'telegram_mode': 'custom'}))
+                        store.save_secret(user["id"], kind, token, vault)
                         store.db.execute('DELETE FROM connection_checks WHERE user_id=? AND kind=?', (user['id'], kind))
                         if kind == 'telegram':
                             store.db.execute('DELETE FROM telegram_links WHERE user_id=?', (user['id'],))
@@ -189,23 +253,49 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         user=auth(request)
         def load():
             with Store(db_path) as store:
-                token=store.secret(user['id'],'telegram',vault)
-            return token
-        token=await run_in_threadpool(load)
-        if not token:
-            raise HTTPException(400,'Save your Telegram bot token first.')
+                bot_info = shared_telegram.resolve_bot(store, vault, user['id'])
+                mode = shared_telegram.effective_mode(store, user['id'])
+                return bot_info, mode
+        bot_info, mode = await run_in_threadpool(load)
+        if not bot_info or not bot_info.get('token'):
+            if mode == 'managed':
+                raise HTTPException(400, 'The shared Telegram bot is not configured yet. Ask an administrator or use your own bot.')
+            raise HTTPException(400, 'Save your Telegram bot token first.')
+        token = bot_info['token']
         result=await connection_api.check('telegram',token,app.state.connection_transport)
         if result['status']!='valid':
+            if bot_info['mode'] == 'managed':
+                if result['status'] == 'invalid':
+                    def mark_shared_invalid():
+                        with Store(db_path) as store:
+                            shared_telegram.mark_check_status(store, bot_info['revision'], 'invalid')
+                    await run_in_threadpool(mark_shared_invalid)
+                raise HTTPException(400, 'The Job Radar Telegram bot could not be verified right now. Ask an administrator to check it, or use your own bot.')
             raise HTTPException(400,'Telegram could not verify this bot. Check its saved token and try again.')
         code=secrets.token_urlsafe(32)
         stamp=time.time()
         def save():
             with Store(db_path) as store,store.transaction():
-                if store.secret(user['id'],'telegram',vault)!=token:
-                    raise HTTPException(409,'The bot token changed. Start linking again.')
-                updated=store.secret_status(user['id']).get('telegram')
-                if updated:
-                    store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],'telegram',updated,'valid',now()))
+                current = shared_telegram.resolve_bot(store, vault, user['id'])
+                if not current or current['token'] != token or current['mode'] != bot_info['mode']:
+                    raise HTTPException(409,'The bot configuration changed. Start linking again.')
+                if current['mode'] == 'managed':
+                    settings = store.settings(user['id'])
+                    if settings.telegram_mode != 'managed':
+                        store.save_settings(user['id'], settings.model_copy(update={'telegram_mode': 'managed'}))
+                    meta = shared_telegram.get_meta(store)
+                    meta['check_status'] = 'valid'
+                    meta['checked_at'] = now()
+                    meta['secret_updated_at'] = current['revision']
+                    if result.get('username'):
+                        meta['username'] = result['username']
+                    if result.get('bot_id'):
+                        meta['bot_id'] = result['bot_id']
+                    shared_telegram.save_meta(store, meta)
+                else:
+                    updated=store.secret_status(user['id']).get('telegram')
+                    if updated:
+                        store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],'telegram',updated,'valid',now()))
                 store.db.execute('INSERT INTO telegram_links VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at',(user['id'],digest(token),digest(code),stamp,stamp+600))
         await run_in_threadpool(save)
         return await run_in_threadpool(render,request,'telegram_link.html',telegram_url='https://t.me/'+result['username']+'?start='+code,bot_username=result['username'])
@@ -215,7 +305,35 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         user=auth(request)
         with Store(db_path) as store,store.transaction():
             store.db.execute('DELETE FROM telegram_links WHERE user_id=?',(user['id'],))
-        return RedirectResponse('/connections?section=telegram&saved=1',303)
+        target = 'keys' if data.get('return_section') == 'keys' else 'telegram'
+        return RedirectResponse('/connections?section=' + target + '&saved=1',303)
+
+    @app.post('/connections/telegram/disconnect')
+    def disconnect_telegram(request: Request, data=Depends(forms.authenticated)):
+        user = auth(request)
+        with Store(db_path) as store, store.transaction():
+            shared_telegram.clear_user_telegram_binding(store, user['id'])
+        target = 'keys' if data.get('return_section') == 'keys' else 'telegram'
+        return RedirectResponse('/connections?section=' + target + '&saved=1', 303)
+
+    @app.post('/connections/telegram/mode')
+    def switch_telegram_mode(request: Request, data=Depends(forms.authenticated)):
+        user = auth(request)
+        mode = str(data.get('mode', '')).strip()
+        if mode not in {'managed', 'custom'}:
+            raise HTTPException(400, 'Choose a valid Telegram bot mode.')
+        with Store(db_path) as store, store.transaction():
+            if mode == 'managed' and not shared_telegram.is_configured(store):
+                raise HTTPException(400, 'The shared Telegram bot is not configured.')
+            current_mode = shared_telegram.effective_mode(store, user['id'])
+            if current_mode != mode:
+                shared_telegram.clear_user_telegram_binding(store, user['id'], new_mode=mode)
+            else:
+                settings = store.settings(user['id'])
+                if settings.telegram_mode != mode:
+                    store.save_settings(user['id'], settings.model_copy(update={'telegram_mode': mode}))
+        target = 'keys' if data.get('return_section') == 'keys' else 'telegram'
+        return RedirectResponse('/connections?section=' + target + '&saved=1', 303)
 
     @app.post('/schedule')
     @app.post('/connections/schedule')
@@ -255,7 +373,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         if section=='telegram':
             allowed |= (groups['notifications']-{'email_enabled'}) if 'notification_min' in data else (groups['notifications']-{'email_enabled'}) & set(data)
 
-        def merge(current):
+        def merge(current, *, mode='custom'):
             before=current.model_dump()
             values=dict(before)
             for key in allowed:
@@ -263,13 +381,27 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 if key == 'redistribute_collection_quota' and key not in data and data.get('collection_options_present') != '1': continue
                 if key=='email_enabled' and section!='notifications' and key not in data:continue
                 if section=='telegram' and key in {'telegram_chat','telegram_command_user'} and data.get('update_destination')!='on':continue
+                if mode == 'managed' and key in {'telegram_chat', 'telegram_command_user'}:
+                    continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
             return Settings.model_validate(values)
 
         with Store(db_path) as store:
-            merge(store.settings(user['id']))
+            mode = shared_telegram.effective_mode(store, user['id'])
+            if mode == 'managed' and (
+                (section == 'telegram' and data.get('update_destination') == 'on')
+                or (section == 'all' and any(k in data and str(data.get(k, '')).strip() != getattr(store.settings(user['id']), k) for k in ('telegram_chat', 'telegram_command_user')))
+            ):
+                raise HTTPException(400, 'Manual chat or group IDs require your own Telegram bot. Connect your private chat with the Start link instead.')
+            merge(store.settings(user['id']), mode=mode)
         with Store(db_path) as store,store.transaction():
-            settings=merge(store.settings(user['id']))
+            mode = shared_telegram.effective_mode(store, user['id'])
+            if mode == 'managed' and (
+                (section == 'telegram' and data.get('update_destination') == 'on')
+                or (section == 'all' and any(k in data and str(data.get(k, '')).strip() != getattr(store.settings(user['id']), k) for k in ('telegram_chat', 'telegram_command_user')))
+            ):
+                raise HTTPException(400, 'Manual chat or group IDs require your own Telegram bot. Connect your private chat with the Start link instead.')
+            settings=merge(store.settings(user['id']), mode=mode)
             if settings.email_enabled:
                 owner=store.db.execute('SELECT email,email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
                 if not owner or not owner['email_verified_at']:

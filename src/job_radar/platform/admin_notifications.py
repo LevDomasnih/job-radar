@@ -6,7 +6,7 @@ import uuid
 
 import httpx
 
-from job_radar.platform import telegram_transport
+from job_radar.platform import shared_telegram, telegram_transport
 from job_radar.platform.telegram import http_url
 from job_radar.storage.repository import now
 
@@ -22,7 +22,6 @@ def enqueue_pending_approval(store, applicant_id: str) -> int:
     """
     admins = store.db.execute(
         """SELECT u.id FROM users u
-           JOIN user_secrets s ON s.user_id=u.id AND s.kind='telegram'
            WHERE u.is_admin=1 AND u.active=1 AND u.approval_status='approved' AND u.id!=?""",
         (applicant_id,),
     ).fetchall()
@@ -32,6 +31,8 @@ def enqueue_pending_approval(store, applicant_id: str) -> int:
         admin_id = row['id']
         settings = store.settings(admin_id)
         if not settings.admin_pending_approval_telegram or not _admin_chat(settings):
+            continue
+        if not shared_telegram.is_usable(store, admin_id, settings):
             continue
         cursor = store.db.execute(
             """INSERT OR IGNORE INTO admin_pending_notifications
@@ -110,9 +111,9 @@ def process_one(store, vault, client=None) -> bool:
             return True
         settings = store.settings(row['user_id'])
         chat_id = _admin_chat(settings)
-        try:
-            token = store.secret(row['user_id'], 'telegram', vault)
-        except ValueError:
+        bot_info = shared_telegram.resolve_bot(store, vault, row['user_id'], settings)
+        token = bot_info['token'] if bot_info else None
+        if bot_info and bot_info['mode'] == 'managed' and not shared_telegram.is_private_chat_id(chat_id):
             token = None
         if not settings.admin_pending_approval_telegram or not chat_id or not token:
             store.db.execute(
