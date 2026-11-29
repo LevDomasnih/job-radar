@@ -18,9 +18,20 @@ try {
 const menu = document.querySelector('[data-menu]');
 const navigationGroups = [...document.querySelectorAll('#main-navigation [data-navigation-group]')];
 const navigationStorageKey = 'jr-navigation-v1';
+const isMobileViewport = () => window.innerWidth <= 800;
+function syncMobileBarHeight() {
+  const sidebar = document.querySelector('.sidebar');
+  if (sidebar && isMobileViewport()) {
+    const bottom = Math.max(48, Math.ceil(sidebar.getBoundingClientRect().bottom));
+    document.documentElement.style.setProperty('--mobile-bar-height', `${bottom}px`);
+  }
+}
 function setMenuOpen(open) {
-  menu?.setAttribute('aria-expanded', String(open));
-  document.getElementById(menu?.getAttribute('aria-controls'))?.classList.toggle('open', open);
+  const active = Boolean(open);
+  if (active && isMobileViewport()) syncMobileBarHeight();
+  menu?.setAttribute('aria-expanded', String(active));
+  document.getElementById(menu?.getAttribute('aria-controls'))?.classList.toggle('open', active);
+  document.body.classList.toggle('menu-open', active && isMobileViewport());
 }
 function saveNavigationState() {
   try {
@@ -28,7 +39,7 @@ function saveNavigationState() {
     // Only fixed menu IDs and disclosure state; never page content or drafts.
     sessionStorage.setItem(navigationStorageKey, JSON.stringify({owner,
       open: navigationGroups.filter(group => group.open).map(group => group.dataset.navigationGroup),
-      more: menu?.getAttribute('aria-expanded') === 'true'}));
+      more: !isMobileViewport() && menu?.getAttribute('aria-expanded') === 'true'}));
   } catch (_) { /* Navigation still works when browser storage is unavailable. */ }
 }
 if (owner) {
@@ -39,7 +50,7 @@ if (owner) {
     if (saved?.owner === owner && Array.isArray(saved.open) && saved.open.length <= known.length &&
         saved.open.every(id => known.includes(id)) && typeof saved.more === 'boolean') {
       navigationGroups.forEach(group => { group.open ||= saved.open.includes(group.dataset.navigationGroup); });
-      setMenuOpen(saved.more);
+      setMenuOpen(!isMobileViewport() && saved.more);
     }
   } catch (_) { /* Invalid or blocked storage falls back to the server defaults. */ }
   navigationGroups.forEach(group => group.addEventListener('toggle', saveNavigationState));
@@ -50,6 +61,32 @@ menu?.addEventListener('click', () => {
   const open = menu.getAttribute('aria-expanded') !== 'true';
   setMenuOpen(open);
   saveNavigationState();
+});
+document.getElementById('main-navigation')?.addEventListener('click', event => {
+  if (isMobileViewport() && event.target.closest('a[href]')) {
+    setMenuOpen(false);
+    saveNavigationState();
+  }
+});
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && isMobileViewport() && menu?.getAttribute('aria-expanded') === 'true') {
+    setMenuOpen(false);
+    saveNavigationState();
+    menu.focus();
+  }
+});
+window.addEventListener('resize', () => {
+  if (!isMobileViewport()) document.body.classList.remove('menu-open');
+  else if (menu?.getAttribute('aria-expanded') === 'true') syncMobileBarHeight();
+});
+document.addEventListener('click', event => {
+  const btn = event.target.closest('[data-tracking-dates-toggle]');
+  if (!btn) return;
+  const fields = btn.closest('form')?.querySelector('[data-tracking-date-fields]');
+  if (!fields) return;
+  const open = !fields.classList.contains('open');
+  fields.classList.toggle('open', open);
+  btn.setAttribute('aria-expanded', String(open));
 });
 
 const dirtyForms = new Set();
@@ -211,6 +248,11 @@ function initializeView() {
     form.querySelectorAll('[name="mode"], [name="interval_unit"]').forEach(input => input.addEventListener('change', update));
     update();
   });
+  if (isMobileViewport()) {
+    document.querySelectorAll('.mobile-section-nav a.active, .tabs a.active').forEach(el => {
+      try { el.scrollIntoView({inline: 'nearest', block: 'nearest'}); } catch (_) {}
+    });
+  }
   document.querySelector('[role="alert"]')?.focus();
 }
 initializeView();
@@ -791,7 +833,7 @@ async function loadView(url, controller, prefetch = false) {
 }
 function prefetch(event) {
   const link = event.target.closest('a');
-  if (!link?.hasAttribute('href') || !link.matches('#main-navigation a, .tabs a') || link.contains(event.relatedTarget) || dirtyForms.size || criterionSaves.size || document.hidden || navigator.connection?.saveData) return;
+  if (!link?.hasAttribute('href') || !link.matches('#main-navigation a, .tabs a, .mobile-section-nav a') || link.contains(event.relatedTarget) || dirtyForms.size || criterionSaves.size || document.hidden || navigator.connection?.saveData) return;
   const url = workspaceURL(link.href);
   // Security/account screens and live run state are fetched fresh on selection.
   if (!url || !['/', '/matches', '/overview', '/setup', '/how-it-works', '/exports', '/searches', '/searches/presets', '/searches/from-profile', '/searches/advanced', '/position-notes', '/companies', '/preferences', '/preferences/location', '/preferences/search', '/preferences/compensation', '/preferences/products', '/weights', '/criteria', '/connections', '/schedule', '/evaluation', '/budget'].includes(url.pathname) || route(url) === route(renderedURL)) return;
@@ -887,9 +929,11 @@ async function navigate(value, options = {}) {
       link.classList.toggle('selected', Boolean(selected));
       if (selected) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
     });
+    menu?.classList.toggle('has-active', Boolean(next.querySelector('[data-menu]')?.classList.contains('has-active')));
     navigationGroups.forEach(group => {
       if (next.querySelector(`[data-navigation-group="${group.dataset.navigationGroup}"]`)?.open) group.open = true;
     });
+    if (isMobileViewport()) setMenuOpen(false);
     saveNavigationState();
     if (options.pop) historyIndex = options.index;
     else history.pushState({jrIndex: ++historyIndex, scroll: [0, 0]}, '', target.href);

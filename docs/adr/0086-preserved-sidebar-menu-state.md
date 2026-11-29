@@ -1,6 +1,6 @@
 # 0086: Preserve sidebar menu expansion
 
-Status: Accepted  
+Status: Accepted (mobile `More` persistence refined by [0124](0124-mobile-navigation-and-responsive-polish.md))  
 Date: 2026-11-19
 
 ## Context

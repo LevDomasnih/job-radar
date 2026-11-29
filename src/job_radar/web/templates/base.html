@@ -23,9 +23,16 @@
 <div class="navigation-status" data-navigation-status role="status" aria-live="polite" hidden></div>
 <a class="skip-link" href="#main-content">Skip to content</a>
 {% if user %}
+{% set nav_groups = [
+  ('customization', 'Search customization', ['preferences', 'preferences_location', 'preferences_search', 'preferences_compensation', 'preferences_products', 'preferences_weights', 'criteria', 'searches'], [('/preferences', 'Your profile', 'profile', 'preferences'), ('/preferences/location', 'Location preferences', 'location', 'preferences_location'), ('/preferences/search', 'Search preferences', 'filters', 'preferences_search'), ('/preferences/compensation', 'Compensation', 'compensation', 'preferences_compensation'), ('/preferences/products', 'Product preferences', 'product', 'preferences_products'), ('/weights', 'Ranking weights', 'sliders', 'preferences_weights'), ('/criteria', 'Evaluation criteria', 'criteria', 'criteria'), ('/searches', 'Search setup', 'search', 'searches')]),
+  ('execution', 'Execution', ['runs', 'schedule', 'evaluation', 'budget', 'connections'], [('/runs', 'Runs', 'runs', 'runs'), ('/schedule', 'Schedule', 'calendar', 'schedule'), ('/evaluation', 'Collection & evaluation', 'pipeline', 'evaluation'), ('/budget', 'Budget', 'budget', 'budget'), ('/connections', 'Connectors', 'key', 'connections')]),
+  ('notes', 'Notes', ['companies', 'company', 'position_notes'], [('/companies', 'Company notes', 'companies', 'companies'), ('/position-notes', 'Position notes', 'notes', 'position_notes')]),
+  ('settings', 'Settings', ['account', 'exports', 'admin'], [('/account', 'Account', 'user', 'account'), ('/exports', 'Export', 'download', 'exports')])
+] %}
+{% set in_secondary = active not in ['overview', 'inbox', 'detail', 'matches', 'tracking'] %}
 <aside class="sidebar">
   <a class="brand" href="/overview" aria-label="Job Radar home">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a>
-  <button class="button menu-toggle" type="button" data-menu aria-controls="secondary-navigation" aria-expanded="false">More</button>
+  <button class="button menu-toggle{{ ' has-active' if in_secondary else '' }}" type="button" data-menu aria-controls="secondary-navigation" aria-expanded="false">More</button>
   {% macro navigation_link(path, name, symbol, section) -%}
     {% set selected = active == section or section == 'inbox' and active == 'detail' or section == 'companies' and active == 'company' %}
     <a href="{{ path }}" class="{{ 'selected' if selected else '' }}" {{ 'aria-current=page' if selected else '' }}>{% if symbol %}{{ icon(symbol) }}{% endif %}<span>{{ name }}</span></a>
@@ -40,12 +47,7 @@
       </div>
     </section>
     <div id="secondary-navigation" class="secondary-navigation">
-      {% for group, name, sections, links in [
-        ('customization', 'Search customization', ['preferences', 'preferences_location', 'preferences_search', 'preferences_compensation', 'preferences_products', 'preferences_weights', 'criteria', 'searches'], [('/preferences', 'Your profile', 'profile', 'preferences'), ('/preferences/location', 'Location preferences', 'location', 'preferences_location'), ('/preferences/search', 'Search preferences', 'filters', 'preferences_search'), ('/preferences/compensation', 'Compensation', 'compensation', 'preferences_compensation'), ('/preferences/products', 'Product preferences', 'product', 'preferences_products'), ('/weights', 'Ranking weights', 'sliders', 'preferences_weights'), ('/criteria', 'Evaluation criteria', 'criteria', 'criteria'), ('/searches', 'Search setup', 'search', 'searches')]),
-        ('execution', 'Execution', ['runs', 'schedule', 'evaluation', 'budget', 'connections'], [('/runs', 'Runs', 'runs', 'runs'), ('/schedule', 'Schedule', 'calendar', 'schedule'), ('/evaluation', 'Collection & evaluation', 'pipeline', 'evaluation'), ('/budget', 'Budget', 'budget', 'budget'), ('/connections', 'Connectors', 'key', 'connections')]),
-        ('notes', 'Notes', ['companies', 'company', 'position_notes'], [('/companies', 'Company notes', 'companies', 'companies'), ('/position-notes', 'Position notes', 'notes', 'position_notes')]),
-        ('settings', 'Settings', ['account', 'exports', 'admin'], [('/account', 'Account', 'user', 'account'), ('/exports', 'Export', 'download', 'exports')])
-      ] %}
+      {% for group, name, sections, links in nav_groups %}
       {% if group == 'settings' %}<div class="navigation-links guide-navigation">{{ navigation_link('/how-it-works', 'How it works', none, 'setup') }}</div>{% endif %}
       <details class="navigation-group" data-navigation-group="{{ group }}" {{ 'open' if active in sections else '' }}>
         <summary>{{ name }}</summary>
@@ -61,14 +63,24 @@
         </div>
       </details>
       {% endfor %}
+      <footer class="sidebar-credit">Created by <a href="https://github.com/ValeriiZhyla" target="_blank" rel="noopener noreferrer">Valerii Zhyla</a> · <a href="https://github.com/ValeriiZhyla/job-radar" target="_blank" rel="noopener noreferrer">GitHub ↗</a></footer>
     </div>
   </nav>
-  <footer class="sidebar-credit">Created by <a href="https://github.com/ValeriiZhyla" target="_blank" rel="noopener noreferrer">Valerii Zhyla</a> · <a href="https://github.com/ValeriiZhyla/job-radar" target="_blank" rel="noopener noreferrer">GitHub ↗</a></footer>
 </aside>
 {% endif %}
 <div class="{{ 'workspace' if user else 'auth-workspace' }}">
   {% if not user %}<header class="auth-header"><a class="auth-brand" href="/login">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a><span class="auth-credit"><a href="https://github.com/ValeriiZhyla" target="_blank" rel="noopener noreferrer">Valerii Zhyla</a> · <a href="https://github.com/ValeriiZhyla/job-radar" target="_blank" rel="noopener noreferrer">GitHub ↗</a></span></header>{% endif %}
   <main id="main-content" tabindex="-1" class="main-content"{% if user %} data-reauth-mode="{{ 'google' if google_reauth else 'password' }}" data-google-confirm-url="{{ ('/account/confirm?next=' ~ confirm_return|urlencode) if (google_reauth or google_confirm_available) else '' }}"{% endif %}>
+    {% if user %}
+      {% for group, name, sections, links in nav_groups if group in ['customization', 'execution'] and active in sections %}
+      <nav class="mobile-section-nav" aria-label="{{ name }}">
+        {% for path, label, symbol, section in links %}
+          {% set short_labels = {'Your profile': 'Profile', 'Location preferences': 'Locations', 'Search preferences': 'Search', 'Product preferences': 'Products', 'Ranking weights': 'Weights', 'Evaluation criteria': 'Criteria', 'Search setup': 'Queries', 'Collection & evaluation': 'Pipeline'} %}
+          <a href="{{ path }}" class="{{ 'active' if active == section else '' }}" {{ 'aria-current=page' if active == section else '' }}>{{ short_labels.get(label, label) }}</a>
+        {% endfor %}
+      </nav>
+      {% endfor %}
+    {% endif %}
     {% if user and deploy_draining %}<div class="notice" role="status" data-deploy-draining>An update is starting soon — active pipelines are finishing first. You can keep working and queuing runs safely.</div>{% endif %}
     {% if request.query_params.get('saved') %}<div role="status" class="notice notice-success">Changes saved.{% if old_settings_count|default(0) %} New positions will use these settings; {{ old_settings_count }} undecided {{ 'position was' if old_settings_count == 1 else 'positions were' }} evaluated with old settings. <a href="/runs">Re-evaluate in Runs →</a>{% endif %}</div>{% endif %}
     {{ problems(errors) }}
