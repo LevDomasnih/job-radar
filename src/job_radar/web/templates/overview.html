@@ -1,7 +1,7 @@
 {% extends 'base.html' %}{% from '_components.html' import run_status, status_class, icon %}{% from '_setup_checklist.html' import checklist_rows %}
 {% block title %}Overview · Job Radar{% endblock %}
 {% block content %}
-<div class="page-heading" data-live="overview-heading" {{ 'data-refresh=true' if active_run else '' }}><div><h1>Your overview.</h1><p class="muted">{{ today }} · {{ today_runs }} run{{ '' if today_runs==1 else 's' }} today (UTC)</p></div>{% if active_run %}<div class="overview-run-controls"><span class="tag tone-notice" data-overview-running>Running</span><button class="button primary" type="button" disabled>Run pipeline</button><form action="/runs/{{ active_run }}/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="/overview"><button class="button">Cancel run</button></form></div>{% elif configuration.ready and not (schedule.enabled and schedule.first_run_pending and not schedule.admin_paused) %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><input type="hidden" name="return_to" value="/overview"><button class="button primary">Run pipeline</button></form>{% endif %}</div>
+<div class="page-heading" data-live="overview-heading" {{ 'data-refresh=true' if active_run else '' }}><div><h1>Your overview.</h1><p class="muted">{{ today }} · {{ today_runs }} run{{ '' if today_runs==1 else 's' }} today (UTC){% if active_run %} · <span class="overview-run-status{{ ' tone-notice' if active_run_status == 'cancel_requested' else '' }}" data-overview-running>{{ 'Cancelling…' if active_run_status == 'cancel_requested' else 'Queued' if active_run_status == 'queued' else 'Running' }}</span>{% endif %}</p></div>{% if active_run %}<div class="overview-run-controls"><a class="text-button" href="/runs/{{ active_run }}">View run {{ icon('arrow') }}</a>{% if active_run_status != 'cancel_requested' %}<form action="/runs/{{ active_run }}/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="return_to" value="/overview"><button class="button">Cancel run</button></form>{% endif %}</div>{% elif configuration.ready and not (schedule.enabled and schedule.first_run_pending and not schedule.admin_paused) %}<form action="/runs" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="pipeline"><input type="hidden" name="return_to" value="/overview"><button class="button primary">Run pipeline</button></form>{% endif %}</div>
 {% if not configuration.ready %}<section class="notice notice-warning overview-configuration" aria-labelledby="overview-configuration-heading">
   <div class="section-bar"><h2 id="overview-configuration-heading" tabindex="-1">Finish setting up Job Radar</h2><span class="tag tone-notice">{{ configuration.total - configuration.complete }} to finish</span></div>
   <p>Follow these links to finish the missing settings. Checkboxes update automatically when you save.</p>
@@ -54,7 +54,7 @@
 <section class="panel" aria-labelledby="pipeline-heading" data-pipeline-summary data-live="overview-pipeline" {{ 'data-refresh=true' if active_run else '' }}>
   <h2 id="pipeline-heading">Pipeline</h2>
   {% set pipeline_state = 'automatic' %}{% set pipeline_label = schedule.interval_label %}
-  {% set pipeline_action = 'Manage schedule' %}{% set pipeline_url = '/connections?section=schedule' %}
+  {% set pipeline_action = 'Manage schedule' %}{% set pipeline_url = '/schedule' %}
   {% if not configuration.ready %}
     {% set pipeline_state = 'setup' %}{% set pipeline_label = 'Setup incomplete' %}
     {% set pipeline_action = 'Finish setup' %}{% set pipeline_url = '#overview-configuration-heading' %}
@@ -94,6 +94,6 @@
   <div class="section-bar"><h2 id="budget-heading">Budget</h2>{% if settings.monthly_budget > 0 %}{% set budget_pct = ((spending / settings.monthly_budget) * 100)|round|int %}<span class="tag {{ 'tone-negative' if budget_pct >= 90 else 'tone-review' if budget_pct >= 75 else 'tone-positive' }}" data-budget-percent>{{ budget_pct }}%</span>{% endif %}</div>
   <p class="budget-headline">This month <strong>${{ '%.3f'|format(spending) }}</strong> / ${{ '%.2f'|format(settings.monthly_budget) }}</p>
   <p class="small muted budget-detail">${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.run_budget) }} per-run limit</p>
-  <div class="overview-card-actions"><a class="text-button" href="/connections?section=ai">AI &amp; spending →</a><a class="text-button" href="/runs?view=usage">Usage history →</a></div>
+  <div class="overview-card-actions"><a class="text-button" href="/budget">Budget →</a><a class="text-button" href="/runs?view=usage">Usage history →</a></div>
 </section></div>
 {% endblock %}

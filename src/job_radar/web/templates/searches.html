@@ -16,7 +16,7 @@
   <section class="panel spacing-top" id="collection-limit" aria-labelledby="collection-limit-heading">
     <h2 id="collection-limit-heading">Collection &amp; run limits</h2>
     <p class="small muted">Base postings per query: {{ collection_limit }} · Redistribute unused quota: {{ 'on' if redistribute_collection_quota else 'off' }} · Jobs evaluated per run: {{ max_jobs }}.</p>
-    <p class="small muted"><a href="/connections?section=queue#evaluation-queue">Edit collection limits and queue priorities in Connections →</a></p>
+    <p class="small muted"><a href="/evaluation#evaluation-queue">Edit collection limits and queue priorities in Collection &amp; evaluation →</a></p>
   </section>
 {% elif search_view=='review' %}
   {% include '_search_review.html' %}

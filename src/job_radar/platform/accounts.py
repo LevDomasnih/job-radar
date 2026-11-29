@@ -1,4 +1,5 @@
-"""Open registration with administrator approval; private first-admin bootstrap only."""
+"""Open registration with configurable administrator approval; private first-admin bootstrap only."""
+import os
 import re
 import time
 import uuid
@@ -6,6 +7,35 @@ import uuid
 from job_radar.platform.models import Settings, normalize_timezone
 from job_radar.platform.security import DUMMY_HASH, digest
 from job_radar.storage.repository import now
+
+
+def default_require_admin_approval() -> bool:
+    """Fail closed to requiring approval unless explicitly disabled via env."""
+    raw = os.environ.get('JOB_RADAR_REQUIRE_ADMIN_APPROVAL', 'true').strip().lower()
+    return raw not in {'false', '0', 'no', 'off'}
+
+
+def require_admin_approval(store) -> bool:
+    row = store.db.execute("SELECT value FROM app_settings WHERE key='require_admin_approval'").fetchone()
+    if row is not None:
+        return row['value'] != '0'
+    return default_require_admin_approval()
+
+
+def registration_policy(store) -> dict:
+    env_default = default_require_admin_approval()
+    row = store.db.execute("SELECT value FROM app_settings WHERE key='require_admin_approval'").fetchone()
+    if row is not None:
+        return {'required': row['value'] != '0', 'source': 'dashboard', 'env_default': env_default}
+    return {'required': env_default, 'source': 'env', 'env_default': env_default}
+
+
+def set_require_admin_approval(store, required: bool) -> None:
+    store.db.execute(
+        "INSERT INTO app_settings (key, value, updated_at) VALUES ('require_admin_approval', ?, ?) "
+        "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+        ('1' if required else '0', now()),
+    )
 
 
 def email_address(value):
@@ -119,6 +149,7 @@ def google_signin(store,identity,invite_hash=None,timezone=None):
         else:
             if not identity['authoritative'] and not invite:
                 raise ValueError('Verify your email before registering this Google account')
+            auto_approve = bool(invite) or (identity['authoritative'] and not require_admin_approval(store))
             existing=store.db.execute('SELECT * FROM users WHERE email=?',(email,)).fetchone()
             if existing:
                 if existing['approval_status']=='disabled' or existing['approval_status']=='approved' and not existing['active']:
@@ -135,16 +166,19 @@ def google_signin(store,identity,invite_hash=None,timezone=None):
                     # adopted with a potentially preclaimed password intact.
                     uid=existing['id']
                     store.db.execute('DELETE FROM google_identities WHERE user_id=?',(uid,))
-                    store.db.execute("UPDATE users SET password_hash=?,password_enabled=0,email_verified_at=?,active=?,approval_status=?,is_admin=? WHERE id=?",(DUMMY_HASH,now(),int(bool(invite)),'approved' if invite else 'pending',int(bool(invite and invite['admin'])),uid))
+                    store.db.execute("UPDATE users SET password_hash=?,password_enabled=0,email_verified_at=?,active=?,approval_status=?,is_admin=? WHERE id=?",(DUMMY_HASH,now(),int(auto_approve),'approved' if auto_approve else 'pending',int(bool(invite and invite['admin'])),uid))
                     _apply_initial_timezone(store, uid, timezone)
                 else:
                     raise ValueError('An account already uses this email. Sign in with its password and connect Google in Account, or contact an administrator.')
             else:
-                uid=create(store,email,approved=bool(invite),admin=bool(invite and invite['admin']),verified=bool(invite) or identity['authoritative'],timezone=timezone)
+                uid=create(store,email,approved=auto_approve,admin=bool(invite and invite['admin']),verified=bool(invite) or identity['authoritative'],timezone=timezone)
             store.db.execute('INSERT INTO google_identities VALUES (?,?,?,?)',(subject,uid,email,now()))
             if invite:consume(store,invite)
-            owner=store.db.execute('SELECT active,approval_status FROM users WHERE id=?',(uid,)).fetchone()
+            owner=store.db.execute('SELECT active,approval_status,email_verified_at FROM users WHERE id=?',(uid,)).fetchone()
             active=bool(owner['active'] and owner['approval_status']=='approved')
+            if not active and owner['approval_status']=='pending' and owner['email_verified_at']:
+                from job_radar.platform import admin_notifications
+                admin_notifications.enqueue_pending_approval(store, uid)
         if identity['authoritative'] or invite:
             from job_radar.platform.email_verification import cancel
             cancel(store,uid)

@@ -46,7 +46,15 @@ def test_online_worker_does_not_imply_owner_setup_or_provider_readiness(empty_pl
             assert 'href="#overview-configuration-heading"' in panel
             assert '<h2 id="budget-heading">Budget</h2>' in budget
             assert 'This month <strong>$0.000</strong> / $5.00' in budget
-            assert 'href="/connections?section=ai"' in budget and 'href="/runs?view=usage"' in budget
+            assert 'href="/budget"' in budget and 'href="/runs?view=usage"' in budget
+            assert client.get('/connections?section=schedule', follow_redirects=False).headers['location'] == '/schedule'
+            assert client.get('/connections?section=queue', follow_redirects=False).headers['location'] == '/evaluation'
+            assert client.get('/connections?section=ai', follow_redirects=False).headers['location'] == '/evaluation?section=ai'
+            budget_page = client.get('/budget').text
+            assert '<h1>Budget.</h1>' in budget_page and 'This month <strong>$0.000</strong> / $5.00' in budget_page
+            assert '<h1>Schedule.</h1>' in client.get('/schedule').text
+            assert '<h1>Collection &amp; evaluation.</h1>' in client.get('/evaluation').text
+            assert '<h1>Connectors.</h1>' in client.get('/connections').text
             assert 'Worker online' not in page.text and 'Worker offline' not in page.text
             assert 'bob-private-key' not in page.text
             assert 'Run pipeline' not in page.text

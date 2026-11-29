@@ -133,7 +133,7 @@ def test_collection_limit_is_unified_in_collection_and_queue_and_saves_only_owne
         assert 'name="max_jobs"' not in web.get('/connections?section=ai').text
         assert 'name="collection_limit"' not in web.get('/searches').text
         advanced=web.get('/searches/advanced').text
-        assert 'href="/connections?section=queue#evaluation-queue"' in advanced
+        assert 'href="/evaluation#evaluation-queue"' in advanced
         assert 'name="collection_limit"' not in advanced
         queue_page=web.get('/connections?section=queue').text
         assert 'Base postings fetched per query' in queue_page
@@ -146,7 +146,7 @@ def test_collection_limit_is_unified_in_collection_and_queue_and_saves_only_owne
         with Store(db) as store:
             assert store.settings(alice).model_dump()==original
         saved=web.post('/connections/queue',data=data,follow_redirects=False)
-        assert saved.status_code==303 and saved.headers['location']=='/connections?section=queue&saved=1'
+        assert saved.status_code==303 and saved.headers['location']=='/evaluation?section=collection&saved=1'
         with Store(db) as store:
             assert store.settings(alice).model_dump()==original|{'max_jobs':45,'collection_limit':24,'redistribute_collection_quota':False}
         # The existing AI form no longer sends collection_limit/max_jobs and must retain them.

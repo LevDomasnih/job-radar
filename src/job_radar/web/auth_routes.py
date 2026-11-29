@@ -63,12 +63,16 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
     def register_page(request:Request):
         if request.state.user:return RedirectResponse('/',303)
         csrf=csrf_value(request)
-        return anonymous_csrf(request,render(request,'login.html',registering=True,csrf=csrf,email=''),csrf)
+        with Store(db_path) as store:
+            approval_required=accounts.require_admin_approval(store)
+        return anonymous_csrf(request,render(request,'login.html',registering=True,approval_required=approval_required,csrf=csrf,email=''),csrf)
 
     @app.post('/register')
     def register(request:Request, data=Depends(forms.anonymous)):
         if request.state.user:return RedirectResponse('/',303)
-        with Store(db_path) as store:admission_limit(request,store,'registration')
+        with Store(db_path) as store:
+            admission_limit(request,store,'registration')
+            approval_required=accounts.require_admin_approval(store)
         try:
             email=accounts.email_address(data.get('email',''))
             with Store(db_path) as store:
@@ -76,7 +80,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
         except ValueError as error:
             messages={'Enter a valid email address'}
             message=str(error) if str(error) in messages else 'If you already registered, sign in with your existing credentials. Otherwise contact an administrator.'
-            response=render(request,'login.html',registering=True,email=str(data.get('email',''))[:254],errors={'form':message})
+            response=render(request,'login.html',registering=True,approval_required=approval_required,email=str(data.get('email',''))[:254],errors={'form':message})
             response.status_code=400
             return response
         return registration_received(request,email)
@@ -124,10 +128,11 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
             return password_page(request,'Use a password of 12–256 characters')
         try:
             with Store(db_path) as store:
-                verification.complete(store,request.cookies.get('jr_email_setup',''),encoded,timezone=data.get('timezone'))
+                uid=verification.complete(store,request.cookies.get('jr_email_setup',''),encoded,timezone=data.get('timezone'))
+                approved=bool(store.db.execute("SELECT 1 FROM users WHERE id=? AND active=1 AND approval_status='approved'",(uid,)).fetchone())
+                response=session_response(request,store,uid,False,'/overview') if approved else RedirectResponse('/register/done',303)
         except ValueError:
             return invalid_verification(request)
-        response=RedirectResponse('/register/done',303)
         response.delete_cookie('jr_email_setup',path='/register/complete')
         return response
 
@@ -298,7 +303,50 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
                 account['notice']=notices.get(account['id'])
                 item=store.db.execute('SELECT status,error_code,expires_at,attempts FROM email_verifications WHERE user_id=? ORDER BY requested_at DESC LIMIT 1',(account['id'],)).fetchone()
                 account['verification']=dict(item) if item else None
-        return render(request,'admin.html',users=users,counts=counts,mail_status=mail_status,selected=selected,q=query,page=page,pages=pages)
+            policy=accounts.registration_policy(store)
+            admin_settings=store.settings(request.state.user['id'])
+            admin_telegram_ready=bool('telegram' in store.secret_status(request.state.user['id']) and (admin_settings.telegram_chat or admin_settings.telegram_command_user))
+        return render(request,'admin.html',users=users,counts=counts,mail_status=mail_status,selected=selected,q=query,page=page,pages=pages,policy=policy,admin_notify_telegram=admin_settings.admin_pending_approval_telegram,admin_telegram_ready=admin_telegram_ready)
+
+    @app.post('/admin/notifications')
+    def update_admin_notifications(request:Request, data=Depends(forms.authenticated)):
+        actor=auth(request,True)
+        enabled=data.get('admin_pending_approval_telegram')=='on'
+        with Store(db_path) as store,store.transaction():
+            settings=store.settings(actor['id'])
+            settings.admin_pending_approval_telegram=enabled
+            store.save_settings(actor['id'],settings)
+            if not enabled:
+                store.db.execute("UPDATE admin_pending_notifications SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),actor['id']))
+        return RedirectResponse('/admin?view=pending&saved=1',303)
+
+    @app.post('/admin/registration-policy')
+    def update_registration_policy(request:Request, data=Depends(forms.authenticated_password)):
+        auth(request,True)
+        recent_auth(request,data)
+        raw=str(data.get('require_admin_approval',''))
+        if raw not in {'true','false'}:
+            raise HTTPException(400,'Choose a valid registration approval policy')
+        with Store(db_path) as store,store.transaction():
+            accounts.set_require_admin_approval(store, raw=='true')
+        return RedirectResponse('/admin?view=pending&saved=1',303)
+
+    @app.post('/admin/approve-all-pending')
+    def approve_all_pending(request:Request, data=Depends(forms.authenticated_password)):
+        actor=auth(request,True)
+        recent_auth(request,data)
+        with Store(db_path) as store,store.transaction():
+            rows=store.db.execute("""SELECT u.id,u.email FROM users u
+                WHERE u.approval_status='pending' AND u.email_verified_at IS NOT NULL
+                  AND u.id!=?
+                  AND (u.password_enabled=1 OR EXISTS(SELECT 1 FROM google_identities g WHERE g.user_id=u.id))
+                  AND NOT EXISTS(SELECT 1 FROM account_deletions d WHERE d.user_id=u.id)""",(actor['id'],)).fetchall()
+            for row in rows:
+                store.db.execute("UPDATE users SET active=1,approval_status='approved' WHERE id=?",(row['id'],))
+                store.db.execute('DELETE FROM sessions WHERE user_id=?',(row['id'],))
+                store.db.execute('DELETE FROM session_devices WHERE user_id=?',(row['id'],))
+                mail.enqueue(store,row['id'],row['email'])
+        return RedirectResponse('/admin?view=pending&saved=1',303)
 
     @app.post('/admin/users/{user_id}')
     def user_access(request:Request,user_id:str, data=Depends(forms.authenticated_password)):

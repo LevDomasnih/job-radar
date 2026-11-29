@@ -80,8 +80,7 @@ def test_execution_choice_and_setup_ready_first_run(browser_factory, browser_art
         expect(page.get_by_role('button',name='Cancel run',exact=True)).to_be_visible()
         with Store(db) as store:
             manual=store.db.execute("SELECT id FROM app_runs WHERE status='queued'").fetchone()[0]
-        reveal_navigation(page,'/connections').click()
-        page.get_by_role('link',name='Schedule',exact=True).click()
+        reveal_navigation(page,'/schedule').click()
         page.get_by_label('Manual only',exact=True).check()
         if javascript:expect(page.get_by_label('Run every',exact=True)).to_be_hidden()
         submit_native(page,page.get_by_role('button',name='Save schedule',exact=True))

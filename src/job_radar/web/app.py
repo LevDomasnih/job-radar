@@ -177,12 +177,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
 
     def render(request, name, **context):
         user=request.state.user
-        workspace,active_run={},None
+        workspace,active_run,active_run_status={},None,None
         if user:
             with Store(db_path) as store:
                 workspace=dict(store.db.execute('SELECT * FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone() or {})
-                row=store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1",(user['id'],)).fetchone()
-                active_run=row[0] if row else None
+                row=store.db.execute("SELECT id,status FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1",(user['id'],)).fetchone()
+                active_run=row['id'] if row else None
+                active_run_status=row['status'] if row else None
         path=request.url.path
         confirm_return='/connections?section='+('telegram' if '/telegram' in path else 'schedule' if path.endswith('/schedule') else 'ai' if path.endswith('/ai') else 'keys') if path.startswith('/connections') else '/account' if path.startswith('/account') else '/companies/'+path.split('/')[2] if re.match(r'/companies/[0-9]+',path) else destination(path)
         if path.startswith('/admin'):
@@ -201,7 +202,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             notice={'job':int(query['job']),'before':query['before_state'],'after':query['after_state'],'return_to':destination(request.url.path) if request.url.path!='/' else inbox_url(request.url.query),
                     'application_revision':query.get('application_revision') if query.get('application_revision','').isdigit() else None}
         return templates.TemplateResponse(request=request, name=name, context={"user": user, "csrf": user["csrf"] if user else request.cookies.get("jr_login_csrf", ""), "active": active, "public_origin": public_origin or str(request.base_url).rstrip("/"),
-            'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'reauth_prompt':bool(getattr(request.state,'reauth_prompt',False)),'workspace_state':workspace,'active_run':active_run,
+            'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'reauth_prompt':bool(getattr(request.state,'reauth_prompt',False)),'workspace_state':workspace,'active_run':active_run,'active_run_status':active_run_status,
             'google_enabled':bool(google_config),'google_reauth':bool(user and not user.get('password_enabled',1)),'google_confirm_available':bool(google_config and user and user.get('google_linked')),'confirm_return':confirm_return,
             'notice':notice,'errors':getattr(request.state,'errors',{}),'draft':getattr(request.state,'safe_form',{}),**context})
 
@@ -270,7 +271,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         request.state.reauth_prompt=(status==428)
         path=request.url.path
         if request.method=='POST' and request.state.user:
-            if path.startswith('/connections'):
+            draft=getattr(request.state,'safe_form',{})
+            if path in {'/schedule','/connections/schedule'}:
+                response=await schedule_page(request)
+            elif path=='/budget' or (path=='/connections/ai' and any(k in draft for k in ('run_budget','monthly_budget')) and not any(k in draft for k in ('screening','openrouter_model','openrouter_jev_model','summaries','reject_threshold'))):
+                response=await budget_page(request)
+            elif path.startswith('/evaluation') or path in {'/connections/ai','/connections/queue'}:
+                response=await evaluation_page(request)
+            elif path.startswith('/connections'):
                 response=await connections(request)
             elif path in PREFERENCE_PATHS:
                 response=await preferences(request)
@@ -395,7 +403,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     from job_radar.web.preference_routes import install as install_preference_routes
     preferences, setup_page, criteria_page = install_preference_routes(app, auth, db_path, form, forms, public_origin, read_page, render, templates, vault)
     from job_radar.web.connection_routes import install as install_connection_routes
-    connections = install_connection_routes(app, auth, db_path, forms, read_page, recent_auth, render, vault)
+    connections, schedule_page, evaluation_page, budget_page = install_connection_routes(app, auth, db_path, forms, read_page, recent_auth, render, vault)
     from job_radar.web.run_routes import install as install_run_routes
     install_run_routes(app, auth, db_path, forms, read_page, render)
     from job_radar.web.account_routes import install as install_account_routes

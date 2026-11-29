@@ -1,122 +1,143 @@
 # Documentation
 
-- [0120: Recommendation quality contracts, role duration preference and Luna low reasoning](0120-recommendation-quality-and-luna-low-reasoning.md): `contract_duration` preference (`any`/`unlimited`/`limited`), shared `employment_types` authority, dormant-until-configured `employment_fit` criterion, closed-world `language_fit` mismatches when working languages are set, explicit foreign-remote `Location fit` mismatches, anti-interest non-expansion + `0.75` confidence gate + `crypto / web3`, structured evaluation prompts (`EVALUATOR_VERSION` 5.0.0 / `SCREENING_VERSION` 4.0.0), and `low` reasoning default on GPT-6 Luna backed by [evaluation-quality-comparison-2026-11-28.md](../reports/evaluation-quality-comparison-2026-11-28.md).
-- [0119: Provider rate-limit coordination, shared Freehire query cache and queue fairness](0119-provider-rate-limiting-and-query-cache.md): shared public Freehire page cache (`source_query_cache`, `014_rate_limiting_and_cache.sql`), 24h `/locations/suggest` LRU, global pacing/429 cooldown (`provider_rate_limits`), `app_runs` priority & deferral (`not_before`), schedule jitter/backpressure, and safe unbilled OpenRouter 429 handling.
-- [0118: System health telemetry, email-only admin alerts and read-only diagnostics](0118-system-health-telemetry-and-admin-alerts.md): operator-owned observability tables (`013_observability.sql`), persistent sanitized JSONL logs (`5 × 10 MB`), 60s worker health checks with deduplicated email-only admin alerts (`ADMIN_ALERT_EMAIL`, optional daily digest), **Administration → System health**, and read-only `job-radar diagnose`.
-- [0117: Tracking modal closure, application notes, and editable history](0117-tracking-modal-closure-application-notes-and-history-controls.md): modal popup for closing applications, owner-private `application_notes` (`012_application_notes.sql`), notes-first layout without Next action/Activity feed, and collapsed editable/deletable History under Application details; supersedes the inline close disclosure and main Activity/Next action sections in [0115](0115-dedicated-tracking-workspace-and-shared-notes.md) and [0116](0116-direct-application-progression-and-closure.md).
-- [0116: Direct application progression and closure](0116-direct-application-progression-and-closure.md): separate application actions, one-step stage progression and required closing reasons with optional notes; supersedes the primary stage editor in [0115](0115-dedicated-tracking-workspace-and-shared-notes.md).
-- [0115: Dedicated Tracking workspace and shared notes](0115-dedicated-tracking-workspace-and-shared-notes.md): independent application pages, linked captured evaluations, visible shared notes/activity and private manual company-note sharing.
+## For humans
+
+- [Installation & configuration](installation.md): Docker Compose quick start, `.env` reference, optional Google sign-in and SMTP.
+- [User guide](user-guide.md): Profile & CV, searches, AI evaluation, inbox, tracking, notes, budget and scheduling.
+- [Notifications & Telegram](notifications.md): Email digests, Telegram setup, private bot commands and admin pending-approval alerts.
+- [Operations & administration](operations.md): Account approval policy, backups/restore, health alerts, `job-radar diagnose` and tests.
+- [Standalone CLI & freehire API](cli.md): Direct CLI commands, YAML config and freehire API notes.
+- [Security & privacy](../SECURITY.md): Data boundaries, encryption and vulnerability reporting.
+
+## For AI agents & contributors
+
+- [Project guide for agents](../AGENTS.md): Project scope, workflow commands, cross-cutting invariants and subsystem routing.
+- [Subsystem invariant guides](agents/): Current-state contracts for [auth & security](agents/auth-and-security.md), [profile & search](agents/profile-and-search.md), [evaluation & tracking](agents/evaluation-and-tracking.md), [notifications & worker](agents/notifications-and-worker.md), [web & UI](agents/web-and-ui.md) and [legacy CLI](agents/legacy-cli.md).
+- [Database schema inventory](schema-inventory.md): Live SQLite tables, ownership and erasure boundaries (CI-checked).
+- [Production deployment & releases](deployment.md): Public HTTPS overlay, isolated branch stacks, agent reviews and automatic releases.
+- [Development credentials](development-credentials.md): Isolated `.env` test-account bootstrap for branch stacks.
+- [Visual guide](../visuals/README.md): Monochrome palette, console typography, semantic accents and component reference.
+- Historical plans: [Functionality plan](adr/functionality-plan.md), [Refactoring plan](adr/refactoring-plan.md).
+
+## Architecture Decision Records (`docs/adr/`)
+
+- [0120: Recommendation quality contracts, role duration preference and Luna low reasoning](adr/0120-recommendation-quality-and-luna-low-reasoning.md): `contract_duration` preference (`any`/`unlimited`/`limited`), shared `employment_types` authority, dormant-until-configured `employment_fit` criterion, closed-world `language_fit` mismatches when working languages are set, explicit foreign-remote `Location fit` mismatches, anti-interest non-expansion + `0.75` confidence gate + `crypto / web3`, structured evaluation prompts (`EVALUATOR_VERSION` 5.0.0 / `SCREENING_VERSION` 4.0.0), and `low` reasoning default on GPT-6 Luna backed by [evaluation-quality-comparison-2026-11-28.md](../reports/evaluation-quality-comparison-2026-11-28.md).
+- [0119: Provider rate-limit coordination, shared Freehire query cache and queue fairness](adr/0119-provider-rate-limiting-and-query-cache.md): shared public Freehire page cache (`source_query_cache`, `014_rate_limiting_and_cache.sql`), 24h `/locations/suggest` LRU, global pacing/429 cooldown (`provider_rate_limits`), `app_runs` priority & deferral (`not_before`), schedule jitter/backpressure, and safe unbilled OpenRouter 429 handling.
+- [0118: System health telemetry, email-only admin alerts and read-only diagnostics](adr/0118-system-health-telemetry-and-admin-alerts.md): operator-owned observability tables (`013_observability.sql`), persistent sanitized JSONL logs (`5 × 10 MB`), 60s worker health checks with deduplicated email-only admin alerts (`ADMIN_ALERT_EMAIL`, optional daily digest), **Administration → System health**, and read-only `job-radar diagnose`.
+- [0117: Tracking modal closure, application notes, and editable history](adr/0117-tracking-modal-closure-application-notes-and-history-controls.md): modal popup for closing applications, owner-private `application_notes` (`012_application_notes.sql`), notes-first layout without Next action/Activity feed, and collapsed editable/deletable History under Application details; supersedes the inline close disclosure and main Activity/Next action sections in [0115](adr/0115-dedicated-tracking-workspace-and-shared-notes.md) and [0116](adr/0116-direct-application-progression-and-closure.md).
+- [0116: Direct application progression and closure](adr/0116-direct-application-progression-and-closure.md): separate application actions, one-step stage progression and required closing reasons with optional notes; supersedes the primary stage editor in [0115](adr/0115-dedicated-tracking-workspace-and-shared-notes.md).
+- [0115: Dedicated Tracking workspace and shared notes](adr/0115-dedicated-tracking-workspace-and-shared-notes.md): independent application pages, linked captured evaluations, visible shared notes/activity and private manual company-note sharing.
 - [Tracking workspace verification](../reports/tracking-workspace-verification-2026-11-26.md): migration and privacy checks, shared notes, saved evaluations, native/mobile flows and rendering timings.
 
-- [0114: Collection isolation and evaluation quality guards](0114-collection-isolation-and-evaluation-quality-guards.md): per-record source validation with original pagination, discovery time allowance, verified AI rejection, deterministic salary outputs, zero-confidence unknowns and independent optional components; refines the screening/brief behavior in [0090](0090-jev-luna-default-and-assessment-contracts.md) and output recovery in [0112](0112-stable-assessments-and-bounded-recovery.md).
-- [0113: Actionable pipeline error information](0113-actionable-pipeline-error-information.md): accurate stop reasons, named assessment/recovery outcomes, current retry status alongside frozen history, direct links across pagination and safe discovery failure guidance; refines the presentation in [0112](0112-stable-assessments-and-bounded-recovery.md).
-- [0112: Stable assessment generation and bounded recovery](0112-stable-assessments-and-bounded-recovery.md): required criterion fields, one budgeted text recovery after unaffected postings, private diagnostics and separate pipeline/backlog status; supersedes the no-same-run-retry provisions of [0015](0015-isolate-assessment-failures.md), [0043](0043-reliable-discovery-and-private-presets.md) and [0104](0104-portable-strict-schemas-resilient-search-plans-and-400-isolation.md).
-- [0111: Named fact cards (`Title + Description`) for Additional experience, skills, and education](0111-profile-fact-cards.md): replace cramped 7-row textareas on Additional experience, skills, and education with wider repeatable `Title (optional) + auto-growing Description` cards serialized cleanly to `## Title\nDescription` blocks with progressive JS + no-JS fallback.
-- [0110: Retire `product_interest` weighted rating while keeping `product_category` and `product_anti_interests`](0110-retire-product-interest-rating.md): remove `product_interest` from default criteria, weights, evaluation, and `/preferences/products` (stripping legacy entries cleanly on load) while keeping the descriptive `product_category` label and optional `product_anti_interests` caution flag.
-- [0109: Split Inbox newest sort with persistent preference and Overview alert dismissal](0109-inbox-sort-split-memory-and-overview-alert-dismissal.md): split Inbox `Newest first` into `Newest postings first` (`newest`) and `Newest evaluations first` (`newest_evaluations`), persist `workspace_state.inbox_sort` across views and Overview links, and add a CSRF-protected per-run **Dismiss** action (`POST /overview/dismiss-alert`) on Overview's run-failure banner (`010_workspace_sort_and_dismissed_alert.sql`).
-- [0108: Approximate offline salary currency conversion](0108-approximate-salary-currency-conversion.md): convert disclosed annual base salaries across major hiring currencies using offline reference rates in `compensation.py`, annotate approximate conversions in `compensation_fit` reasons, and align text evaluation prompts.
-- [0107: Resilient assessment normalization, schema descriptions, and `answer_json` parse diagnostics](0107-resilient-assessment-normalization-and-parse-diagnostics.md): add portable wire schema descriptions and prompt caps for evidence arrays (`EVALUATOR_VERSION` 4.5.1), normalize/deduplicate evidence and last-resort oversized prose before Pydantic validation, tolerate harmless fence/control-char quirks in `object_json()`, and record allowlisted `parse_error` diagnostics on `answer_json`.
-- [0106: Three-way AI triage, AI mismatch Inbox tab, contextual explanations, location metadata fit and dormant product interest](0106-three-way-ai-triage-mismatch-tab-and-explanations.md): always route confirmed requirement failures to `AI mismatch` (`/?view=excluded`, undecided by default, muted preserved score), keep product anti-interests in `Needs human review`, show brief triage explanations only while `state == 'new'`, permit `p0` location metadata for positive `Location fit` (`EVALUATOR_VERSION` 4.5.0), and hide dormant `Product interest` rows when blank.
-- [0105: Stay in place on run actions and route bot/digest links to Overview and Job pages](0105-stay-in-place-run-actions-and-overview-digest-links.md): keep `POST /runs` and retries in place with live-refreshing status on Overview, Job Detail, and `/runs`, route Telegram `/run`, `/history`, and Telegram/Email digests to `/overview` and `/jobs/{id}`, and reserve `/runs/{run_id}` for explicit selection from Overview or Runs.
-- [0104: Portable strict JSON schemas, resilient search plan normalization, bounded passages, per-job HTTP 400 isolation, and non-sticky Overview alerts](0104-portable-strict-schemas-resilient-search-plans-and-400-isolation.md): strip non-portable JSON Schema keywords in `strict_schema()`, cap postings to `<= 20` passages, isolate per-job HTTP `400` as `JobAssessmentError`, give Sol `12000` `max_tokens` with safe plan normalization and granular diagnostics, and clear Overview's failure banner when a newer run starts or finishes.
-- [0103: Confirmed OpenRouter 402 classification, allowlisted diagnostics, bounded in-flight retry, and budget-only 402 emails](0103-confirmed-openrouter-402-diagnostics-and-email-gating.md): record allowlisted `limit_source`/`error_reason` diagnostics, perform a bounded single pre-flight retry on `openrouter_in_flight_budget` (only when unbilled), separate unconfirmed `402` (`openrouter_payment_rejected`) from confirmed exhausted budget (`openrouter_credit`/`openrouter_limit`), and suppress failure emails for transient/unconfirmed 402s.
-- [0102: Undecided-by-default AI Inbox tabs and split Pipeline/Budget Overview cards](0102-undecided-ai-tabs-and-overview-pipeline-budget-cards.md): exclude already-decided positions by default from `Selected for you by AI` and `Needs human review` (with opt-in `decision=all`), remove the Inbox monthly spend pill, merge `Latest runs` into Overview's `Pipeline` card, and add a dedicated `Budget` card on Overview.
-- [0101: Transparent evaluator updates, preserved stale results and explicit re-evaluation](0101-transparent-evaluator-updates-and-explicit-refresh.md): make `EVALUATOR_VERSION`/`RULES_VERSION` bumps transparent, keep previous AI values in Inbox tabs with `Evaluated with old settings` / `Posting has updates` labels, stop automatic re-evaluation, and add explicit `refresh_scope` batch actions on `/runs`.
-- [0100: Split Posting summary (position_summary) and Posting fit (fit_summary) plus subgrid tag-row alignment](0100-position-summary-fit-summary-and-card-alignment.md): separate concise `position_summary` and personalized `fit_summary` in text assessments (`EVALUATOR_VERSION` 4.4.0), display Posting summary & Posting fit across UI/digests, and align card tag rows via CSS `subgrid`.
-- [0099: Search preference defaults, Overview in-processing metric and cleaner position cards](0099-search-defaults-overview-processing-and-card-ux.md): explicit Search preference and language defaults, Overview `In processing now` metric, positive-only `Bonuses`/`Equity` card tags, full-card click opening, and streamlined card status buttons.
-- [0098: Lean CI minute budget and consolidated PR jobs](0098-lean-ci-minute-budget.md): fold change classification into `tests`, run two balanced Playwright shards with sequential isolated benchmark in shard 1, and drop duplicate post-merge `main` test runs.
-- [0097: Clean location sanitization, structured fallbacks and card omission](0097-clean-location-display-and-fallbacks.md): strip comma/placeholder location artifacts, fall back to structured countries/regions/work mode, omit unknown location lines on cards, and show `Location not specified` only on detail headers.
-- [0096: Modal re-authentication for high-impact actions only](0096-modal-reauth-for-sensitive-actions.md): remove step-up re-auth from routine Connections and session-revoke controls, and present re-auth in a `<dialog>` popup (with 428 no-JS fallback) instead of inline menu fields.
-- [0095: Managed Telegram bot lifecycle and one-click chat activation](0095-managed-telegram-bot-lifecycle.md): saving a Telegram bot token verifies it, starts the listener and opens the one-click Start link; pressing Start activates commands, confirmation reply and pipeline run notifications together.
-- [0094: Audit fixes, read-only GET invariants and per-user timezone](0094-audit-fixes-and-user-timezone.md): per-user IANA timezone derived on signup and editable in Account, Jev payload deduplication, read-only `GET /`, partial-run match digest delivery, tenant scope guards and dead-code/doc/test cleanup.
-- [0093: Faster offline tests, outlier-resilient benchmark and docs-only CI fast path](0093-faster-and-outlier-resilient-ci.md): test-only fast Argon2id, per-route best-of-2 + median benchmark assertions and fail-closed docs-only PR CI.
-- [0092: Modular agent instructions and size guardrails](0092-modular-agent-instructions.md): slim root `AGENTS.md` (<= 16 KiB), six current-state `docs/agents/` subsystem guides, tiny subdirectory pointers and automated link/size checks.
-- [0091: Agent reviews from Codex and Antigravity](0091-agent-reviews-codex-and-antigravity.md): allow honest exact-head `agent-review` records from Codex or Antigravity while preserving legacy `codex-review` compatibility.
-- [0090: Jev → Luna default and assessment contracts](0090-jev-luna-default-and-assessment-contracts.md): audited shared context, typed criteria, compact references and preserved saved choices.
+- [0114: Collection isolation and evaluation quality guards](adr/0114-collection-isolation-and-evaluation-quality-guards.md): per-record source validation with original pagination, discovery time allowance, verified AI rejection, deterministic salary outputs, zero-confidence unknowns and independent optional components; refines the screening/brief behavior in [0090](adr/0090-jev-luna-default-and-assessment-contracts.md) and output recovery in [0112](adr/0112-stable-assessments-and-bounded-recovery.md).
+- [0113: Actionable pipeline error information](adr/0113-actionable-pipeline-error-information.md): accurate stop reasons, named assessment/recovery outcomes, current retry status alongside frozen history, direct links across pagination and safe discovery failure guidance; refines the presentation in [0112](adr/0112-stable-assessments-and-bounded-recovery.md).
+- [0112: Stable assessment generation and bounded recovery](adr/0112-stable-assessments-and-bounded-recovery.md): required criterion fields, one budgeted text recovery after unaffected postings, private diagnostics and separate pipeline/backlog status; supersedes the no-same-run-retry provisions of [0015](adr/0015-isolate-assessment-failures.md), [0043](adr/0043-reliable-discovery-and-private-presets.md) and [0104](adr/0104-portable-strict-schemas-resilient-search-plans-and-400-isolation.md).
+- [0111: Named fact cards (`Title + Description`) for Additional experience, skills, and education](adr/0111-profile-fact-cards.md): replace cramped 7-row textareas on Additional experience, skills, and education with wider repeatable `Title (optional) + auto-growing Description` cards serialized cleanly to `## Title\nDescription` blocks with progressive JS + no-JS fallback.
+- [0110: Retire `product_interest` weighted rating while keeping `product_category` and `product_anti_interests`](adr/0110-retire-product-interest-rating.md): remove `product_interest` from default criteria, weights, evaluation, and `/preferences/products` (stripping legacy entries cleanly on load) while keeping the descriptive `product_category` label and optional `product_anti_interests` caution flag.
+- [0109: Split Inbox newest sort with persistent preference and Overview alert dismissal](adr/0109-inbox-sort-split-memory-and-overview-alert-dismissal.md): split Inbox `Newest first` into `Newest postings first` (`newest`) and `Newest evaluations first` (`newest_evaluations`), persist `workspace_state.inbox_sort` across views and Overview links, and add a CSRF-protected per-run **Dismiss** action (`POST /overview/dismiss-alert`) on Overview's run-failure banner (`010_workspace_sort_and_dismissed_alert.sql`).
+- [0108: Approximate offline salary currency conversion](adr/0108-approximate-salary-currency-conversion.md): convert disclosed annual base salaries across major hiring currencies using offline reference rates in `compensation.py`, annotate approximate conversions in `compensation_fit` reasons, and align text evaluation prompts.
+- [0107: Resilient assessment normalization, schema descriptions, and `answer_json` parse diagnostics](adr/0107-resilient-assessment-normalization-and-parse-diagnostics.md): add portable wire schema descriptions and prompt caps for evidence arrays (`EVALUATOR_VERSION` 4.5.1), normalize/deduplicate evidence and last-resort oversized prose before Pydantic validation, tolerate harmless fence/control-char quirks in `object_json()`, and record allowlisted `parse_error` diagnostics on `answer_json`.
+- [0106: Three-way AI triage, AI mismatch Inbox tab, contextual explanations, location metadata fit and dormant product interest](adr/0106-three-way-ai-triage-mismatch-tab-and-explanations.md): always route confirmed requirement failures to `AI mismatch` (`/?view=excluded`, undecided by default, muted preserved score), keep product anti-interests in `Needs human review`, show brief triage explanations only while `state == 'new'`, permit `p0` location metadata for positive `Location fit` (`EVALUATOR_VERSION` 4.5.0), and hide dormant `Product interest` rows when blank.
+- [0105: Stay in place on run actions and route bot/digest links to Overview and Job pages](adr/0105-stay-in-place-run-actions-and-overview-digest-links.md): keep `POST /runs` and retries in place with live-refreshing status on Overview, Job Detail, and `/runs`, route Telegram `/run`, `/history`, and Telegram/Email digests to `/overview` and `/jobs/{id}`, and reserve `/runs/{run_id}` for explicit selection from Overview or Runs.
+- [0104: Portable strict JSON schemas, resilient search plan normalization, bounded passages, per-job HTTP 400 isolation, and non-sticky Overview alerts](adr/0104-portable-strict-schemas-resilient-search-plans-and-400-isolation.md): strip non-portable JSON Schema keywords in `strict_schema()`, cap postings to `<= 20` passages, isolate per-job HTTP `400` as `JobAssessmentError`, give Sol `12000` `max_tokens` with safe plan normalization and granular diagnostics, and clear Overview's failure banner when a newer run starts or finishes.
+- [0103: Confirmed OpenRouter 402 classification, allowlisted diagnostics, bounded in-flight retry, and budget-only 402 emails](adr/0103-confirmed-openrouter-402-diagnostics-and-email-gating.md): record allowlisted `limit_source`/`error_reason` diagnostics, perform a bounded single pre-flight retry on `openrouter_in_flight_budget` (only when unbilled), separate unconfirmed `402` (`openrouter_payment_rejected`) from confirmed exhausted budget (`openrouter_credit`/`openrouter_limit`), and suppress failure emails for transient/unconfirmed 402s.
+- [0102: Undecided-by-default AI Inbox tabs and split Pipeline/Budget Overview cards](adr/0102-undecided-ai-tabs-and-overview-pipeline-budget-cards.md): exclude already-decided positions by default from `Selected for you by AI` and `Needs human review` (with opt-in `decision=all`), remove the Inbox monthly spend pill, merge `Latest runs` into Overview's `Pipeline` card, and add a dedicated `Budget` card on Overview.
+- [0101: Transparent evaluator updates, preserved stale results and explicit re-evaluation](adr/0101-transparent-evaluator-updates-and-explicit-refresh.md): make `EVALUATOR_VERSION`/`RULES_VERSION` bumps transparent, keep previous AI values in Inbox tabs with `Evaluated with old settings` / `Posting has updates` labels, stop automatic re-evaluation, and add explicit `refresh_scope` batch actions on `/runs`.
+- [0100: Split Posting summary (position_summary) and Posting fit (fit_summary) plus subgrid tag-row alignment](adr/0100-position-summary-fit-summary-and-card-alignment.md): separate concise `position_summary` and personalized `fit_summary` in text assessments (`EVALUATOR_VERSION` 4.4.0), display Posting summary & Posting fit across UI/digests, and align card tag rows via CSS `subgrid`.
+- [0099: Search preference defaults, Overview in-processing metric and cleaner position cards](adr/0099-search-defaults-overview-processing-and-card-ux.md): explicit Search preference and language defaults, Overview `In processing now` metric, positive-only `Bonuses`/`Equity` card tags, full-card click opening, and streamlined card status buttons.
+- [0098: Lean CI minute budget and consolidated PR jobs](adr/0098-lean-ci-minute-budget.md): fold change classification into `tests`, run two balanced Playwright shards with sequential isolated benchmark in shard 1, and drop duplicate post-merge `main` test runs.
+- [0097: Clean location sanitization, structured fallbacks and card omission](adr/0097-clean-location-display-and-fallbacks.md): strip comma/placeholder location artifacts, fall back to structured countries/regions/work mode, omit unknown location lines on cards, and show `Location not specified` only on detail headers.
+- [0096: Modal re-authentication for high-impact actions only](adr/0096-modal-reauth-for-sensitive-actions.md): remove step-up re-auth from routine Connections and session-revoke controls, and present re-auth in a `<dialog>` popup (with 428 no-JS fallback) instead of inline menu fields.
+- [0095: Managed Telegram bot lifecycle and one-click chat activation](adr/0095-managed-telegram-bot-lifecycle.md): saving a Telegram bot token verifies it, starts the listener and opens the one-click Start link; pressing Start activates commands, confirmation reply and pipeline run notifications together.
+- [0094: Audit fixes, read-only GET invariants and per-user timezone](adr/0094-audit-fixes-and-user-timezone.md): per-user IANA timezone derived on signup and editable in Account, Jev payload deduplication, read-only `GET /`, partial-run match digest delivery, tenant scope guards and dead-code/doc/test cleanup.
+- [0093: Faster offline tests, outlier-resilient benchmark and docs-only CI fast path](adr/0093-faster-and-outlier-resilient-ci.md): test-only fast Argon2id, per-route best-of-2 + median benchmark assertions and fail-closed docs-only PR CI.
+- [0092: Modular agent instructions and size guardrails](adr/0092-modular-agent-instructions.md): slim root `AGENTS.md` (<= 16 KiB), six current-state `docs/agents/` subsystem guides, tiny subdirectory pointers and automated link/size checks.
+- [0091: Agent reviews from Codex and Antigravity](adr/0091-agent-reviews-codex-and-antigravity.md): allow honest exact-head `agent-review` records from Codex or Antigravity while preserving legacy `codex-review` compatibility.
+- [0090: Jev → Luna default and assessment contracts](adr/0090-jev-luna-default-and-assessment-contracts.md): audited shared context, typed criteria, compact references and preserved saved choices.
 - [Jev → Luna context/contract audit](../reports/jev-luna-default-audit-2026-11-19.md): input inventory, request/schema findings and offline verification.
 
-- [0089: Manual applications and Telegram /track](0089-manual-applications-and-telegram-track.md): private external applications share Tracking, outcomes, exports and insights through web and guided Telegram entry.
+- [0089: Manual applications and Telegram /track](adr/0089-manual-applications-and-telegram-track.md): private external applications share Tracking, outcomes, exports and insights through web and guided Telegram entry.
 - [Manual application verification](../reports/manual-application-tracking-verification-2026-11-19.md): migration preservation, private command confirmation, duplicate prevention and responsive/native forms.
-- [0088: All personal decisions stop vacancy review](0088-all-personal-decisions-stop-review.md): block all review/retry paths for Want to Apply, Ignored and Tracking, including at paid reservation.
-- [0087: Want to Apply ends AI review](0087-want-to-apply-ends-ai-review.md): preserve the owner's decision, stop further review and reserve backlog slots for unreviewed Inbox jobs.
-- [0086: Preserve sidebar menu expansion](0086-preserved-sidebar-menu-state.md): keep disclosures across navigation/reloads with owner-bound tab preferences and safe storage fallback.
-- [0085: Single-column setup and account pipeline status](0085-overview-pipeline-readiness.md): vertical readiness groups and accurate account status instead of a shared worker badge.
+- [0088: All personal decisions stop vacancy review](adr/0088-all-personal-decisions-stop-review.md): block all review/retry paths for Want to Apply, Ignored and Tracking, including at paid reservation.
+- [0087: Want to Apply ends AI review](adr/0087-want-to-apply-ends-ai-review.md): preserve the owner's decision, stop further review and reserve backlog slots for unreviewed Inbox jobs.
+- [0086: Preserve sidebar menu expansion](adr/0086-preserved-sidebar-menu-state.md): keep disclosures across navigation/reloads with owner-bound tab preferences and safe storage fallback.
+- [0085: Single-column setup and account pipeline status](adr/0085-overview-pipeline-readiness.md): vertical readiness groups and accurate account status instead of a shared worker badge.
 
-- [0084: Prepared and parallel CI](0084-prepared-and-parallel-ci.md): prepared browser images, balanced browser shards, process isolation and complete coverage checks.
+- [0084: Prepared and parallel CI](adr/0084-prepared-and-parallel-ci.md): prepared browser images, balanced browser shards, process isolation and complete coverage checks.
 
-- [0083: Explicit execution choice and setup-ready start](0083-explicit-execution-choice-and-setup-ready-start.md): required manual/automatic choice, hours/days and a first automatic run when setup is ready.
-- [0082: Simple AI spending and advanced settings](0082-simple-ai-spending-and-advanced-settings.md): prominent spending limits and review summary, with technical controls in a native disclosure.
-- [0081: Single-column connections and status colors](0081-single-column-connections-and-status-colors.md): vertically stacked connections and fields, with explicit missing and unchecked credential accents.
-- [0080: Overview workflow sections](0080-overview-workflow-sections.md): decision queues, saved positions, current application stages and exact filtered destinations.
+- [0083: Explicit execution choice and setup-ready start](adr/0083-explicit-execution-choice-and-setup-ready-start.md): required manual/automatic choice, hours/days and a first automatic run when setup is ready.
+- [0082: Simple AI spending and advanced settings](adr/0082-simple-ai-spending-and-advanced-settings.md): prominent spending limits and review summary, with technical controls in a native disclosure.
+- [0081: Single-column connections and status colors](adr/0081-single-column-connections-and-status-colors.md): vertically stacked connections and fields, with explicit missing and unchecked credential accents.
+- [0080: Overview workflow sections](adr/0080-overview-workflow-sections.md): decision queues, saved positions, current application stages and exact filtered destinations.
 
-- [0079: How it works address and single-column guide](0079-how-it-works-address-and-single-column.md): matching page address, text-only menu link and six broad cards.
+- [0079: How it works address and single-column guide](adr/0079-how-it-works-address-and-single-column.md): matching page address, text-only menu link and six broad cards.
 
-- [0078: Settings exports without the top bar](0078-settings-exports-without-top-bar.md): separate jobs, notes and execution-history downloads, native attachments and simpler page chrome.
+- [0078: Settings exports without the top bar](adr/0078-settings-exports-without-top-bar.md): separate jobs, notes and execution-history downloads, native attachments and simpler page chrome.
 
-- [0077: Reusable guide and Overview configuration checklist](0077-reusable-guide-and-overview-configuration.md): permanent How it works page, default Overview and automatic linked setup readiness.
+- [0077: Reusable guide and Overview configuration checklist](adr/0077-reusable-guide-and-overview-configuration.md): permanent How it works page, default Overview and automatic linked setup readiness.
 
-- [0075: Actionable run failure alerts](0075-actionable-run-failure-alerts.md): credential guidance, per-run website/Telegram actions, weekly email alerts and encryption limits.
+- [0075: Actionable run failure alerts](adr/0075-actionable-run-failure-alerts.md): credential guidance, per-run website/Telegram actions, weekly email alerts and encryption limits.
 
-- [0074: Focused search setup subpages](0074-focused-search-setup-subpages.md): separate presets, profile generation and Advanced, explicit review, semantic states and spacious controls.
+- [0074: Focused search setup subpages](adr/0074-focused-search-setup-subpages.md): separate presets, profile generation and Advanced, explicit review, semantic states and spacious controls.
 
-- [0073: Explicit search choice](0073-explicit-search-choice.md): no assigned queries, ten free starter groups, explicit activation and collection guards.
+- [0073: Explicit search choice](adr/0073-explicit-search-choice.md): no assigned queries, ten free starter groups, explicit activation and collection guards.
 - [Explicit search-choice verification](../reports/explicit-search-choice-verification-2026-11-18.md): activation, migration, guarded entry points and responsive/native checks.
 
-- [0072: Sol search generation](0072-sol-search-generation.md): search-only GPT-6.2 Sol at medium reasoning, schema-aligned title constraints and varied examples.
+- [0072: Sol search generation](adr/0072-sol-search-generation.md): search-only GPT-6.2 Sol at medium reasoning, schema-aligned title constraints and varied examples.
 
 - [Search-generation model evaluation](../reports/search-model-evaluation-2026-11-18.md): 24 live Luna/Sol generations, application validity, synthetic title coverage, cost and latency.
 
-- [0071: Automatic search setup checklist](0071-automatic-search-setup-checklist.md): required/optional readiness, section changes since generation and first-search guidance in Overview.
+- [0071: Automatic search setup checklist](adr/0071-automatic-search-setup-checklist.md): required/optional readiness, section changes since generation and first-search guidance in Overview.
 - [Search checklist verification](../reports/search-checklist-verification-2026-11-18.md): first-time completion, generation comparisons, activation guards, migration and responsive/native browser checks.
 
-- [0070: Restrained semantic color accents](0070-restrained-semantic-color-accents.md): Emotional Damage palette, context-specific status tones and monochrome controls.
+- [0070: Restrained semantic color accents](adr/0070-restrained-semantic-color-accents.md): Emotional Damage palette, context-specific status tones and monochrome controls.
 
-- [0069: Current results and recoverable briefs](0069-current-results-and-recoverable-briefs.md): live corrections, semantic caches, generic attendance and atomic key publication.
+- [0069: Current results and recoverable briefs](adr/0069-current-results-and-recoverable-briefs.md): live corrections, semantic caches, generic attendance and atomic key publication.
 - [Current review remediation](../reports/current-review-remediation-2026-11-17.md): five follow-up fixes and regression evidence.
-- [0068: Current dashboard contract and pre-launch baseline](0068-prelaunch-current-contract-and-schema.md): retired entities, explicit transactions, workflow modules and development reset.
+- [0068: Current dashboard contract and pre-launch baseline](adr/0068-prelaunch-current-contract-and-schema.md): retired entities, explicit transactions, workflow modules and development reset.
 - [Live schema inventory](schema-inventory.md): ownership, SQL consumers, retention and erasure.
 - [Refactoring verification](../reports/prelaunch-refactoring-2026-11-17.md): offline, browser, packaging and disposable Compose checks.
 
-- [0067: Review boundaries and reliability](0067-review-boundaries-and-reliability.md): bounded requests/transports, responsive authentication, atomic settings and safe live refresh.
-- [Pre-launch refactoring plan](refactoring-plan.md): current contracts, entity cleanup, a fresh schema baseline, transactions, modules and tests.
+- [0067: Review boundaries and reliability](adr/0067-review-boundaries-and-reliability.md): bounded requests/transports, responsive authentication, atomic settings and safe live refresh.
+- [Pre-launch refactoring plan](adr/refactoring-plan.md): current contracts, entity cleanup, a fresh schema baseline, transactions, modules and tests.
 - [Review remediation verification](../reports/review-remediation-2026-11-17.md): fixes for all ten review findings, regression coverage and final sweep/follow-up evidence.
 
-- [0066: Known-evidence ranking and default checks](0066-known-evidence-ranking-and-default-checks.md): known-only Match, 4/2/1 weights, separate language/optional education and preserved historical scoring.
-- [0065: Profile-first search setup](0065-profile-first-search-setup.md): current search, profile generation and previews, with manual configuration under Advanced.
+- [0066: Known-evidence ranking and default checks](adr/0066-known-evidence-ranking-and-default-checks.md): known-only Match, 4/2/1 weights, separate language/optional education and preserved historical scoring.
+- [0065: Profile-first search setup](adr/0065-profile-first-search-setup.md): current search, profile generation and previews, with manual configuration under Advanced.
 - [Search setup verification](../reports/simpler-search-setup-verification-2026-11-16.md): saved/draft separation, native/mobile workflows and private preset controls.
 
-- [0064: Direct CV upload and in-place criterion switches](0064-direct-cv-upload-and-in-place-switches.md): one-step file selection and switches that preserve the current screen.
+- [0064: Direct CV upload and in-place criterion switches](adr/0064-direct-cv-upload-and-in-place-switches.md): one-step file selection and switches that preserve the current screen.
 - [Direct-action verification](../reports/direct-actions-verification-2026-11-16.md): CV selection, in-place saves, draft/history preservation and failure recovery.
 
 - [Criterion card verification](../reports/criterion-cards-verification-2026-11-16.md): switch state, safe previews and native/mobile/desktop flows.
-- [0063: Clear criterion cards and switches](0063-clear-criterion-cards-and-switches.md): purpose previews and a single accessible enable switch.
+- [0063: Clear criterion cards and switches](adr/0063-clear-criterion-cards-and-switches.md): purpose previews and a single accessible enable switch.
 
 - [Simple destination verification](../reports/simple-destinations-verification-2026-11-16.md): location-only review, legacy snapshots and native/mobile/desktop flows.
-- [0062: Location fit without relocation or visa](0062-location-fit-without-relocation-or-visa.md): destination and attendance choices without immigration controls.
+- [0062: Location fit without relocation or visa](adr/0062-location-fit-without-relocation-or-visa.md): destination and attendance choices without immigration controls.
 
 - [Shared language verification](../reports/shared-languages-verification-2026-11-16.md): private snapshots/source filters and native/mobile/desktop flows.
-- [0061: Shared working and posting languages](0061-shared-working-and-posting-languages.md): one private multi-select for collection and CV-aware review.
+- [0061: Shared working and posting languages](adr/0061-shared-working-and-posting-languages.md): one private multi-select for collection and CV-aware review.
 
-- [CV and profile](cv-and-profile.md): private upload, experience/skills/education enrichment and target roles.
-- [0057: Simple CV profile and navigation](0057-simple-cv-profile-and-navigation.md): CV-first additions and fewer navigation shortcuts.
-- [0060: Destinations and country sponsorship](0060-destinations-and-country-sponsorship.md): independent work/relocation alternatives, shared country visa needs and themed searchable pickers.
-- [0059: Base location and office attendance](0059-base-and-office-location-editor.md): worldwide remote from your base, excluded work countries and one per-place Hybrid/Office list.
-- [0058: Shared location arrangements](0058-shared-location-arrangements.md): Remote/Hybrid/Office, searchable places and next-run shared collection/review.
+- [CV and profile](user-guide.md): private upload, experience/skills/education enrichment and target roles.
+- [0057: Simple CV profile and navigation](adr/0057-simple-cv-profile-and-navigation.md): CV-first additions and fewer navigation shortcuts.
+- [0060: Destinations and country sponsorship](adr/0060-destinations-and-country-sponsorship.md): independent work/relocation alternatives, shared country visa needs and themed searchable pickers.
+- [0059: Base location and office attendance](adr/0059-base-and-office-location-editor.md): worldwide remote from your base, excluded work countries and one per-place Hybrid/Office list.
+- [0058: Shared location arrangements](adr/0058-shared-location-arrangements.md): Remote/Hybrid/Office, searchable places and next-run shared collection/review.
 - [Location verification](../reports/location-arrangements-verification-2026-11-16.md): snapshot/source/owner contracts, lookup failure handling and native/mobile/desktop checks.
 - [Simple profile verification](../reports/simple-profile-verification-2026-11-16.md): private education compatibility, AI inputs, browser flows and Compose smoke.
 - [CV verification](../reports/private-cv-verification-2026-11-16.md): document isolation, private replacement, frozen prompts and browser/container checks.
-- [0056: Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md): document isolation, encryption, frozen inputs and compatibility.
-- [0055: Explicit discovery preferences and split notes](0055-explicit-discovery-preferences-and-split-notes.md): saved location rules, adaptive query counts and measured overlap.
+- [0056: Private CV and profile enrichment](adr/0056-private-cv-and-profile-enrichment.md): document isolation, encryption, frozen inputs and compatibility.
+- [0055: Explicit discovery preferences and split notes](adr/0055-explicit-discovery-preferences-and-split-notes.md): saved location rules, adaptive query counts and measured overlap.
 - [Discovery preference verification](../reports/discovery-preferences-verification-2026-11-16.md): note isolation, adaptive compilation, migration, mobile/desktop and persistence checks.
-- [0054: Profile-based search suggestions](0054-profile-based-search-suggestions.md): manual Luna drafts, read-only source samples and explicit application.
+- [0054: Profile-based search suggestions](adr/0054-profile-based-search-suggestions.md): manual Luna drafts, read-only source samples and explicit application.
 - [Search suggestion verification](../reports/profile-search-suggestions-verification-2026-11-15.md): owner/budget/failure contracts, browser flows and isolated deployment.
 
-- [Administrator operations](admin-operations.md): per-user usage, schedule holds and cancellation.
-- [0040: Administrator operations and cooperative cancellation](0040-admin-operations-and-cooperative-stop.md).
+- [Administrator operations](operations.md): per-user usage, schedule holds and cancellation.
+- [0040: Administrator operations and cooperative cancellation](adr/0040-admin-operations-and-cooperative-stop.md).
 - [Administrator operations verification](../reports/admin-operations-verification-2026-11-13.md).
 
-- [Pipeline scheduling](scheduling.md): recurring per-user execution and timing.
-- [0039: Scheduled pipelines and mailbox opt-out](0039-scheduled-pipelines-and-email-opt-out.md).
+- [Pipeline scheduling](user-guide.md): recurring per-user execution and timing.
+- [0039: Scheduled pipelines and mailbox opt-out](adr/0039-scheduled-pipelines-and-email-opt-out.md).
 - [Scheduling verification](../reports/scheduling-verification-2026-11-13.md).
 
 - [Reliable discovery verification](../reports/reliable-discovery-verification-2026-11-14.md): retries, HTTP limits, backfill and private presets.
@@ -131,100 +152,78 @@
 
 - [Workspace split verification](../reports/workspace-split-verification-2026-11-15.md): AI processing, explicit private selection, submitted-application outcomes and context preservation.
 
-## Guides
-
-- [Applications](applications.md): manual milestones, ghosting, outcomes and cohort insights.
-
-- [Notifications](notifications.md): optional email, Telegram, both or neither; filters, delivery history and retries.
-
-- [Company library](company-library.md): private company note lists and position notes.
-
-- [Telegram commands](telegram-commands.md): private /run, dashboard links, run history, help and listener setup.
-- [Telegram digests](telegram-digests.md): formatting, run results, deployment links and resumable delivery.
-- [Dashboard](dashboard.md): accounts, configurable criteria and weights, encrypted connections, AI runs and Telegram digests.
-- [Signup and approval email](signup-and-email.md): public registration, administrator decisions, SMTP configuration and delivery recovery.
-- [Google sign-in and approval](google-sign-in.md): optional client configuration, scopes, identity linking and administrator access.
-- [Deployment](deployment.md): public HTTPS, isolated branch containers, Codex or Antigravity review and automatic main releases.
-- [Development credentials](development-credentials.md): test account/password/tokens from .env and OpenRouter model selection.
-- [Visual guide](../visuals/README.md): monochrome design, console typography, semantic accents and component reference.
-- [Functionality plan](functionality-plan.md): original scope and implementation status, including later extensions.
-- [Usage](usage.md): installation, CLI commands, configuration and public API behavior.
-- [Operations](operations.md): persistence, migrations, backups, tests, packaging and GitHub setup.
-- [System health & alert setup](observability-setup.md): `.env` admin alert email, optional daily digest, VPS watchdog installation and `job-radar-diagnose`.
-- [Project guide for agents](../AGENTS.md): slim root workflow, cross-cutting invariants and routing to modular `docs/agents/` subsystem guides.
-
-## Design decisions
+## Historical decisions table
 
 | ID | Decision | Status |
 | --- | --- | --- |
-| 0071 | [Automatic search setup checklist](0071-automatic-search-setup-checklist.md) | Accepted |
-| 0065 | [Profile-first search setup](0065-profile-first-search-setup.md) | Accepted |
-| 0064 | [Direct CV upload and in-place criterion switches](0064-direct-cv-upload-and-in-place-switches.md) | Accepted |
-| 0056 | [Private CV and profile enrichment](0056-private-cv-and-profile-enrichment.md) | Accepted |
-| 0057 | [Simple CV profile and navigation](0057-simple-cv-profile-and-navigation.md) | Accepted |
-| 0063 | [Clear criterion cards and switches](0063-clear-criterion-cards-and-switches.md) | Accepted |
-| 0062 | [Location fit without relocation or visa](0062-location-fit-without-relocation-or-visa.md) | Accepted |
-| 0061 | [Shared working and posting languages](0061-shared-working-and-posting-languages.md) | Accepted |
-| 0060 | [Destinations and country sponsorship](0060-destinations-and-country-sponsorship.md) | Relocation/visa policy superseded by 0062 |
-| 0059 | [Base location and office attendance](0059-base-and-office-location-editor.md) | Editor superseded by 0060 |
-| 0058 | [Shared location arrangements](0058-shared-location-arrangements.md) | Editor superseded by 0059 |
-| 0055 | [Explicit discovery preferences and split notes](0055-explicit-discovery-preferences-and-split-notes.md) | Accepted |
-| 0054 | [Profile-based search suggestions](0054-profile-based-search-suggestions.md) | Location/count policy superseded by 0055 |
-| 0053 | [Soft product review and equity preference](0053-soft-product-review-and-equity-preference.md) | Accepted |
-| 0052 | [Focused preferences and education context](0052-focused-preferences-and-education.md) | Accepted |
-| 0049 | [Separate Inbox, Matches and Tracking](0049-separate-inbox-matches-and-tracking.md) | Tabs/Notes superseded by 0050 |
-| 0050 | [Simple notes and Applied in Tracking](0050-simple-notes-and-applied-tracking.md) | Shortlist/Inbox superseded by 0051 |
-| 0051 | [Position activity and one Want to Apply view](0051-position-activity-and-single-shortlist.md) | Accepted |
-| 0048 | [Task-focused workspace navigation](0048-task-focused-workspace-navigation.md) | Accepted |
-| 0047 | [Private defaults and custom criteria](0047-private-default-and-custom-criteria.md) | Accepted |
-| 0046 | [Fast workspace reads](0046-fast-workspace-reads.md) | Accepted |
-| 0045 | [Separate experience from expectations](0045-profile-experience-and-expectations.md) | Accepted |
-| 0044 | [Google sign-in for password accounts](0044-google-sign-in-for-password-accounts.md) | Accepted |
-| 0043 | [Reliable discovery and private presets](0043-reliable-discovery-and-private-presets.md) | Accepted |
-| [0001](0001-python-cli-and-sqlite.md) | A local Python CLI with SQLite | Accepted |
-| [0002](0002-vacancy-identity-and-ingestion-history.md) | Source identity, idempotent ingestion and audit history | Accepted |
-| [0003](0003-evidence-based-classification.md) | Deterministic classification with explicit uncertainty | Accepted |
-| [0004](0004-quality-evaluation-before-ai.md) | Evaluate discovery quality before adding AI | Accepted |
-| [0005](0005-account-owned-evaluation-and-secrets.md) | Account ownership and encrypted credentials | Accepted |
-| [0006](0006-durable-budgeted-ai-and-delivery.md) | Durable, budgeted AI evaluation and delivery | Provider selection superseded by 0011 |
-| [0007](0007-python-dashboard-and-private-compose.md) | Python dashboard and private Compose services | Accepted |
-| [0008](0008-reviewed-public-deployment.md) | Public HTTPS, isolated development and subscription-reviewed releases | Review scope superseded by 0024 |
-| [0009](0009-monochrome-console-interface.md) | Monochrome console interface and semantic accents | Typography superseded by 0029 |
-| [0010](0010-development-bootstrap-and-openrouter.md) | Explicit development account bootstrap and unified AI provider | Routing superseded by 0011 |
-| [0011](0011-openrouter-only.md) | OpenRouter as the sole AI provider | Accepted |
-| [0012](0012-verified-assessments-and-stage-caches.md) | Verified assessments, evidence gates and independent stage caches | Accepted |
-| [0013](0013-formatted-digests-and-run-snapshots.md) | Formatted digests, run snapshots and checkpointed delivery | Accepted |
-| [0014](0014-private-telegram-commands.md) | Private Telegram commands with durable polling | Accepted |
-| [0015](0015-isolate-assessment-failures.md) | Isolate assessment failures within a batch | Accepted |
-| [0016](0016-recency-aware-evaluation-queue.md) | Posting-age priority and a fair older-job queue | Accepted |
-| [0017](0017-company-product-evidence-library.md) | Company/product evidence library and bounded research | Research superseded by 0021 |
-| [0018](0018-employer-review-and-pay-sources.md) | Indeed, Comparably and Levels.fyi with independent missing-source outcomes | Superseded by 0021 |
-| [0019](0019-provider-contracts-and-private-diagnostics.md) | Bounded provider contracts, successful empty results and private diagnostics | Accepted |
-| [0020](0020-staged-company-research.md) | Separate company discovery, private excerpts and fact extraction | Superseded by 0021 |
-| [0021](0021-retire-automatic-company-research.md) | Retire company research and prioritize vacancy processing | Accepted |
-| [0022](0022-private-company-marks.md) | Private company labels and local rating overrides | Accepted |
-| [0023](0023-application-statuses.md) | New, Want to apply, Applied and Ignore statuses | Accepted |
-| [0024](0024-focused-reviews-and-proportional-verification.md) | Focused reviews, evidence reuse and full audits on request | Reviewer scope extended by 0091 |
-| [0025](0025-persistent-sessions-and-account-setup.md) | Trusted-device sessions, revocation and deliberate account setup | Accepted |
-| [0026](0026-everyday-workflows.md) | Direct actions, guided connections and simpler everyday flows | Accepted |
-| [0027](0027-google-sign-in-and-account-approval.md) | Optional Google identity, public registration and admin approval | Invitation admission superseded by 0028 |
+| 0071 | [Automatic search setup checklist](adr/0071-automatic-search-setup-checklist.md) | Accepted |
+| 0065 | [Profile-first search setup](adr/0065-profile-first-search-setup.md) | Accepted |
+| 0064 | [Direct CV upload and in-place criterion switches](adr/0064-direct-cv-upload-and-in-place-switches.md) | Accepted |
+| 0056 | [Private CV and profile enrichment](adr/0056-private-cv-and-profile-enrichment.md) | Accepted |
+| 0057 | [Simple CV profile and navigation](adr/0057-simple-cv-profile-and-navigation.md) | Accepted |
+| 0063 | [Clear criterion cards and switches](adr/0063-clear-criterion-cards-and-switches.md) | Accepted |
+| 0062 | [Location fit without relocation or visa](adr/0062-location-fit-without-relocation-or-visa.md) | Accepted |
+| 0061 | [Shared working and posting languages](adr/0061-shared-working-and-posting-languages.md) | Accepted |
+| 0060 | [Destinations and country sponsorship](adr/0060-destinations-and-country-sponsorship.md) | Relocation/visa policy superseded by 0062 |
+| 0059 | [Base location and office attendance](adr/0059-base-and-office-location-editor.md) | Editor superseded by 0060 |
+| 0058 | [Shared location arrangements](adr/0058-shared-location-arrangements.md) | Editor superseded by 0059 |
+| 0055 | [Explicit discovery preferences and split notes](adr/0055-explicit-discovery-preferences-and-split-notes.md) | Accepted |
+| 0054 | [Profile-based search suggestions](adr/0054-profile-based-search-suggestions.md) | Location/count policy superseded by 0055 |
+| 0053 | [Soft product review and equity preference](adr/0053-soft-product-review-and-equity-preference.md) | Accepted |
+| 0052 | [Focused preferences and education context](adr/0052-focused-preferences-and-education.md) | Accepted |
+| 0049 | [Separate Inbox, Matches and Tracking](adr/0049-separate-inbox-matches-and-tracking.md) | Tabs/Notes superseded by 0050 |
+| 0050 | [Simple notes and Applied in Tracking](adr/0050-simple-notes-and-applied-tracking.md) | Shortlist/Inbox superseded by 0051 |
+| 0051 | [Position activity and one Want to Apply view](adr/0051-position-activity-and-single-shortlist.md) | Accepted |
+| 0048 | [Task-focused workspace navigation](adr/0048-task-focused-workspace-navigation.md) | Accepted |
+| 0047 | [Private defaults and custom criteria](adr/0047-private-default-and-custom-criteria.md) | Accepted |
+| 0046 | [Fast workspace reads](adr/0046-fast-workspace-reads.md) | Accepted |
+| 0045 | [Separate experience from expectations](adr/0045-profile-experience-and-expectations.md) | Accepted |
+| 0044 | [Google sign-in for password accounts](adr/0044-google-sign-in-for-password-accounts.md) | Accepted |
+| 0043 | [Reliable discovery and private presets](adr/0043-reliable-discovery-and-private-presets.md) | Accepted |
+| [0001](adr/0001-python-cli-and-sqlite.md) | A local Python CLI with SQLite | Accepted |
+| [0002](adr/0002-vacancy-identity-and-ingestion-history.md) | Source identity, idempotent ingestion and audit history | Accepted |
+| [0003](adr/0003-evidence-based-classification.md) | Deterministic classification with explicit uncertainty | Accepted |
+| [0004](adr/0004-quality-evaluation-before-ai.md) | Evaluate discovery quality before adding AI | Accepted |
+| [0005](adr/0005-account-owned-evaluation-and-secrets.md) | Account ownership and encrypted credentials | Accepted |
+| [0006](adr/0006-durable-budgeted-ai-and-delivery.md) | Durable, budgeted AI evaluation and delivery | Provider selection superseded by 0011 |
+| [0007](adr/0007-python-dashboard-and-private-compose.md) | Python dashboard and private Compose services | Accepted |
+| [0008](adr/0008-reviewed-public-deployment.md) | Public HTTPS, isolated development and subscription-reviewed releases | Review scope superseded by 0024 |
+| [0009](adr/0009-monochrome-console-interface.md) | Monochrome console interface and semantic accents | Typography superseded by 0029 |
+| [0010](adr/0010-development-bootstrap-and-openrouter.md) | Explicit development account bootstrap and unified AI provider | Routing superseded by 0011 |
+| [0011](adr/0011-openrouter-only.md) | OpenRouter as the sole AI provider | Accepted |
+| [0012](adr/0012-verified-assessments-and-stage-caches.md) | Verified assessments, evidence gates and independent stage caches | Accepted |
+| [0013](adr/0013-formatted-digests-and-run-snapshots.md) | Formatted digests, run snapshots and checkpointed delivery | Accepted |
+| [0014](adr/0014-private-telegram-commands.md) | Private Telegram commands with durable polling | Accepted |
+| [0015](adr/0015-isolate-assessment-failures.md) | Isolate assessment failures within a batch | Accepted |
+| [0016](adr/0016-recency-aware-evaluation-queue.md) | Posting-age priority and a fair older-job queue | Accepted |
+| [0017](adr/0017-company-product-evidence-library.md) | Company/product evidence library and bounded research | Research superseded by 0021 |
+| [0018](adr/0018-employer-review-and-pay-sources.md) | Indeed, Comparably and Levels.fyi with independent missing-source outcomes | Superseded by 0021 |
+| [0019](adr/0019-provider-contracts-and-private-diagnostics.md) | Bounded provider contracts, successful empty results and private diagnostics | Accepted |
+| [0020](adr/0020-staged-company-research.md) | Separate company discovery, private excerpts and fact extraction | Superseded by 0021 |
+| [0021](adr/0021-retire-automatic-company-research.md) | Retire company research and prioritize vacancy processing | Accepted |
+| [0022](adr/0022-private-company-marks.md) | Private company labels and local rating overrides | Accepted |
+| [0023](adr/0023-application-statuses.md) | New, Want to apply, Applied and Ignore statuses | Accepted |
+| [0024](adr/0024-focused-reviews-and-proportional-verification.md) | Focused reviews, evidence reuse and full audits on request | Reviewer scope extended by 0091 |
+| [0025](adr/0025-persistent-sessions-and-account-setup.md) | Trusted-device sessions, revocation and deliberate account setup | Accepted |
+| [0026](adr/0026-everyday-workflows.md) | Direct actions, guided connections and simpler everyday flows | Accepted |
+| [0027](adr/0027-google-sign-in-and-account-approval.md) | Optional Google identity, public registration and admin approval | Invitation admission superseded by 0028 |
 
-| [0028](0028-open-signup-and-approval-email.md) | Open signup, administrator approval and durable service email | Ownership proof superseded by 0034 |
+| [0028](adr/0028-open-signup-and-approval-email.md) | Open signup, administrator approval and durable service email | Ownership proof superseded by 0034 |
 
-| [0029](0029-readable-typography-and-lightweight-checks.md) | Readable typography and lightweight accessibility checks | Accepted |
-| [0030](0030-stable-font-loading.md) | Preloaded, content-addressed fonts without late swaps | Accepted |
-| [0031](0031-progressive-workspace-navigation.md) | Persistent workspace navigation with validated intent prefetch | Accepted |
-| [0032](0032-single-salary-target-and-benefit-flags.md) | One minimum base salary target and separate bonus/equity flags | Accepted |
-| [0033](0033-uniform-interface-controls.md) | Shared typography, geometry and responsive layout for interface controls | Accepted |
+| [0029](adr/0029-readable-typography-and-lightweight-checks.md) | Readable typography and lightweight accessibility checks | Accepted |
+| [0030](adr/0030-stable-font-loading.md) | Preloaded, content-addressed fonts without late swaps | Accepted |
+| [0031](adr/0031-progressive-workspace-navigation.md) | Persistent workspace navigation with validated intent prefetch | Accepted |
+| [0032](adr/0032-single-salary-target-and-benefit-flags.md) | One minimum base salary target and separate bonus/equity flags | Accepted |
+| [0033](adr/0033-uniform-interface-controls.md) | Shared typography, geometry and responsive layout for interface controls | Accepted |
 
-| [0034](0034-email-first-registration-and-verification.md) | Email-first ownership verification before password setup and approval | Accepted |
+| [0034](adr/0034-email-first-registration-and-verification.md) | Email-first ownership verification before password setup and approval | Accepted |
 
-| [0035](0035-posting-fit-without-company-or-growth-scores.md) | Advertised-role fit without company or career-growth predictions | Accepted |
-| [0036](0036-compact-mobile-authentication.md) | Compact authentication screens with readable controls and natural overflow | Accepted |
-| [0037](0037-concise-task-focused-interface-copy.md) | Concise task headings, clear labels and relevant consequences | Accepted |
-| [0038](0038-independent-email-and-telegram-digests.md) | Independent opt-in email/Telegram digests and durable verified-address email | Accepted |
-| [0041](0041-manual-application-tracker-and-funnel.md) | Manual application milestones, closing outcomes and cohort insights | Accepted |
-| [0042](0042-personal-discovery-and-workspace-completion.md) | Personal search plans, account self-service, daily overview and complete history | Accepted |
+| [0035](adr/0035-posting-fit-without-company-or-growth-scores.md) | Advertised-role fit without company or career-growth predictions | Accepted |
+| [0036](adr/0036-compact-mobile-authentication.md) | Compact authentication screens with readable controls and natural overflow | Accepted |
+| [0037](adr/0037-concise-task-focused-interface-copy.md) | Concise task headings, clear labels and relevant consequences | Accepted |
+| [0038](adr/0038-independent-email-and-telegram-digests.md) | Independent opt-in email/Telegram digests and durable verified-address email | Accepted |
+| [0041](adr/0041-manual-application-tracker-and-funnel.md) | Manual application milestones, closing outcomes and cohort insights | Accepted |
+| [0042](adr/0042-personal-discovery-and-workspace-completion.md) | Personal search plans, account self-service, daily overview and complete history | Accepted |
 
 Decision records document the existing MVP architecture. Their dates are the dates the decisions were recorded. Use the next unused four-digit ID and a short kebab-case filename for a new decision. Include status, date, context, decision and consequences. Link superseding records in both directions and update this index.
 

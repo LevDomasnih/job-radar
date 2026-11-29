@@ -154,6 +154,7 @@ class Settings(BaseModel):
     notification_limit: int = Field(default=5, ge=1, le=10)
     notify_review: bool = False
     notify_quiet: bool = False
+    admin_pending_approval_telegram: bool = True
 
     @field_validator("timezone")
     @classmethod

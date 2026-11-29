@@ -1,33 +1,81 @@
 # Job Radar
 
-Open the [dashboard](https://jobs.valeriizhyla.com). Sign up and wait for admin approval—we’ll email you when your account is ready. Bring your own OpenRouter key; Telegram is optional. Development runs separately; reviewed PRs merged into `main` deploy automatically. See [deployment](docs/deployment.md) for setup and recovery.
+**Job Radar** is a self-hosted job-search workspace built to save you from manually sifting through hundreds of repetitive postings. It collects vacancies via [freehire](https://github.com/strelov1/freehire), screens and summarizes them against your CV and personal criteria using your own OpenRouter API key (**BYOK** with hard USD limits), and organizes matches into a private inbox and application tracker. You can try the hosted instance at [jobs.valeriizhyla.com](https://jobs.valeriizhyla.com) or deploy your own in minutes with Docker Compose.
 
-Find engineering opportunities, understand the fit and keep a personal shortlist. Job Radar combines freehire collection, configurable AI evaluation through OpenRouter and optional email/Telegram digests in a dashboard with separate user accounts.
+## How it works
 
-## Get started
+```mermaid
+flowchart TD
+    subgraph setup ["1. Your profile (private)"]
+        direction TB
+        CV["CV & preferences<br/>Target role, locations & salary"]
+        Search["Search & evaluation setup<br/>Queries, criteria & weights"]
+        CV --> Search
+    end
 
-With Docker Compose, run from the project directory:
+    subgraph pipeline ["2. AI pipeline (OpenRouter · BYOK)"]
+        direction TB
+        Collect["Collect postings<br/>freehire API"]
+        Screen["Preliminary AI screening<br/>Jev"]
+        Verify["AI verification & summarization<br/>Luna · cited evidence & fit brief"]
+        Rank["Local ranking & triage"]
+        Collect --> Screen --> Verify --> Rank
+    end
+
+    subgraph act ["3. Your workspace"]
+        direction TB
+        Inbox["Triaged inbox<br/>Match · Needs review · Mismatch"]
+        Track["Plan & track applications"]
+        Notify["Match notifications<br/>Email · Telegram bot"]
+        Inbox --> Track
+        Inbox -.-> Notify
+    end
+
+    setup --> pipeline --> act
+```
+
+## Deployment
+
+Job Radar runs as three unprivileged Docker containers (`web`, `worker`, and a networkless `cv-parser` sandbox) backed by SQLite.
 
 ```bash
+cp .env.example .env
 mkdir -p data
 docker compose up --build -d
 docker compose exec web job-radar create-user you@example.com --admin
 ```
 
-Open [the dashboard](http://localhost:8805), sign in and configure your interests, rating weights and connections. Credentials are encrypted and private to your account. The dashboard binds to the server's loopback interface.
+Open `http://localhost:8805`, sign in, and add your own OpenRouter API key (and optional Telegram bot) under **Connectors**—personal keys are encrypted per account and never go in `.env`.
 
-Choose editable search presets or let AI suggest queries from your profile. Preview and apply them, check your daily overview and browse full run history. See [your workspace](docs/personal-workspace.md).
+## Documentation
 
-Enable [Telegram commands](docs/telegram-commands.md) to run pipelines and check recent results from your bot.
+### For humans
+- [Installation & configuration](docs/installation.md) — Docker Compose, `.env` reference, Google OAuth, and SMTP
+- [User guide](docs/user-guide.md) — Profile/CV, searches, AI evaluation, inbox, tracking, notes, and scheduling
+- [Notifications & Telegram](docs/notifications.md) — Email digests, Telegram linking, and private bot commands
+- [Operations & administration](docs/operations.md) — Approval policy, backups, health alerts, and `job-radar diagnose`
+- [Standalone CLI & freehire API](docs/cli.md) — Direct CLI ingestion and deterministic rules
+- [Security & privacy](SECURITY.md) — Encryption, data boundaries, and reporting vulnerabilities
+- [Contributing & CI/CD](CONTRIBUTING.md) — Scope, local tests, PR workflow, and releases
 
-Choose email, Telegram, both or neither in **Connections & budget → Notifications**. Results remain in the dashboard.
+### For AI agents & contributors
+- [AGENTS.md](AGENTS.md) — Project contract, commands, invariants, and subsystem routing
+- [Subsystem invariant guides](docs/agents/) — Auth/security, profile/search, evaluation/tracking, worker/notifications, web/UI, legacy CLI
+- [Documentation index](docs/index.md) — Full index of guides and [Architecture Decision Records](docs/adr/)
+- [Database schema inventory](docs/schema-inventory.md) — Live SQLite tables, ownership, and erasure boundaries
+- [Production deployment & releases](docs/deployment.md) & [Development credentials](docs/development-credentials.md)
 
-Track [applications](docs/applications.md) through screening, interviews and offers, record rejection or ghosting, and see your funnel.
+## Screenshots
 
-Use [company notes](docs/company-library.md) to keep private plain-text notes across vacancies for the same employer, alongside per-position notes. Job Radar does not research companies on the web.
+### Selected for you by AI
+![Inbox — Selected for you by AI](docs/screenshots/inbox-ai-match.png)
 
-See [dashboard setup](docs/dashboard.md), [CLI usage](docs/usage.md), [operations](docs/operations.md) or [system health & alert setup](docs/observability-setup.md). Machine guidance: [AGENTS.md](AGENTS.md).
+### Needs human review
+![Inbox — Needs human review](docs/screenshots/inbox-needs-review.png)
 
-For a separate test account and OpenRouter/Telegram credentials from `.env`, see [development credentials](docs/development-credentials.md).
+### AI mismatch
+![Inbox — AI mismatch](docs/screenshots/inbox-ai-mismatch.png)
 
-Set an optional [pipeline schedule](docs/scheduling.md) to run automatically every few hours or days.
+## License
+
+[MIT](LICENSE) · Created by [Valerii Zhyla](https://github.com/ValeriiZhyla)

@@ -14,7 +14,7 @@ MESSAGES = {
     'collection_error': 'Some vacancy searches failed. Collected positions are retained; review the run details.',
     'assessment_error': 'Some AI assessments need attention. Completed results are retained; review pending assessments and their recovery status.',
     'assessment_stopped': 'Evaluation stopped after three consecutive assessment failures. Completed results are retained; check the model route before retrying.',
-    'budget_reached': 'Evaluation stopped at your run or monthly spending limit. Completed results are retained. Review AI & spending before starting another run.',
+    'budget_reached': 'Evaluation stopped at your run or monthly spending limit. Completed results are retained. Review Budget before starting another run.',
     'cv_error': 'Your saved CV could not be used. Check your profile and the run details.',
     'run_error': 'The run stopped unexpectedly. Completed work is retained; review the run details.',
     'email_error': 'Your email digest could not be queued. Results are retained; review the run details and notification settings.',
@@ -37,8 +37,10 @@ def failure_code(progress):
 def action(code):
     if code and code.startswith('openrouter_'):
         return {'href': '/connections?section=keys', 'label': 'Connections'}
-    if code in {'budget_reached', 'assessment_error', 'assessment_stopped'}:
-        return {'href': '/connections?section=ai', 'label': 'AI & spending'}
+    if code == 'budget_reached':
+        return {'href': '/budget', 'label': 'Budget'}
+    if code in {'assessment_error', 'assessment_stopped'}:
+        return {'href': '/evaluation?section=ai', 'label': 'AI evaluation'}
     return {
         'collection_error': {'href': '/searches', 'label': 'Search setup'},
         'cv_error': {'href': '/preferences/cv', 'label': 'Your CV'},

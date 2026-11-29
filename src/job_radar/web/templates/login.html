@@ -6,7 +6,7 @@
   <h1 id="auth-title">{{ 'Create your account.' if joining else 'Sign up.' if registering else 'Sign in.' }}</h1>
   {% if empty %}<div class="notice notice-warning">The first administrator account needs to be created by the server operator. Contact the person hosting this workspace.</div>{% endif %}
 
-  {% if registering %}<div class="notice">Everyone can sign up. Verify your email, set a password and wait for admin approval.</div>{% elif joining %}<div class="notice notice-success">Set up the first administrator account for {{ email }}. This private setup link is single-use.</div>{% endif %}
+  {% if registering %}<div class="notice">{% if approval_required|default(true) %}Everyone can sign up. Verify your email, set a password and wait for admin approval.{% else %}Verify your email and set a password to start using Job Radar.{% endif %}</div>{% elif joining %}<div class="notice notice-success">Set up the first administrator account for {{ email }}. This private setup link is single-use.</div>{% endif %}
   <form method="post" action="{{ '/join/'+token if joining else '/register' if registering else '/login' }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="timezone" value="" data-browser-timezone>

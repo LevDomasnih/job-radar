@@ -87,7 +87,7 @@ def customization_checklist(settings, generated, *, has_key, budget_available, s
         row('location', 'Location preferences', '/preferences/location', True,
             detail='; '.join(p['name'] + ': ' + p['value'] for p in location_summary) + '. Used on the next run.'),
         row('connection', 'OpenRouter key', '/connections?section=keys', has_key, compare=False, empty='Missing', filled='Saved'),
-        row('budget', 'AI budget', '/connections?section=ai', budget_available, compare=False, empty='Unavailable'),
+        row('budget', 'AI budget', '/budget', budget_available, compare=False, empty='Unavailable'),
     ]
     optional = [
         row('experience', 'Additional experience', '/preferences/experience', current['experience']),

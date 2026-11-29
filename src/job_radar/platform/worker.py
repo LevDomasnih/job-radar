@@ -7,7 +7,7 @@ from pathlib import Path
 
 from job_radar.platform.security import Vault
 from job_radar.platform import mail, email_verification, email_digests, scheduling, unsubscribe
-from job_radar.platform import password_recovery, account_deletion, cv, diagnostics, rate_limits, telemetry
+from job_radar.platform import password_recovery, account_deletion, admin_notifications, cv, diagnostics, rate_limits, telemetry
 from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -37,6 +37,8 @@ def mail_cycle(store,vault,config,stopping):
         processed=email_digests.process_one(store,config,send_mail=deliver) or processed
     if not stopping.is_set():
         processed=diagnostics.process_alert_email(store,config,send_mail=mail.send) or processed
+    if not stopping.is_set():
+        processed=admin_notifications.process_one(store,vault) or processed
     return processed
 
 
@@ -58,6 +60,7 @@ def mail_loop(db_path,key_path,config,stopping,send_lock):
                     email_digests.recover(store)
                     password_recovery.recover(store)
                     diagnostics.recover_alerts(store)
+                    admin_notifications.recover(store)
                 except sqlite3.Error:
                     pass
                 processed=False
@@ -96,6 +99,7 @@ def worker(db_path, key_path, once=False):
             email_digests.recover(store)
             password_recovery.recover(store)
             diagnostics.recover_alerts(store)
+            admin_notifications.recover(store)
             telemetry.touch_heartbeat('admin_alerts', store=store, status=diagnostics.alert_email_status()[0])
             telemetry.emit('worker','worker.started',level='info',db_path=db_path,persist=False,meta={'once':bool(once)})
             # Owning the file lock proves the previous worker is gone. Never replay ambiguous paid requests.

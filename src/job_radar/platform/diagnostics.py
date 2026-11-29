@@ -446,6 +446,11 @@ def snapshot(
     }
 
 
+WARNING_HOLD_SECONDS = 300
+TELEGRAM_POLL_ERROR_THRESHOLD = 3
+TELEGRAM_PERSISTENT_ERRORS = frozenset({"webhook_active", "polling_conflict"})
+
+
 def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dict[str, dict]:
     """Compute currently firing application-level alerts from SQLite state."""
     stamp = time.time() if now_ts is None else now_ts
@@ -594,19 +599,31 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                 "title": "Telegram command listener heartbeat stale",
                 "summary": f"No listener heartbeat for {int(stamp - hb['heartbeat'])}s while bot accounts are active.",
                 "meta": {"age_seconds": int(stamp - hb["heartbeat"])},
+                "hold_seconds": WARNING_HOLD_SECONDS,
             }
         elif _table_exists(db, "telegram_bot_state"):
-            err_bots = db.execute(
-                "SELECT count(*) FROM telegram_bot_state WHERE error IS NOT NULL AND last_poll IS NOT NULL AND last_poll >= ?",
+            err_rows = db.execute(
+                "SELECT error FROM telegram_bot_state WHERE error IS NOT NULL AND last_poll IS NOT NULL AND last_poll >= ?",
                 (stamp - 900,),
-            ).fetchone()[0]
-            if err_bots >= 1:
-                firing["telegram_bot_poll_error"] = {
-                    "severity": "warning",
-                    "title": "Telegram bot polling error",
-                    "summary": f"{err_bots} Telegram bot(s) reported polling errors in the last 15m.",
-                    "meta": {"bots_with_errors": err_bots},
-                }
+            ).fetchall()
+            if err_rows:
+                persistent = sum(1 for r in err_rows if r["error"] in TELEGRAM_PERSISTENT_ERRORS)
+                recent_poll_errors = (
+                    db.execute(
+                        "SELECT count(*) FROM system_events WHERE ts >= ? AND event='telegram.poll_error'",
+                        (stamp - 900,),
+                    ).fetchone()[0]
+                    if has_events
+                    else 0
+                )
+                if persistent >= 1 or recent_poll_errors >= TELEGRAM_POLL_ERROR_THRESHOLD:
+                    firing["telegram_bot_poll_error"] = {
+                        "severity": "warning",
+                        "title": "Telegram bot polling error",
+                        "summary": f"{len(err_rows)} Telegram bot(s) reported sustained polling errors ({recent_poll_errors} errors in the last 15m).",
+                        "meta": {"bots_with_errors": len(err_rows), "poll_errors_15m": recent_poll_errors, "persistent_errors": persistent},
+                        "hold_seconds": WARNING_HOLD_SECONDS,
+                    }
 
     # 10. Pending account deletions stuck > 30m
     if _table_exists(db, "account_deletions"):
@@ -635,6 +652,7 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                 "title": "Freehire sustained rate limiting",
                 "summary": f"Freehire hit {fh['consecutive_429']} consecutive 429 cooldowns (active cooldown {rem}s remaining; total_429={fh['total_429']}).",
                 "meta": {"consecutive_429": fh["consecutive_429"], "cooldown_seconds": rem, "total_429": fh["total_429"]},
+                "hold_seconds": WARNING_HOLD_SECONDS,
             }
 
     return firing
@@ -643,7 +661,7 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
 def evaluate_health(store, *, now_ts: float | None = None) -> dict[str, dict]:
     """Reconcile live health checks into deduplicated admin_alerts rows."""
     stamp = time.time() if now_ts is None else now_ts
-    created = now()
+    created = now() if now_ts is None else datetime.fromtimestamp(stamp, UTC).isoformat()
     firing = detect_alerts(store.db, now_ts=stamp)
     with store.transaction():
         existing = {
@@ -652,23 +670,30 @@ def evaluate_health(store, *, now_ts: float | None = None) -> dict[str, dict]:
         }
         for fp, info in firing.items():
             meta_json = json.dumps(telemetry.sanitize_meta(info.get("meta")), ensure_ascii=True, separators=(",", ":"))
+            hold_seconds = int(info.get("hold_seconds") or 0)
             prev = existing.get(fp)
             if prev is None or prev["status"] == "resolved":
+                initial_email_status = "suppressed" if hold_seconds > 0 else "pending"
                 store.db.execute(
                     "INSERT INTO admin_alerts "
                     "(fingerprint,severity,status,title,summary,first_seen_at,last_seen_at,last_notified_at,resolved_at,occurrences,email_status,email_error_code,email_kind,meta_json) "
-                    "VALUES (?,?,'firing',?,?,?,?,0,NULL,1,'pending',NULL,'firing',?) "
+                    "VALUES (?,?,'firing',?,?,?,?,0,NULL,1,?,NULL,'firing',?) "
                     "ON CONFLICT(fingerprint) DO UPDATE SET "
                     "severity=excluded.severity,status='firing',title=excluded.title,summary=excluded.summary,"
-                    "first_seen_at=excluded.first_seen_at,last_seen_at=excluded.last_seen_at,resolved_at=NULL,"
-                    "occurrences=1,email_status='pending',email_error_code=NULL,email_kind='firing',meta_json=excluded.meta_json",
-                    (fp, info["severity"], info["title"], info["summary"], created, created, meta_json),
+                    "first_seen_at=excluded.first_seen_at,last_seen_at=excluded.last_seen_at,last_notified_at=0,resolved_at=NULL,"
+                    "occurrences=1,email_status=excluded.email_status,email_error_code=NULL,email_kind='firing',meta_json=excluded.meta_json",
+                    (fp, info["severity"], info["title"], info["summary"], created, created, initial_email_status, meta_json),
                 )
             else:
                 reminder_wait = CRITICAL_REMINDER_SECONDS if info["severity"] == "critical" else WARNING_REMINDER_SECONDS
                 next_email_status = prev["email_status"]
                 next_email_kind = prev["email_kind"]
-                if prev["email_status"] in {"sent", "suppressed"} and prev["last_notified_at"] > 0 and (stamp - prev["last_notified_at"]) >= reminder_wait:
+                if prev["email_status"] == "suppressed" and prev["last_notified_at"] == 0:
+                    first_ts = _iso_to_epoch(prev["first_seen_at"])
+                    if first_ts is None or (stamp - first_ts) >= hold_seconds:
+                        next_email_status = "pending"
+                        next_email_kind = "firing"
+                elif prev["email_status"] in {"sent", "suppressed"} and prev["last_notified_at"] > 0 and (stamp - prev["last_notified_at"]) >= reminder_wait:
                     next_email_status = "pending"
                     next_email_kind = "reminder"
                 store.db.execute(

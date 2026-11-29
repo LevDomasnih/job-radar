@@ -1,0 +1,41 @@
+name: Release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: job-radar-release
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tag and publish GitHub Release when pyproject version is new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          version="$(python3 -c '
+          import re, tomllib
+          with open("pyproject.toml", "rb") as fh:
+              v = tomllib.load(fh)["project"]["version"].strip()
+          if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", v):
+              raise SystemExit(f"Invalid SemVer version in pyproject.toml: {v!r}")
+          print(v)
+          ')"
+          tag="v${version}"
+          if git rev-parse -q --verify "refs/tags/${tag}" >/dev/null; then
+            echo "Tag ${tag} already exists; skipping release."
+            exit 0
+          fi
+          gh release create "${tag}" \
+            --target "${TARGET_SHA}" \
+            --title "${tag}" \
+            --generate-notes

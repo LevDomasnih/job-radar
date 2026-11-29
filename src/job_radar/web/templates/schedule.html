@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Schedule · Job Radar{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Schedule.</h1></div></div>
+<form action="/schedule" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><section class="panel" id="pipeline-schedule"><h2>Pipeline schedule</h2>
+<input type="hidden" name="schedule_editor" value="2">
+{% set execution_mode = schedule.get('draft_mode', 'automatic' if schedule.enabled or not schedule.mode_selected else 'manual') %}
+<fieldset class="execution-choice"><legend>How should runs start?</legend>
+<label class="checkbox"><input type="radio" name="mode" value="automatic" required {{ 'checked' if execution_mode=='automatic' else '' }}><span>Automatic</span></label>
+<label class="checkbox"><input type="radio" name="mode" value="manual" required {{ 'checked' if execution_mode=='manual' else '' }}><span>Manual only</span></label>
+</fieldset>
+<div data-schedule-options>
+<label>Run every<input type="number" name="interval_value" min="1" max="8760" step="1" required value="{{ schedule.interval_value }}"></label>
+<label>Interval unit<select name="interval_unit"><option value="hours" {{ 'selected' if schedule.interval_unit=='hours' else '' }}>Hours</option><option value="days" {{ 'selected' if schedule.interval_unit=='days' else '' }}>Days</option></select></label>
+<p class="small muted">Once you confirm the first run on Overview, the pipeline repeats at this interval. Uses your saved job and spending limits and may spend AI credit. Missed runs are not replayed.</p>
+</div>
+{% if schedule.admin_paused %}<p class="notice">Scheduled runs are paused by an administrator. Manual runs remain available.</p>{% elif schedule.blocked_reason %}<p class="notice notice-warning">{{ schedule_reasons.get(schedule.blocked_reason,'Schedule is waiting.') }}</p>{% elif schedule.enabled and schedule.first_run_pending %}<p class="notice notice-info">Waiting for your confirmation on <a href="/overview">Overview</a> to start the first run and activate the schedule.</p>{% elif schedule.enabled and schedule.next_run_at %}<p class="small">Next run: {{ schedule.next_run_at|datetime }}</p>{% endif %}
+{% if schedule.last_run_id %}<a class="button" href="/runs/{{ schedule.last_run_id }}">Last scheduled run →</a>{% endif %}
+<p class="small muted">You can also start a run from Overview in either mode.</p>
+<button class="button primary">Save schedule</button></section></form>
+{% endblock %}

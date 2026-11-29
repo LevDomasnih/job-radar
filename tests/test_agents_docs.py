@@ -56,10 +56,19 @@ def test_all_agent_guides_are_routed_from_root_agents() -> None:
 
 
 def test_agent_instruction_markdown_links_resolve() -> None:
-    files = [ROOT_AGENTS, *SUBDIR_AGENTS, *sorted(AGENT_GUIDES_DIR.glob("*.md")), ROOT / "docs/0092-modular-agent-instructions.md"]
+    files = [
+        ROOT / "README.md",
+        ROOT / "SECURITY.md",
+        ROOT / "CONTRIBUTING.md",
+        ROOT_AGENTS,
+        *SUBDIR_AGENTS,
+        *sorted((ROOT / "docs").glob("*.md")),
+        *sorted(AGENT_GUIDES_DIR.glob("*.md")),
+        ROOT / "docs/adr/0092-modular-agent-instructions.md",
+    ]
     broken: list[str] = []
     for path in files:
         for raw, resolved in _local_links(path):
             if not resolved.exists():
                 broken.append(f"{path.relative_to(ROOT)}: {raw}")
-    assert not broken, f"Broken links in agent documentation: {broken}"
+    assert not broken, f"Broken links in documentation: {broken}"

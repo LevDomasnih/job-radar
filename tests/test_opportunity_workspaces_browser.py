@@ -140,8 +140,12 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         expect(page.get_by_role('heading',name='Runs & delivery.',exact=True)).to_be_visible()
         assert page.locator('[data-navigation-group="execution"]').evaluate('element=>element.open')
         reveal_navigation(page,'/connections').click()
-        expect(page.get_by_role('heading',name='Connections & budget.',exact=True)).to_be_visible()
+        expect(page.get_by_role('heading',name='Connectors.',exact=True)).to_be_visible()
         assert page.locator('[data-navigation-group="execution"]').evaluate('element=>element.open')
+        for path, heading in [('/schedule', 'Schedule.'), ('/evaluation', 'Collection & evaluation.'), ('/budget', 'Budget.')]:
+            reveal_navigation(page, path).click()
+            expect(page.get_by_role('heading', name=heading, exact=True)).to_be_visible()
+            assert page.locator('[data-navigation-group="execution"]').evaluate('element=>element.open')
         assert not errors
         with Store(db) as store:
             assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()

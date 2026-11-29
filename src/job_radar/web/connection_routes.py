@@ -15,9 +15,27 @@ from job_radar.storage.repository import now
 
 
 def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
+    def draft_values(settings, draft, section):
+        values = settings.model_dump()
+        allowed = {'openrouter_model', 'openrouter_jev_model', 'screening', 'summaries', 'auto_reject', 'run_budget', 'monthly_budget', 'max_jobs', 'collection_limit', 'redistribute_collection_quota', 'reject_threshold', 'queue_fresh_days', 'queue_max_age_days', 'queue_backlog_percent', 'telegram_chat', 'telegram_command_user', 'telegram_enabled', 'telegram_commands_enabled', 'notification_min', 'notification_limit', 'notify_review', 'email_enabled'}
+        for key in allowed:
+            if key in draft:
+                values[key] = draft[key] == 'on' if isinstance(values[key], bool) else draft[key]
+            elif draft and isinstance(values[key], bool) and (key in {'summaries', 'auto_reject'} and section == 'ai' or key == 'redistribute_collection_quota' and section in {'queue', 'collection'} and draft.get('collection_options_present') == '1' or key == 'telegram_commands_enabled' and section == 'telegram' or key in {'email_enabled', 'telegram_enabled', 'notify_review'} and section == 'notifications'):
+                values[key] = False
+        return values
+
     @read_page("/connections")
     def connections(request: Request):
         user = auth(request)
+        if request.method == 'GET':
+            requested = request.query_params.get('section', 'keys')
+            if requested == 'schedule':
+                return RedirectResponse('/schedule', 302)
+            if requested == 'queue':
+                return RedirectResponse('/evaluation', 302)
+            if requested == 'ai':
+                return RedirectResponse('/evaluation?section=ai', 302)
         with Store(db_path) as store:
             settings, credentials = store.settings(user["id"]), store.secret_status(user["id"])
             checks={r['kind']:r['status'] for r in store.db.execute('SELECT * FROM connection_checks WHERE user_id=?',(user['id'],)) if credentials.get(r['kind'])==r['secret_updated_at']}
@@ -43,29 +61,56 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             email_verified=bool(owner and owner['email_verified_at'])
             state=store.db.execute('SELECT status,heartbeat FROM mail_state WHERE id=1').fetchone()
             email_available=bool(state and state['status']=='ready' and time.time()-state['heartbeat']<180)
-            schedule=scheduling.get(store,user['id'])
         section=request.query_params.get('section','keys')
         if request.method=='POST':
             section=str(request.url.path.rsplit('/',1)[-1])
             if '/telegram/link' in request.url.path:
                 section='telegram'
-            if section not in {'ai','queue','telegram','notifications','schedule'}:
+            if section not in {'telegram','notifications'}:
                 section='keys'
-        if section not in {'keys','ai','queue','telegram','notifications','schedule'}:
+        if section not in {'keys','telegram','notifications'}:
             section='keys'
-        values=settings.model_dump()
-        draft=getattr(request.state,'safe_form',{})
-        allowed={'openrouter_model','openrouter_jev_model','screening','summaries','auto_reject','run_budget','monthly_budget','max_jobs','collection_limit','redistribute_collection_quota','reject_threshold','queue_fresh_days','queue_max_age_days','queue_backlog_percent','telegram_chat','telegram_command_user','telegram_enabled','telegram_commands_enabled','notification_min','notification_limit','notify_review','email_enabled'}
-        for key in allowed:
-            if key in draft:
-                values[key]=draft[key]=='on' if isinstance(values[key],bool) else draft[key]
-            elif draft and isinstance(values[key],bool) and (key in {'summaries','auto_reject'} and section=='ai' or key=='redistribute_collection_quota' and section=='queue' and draft.get('collection_options_present')=='1' or key=='telegram_commands_enabled' and section=='telegram' or key in {'email_enabled','telegram_enabled','notify_review'} and section=='notifications'):
-                values[key]=False
-        if draft and section=='schedule':
-            schedule['draft_mode']=draft.get('mode', 'automatic' if draft.get('enabled')=='on' else 'manual')
-            schedule['interval_value']=draft.get('interval_value',draft.get('interval_days',schedule['interval_value']))
-            schedule['interval_unit']=draft.get('interval_unit','days')
-        return render(request, "connections.html", settings=values,schedule=schedule,schedule_reasons=scheduling.REASONS, credentials=credentials,checks=checks,pending_link=pending_link,telegram_linked=bool(settings.telegram_command_user or settings.telegram_chat),section=section,command_status=command_status,email_verified=email_verified,email_available=email_available, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
+        values=draft_values(settings, getattr(request.state,'safe_form',{}), section)
+        return render(request, "connections.html", settings=values, credentials=credentials,checks=checks,pending_link=pending_link,telegram_linked=bool(settings.telegram_command_user or settings.telegram_chat),section=section,command_status=command_status,email_verified=email_verified,email_available=email_available)
+
+    @read_page("/schedule")
+    def schedule_page(request: Request):
+        user = auth(request)
+        with Store(db_path) as store:
+            schedule = scheduling.get(store, user['id'])
+        draft = getattr(request.state, 'safe_form', {})
+        if draft:
+            schedule['draft_mode'] = draft.get('mode', 'automatic' if draft.get('enabled') == 'on' else 'manual')
+            schedule['interval_value'] = draft.get('interval_value', draft.get('interval_days', schedule['interval_value']))
+            schedule['interval_unit'] = draft.get('interval_unit', 'days')
+        return render(request, "schedule.html", schedule=schedule, schedule_reasons=scheduling.REASONS)
+
+    @read_page("/evaluation")
+    def evaluation_page(request: Request):
+        user = auth(request)
+        with Store(db_path) as store:
+            settings = store.settings(user["id"])
+        section = request.query_params.get('section', 'collection')
+        if request.method == 'POST':
+            tail = str(request.url.path.rsplit('/', 1)[-1])
+            section = 'ai' if tail == 'ai' else 'collection'
+        if section not in {'collection', 'ai'}:
+            section = 'collection'
+        values = draft_values(settings, getattr(request.state, 'safe_form', {}), section)
+        return render(request, "evaluation.html", settings=values, section=section, openrouter_models=OPENROUTER_MODELS, openrouter_jev_models=OPENROUTER_JEV_MODELS, unavailable_text_models=UNAVAILABLE_TEXT_MODELS)
+
+    @read_page("/budget")
+    def budget_page(request: Request):
+        user = auth(request)
+        today = time.strftime('%Y-%m-%d', time.gmtime())
+        with Store(db_path) as store:
+            settings = store.settings(user["id"])
+            costs = dict(store.db.execute('''SELECT COALESCE(SUM(charged_usd),0) AS charged,
+                COALESCE(SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END),0) AS held
+                FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?''', (user['id'], today[:7])).fetchone())
+        spending = costs['charged'] + costs['held']
+        values = draft_values(settings, getattr(request.state, 'safe_form', {}), 'budget')
+        return render(request, "budget.html", settings=values, costs=costs, spending=spending, monthly_limit=settings.monthly_budget, run_limit=settings.run_budget)
 
     @app.post("/connections/credentials/{kind}")
     async def credential(request: Request, kind: str, data=Depends(forms.authenticated_password)):
@@ -172,6 +217,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             store.db.execute('DELETE FROM telegram_links WHERE user_id=?',(user['id'],))
         return RedirectResponse('/connections?section=telegram&saved=1',303)
 
+    @app.post('/schedule')
     @app.post('/connections/schedule')
     def save_schedule(request:Request, data=Depends(forms.authenticated)):
         user=auth(request)
@@ -192,13 +238,17 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 value=int(raw)
             scheduling.interval_seconds(value,unit)
             scheduling.save(store,user['id'],enabled,value,unit=unit,start_when_ready=not legacy)
-        return RedirectResponse('/connections?section=schedule&saved=1',303)
+        return RedirectResponse('/schedule?saved=1',303)
 
-    @app.post("/connections")
-    @app.post('/connections/{section}')
-    def save_connections(request: Request,section:str='all', data=Depends(forms.authenticated)):
-        user = auth(request)
-        groups={'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','reject_threshold'},'queue':{'max_jobs','collection_limit','redistribute_collection_quota','queue_backlog_percent'},'telegram':{'telegram_chat','telegram_command_user','telegram_commands_enabled'},'notifications':{'email_enabled','telegram_enabled','notification_min','notification_limit','notify_review'}}
+    def _save_settings_group(user, section, data):
+        groups={
+            'budget':{'run_budget','monthly_budget'},
+            'ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','run_budget','monthly_budget','max_jobs','reject_threshold'},
+            'evaluation_ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','reject_threshold'},
+            'queue':{'max_jobs','collection_limit','redistribute_collection_quota','queue_backlog_percent'},
+            'telegram':{'telegram_chat','telegram_command_user','telegram_commands_enabled'},
+            'notifications':{'email_enabled','telegram_enabled','notification_min','notification_limit','notify_review'},
+        }
         if section not in {*groups,'all'}:
             raise HTTPException(404,'Settings section not found')
         allowed=set().union(*groups.values()) if section=='all' else groups[section].copy()
@@ -230,7 +280,37 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 store.db.execute('DELETE FROM email_opt_outs WHERE user_id=?',(user['id'],))
             if not settings.email_enabled:
                 store.db.execute("UPDATE email_deliveries SET status='cancelled',updated_at=? WHERE user_id=? AND status='queued'",(now(),user['id']))
-        target_section=('notifications' if any(key in data for key in groups['notifications']) else 'telegram' if any(key in data for key in groups['telegram']) else 'ai') if section=='all' else section
+        return groups
+
+    @app.post('/budget')
+    def save_budget(request: Request, data=Depends(forms.authenticated)):
+        _save_settings_group(auth(request), 'budget', data)
+        return RedirectResponse('/budget?saved=1', 303)
+
+    @app.post('/evaluation/collection')
+    def save_evaluation_collection(request: Request, data=Depends(forms.authenticated)):
+        _save_settings_group(auth(request), 'queue', data)
+        return RedirectResponse('/evaluation?section=collection&saved=1', 303)
+
+    @app.post('/evaluation/ai')
+    def save_evaluation_ai(request: Request, data=Depends(forms.authenticated)):
+        _save_settings_group(auth(request), 'evaluation_ai', data)
+        return RedirectResponse('/evaluation?section=ai&saved=1', 303)
+
+    @app.post("/connections")
+    @app.post('/connections/{section}')
+    def save_connections(request: Request,section:str='all', data=Depends(forms.authenticated)):
+        user = auth(request)
+        if section not in {'ai','queue','telegram','notifications','all'}:
+            raise HTTPException(404,'Settings section not found')
+        groups = _save_settings_group(user, section, data)
+        if section == 'queue':
+            return RedirectResponse('/evaluation?section=collection&saved=1', 303)
+        if section == 'ai':
+            if any(k in data for k in ('run_budget', 'monthly_budget')) and not any(k in data for k in ('screening', 'openrouter_model', 'openrouter_jev_model', 'summaries', 'reject_threshold')):
+                return RedirectResponse('/budget?saved=1', 303)
+            return RedirectResponse('/evaluation?section=ai&saved=1', 303)
+        target_section=('notifications' if any(key in data for key in groups['notifications']) else 'telegram' if any(key in data for key in groups['telegram']) else 'keys') if section=='all' else section
         return RedirectResponse('/connections?section='+target_section+'&saved=1',303)
 
-    return connections
+    return connections, schedule_page, evaluation_page, budget_page

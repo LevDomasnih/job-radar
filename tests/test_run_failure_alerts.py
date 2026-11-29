@@ -450,10 +450,29 @@ def test_overview_failure_alert_can_be_dismissed_per_run_and_reappears_on_newer_
     with Store(db) as store, store.transaction():
         month = time.strftime('%Y-%m', time.gmtime())
         store.db.execute("INSERT INTO usage_ledger (user_id,run_id,provider,reserved_usd,charged_usd,status,created_at) VALUES (?,?,?,0,1.7,'complete',?)", (alice, second_run, 'openrouter:test', f'{month}-16T10:00:00Z'))
-        store.enqueue(alice, 'pipeline')
+        active_id = store.enqueue(alice, 'pipeline')
     with TestClient(create_app(db, key)) as client:
         sign_in(client)
         html92 = client.get('/overview').text
         assert 'class="tag tone-negative" data-budget-percent>92%</span>' in html92
-        assert 'data-overview-running>Running</span>' in html92
-        assert '<button class="button primary" type="button" disabled>Run pipeline</button>' in html92
+        assert 'data-overview-running>Queued</span>' in html92
+        assert f'href="/runs/{active_id}">View run' in html92
+        assert '>Cancel run</button>' in html92
+        assert 'Run pipeline' not in html92
+    with Store(db) as store, store.transaction():
+        store.db.execute("UPDATE app_runs SET status='running' WHERE id=?", (active_id,))
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        html_running = client.get('/overview').text
+        assert 'data-overview-running>Running</span>' in html_running
+        assert '>Cancel run</button>' in html_running
+        assert 'Run pipeline' not in html_running
+    with Store(db) as store, store.transaction():
+        store.db.execute("UPDATE app_runs SET status='cancel_requested' WHERE id=?", (active_id,))
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        html_cancelling = client.get('/overview').text
+        assert 'class="overview-run-status tone-notice" data-overview-running>Cancelling…</span>' in html_cancelling
+        assert f'href="/runs/{active_id}">View run' in html_cancelling
+        assert 'Cancel run' not in html_cancelling
+        assert 'Run pipeline' not in html_cancelling

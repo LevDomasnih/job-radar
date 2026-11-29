@@ -172,7 +172,7 @@ function initializeView() {
     };
     select.addEventListener('change', update); update();
   });
-  document.querySelectorAll('form[action="/connections/ai"]').forEach(form => {
+  document.querySelectorAll('form[action="/evaluation/ai"], form[action="/connections/ai"]').forEach(form => {
     if (initialized.has(form)) return;
     initialized.add(form);
     const screening = form.querySelector('[name="screening"]');
@@ -196,7 +196,7 @@ function initializeView() {
     telegram?.addEventListener('change', update);
     update();
   });
-  document.querySelectorAll('form[action="/connections/schedule"]').forEach(form => {
+  document.querySelectorAll('form[action="/schedule"], form[action="/connections/schedule"]').forEach(form => {
     if (initialized.has(form)) return;
     initialized.add(form);
     const options = form.querySelector('[data-schedule-options]');
@@ -794,7 +794,7 @@ function prefetch(event) {
   if (!link?.hasAttribute('href') || !link.matches('#main-navigation a, .tabs a') || link.contains(event.relatedTarget) || dirtyForms.size || criterionSaves.size || document.hidden || navigator.connection?.saveData) return;
   const url = workspaceURL(link.href);
   // Security/account screens and live run state are fetched fresh on selection.
-  if (!url || !['/', '/matches', '/overview', '/setup', '/how-it-works', '/exports', '/searches', '/searches/presets', '/searches/from-profile', '/searches/advanced', '/position-notes', '/companies', '/preferences', '/preferences/location', '/preferences/search', '/preferences/compensation', '/preferences/products', '/weights', '/criteria', '/connections'].includes(url.pathname) || route(url) === route(renderedURL)) return;
+  if (!url || !['/', '/matches', '/overview', '/setup', '/how-it-works', '/exports', '/searches', '/searches/presets', '/searches/from-profile', '/searches/advanced', '/position-notes', '/companies', '/preferences', '/preferences/location', '/preferences/search', '/preferences/compensation', '/preferences/products', '/weights', '/criteria', '/connections', '/schedule', '/evaluation', '/budget'].includes(url.pathname) || route(url) === route(renderedURL)) return;
   const key = route(url), existing = prefetches.get(key);
   if (existing && performance.now() - existing.created < 5000) return;
   clearPrefetches();

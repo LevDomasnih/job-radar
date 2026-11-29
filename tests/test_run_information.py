@@ -38,7 +38,7 @@ def test_budget_stop_overrides_earlier_assessment_failure_everywhere(platform, p
         sign_in(web)
         overview = web.get('/overview')
         assert overview.context['failure_alert']['message'] == run_alerts.message('budget_reached')
-        assert overview.context['failure_alert']['action']['href'] == '/connections?section=ai'
+        assert overview.context['failure_alert']['action']['href'] == '/budget'
         assert 'budget reached' in web.get('/runs/'+run['id']).text
     messages = digest_messages([], url='https://example.test/runs/'+run['id'], status='partial',
                               progress=progress, mode='pipeline', created_at=run['created_at'])

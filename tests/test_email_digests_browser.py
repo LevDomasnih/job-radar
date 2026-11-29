@@ -37,7 +37,7 @@ def test_channels_and_live_delivery_status_with_formatted_email(browser_factory,
         for email,telegram in [(True,False),(True,True),(False,True),(False,False),(True,False)]:
             page.get_by_label('Email',exact=True).set_checked(email)
             page.get_by_label('Telegram',exact=True).set_checked(telegram)
-            page.get_by_role('button',name='Save notifications',exact=True).click()
+            submit_native(page, page.get_by_role('button',name='Save notifications',exact=True))
             expect(page.get_by_role('heading',name='Delivery channels',exact=True)).to_be_visible()
             with Store(db) as store:
                 assert (store.settings(alice).email_enabled,store.settings(alice).telegram_enabled)==(email,telegram)
@@ -48,7 +48,7 @@ def test_channels_and_live_delivery_status_with_formatted_email(browser_factory,
         page.evaluate('document.documentElement.style.fontSize="100%"')
         page.screenshot(path=str(output/f'notifications-{width}.png'),full_page=True)
         page.goto(origin+'/runs')
-        page.get_by_role('button',name='Send available digest',exact=True).click()
+        submit_native(page, page.get_by_role('button',name='Send available digest',exact=True))
         expect(page).to_have_url(origin+'/runs')
         page.locator('a[href^="/runs/"]:visible').first.click()
         expect(page).to_have_url(__import__('re').compile('/runs/[0-9a-f-]{36}$'))
@@ -92,8 +92,7 @@ def test_schedule_and_anonymous_unsubscribe(browser_factory, browser_artifacts, 
         page.get_by_label('Email address').fill('alice@example.test')
         page.get_by_label('Password',exact=True).fill(PASSWORD)
         submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
-        reveal_navigation(page, '/connections').click()
-        page.get_by_role('link',name='Schedule',exact=True).click()
+        reveal_navigation(page, '/schedule').click()
         page.get_by_label('Automatic',exact=True).check()
         page.get_by_label('Run every',exact=True).fill('3')
         submit_native(page,page.get_by_role('button',name='Save schedule',exact=True))

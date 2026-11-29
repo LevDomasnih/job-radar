@@ -54,7 +54,7 @@ def configuration_checklist(store, user_id, settings):
             state=('Checked' if saved['checks'].get('openrouter') == 'valid' else 'Saved · not verified') if paid else 'Not needed · rules only',
             missing='Needs attention' if 'openrouter' in credentials else 'Missing',
             detail='Your key pays for enabled AI review. A saved key does not confirm provider credit.' if paid else ''),
-        row('budget', 'AI budget', '/connections?section=ai',
+        row('budget', 'AI budget', '/budget',
             complete['budget'],
             state=f'${settings.run_budget:.2f} per run · ${settings.monthly_budget:.2f} monthly' if paid else 'Not needed · rules only',
             missing='No available allowance'),
@@ -67,11 +67,11 @@ def configuration_checklist(store, user_id, settings):
             complete['telegram-commands'],
             state='Configured', missing='Link a private controller'))
     execution = [
-        row('execution', 'Pipeline evaluation & limits', '/connections?section=ai',
+        row('execution', 'Pipeline evaluation & limits', '/evaluation?section=ai',
             state={'rules': 'Rules screening', 'jev': 'Jev screening', 'llm': 'Text model review'}[settings.screening] +
                 (' · AI briefs' if settings.summaries or settings.screening == 'llm' else ' · no AI briefs'),
             detail=f'{settings.max_jobs} evaluations per run.'),
-        row('schedule', 'Choose how to run', '/connections?section=schedule', complete['schedule'],
+        row('schedule', 'Choose how to run', '/schedule', complete['schedule'],
             state=schedule['interval_label'] if schedule['enabled'] else 'Manual runs only',
             missing='Choose manual or automatic',
             detail='Automatic starts when setup is ready. Manual-only runs start from Overview.'),

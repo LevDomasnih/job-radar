@@ -90,11 +90,11 @@ class Repository:
         with self.transaction():
             tables = {r[0] for r in self.db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'")}
             if tables and 'schema_migrations' not in tables:
-                raise ValueError('Unsupported database schema. Export it with the previous release or explicitly reset branch development data; see docs/refactoring-plan.md.')
+                raise ValueError('Unsupported database schema. Export it with the previous release or explicitly reset branch development data; see docs/adr/refactoring-plan.md.')
             self.db.execute('CREATE TABLE IF NOT EXISTS schema_migrations (version TEXT PRIMARY KEY, applied_at TEXT NOT NULL)')
             applied = {r[0] for r in self.db.execute('SELECT version FROM schema_migrations')}
             if applied - known or (tables - {'schema_migrations'} and not applied):
-                raise ValueError('Unsupported pre-baseline database. Export it with the previous release or explicitly reset branch development data; see docs/refactoring-plan.md.')
+                raise ValueError('Unsupported pre-baseline database. Export it with the previous release or explicitly reset branch development data; see docs/adr/refactoring-plan.md.')
             for migration in migrations:
                 if migration.name in applied:
                     continue

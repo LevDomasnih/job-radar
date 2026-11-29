@@ -304,3 +304,66 @@ def test_cli_diagnose_readonly_json_and_md(tmp_path, capsys):
     md = capsys.readouterr().out
     assert "trace99" in md
     assert "Job Radar Health Snapshot" in md
+
+
+def test_telegram_poll_error_requires_sustained_failures_and_hold_down(tmp_path, monkeypatch):
+    _, _, store, _ = _make_store(tmp_path)
+    monkeypatch.setenv("ADMIN_ALERT_EMAIL", "ops@example.com")
+    mail_config = mail.Config("smtp.example.com", 587, "user", "pass", "noreply@example.com", "https://jobs.example.com")
+    sent: list[dict] = []
+
+    def fake_send(config, row):
+        sent.append(dict(row))
+        return "sent", None
+
+    t0 = 1_800_000_000.0
+    with store:
+        u1 = store.create_user("bot@example.com", "BotUserPass1234!", False)
+        with store.transaction():
+            store.db.execute("INSERT INTO telegram_bot_state (bot_key, error, last_poll) VALUES ('bot1', 'network_error', ?)", (t0 - 10,))
+            store.db.execute("INSERT INTO telegram_command_accounts (user_id, bot_key, controller_id, activated_at) VALUES (?, 'bot1', '12345', ?)", (u1, t0 - 1000))
+            store.db.execute(
+                "INSERT INTO system_events (created_at,ts,service,level,event,code,meta_json) VALUES (?,?,'web','warning','telegram.poll_error','network_error','{}')",
+                (now(), t0 - 10),
+            )
+
+        # Single transient poll error does not even fire an alert.
+        assert "telegram_bot_poll_error" not in diagnostics.evaluate_health(store, now_ts=t0)
+        assert not diagnostics.process_alert_email(store, mail_config, send_mail=fake_send, now_ts=t0)
+        assert sent == []
+
+        # Three poll errors in 15m fire the alert, but hold off emailing for 5 minutes.
+        with store.transaction():
+            for delta in (20, 30):
+                store.db.execute(
+                    "INSERT INTO system_events (created_at,ts,service,level,event,code,meta_json) VALUES (?,?,'web','warning','telegram.poll_error','network_error','{}')",
+                    (now(), t0 - delta),
+                )
+        firing = diagnostics.evaluate_health(store, now_ts=t0)
+        assert "telegram_bot_poll_error" in firing
+        assert store.db.execute("SELECT email_status FROM admin_alerts WHERE fingerprint='telegram_bot_poll_error'").fetchone()[0] == "suppressed"
+        assert not diagnostics.process_alert_email(store, mail_config, send_mail=fake_send, now_ts=t0)
+
+        # Still holding at 2 minutes; if it clears at 3 minutes, zero emails are sent.
+        diagnostics.evaluate_health(store, now_ts=t0 + 120)
+        assert not diagnostics.process_alert_email(store, mail_config, send_mail=fake_send, now_ts=t0 + 120)
+        with store.transaction():
+            store.db.execute("UPDATE telegram_bot_state SET error=NULL WHERE bot_key='bot1'")
+        diagnostics.evaluate_health(store, now_ts=t0 + 180)
+        assert not diagnostics.process_alert_email(store, mail_config, send_mail=fake_send, now_ts=t0 + 180)
+        assert sent == []
+
+        # Sustained failure past 5 minutes flips to pending and emails, then sends RESOLVED once cleared.
+        t1 = t0 + 1000
+        with store.transaction():
+            store.db.execute("UPDATE telegram_bot_state SET error='webhook_active', last_poll=? WHERE bot_key='bot1'", (t1 - 5,))
+        assert "telegram_bot_poll_error" in diagnostics.evaluate_health(store, now_ts=t1)
+        assert not diagnostics.process_alert_email(store, mail_config, send_mail=fake_send, now_ts=t1)
+        diagnostics.evaluate_health(store, now_ts=t1 + 305)
+        assert diagnostics.process_alert_email(store, mail_config, send_mail=fake_send, now_ts=t1 + 305)
+        assert len(sent) == 1 and "[Job Radar WARNING]" in sent[0]["subject"]
+        with store.transaction():
+            store.db.execute("UPDATE telegram_bot_state SET error=NULL WHERE bot_key='bot1'")
+        diagnostics.evaluate_health(store, now_ts=t1 + 365)
+        assert diagnostics.process_alert_email(store, mail_config, send_mail=fake_send, now_ts=t1 + 365)
+        assert len(sent) == 2 and "[Job Radar RESOLVED]" in sent[1]["subject"]

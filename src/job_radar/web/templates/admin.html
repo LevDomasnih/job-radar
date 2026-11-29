@@ -1,11 +1,31 @@
-{% extends 'base.html' %}{% from '_forms.html' import password_confirmation with context %}{% block title %}Administration · Job Radar{% endblock %}
+{% extends 'base.html' %}{% from '_forms.html' import password_confirmation with context %}{% from '_components.html' import status_class %}
+{% block title %}Administration · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading"><div><h1>Account access.</h1></div></div>
 {% include '_admin_navigation.html' %}
 {% if mail_status!='ready' %}<div class="notice notice-warning" role="status">{% if mail_status=='unconfigured' %}Service email delivery is not configured. Set SMTP credentials on the server; emails stay queued until then.{% elif mail_status=='invalid' %}Service email settings are incomplete or invalid. Check the server configuration; emails stay queued.{% else %}The email worker is not ready. Verification and approval emails stay queued until it is available.{% endif %} Verified accounts can still be approved.</div>{% endif %}
+<section class="panel spacing-top" aria-labelledby="registration-policy-heading">
+  <div class="section-bar"><h2 id="registration-policy-heading">Registration approval</h2><span class="tag {{ 'tone-notice' if policy.required else 'tone-positive' }}" data-registration-policy>{{ 'Approval required' if policy.required else 'Automatic approval' }}</span></div>
+  <form action="/admin/registration-policy" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}
+    <fieldset class="execution-choice"><legend>How should new verified signups be admitted?</legend>
+      <label class="checkbox"><input type="radio" name="require_admin_approval" value="true" {{ 'checked' if policy.required else '' }}><span>Require administrator approval</span></label>
+      <label class="checkbox"><input type="radio" name="require_admin_approval" value="false" {{ 'checked' if not policy.required else '' }}><span>Approve automatically after email verification</span></label>
+    </fieldset>
+    <p class="small muted">Server default: {{ 'required' if policy.env_default else 'automatic' }}{{ ' · overridden in dashboard' if policy.source == 'dashboard' else '' }}. Applies to new signups only; disabled and existing pending accounts stay unchanged.</p>
+    <button class="button primary">Save registration policy</button>
+  </form>
+  <form action="/admin/notifications" method="post" class="spacing-top"><input type="hidden" name="csrf" value="{{ csrf }}">
+    <label class="checkbox"><input type="checkbox" name="admin_pending_approval_telegram" {{ 'checked' if admin_notify_telegram else '' }}><span>Notify me on Telegram when a verified registration awaits approval</span></label>
+    <p class="small muted">{% if admin_telegram_ready %}Sent to your connected Telegram chat.{% else %}Connect your Telegram bot and chat in <a href="/connections?section=keys">Connectors →</a> to receive alerts.{% endif %}</p>
+    <button class="button">Save notification preference</button>
+  </form>
+</section>
 <nav class="tabs admin-tabs" aria-label="Account status">{% for value,label in [('pending','Pending approval'),('unverified','Awaiting verification'),('approved','Active accounts'),('disabled','Disabled')] %}<a href="/admin?view={{ value }}" class="{{ 'active' if selected==value else '' }}" {{ 'aria-current=page' if selected==value else '' }}>{{ label }} · {{ counts.get(value,0) }}</a>{% endfor %}</nav>
 <form class="filters" method="get"><input type="hidden" name="view" value="{{ selected }}"><label class="search-field">Find an email<input name="q" value="{{ q }}" maxlength="200" placeholder="Email address"></label><button class="button">Search</button></form>
-<section class="panel">
+{% if selected=='pending' and counts.get('pending',0) > 0 %}
+<form action="/admin/approve-all-pending" method="post" class="spacing-top"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}<button class="button primary" data-confirm="Approve all {{ counts.get('pending',0) }} verified pending registration{{ '' if counts.get('pending',0) == 1 else 's' }} and send approval emails?">Approve all pending ({{ counts.get('pending',0) }})</button></form>
+{% endif %}
+<section class="panel spacing-top">
 {% for account in users %}
 <article class="admin-account">
   <div><strong class="account-email">{{ account.email }}</strong>{% if account.is_admin %} <span class="tag">Admin</span>{% endif %}

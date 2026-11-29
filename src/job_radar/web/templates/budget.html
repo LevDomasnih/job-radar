@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Budget · Job Radar{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Budget.</h1></div></div>
+<section class="panel" aria-labelledby="budget-summary-heading" data-budget-summary>
+  <div class="section-bar"><h2 id="budget-summary-heading">This month</h2>{% if monthly_limit > 0 %}{% set budget_pct = ((spending / monthly_limit) * 100)|round|int %}<span class="tag {{ 'tone-negative' if budget_pct >= 90 else 'tone-review' if budget_pct >= 75 else 'tone-positive' }}" data-budget-percent>{{ budget_pct }}%</span>{% endif %}</div>
+  <p class="budget-headline">This month <strong>${{ '%.3f'|format(spending) }}</strong> / ${{ '%.2f'|format(monthly_limit) }}</p>
+  <p class="small muted budget-detail">${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(run_limit) }} per-run limit</p>
+  <div class="overview-card-actions"><a class="text-button" href="/runs?view=usage">Usage history →</a></div>
+</section>
+<form action="/budget" method="post" class="spacing-top"><input type="hidden" name="csrf" value="{{ csrf }}"><section class="panel"><h2>Spending limits</h2>
+<p class="muted">Job Radar reserves estimated AI cost before each paid call and stops when a limit is reached.</p>
+<div class="connection-fields"><label>Run limit, USD<input type="number" name="run_budget" min="0" max="100" step="0.01" value="{{ settings.run_budget }}"></label><label>Monthly limit, USD<input type="number" name="monthly_budget" min="0" max="1000" step="0.1" value="{{ settings.monthly_budget }}"></label></div>
+<p class="small muted">Unconfirmed charges keep their reservation. App budgets are estimates; set a spending limit on your OpenRouter key too.</p>
+<div class="form-footer sticky-save"><button class="button primary">Save budget</button></div></section></form>
+{% endblock %}

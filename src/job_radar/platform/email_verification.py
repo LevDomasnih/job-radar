@@ -74,8 +74,9 @@ def complete(store, token, encoded_password, *, timezone=None):
 
         row = proof(store,token)
         uid = row['user_id']
+        auto_approve = not accounts.require_admin_approval(store)
         store.db.execute("""UPDATE users SET password_hash=?,password_enabled=1,
-            email_verified_at=?,active=0,approval_status='pending' WHERE id=?""",(encoded_password,now(),uid))
+            email_verified_at=?,active=?,approval_status=? WHERE id=?""",(encoded_password,now(),int(auto_approve),'approved' if auto_approve else 'pending',uid))
         accounts._apply_initial_timezone(store, uid, timezone)
         # Email ownership must never confirm an earlier claimant's credentials
         # or a non-authoritative Google binding.
@@ -84,6 +85,9 @@ def complete(store, token, encoded_password, *, timezone=None):
         store.db.execute('DELETE FROM session_devices WHERE user_id=?',(uid,))
         store.db.execute('UPDATE email_verifications SET used_at=? WHERE id=?',(now(),row['id']))
         cancel(store,uid)
+        if not auto_approve:
+            from job_radar.platform import admin_notifications
+            admin_notifications.enqueue_pending_approval(store, uid)
         return uid
 
 

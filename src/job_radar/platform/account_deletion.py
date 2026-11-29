@@ -20,8 +20,9 @@ def request(store,user_id):
         store.db.execute('UPDATE pipeline_schedules SET enabled=0,next_run_at=NULL WHERE user_id=?',(user_id,))
         store.db.execute("UPDATE app_runs SET status='cancelled',ended_at=? WHERE user_id=? AND status='queued'",(now(),user_id))
         store.db.execute("UPDATE app_runs SET status='cancel_requested' WHERE user_id=? AND status='running'",(user_id,))
-        for table in ('approval_emails','email_deliveries','deliveries','telegram_command_updates'):
+        for table in ('approval_emails','email_deliveries','deliveries','telegram_command_updates','admin_pending_notifications'):
             store.db.execute(f"UPDATE {table} SET status='cancelled' WHERE user_id=? AND status='queued'",(user_id,))
+        store.db.execute("UPDATE admin_pending_notifications SET status='cancelled' WHERE applicant_id=? AND status='queued'",(user_id,))
         # In-flight sends must stay visible to the purge drain guard.
         for table in ('password_resets','email_verifications'):
             store.db.execute(f"UPDATE {table} SET invalidated_at=?,token_ciphertext=NULL,status=CASE WHEN status='queued' THEN 'cancelled' ELSE status END WHERE user_id=?",(now(),user_id))
@@ -36,9 +37,11 @@ def purge_one(store):
             uid=row['user_id']
             if store.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('running','cancel_requested')",(uid,)).fetchone():continue
             if any(store.db.execute(f"SELECT 1 FROM {t} WHERE user_id=? AND status='sending'",(uid,)).fetchone()
-                   for t in ('approval_emails','email_deliveries','deliveries','telegram_command_updates','password_resets','email_verifications')):continue
+                   for t in ('approval_emails','email_deliveries','deliveries','telegram_command_updates','password_resets','email_verifications','admin_pending_notifications')):continue
+            if store.db.execute("SELECT 1 FROM admin_pending_notifications WHERE applicant_id=? AND status='sending'",(uid,)).fetchone():continue
             # Cyclic historical delivery/run pointers are deleted together.
             store.db.execute('PRAGMA defer_foreign_keys=ON')
+            store.db.execute('DELETE FROM admin_pending_notifications WHERE applicant_id=?',(uid,))
             store.db.execute('DELETE FROM run_results WHERE run_id IN (SELECT id FROM app_runs WHERE user_id=?)',(uid,))
             store.db.execute('DELETE FROM ingestion_pages WHERE run_id IN (SELECT i.id FROM ingestion_runs i JOIN app_runs r ON r.id=i.app_run_id WHERE r.user_id=?)',(uid,))
             store.db.execute('DELETE FROM ingestion_runs WHERE app_run_id IN (SELECT id FROM app_runs WHERE user_id=?)',(uid,))

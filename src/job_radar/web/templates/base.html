@@ -42,7 +42,7 @@
     <div id="secondary-navigation" class="secondary-navigation">
       {% for group, name, sections, links in [
         ('customization', 'Search customization', ['preferences', 'preferences_location', 'preferences_search', 'preferences_compensation', 'preferences_products', 'preferences_weights', 'criteria', 'searches'], [('/preferences', 'Your profile', 'profile', 'preferences'), ('/preferences/location', 'Location preferences', 'location', 'preferences_location'), ('/preferences/search', 'Search preferences', 'filters', 'preferences_search'), ('/preferences/compensation', 'Compensation', 'compensation', 'preferences_compensation'), ('/preferences/products', 'Product preferences', 'product', 'preferences_products'), ('/weights', 'Ranking weights', 'sliders', 'preferences_weights'), ('/criteria', 'Evaluation criteria', 'criteria', 'criteria'), ('/searches', 'Search setup', 'search', 'searches')]),
-        ('execution', 'Execution', ['runs', 'connections'], [('/runs', 'Runs', 'runs', 'runs'), ('/connections', 'Connections & budget', 'key', 'connections')]),
+        ('execution', 'Execution', ['runs', 'schedule', 'evaluation', 'budget', 'connections'], [('/runs', 'Runs', 'runs', 'runs'), ('/schedule', 'Schedule', 'calendar', 'schedule'), ('/evaluation', 'Collection & evaluation', 'pipeline', 'evaluation'), ('/budget', 'Budget', 'budget', 'budget'), ('/connections', 'Connectors', 'key', 'connections')]),
         ('notes', 'Notes', ['companies', 'company', 'position_notes'], [('/companies', 'Company notes', 'companies', 'companies'), ('/position-notes', 'Position notes', 'notes', 'position_notes')]),
         ('settings', 'Settings', ['account', 'exports', 'admin'], [('/account', 'Account', 'user', 'account'), ('/exports', 'Export', 'download', 'exports')])
       ] %}
@@ -63,10 +63,11 @@
       {% endfor %}
     </div>
   </nav>
+  <footer class="sidebar-credit">Created by <a href="https://github.com/ValeriiZhyla" target="_blank" rel="noopener noreferrer">Valerii Zhyla</a> · <a href="https://github.com/ValeriiZhyla/job-radar" target="_blank" rel="noopener noreferrer">GitHub ↗</a></footer>
 </aside>
 {% endif %}
 <div class="{{ 'workspace' if user else 'auth-workspace' }}">
-  {% if not user %}<header class="auth-header"><a class="auth-brand" href="/login">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a></header>{% endif %}
+  {% if not user %}<header class="auth-header"><a class="auth-brand" href="/login">{{ icon('radar') }}<span>job radar<span class="brand-cursor">_</span></span></a><span class="auth-credit"><a href="https://github.com/ValeriiZhyla" target="_blank" rel="noopener noreferrer">Valerii Zhyla</a> · <a href="https://github.com/ValeriiZhyla/job-radar" target="_blank" rel="noopener noreferrer">GitHub ↗</a></span></header>{% endif %}
   <main id="main-content" tabindex="-1" class="main-content"{% if user %} data-reauth-mode="{{ 'google' if google_reauth else 'password' }}" data-google-confirm-url="{{ ('/account/confirm?next=' ~ confirm_return|urlencode) if (google_reauth or google_confirm_available) else '' }}"{% endif %}>
     {% if request.query_params.get('saved') %}<div role="status" class="notice notice-success">Changes saved.{% if old_settings_count|default(0) %} New positions will use these settings; {{ old_settings_count }} undecided {{ 'position was' if old_settings_count == 1 else 'positions were' }} evaluated with old settings. <a href="/runs">Re-evaluate in Runs →</a>{% endif %}</div>{% endif %}
     {{ problems(errors) }}

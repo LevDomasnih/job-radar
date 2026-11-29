@@ -20,7 +20,7 @@ A page's job upserts, classifications and request/response audit metadata commit
 
 ## Freehire API and ingestion invariants
 
-- Source row isolation ([0114](../0114-collection-isolation-and-evaluation-quality-guards.md)): validate envelope/filter/pagination guarantees before individual vacancies. Skip invalid rows, retain valid raw/typed alignment and advance by the original received row count even for all-invalid pages. Commit valid rows, safe rejected-index/count audits and cursors together; show partial coverage, never rejected payloads or raw validation errors. Database/processing faults still roll back the page.
+- Source row isolation ([0114](../adr/0114-collection-isolation-and-evaluation-quality-guards.md)): validate envelope/filter/pagination guarantees before individual vacancies. Skip invalid rows, retain valid raw/typed alignment and advance by the original received row count even for all-invalid pages. Commit valid rows, safe rejected-index/count audits and cursors together; show partial coverage, never rejected payloads or raw validation errors. Database/processing faults still roll back the page.
 - Collect only through `/api/v1/agent/jobs/search`; never substitute unfiltered `/jobs`.
 - Check ignored parameters/values and pagination echoes before persisting a page. Respect the 100-row page bound, 10,000-result query bound, pacing and `Retry-After`.
 - Geography facets OR together. Germany queries use country alone; Europe-remote queries use region plus remote mode. Parameter recognition does not certify accurate source metadata.
@@ -30,7 +30,7 @@ A page's job upserts, classifications and request/response audit metadata commit
 
 ## Legacy Germany engineering classifier invariants
 
-- The legacy CLI and deterministic classifier remain completely independent of dashboard attendance, profiles and AI caches ([0068](../0068-prelaunch-current-contract-and-schema.md), [0069](../0069-current-results-and-recoverable-briefs.md)).
+- The legacy CLI and deterministic classifier remain completely independent of dashboard attendance, profiles and AI caches ([0068](../adr/0068-prelaunch-current-contract-and-schema.md), [0069](../adr/0069-current-results-and-recoverable-briefs.md)).
 - Only confirmed target career levels can enter the relevant pool. Explicit Principal/Distinguished, people-management and primarily consulting/customer-advisory roles are excluded; a Lead title requires hands-on evidence.
 - German hiring eligibility is `eligible`, `ineligible` or `unknown`. A generic Remote label does not establish eligibility. Preserve unknowns, keep Germany hybrid separate from relevant remote jobs and assume no relocation.
 - Missing salary, seniority metadata or a preferred language must never automatically reject a job. Preserve salary currency/period and unspecified range kind; never invent amounts or combine base, bonus, equity and total compensation.

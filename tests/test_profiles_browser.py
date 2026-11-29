@@ -61,7 +61,7 @@ def test_cv_setup_enrichment_private_replace_and_reflow(browser_factory, browser
             page.get_by_label(label,exact=True).fill(value)
             assert page.locator('[name="current_title"]').count()==0
             assert page.locator('a.button[href="/searches#search-suggestions"]').count()==0
-            page.get_by_role('button',name='Save profile',exact=True).click()
+            submit_native(page, page.get_by_role('button',name='Save profile',exact=True))
             expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
             expect(page.get_by_label(label,exact=True)).to_have_value(value)
             if path=='education':assert page.locator('main textarea').count()==1
@@ -71,6 +71,7 @@ def test_cv_setup_enrichment_private_replace_and_reflow(browser_factory, browser
             page.evaluate('document.documentElement.style.fontSize="100%"')
             page.screenshot(path=str(captures/f'{path}-{width}.png'),full_page=True)
         page.locator('.profile-tabs a[href="/preferences/cv"]').click()
+        expect(page).to_have_url(origin+'/preferences/cv')
         for scale in ('100%','200%'):
             page.evaluate('v=>document.documentElement.style.fontSize=v',scale)
             assert page.evaluate('document.documentElement.scrollWidth<=innerWidth'),('cv',width,scale)

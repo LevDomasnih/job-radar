@@ -1,21 +1,37 @@
-# Job notifications
+# Notifications & Telegram
 
-Open **Connections & budget → Notifications** and enable **Email**, **Telegram**, both or neither. Save your choices. Evaluation results always remain in the website.
+Email and Telegram notifications are optional and configured independently per account.
 
-Email uses your verified sign-in address. You do not supply an email API key or grant Gmail access. The service operator configures outgoing email. Save your own bot token under **Connections**, then link the private chat under **Telegram** to use that channel. Linking preserves your automatic delivery choice; bot commands can be used separately.
+## Email digests
 
-Enabled Telegram reports every evaluation/pipeline run, including no new matches or a failed run. Email sends new qualifying results and actionable failure alerts, including failures with no matching positions. Failure alerts are limited to one message per account every rolling seven days, across all causes and API keys. Ordinary successful-run vacancy digests keep their existing frequency. The common filters control minimum match, maximum jobs and inclusion of jobs needing review; they do not hide failure alerts. Channels track previously notified positions independently. A job accepted by Telegram can still appear in email, and vice versa. Pending/unknown email sends reserve those same job versions so another run does not silently replay them.
+1. Requires operator `SMTP_*` configured on the server (see [installation.md](installation.md)) and a verified sign-in email.
+2. Enable **Email** under **Connectors → Notifications** (`/connections?section=notifications`) and choose your minimum match score, max jobs per digest, and whether to include `Needs human review`.
+3. Digests send new qualifying undecided matches (never `AI mismatch` or stale evaluations) and include a one-click unsubscribe link. Failed runs send at most one actionable alert email per 7 days.
 
-Emails include full summaries, match/review states, bonus/equity flags, evidence coverage, original postings and links to that run's saved results. Links require your normal account session. The footer has notification preferences and a visible **Unsubscribe** button. Unsubscribe works without sign-in, asks for confirmation and stops automatic email while preserving Telegram and scheduling. Requested registration emails remain available. See the [illustrative email](../tests/fixtures/email-digest-preview.html); it uses synthetic companies and inactive example links.
+## Telegram setup
 
-Under **Runs & delivery**, email and Telegram have separate histories. **Accepted** means the mail provider accepted submission, not that the message reached an inbox. Known transient SMTP failures retry up to three times. **Delivery unknown** may already have arrived; check before retrying and acknowledge the possible duplicate. Retry preserves the original digest and makes no AI call. Failed/cancelled email can be retried once email is enabled and its original recipient is still your verified account address. Failure-alert retries also obey the seven-day cap, including after uncertain sends.
+1. Create a bot via `@BotFather` and paste its token in **Connectors → Connections** (`/connections?section=keys`).
+2. Job Radar verifies the token (`getMe`) and displays a single-use **Start** link (valid 10 minutes). Open it in Telegram and press **Start** to link your private chat.
+3. Adjust digest filters in **Connectors → Notifications** and command settings in **Connectors → Telegram**.
 
-Opting out cancels queued emails; an in-flight send may finish. Unchanged job versions are not announced again merely because you toggle channels. Twenty-four new digest intents per account may start sending per rolling day; extra work stays queued. Manual retries have a five-request/15-minute limit. Verification and approval mail are separate.
+- Scheduled runs with zero new matches and no actionable error stay silent; manual runs report `No new matches.`.
+- Failed or uncertain deliveries are never auto-replayed; retry explicitly from **Runs** (`/runs?view=telegram`).
 
-An explicit private bot `/run` asks for its completion reply even when automatic Telegram delivery is off. It does not change saved channel preferences or send quiet email messages. No notification channel starts a new AI evaluation or schedules collection by itself.
+## Telegram bot commands
 
-For recurring execution, configure your [pipeline schedule](scheduling.md).
+Once enabled in **Connectors → Telegram**, your private chat supports:
 
-Expired or rejected OpenRouter keys, insufficient credit and exhausted provider budgets have explicit actions in run details, Telegram and eligible weekly email. Overview highlights the latest completed run when it needs attention. A broken Telegram token cannot carry its own alert; email and the website remain available. User cancellation and normal application-budget/job-limit stops do not create failure alerts.
+| Command | Action |
+| --- | --- |
+| `/run` | Queue a pipeline run (respects active-run, cooldown, and budget limits). |
+| `/track` | Guided flow to record an external application into Tracking. |
+| `/cancel` | Discard an in-progress `/track` draft. |
+| `/links` | Quick links to Overview, Inbox, Tracking, Notes, Runs, and Connectors. |
+| `/history` | Show your last 5 runs with links to results. |
+| `/help` | List commands and usage. |
 
-Create a separate regular [OpenRouter API key](https://openrouter.ai/settings/keys) for this app, with a small provider spending limit and an expiry date. Never supply a management key. The app's run/monthly limits are estimates and do not replace the key's provider limit. Saved API keys are encrypted against database-only disclosure; a full VM compromise can also expose the local master key. See [the storage and alert contract](0075-actionable-run-failure-alerts.md).
+> Keep only one Job Radar deployment polling a given Telegram bot token.
+
+## Admin pending-approval alerts
+
+Administrators with a connected Telegram chat automatically receive a message when a verified signup enters **Pending approval** (opt-in, enabled by default; toggleable under **Administration → Account access**).

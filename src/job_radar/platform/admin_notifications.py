@@ -1,0 +1,155 @@
+"""Durable opt-in Telegram notifications to admins for new pending registrations."""
+from html import escape
+import os
+import time
+import uuid
+
+import httpx
+
+from job_radar.platform import telegram_transport
+from job_radar.platform.telegram import http_url
+from job_radar.storage.repository import now
+
+
+def _admin_chat(settings) -> str:
+    return (settings.telegram_chat or settings.telegram_command_user or '').strip()
+
+
+def enqueue_pending_approval(store, applicant_id: str) -> int:
+    """Queue one Telegram alert per opted-in active admin with a connected bot.
+
+    Must be called inside the caller's write transaction.
+    """
+    admins = store.db.execute(
+        """SELECT u.id FROM users u
+           JOIN user_secrets s ON s.user_id=u.id AND s.kind='telegram'
+           WHERE u.is_admin=1 AND u.active=1 AND u.approval_status='approved' AND u.id!=?""",
+        (applicant_id,),
+    ).fetchall()
+    stamp = now()
+    queued = 0
+    for row in admins:
+        admin_id = row['id']
+        settings = store.settings(admin_id)
+        if not settings.admin_pending_approval_telegram or not _admin_chat(settings):
+            continue
+        cursor = store.db.execute(
+            """INSERT OR IGNORE INTO admin_pending_notifications
+               (id, user_id, applicant_id, status, attempts, next_attempt_at, created_at, updated_at)
+               VALUES (?, ?, ?, 'queued', 0, 0, ?, ?)""",
+            (str(uuid.uuid4()), admin_id, applicant_id, stamp, stamp),
+        )
+        queued += cursor.rowcount
+    return queued
+
+
+def recover(store) -> None:
+    """Mark in-flight Telegram sends uncertain on restart; never replay implicitly."""
+    with store.transaction():
+        store.db.execute(
+            "UPDATE admin_pending_notifications SET status='uncertain', updated_at=? WHERE status='sending'",
+            (now(),),
+        )
+
+
+def _message_payload(chat_id: str, email: str, method: str, pending_count: int) -> dict:
+    origin = http_url(os.getenv('JOB_RADAR_PUBLIC_ORIGIN') or 'http://localhost:8805')
+    queue_line = f'{pending_count} pending in queue.' if pending_count > 1 else '1 pending in queue.'
+    text = (
+        f'<b>JOB RADAR</b> · Pending approval\n'
+        f'<code>{escape(email)}</code> verified their email ({escape(method)}) and is waiting for approval.\n'
+        f'{escape(queue_line)}'
+    )
+    body = {
+        'chat_id': chat_id,
+        'text': text,
+        'parse_mode': 'HTML',
+        'disable_web_page_preview': True,
+    }
+    if origin and origin.startswith('https://'):
+        body['reply_markup'] = {
+            'inline_keyboard': [[{'text': 'Review pending approvals →', 'url': origin.rstrip('/') + '/admin?view=pending'}]]
+        }
+    return body
+
+
+def process_one(store, vault, client=None) -> bool:
+    """Claim and send at most one due pending-approval admin Telegram notification."""
+    stamp = time.time()
+    token = None
+    chat_id = ''
+    payload = None
+    row_id = None
+    attempts = 0
+    with store.transaction():
+        row = store.db.execute(
+            """SELECT id, user_id, applicant_id, attempts FROM admin_pending_notifications
+               WHERE status='queued' AND next_attempt_at<=? ORDER BY created_at LIMIT 1""",
+            (stamp,),
+        ).fetchone()
+        if not row:
+            return False
+        row_id = row['id']
+        attempts = row['attempts']
+        admin = store.db.execute(
+            "SELECT id FROM users WHERE id=? AND is_admin=1 AND active=1 AND approval_status='approved'",
+            (row['user_id'],),
+        ).fetchone()
+        applicant = store.db.execute(
+            """SELECT u.email, u.password_enabled,
+                      EXISTS(SELECT 1 FROM google_identities g WHERE g.user_id=u.id) AS google_linked
+               FROM users u
+               WHERE u.id=? AND u.approval_status='pending' AND u.email_verified_at IS NOT NULL""",
+            (row['applicant_id'],),
+        ).fetchone()
+        if not admin or not applicant:
+            store.db.execute(
+                "UPDATE admin_pending_notifications SET status='cancelled', updated_at=? WHERE id=?",
+                (now(), row_id),
+            )
+            return True
+        settings = store.settings(row['user_id'])
+        chat_id = _admin_chat(settings)
+        try:
+            token = store.secret(row['user_id'], 'telegram', vault)
+        except ValueError:
+            token = None
+        if not settings.admin_pending_approval_telegram or not chat_id or not token:
+            store.db.execute(
+                "UPDATE admin_pending_notifications SET status='cancelled', updated_at=? WHERE id=?",
+                (now(), row_id),
+            )
+            return True
+        pending_count = store.db.execute(
+            "SELECT count(*) FROM users WHERE approval_status='pending' AND email_verified_at IS NOT NULL"
+        ).fetchone()[0]
+        method = 'Google' if applicant['google_linked'] else 'Password'
+        payload = _message_payload(chat_id, applicant['email'], method, pending_count)
+        store.db.execute(
+            "UPDATE admin_pending_notifications SET status='sending', attempts=attempts+1, updated_at=? WHERE id=?",
+            (now(), row_id),
+        )
+
+    outcome = 'uncertain'
+    try:
+        if client is not None:
+            status_code, data = telegram_transport.post(client, f'https://api.telegram.org/bot{token}/sendMessage', payload)
+        else:
+            with httpx.Client(timeout=telegram_transport.REQUEST_SECONDS, follow_redirects=False) as http:
+                status_code, data = telegram_transport.post(http, f'https://api.telegram.org/bot{token}/sendMessage', payload)
+        if status_code == 200 and data.get('ok'):
+            outcome = 'sent'
+        elif status_code == 429 or status_code >= 500:
+            outcome = 'queued' if attempts + 1 < 3 else 'failed'
+        else:
+            outcome = 'failed'
+    except (httpx.HTTPError, TimeoutError, ValueError):
+        outcome = 'uncertain'
+
+    next_at = time.time() + 60 * (2 ** min(attempts, 2)) if outcome == 'queued' else 0
+    with store.transaction():
+        store.db.execute(
+            "UPDATE admin_pending_notifications SET status=?, next_attempt_at=?, updated_at=? WHERE id=? AND status='sending'",
+            (outcome, next_at, now(), row_id),
+        )
+    return True
