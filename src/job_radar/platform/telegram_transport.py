@@ -34,11 +34,13 @@ def decode(response, body):
 
 
 def post(client, url, body):
+    from job_radar.platform.deadlines import check_http_deadline
     with http_deadline(REQUEST_SECONDS):
         with client.stream('POST', url, json=body, headers={'Accept-Encoding': 'identity'}) as response:
             data = bytearray()
             chunks = response.iter_bytes() if response.is_stream_consumed else response.iter_raw()
             for chunk in chunks:
+                check_http_deadline()
                 data.extend(chunk)
                 if len(data) > MAX_RESPONSE:
                     raise ValueError('Telegram response too large')

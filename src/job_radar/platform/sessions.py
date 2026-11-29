@@ -13,6 +13,7 @@ SHARED_MAXIMUM = DAY
 ROTATE_AFTER = DAY
 ROTATION_GRACE = 60
 RECENT_AUTH = 15 * 60
+ACTIVITY_TOUCH_INTERVAL = 300
 
 
 def browser_label(agent):
@@ -54,27 +55,42 @@ def renew(store, token, force=False, clock=None):
 
     Only a current token rotates. Concurrent requests with the previous token may
     finish during a short grace interval, but never overwrite the new cookie.
+    Throttles routine activity writes to once per ACTIVITY_TOUCH_INTERVAL seconds.
     """
     stamp = time.time() if clock is None else clock
+    token_hash = digest(token)
+    if not force:
+        current = lookup(store, token, stamp)
+        if not current:
+            return None
+        row = store.db.execute(
+            """SELECT s.successor_hash,s.rotated_at,d.idle_seconds,d.trusted,d.last_seen_at,d.absolute_expires_at
+               FROM sessions s JOIN session_devices d ON d.id=s.device_id WHERE s.token_hash=?""",
+            (token_hash,),
+        ).fetchone()
+        if not row or row['successor_hash']:
+            return None
+        if (stamp - row['rotated_at']) < ROTATE_AFTER and (stamp - row['last_seen_at']) < ACTIVITY_TOUCH_INTERVAL:
+            expiry = min(row['absolute_expires_at'], row['last_seen_at'] + row['idle_seconds'])
+            return {'token': token, 'max_age': max(1, int(expiry - stamp)) if row['trusted'] else None}
     with store.transaction():
 
         if not lookup(store, token, stamp):
             return None
         row = store.db.execute("""SELECT s.*,d.idle_seconds,d.trusted,d.absolute_expires_at
-            FROM sessions s JOIN session_devices d ON d.id=s.device_id WHERE s.token_hash=?""", (digest(token),)).fetchone()
+            FROM sessions s JOIN session_devices d ON d.id=s.device_id WHERE s.token_hash=?""", (token_hash,)).fetchone()
         if not row or row['successor_hash']:
             return None
         expiry = min(row['absolute_expires_at'], stamp+row['idle_seconds'])
         store.db.execute("UPDATE session_devices SET last_seen_at=? WHERE id=?", (stamp,row['device_id']))
-        store.db.execute("UPDATE sessions SET expires_at=? WHERE token_hash=?", (expiry,digest(token)))
+        store.db.execute("UPDATE sessions SET expires_at=? WHERE token_hash=?", (expiry,token_hash))
         replacement = token
         if force or stamp-row['rotated_at'] >= ROTATE_AFTER:
             replacement = secrets.token_urlsafe(48)
             store.db.execute("INSERT INTO sessions (token_hash,user_id,csrf,expires_at,device_id,rotated_at) VALUES (?,?,?,?,?,?)",
                              (digest(replacement),row['user_id'],row['csrf'],expiry,row['device_id'],stamp))
             store.db.execute("UPDATE sessions SET successor_hash=?,expires_at=MIN(expires_at,?) WHERE token_hash=?",
-                             (digest(replacement),stamp+ROTATION_GRACE,digest(token)))
-        store.db.execute("DELETE FROM sessions WHERE expires_at<=?", (stamp,))
+                             (digest(replacement),stamp+ROTATION_GRACE,token_hash))
         return {'token':replacement,'max_age':max(1,int(expiry-stamp)) if row['trusted'] else None}
 
 

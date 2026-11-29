@@ -1,5 +1,6 @@
 """Daily navigation remains direct while setup and session controls stay reachable."""
 import os
+import re
 
 import pytest
 
@@ -80,8 +81,16 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
                 expect(page).to_have_url(origin+path)
                 assert page.locator('[data-navigation-group]').evaluate_all('groups => groups.every(group => group.open)')
                 if width < 800:
-                    expect(menu).to_have_attribute('aria-expanded', 'true')
+                    # Mobile drawer auto-closes on navigation so the destination view is immediately visible.
+                    expect(menu).to_have_attribute('aria-expanded', 'false')
+                    if path == '/connections':
+                        expect(menu).to_have_class(re.compile(r'\bhas-active\b'))
+                        expect(page.locator('.mobile-section-nav a.active')).to_have_attribute('href', '/connections')
+                    elif path == '/overview':
+                        expect(menu).not_to_have_class(re.compile(r'\bhas-active\b'))
             # Explicitly closing a group survives navigation and a full reload.
+            if width < 800 and menu.get_attribute('aria-expanded') != 'true':
+                menu.click()
             page.locator('[data-navigation-group="execution"] > summary').click()
             reveal_navigation(page, '/account').click()
             expect(page).to_have_url(origin+'/account')
@@ -91,16 +100,17 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
             assert set(saved)=={'owner','open','more'}
             assert saved['owner']==platform[2] and set(saved['open'])=={'customization','notes','settings'}
             if width < 800:
+                # Mobile drawer never restores stuck-open on reload and closes on Escape.
+                expect(menu).to_have_attribute('aria-expanded', 'false')
                 menu.click()
-                expect(menu).to_have_attribute('aria-expanded','false')
-                page.reload()
-                expect(menu).to_have_attribute('aria-expanded','false')
+                expect(menu).to_have_attribute('aria-expanded', 'true')
+                page.keyboard.press('Escape')
+                expect(menu).to_have_attribute('aria-expanded', 'false')
                 menu.click()
+                expect(menu).to_have_attribute('aria-expanded', 'true')
             for group in ['customization','notes','settings']:
                 expect(page.locator(f'[data-navigation-group="{group}"]')).to_have_attribute('open','')
-            if width < 800:
-                expect(menu).to_have_attribute('aria-expanded', 'true')
-            # A native mutation also reloads the document without losing menus.
+            # A native mutation also reloads the document without losing accordion group state.
             page.goto(origin+'/account')
             submit_native(page,page.get_by_role('button',name='Save timezone',exact=True))
             expect(page.get_by_text('Changes saved.',exact=True)).to_be_visible()
@@ -110,7 +120,12 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
         for scale in ['100%', '200%']:
             page.evaluate('value => document.documentElement.style.fontSize = value', scale)
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, javascript, scale)
+            if width < 800 and javascript and menu.get_attribute('aria-expanded') != 'true':
+                menu.click()
+                assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'), (width, javascript, scale, 'drawer')
             expect(page.get_by_role('button', name='Sign out', exact=True)).to_be_visible()
+            if width < 800 and javascript and menu.get_attribute('aria-expanded') == 'true':
+                menu.click()
         page.evaluate('document.documentElement.style.fontSize = "100%"')
         if javascript:
             page.goto(origin + '/overview')

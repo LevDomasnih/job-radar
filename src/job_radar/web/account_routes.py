@@ -1,7 +1,8 @@
+import time
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from job_radar.platform.models import TIMEZONES, valid_timezone
-from job_radar.platform.security import password_hash, password_matches
+from job_radar.platform.security import digest, password_hash, password_matches
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
 
@@ -45,8 +46,21 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render):
             recent_auth(request,data)
         with Store(db_path) as store:
             row = store.db.execute("SELECT password_hash FROM users WHERE id=?", (user["id"],)).fetchone()
-            if user['password_enabled'] and not password_matches(row[0], str(data.get("current", ""))):
-                raise HTTPException(400, "Current password was not accepted")
+            attempt_key = digest("password-change:" + user["id"])
+            if user['password_enabled']:
+                stamp = time.time()
+                attempt = store.db.execute("SELECT failures,reset_at FROM login_attempts WHERE key=?", (attempt_key,)).fetchone()
+                if attempt and attempt["reset_at"] > stamp and attempt["failures"] >= 5:
+                    raise HTTPException(429, "Too many password attempts. Try again in 15 minutes.")
+                if not password_matches(row[0], str(data.get("current", ""))):
+                    with store.transaction():
+                        store.db.execute(
+                            "INSERT INTO login_attempts VALUES (?,1,?) ON CONFLICT(key) DO UPDATE SET "
+                            "failures=CASE WHEN reset_at<? THEN 1 ELSE failures+1 END, "
+                            "reset_at=CASE WHEN reset_at<? THEN excluded.reset_at ELSE reset_at END",
+                            (attempt_key, stamp + 900, stamp, stamp),
+                        )
+                    raise HTTPException(400, "Current password was not accepted")
             encoded = password_hash(str(data.get("password", "")))
             with store.transaction():
                 from job_radar.platform.password_recovery import cancel
@@ -54,6 +68,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render):
                 store.db.execute("UPDATE users SET password_hash=?,password_enabled=1 WHERE id=?", (encoded, user["id"]))
                 store.db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
                 store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user['id'],))
+                store.db.execute('DELETE FROM oauth_transactions WHERE user_id=?',(user['id'],))
+                store.db.execute('DELETE FROM login_attempts WHERE key=?',(attempt_key,))
         response = RedirectResponse("/login", 303)
         response.delete_cookie("jr_session")
         return response

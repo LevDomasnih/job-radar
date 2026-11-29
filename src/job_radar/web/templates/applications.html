@@ -4,11 +4,16 @@
 <div class="page-heading application-heading"><h1>Tracking<span class="heading-dot">.</span></h1><div class="application-stage-actions"><a class="button primary" href="/tracking/new">Add application</a><a class="button" href="/matches?view=want_to_apply">Want to apply →</a></div></div>
 <div data-filter-sync="tracking-tabs"><nav class="tabs" aria-label="Tracking views">{% for key,label in tracking_views.items() %}<a href="{{ view_links[key] }}" class="{{ 'active' if view==key else '' }}" {{ 'aria-current=page' if view==key else '' }}>{{ label }}{% if key=='applied' %} · {{ stats.total }}{% elif key=='active' %} · {{ progress_count }}{% elif key=='offer' %} · {{ offer_count }}{% elif key in ['rejected','ghosted'] %} · {{ stats.outcomes[key] }}{% endif %}</a>{% endfor %}</nav></div>
 <div data-filter-sync="tracking-closed">{% if stats.total>stats.active and view!='closed' %}<a class="text-button" href="{{ view_links.closed }}">All closed · {{ stats.total-stats.active }} →</a>{% endif %}</div>
-<form class="filters" action="/tracking" method="get" data-auto-filter>
+<form class="filters tracking-filters" action="/tracking" method="get" data-auto-filter>
   <input type="hidden" name="view" value="{{ view }}">{% if stage %}<input type="hidden" name="stage" value="{{ stage }}">{% endif %}
-  <label class="search-field">Role or company<input name="q" value="{{ q }}" maxlength="200" placeholder="Filter by role or company"></label>
-  <label>Applied from<input type="date" name="after" value="{{ after }}"></label>
-  <label>Applied through<input type="date" name="before" value="{{ before }}"></label>
+  <div class="tracking-search-row">
+    <label class="search-field">Role or company<input name="q" value="{{ q }}" maxlength="200" placeholder="Filter by role or company"></label>
+    <button type="button" class="button tracking-dates-toggle" data-tracking-dates-toggle aria-expanded="{{ 'true' if (after or before) else 'false' }}">Dates{% if after or before %} · on{% endif %}</button>
+  </div>
+  <div class="tracking-date-fields{{ ' open' if (after or before) else '' }}" data-tracking-date-fields>
+    <label>Applied from<input type="date" name="after" value="{{ after }}"></label>
+    <label>Applied through<input type="date" name="before" value="{{ before }}"></label>
+  </div>
   <button class="button native-only">Filter</button>{% if q or after or before or stage %}<a class="button" href="/tracking?view={{ view }}">Clear filters</a>{% endif %}
 </form>
 <div data-filter-sync="tracking-results">

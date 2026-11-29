@@ -10,7 +10,8 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    runs-on: ubuntu-latest
+    if: github.repository == 'ValeriiZhyla/job-radar' && vars.DEPLOY_HOST != ''
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
     steps:
@@ -22,8 +23,9 @@ jobs:
           RELEASE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          test -n "$DEPLOY_KEY" -a -n "$KNOWN_HOSTS" -a -n "$DEPLOY_HOST"
+          umask 077
           install -m 700 -d "$HOME/.ssh"
           printf '%s\n' "$DEPLOY_KEY" > "$HOME/.ssh/deploy"
-          chmod 600 "$HOME/.ssh/deploy"
           printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           ssh -i "$HOME/.ssh/deploy" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "job-radar-deploy@$DEPLOY_HOST" "deploy $RELEASE_SHA"

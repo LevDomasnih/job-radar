@@ -38,7 +38,10 @@ def docx(data):
                 if any(v in lower for v in ('vbaproject', 'activex', 'embeddings/', 'altchunk')): raise CVError('unsafe')
                 if lower.endswith(('.xml', '.rels')):
                     if entry.file_size > 2 * 1024 * 1024: raise CVError('limits')
-                    root = fromstring(archive.read(entry))
+                    with archive.open(entry) as stream:
+                        xml_bytes = stream.read(2 * 1024 * 1024 + 1)
+                    if len(xml_bytes) > 2 * 1024 * 1024: raise CVError('limits')
+                    root = fromstring(xml_bytes)
                     if any(node.tag.rsplit('}', 1)[-1] in {'altChunk','OLEObject','object'} for node in root.iter()): raise CVError('unsafe')
                     if name == '[Content_Types].xml':
                         types = [v.attrib.get('ContentType', '').lower() for v in root]

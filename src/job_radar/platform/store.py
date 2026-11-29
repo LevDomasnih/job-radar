@@ -206,14 +206,16 @@ class Store(Repository):
         return [json.loads(r[0]) for r in self.db.execute("""SELECT x.snapshot_json FROM run_results x JOIN app_runs r ON r.id=x.run_id
             WHERE r.user_id=? AND x.run_id=? ORDER BY x.job_id""", (user_id, run_id))]
 
-    def claim(self, *, now_ts: float | None = None):
+    def claim(self, *, now_ts: float | None = None, interactive_only: bool = False):
         from job_radar.platform import rate_limits
         stamp = time.time() if now_ts is None else now_ts
         with self.transaction():
             freehire_blocked = int(rate_limits.cooldown_remaining(self, rate_limits.FREEHIRE_PROVIDER, now_ts=stamp) > 0)
+            priority_clause = "AND priority=0 " if interactive_only else ""
             row = self.db.execute(
                 "SELECT * FROM app_runs WHERE status='queued' AND not_before<=? "
-                "AND NOT (mode IN ('collect','pipeline') AND ?>0) "
+                + priority_clause
+                + "AND NOT (mode IN ('collect','pipeline') AND ?>0) "
                 "ORDER BY priority ASC, created_at ASC LIMIT 1",
                 (stamp, freehire_blocked),
             ).fetchone()
@@ -228,8 +230,12 @@ class Store(Repository):
             self.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (time.time(),))
 
     def spending(self, user_id: str):
-        month = datetime.now(UTC).strftime("%Y-%m")
-        return self.db.execute("SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?", (user_id, month)).fetchone()[0]
+        from job_radar.storage.repository import month_bounds
+        start, end = month_bounds()
+        return self.db.execute(
+            "SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger WHERE user_id=? AND created_at>=? AND created_at<?",
+            (user_id, start, end),
+        ).fetchone()[0]
 
     def reserve(self, user_id: str, run_id: str, provider: str, amount: float, settings: Settings, *, attempt=None, recovery_of=None):
         with self.transaction():

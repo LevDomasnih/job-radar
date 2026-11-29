@@ -218,6 +218,10 @@ def prune(store, *, now_ts: float | None = None, max_cache_rows: int = FREEHIRE_
         ).rowcount or 0
         if _has_table(store.db, "provider_rate_events"):
             store.db.execute("DELETE FROM provider_rate_events WHERE ts < ?", (stamp - 86400,))
+        if _has_table(store.db, "sessions"):
+            store.db.execute("DELETE FROM sessions WHERE expires_at <= ?", (stamp,))
+        if _has_table(store.db, "login_attempts"):
+            store.db.execute("DELETE FROM login_attempts WHERE reset_at <= ?", (stamp,))
     return deleted + overflow
 
 

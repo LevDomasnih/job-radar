@@ -28,14 +28,20 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
     baseline = baselines.bind(user_id, settings, load, payload=True) if baselines is not None else lambda job: rule_assessment(job, settings).model_dump()
     application_records = applications.summaries(store, user_id)
     columns = 'j.*' if full or baselines is None else ','.join('j."'+r[1].replace('"','""')+'"' for r in store.db.execute('PRAGMA table_info(jobs)') if r[1] not in {'description','raw_payload'})
-    where, args = [], [user_id]
-    where.append(discovery.scope()); args.extend([user_id]*6)
     if target_job_id is not None:
-        where.append('j.id=?'); args.append(target_job_id)
-    rows = [dict(row) for row in store.db.execute(
-        "SELECT " + columns + ",u.state,u.notes,u.labels_json,u.overrides_json "
-        "FROM jobs j LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=? " +
-        ('WHERE ' + ' AND '.join(where) if where else '') + ' ORDER BY j.first_seen_at DESC,j.id DESC', args)]
+        rows = [dict(row) for row in store.db.execute(
+            "SELECT " + columns + ",u.state,u.notes,u.labels_json,u.overrides_json "
+            "FROM jobs j LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=? "
+            "WHERE j.id=? AND " + discovery.scope() + " ORDER BY j.first_seen_at DESC,j.id DESC",
+            [user_id, target_job_id, *([user_id] * 6)])]
+    else:
+        rows = [dict(row) for row in store.db.execute(
+            discovery.owned_jobs_cte() +
+            "SELECT " + columns + ",u.state,u.notes,u.labels_json,u.overrides_json "
+            "FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id "
+            "LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=? "
+            "ORDER BY j.first_seen_at DESC,j.id DESC",
+            [*([user_id] * 6), user_id])]
     signature = inputs.signature(settings, rows, application_records) if baselines is not None and not full else None
     cached = baselines.view(user_id, signature) if signature is not None else None
     if cached is not None:

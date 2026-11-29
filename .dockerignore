@@ -3,9 +3,15 @@
 .pytest_cache
 __pycache__
 *.pyc
+*.key
+*.db
+*.sqlite*
 data
+docs
 reports
+scripts
 tests
+visuals
 .env
 .env.*
 dist

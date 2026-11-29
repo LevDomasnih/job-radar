@@ -324,6 +324,18 @@ class PersonalConfig(SearchConfig):
     searches: list[PersonalSegment]
 
 
+def owned_jobs_cte(name='owned_jobs'):
+    """Materialize one owner's visible job IDs via indexed UNION instead of scanning global jobs."""
+    return f'''WITH {name}(job_id) AS (
+        SELECT job_id FROM user_discoveries WHERE user_id=?
+        UNION SELECT job_id FROM user_jobs WHERE user_id=?
+        UNION SELECT job_id FROM evaluations WHERE user_id=?
+        UNION SELECT job_id FROM ai_attempts WHERE user_id=?
+        UNION SELECT job_id FROM applications WHERE user_id=? AND job_id IS NOT NULL
+        UNION SELECT rr.job_id FROM run_results rr JOIN app_runs ar ON ar.id=rr.run_id WHERE ar.user_id=?
+    ) '''
+
+
 def scope(alias='j'):
     """Keep discovered positions and all position-specific private work visible."""
     return f'''(EXISTS (SELECT 1 FROM user_discoveries ud WHERE ud.user_id=? AND ud.job_id={alias}.id)

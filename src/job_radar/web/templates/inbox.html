@@ -14,8 +14,8 @@
   <div class="metric"><span>Needs human review</span><strong class="signal-text tone-review">{{ counts.review }}</strong></div>
   <div class="metric"><span>Pending evaluation</span><strong>{{ counts.pending }}</strong></div>
 </section>{% if counts.old_settings or counts.posting_updated %}<p class="small muted">{% if counts.old_settings %}{{ counts.old_settings }} evaluated with old settings{% endif %}{% if counts.old_settings and counts.posting_updated %} · {% endif %}{% if counts.posting_updated %}{{ counts.posting_updated }} with posting updates{% endif %} · <a href="/runs">Re-evaluate in Runs →</a></p>{% endif %}</details>{% endif %}
-<div class="section-bar"><div>{% if not shortlist %}<h2>{{ views.get(view,'Positions') }}</h2>{% endif %}<span class="small muted" data-filter-sync="count" aria-live="polite">{{ filtered }} positions</span></div></div>
-{% if not shortlist %}<div data-filter-sync="views"><label class="mobile-view-picker">Opportunity view<select aria-label="Opportunity view" data-destination-select>{% for value,name in views.items() %}<option value="{{ view_links[value] }}" {{ 'selected' if view==value else '' }}>{{ name }}</option>{% endfor %}</select></label>
+<div class="section-bar inbox-view-bar"><div>{% if not shortlist %}<h2 class="desktop-view-heading">{{ views.get(view,'Positions') }}</h2>{% endif %}<span class="small muted" data-filter-sync="count" aria-live="polite">{{ filtered }} positions</span></div></div>
+{% if not shortlist %}<div data-filter-sync="views"><label class="mobile-view-picker"><span class="sr-only">Opportunity view</span><select aria-label="Opportunity view" data-destination-select>{% for value,name in views.items() %}<option value="{{ view_links[value] }}" {{ 'selected' if view==value else '' }}>{{ name }}</option>{% endfor %}</select></label>
 <nav class="tabs opportunity-tabs" aria-label="Inbox views">
 {% for value,name in views.items() %}
   <a class="{{ 'active' if view == value else '' }}" {{ 'aria-current=page' if view == value else '' }} href="{{ view_links[value] }}">{{ name }}</a>

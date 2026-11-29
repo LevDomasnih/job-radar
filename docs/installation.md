@@ -23,12 +23,16 @@ This starts `web` (loopback `127.0.0.1:8805`), `worker` (private background runn
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `JOB_RADAR_UID` / `JOB_RADAR_GID` | `1002` | Host UID/GID owning `data/` (SQLite DB and `master.key`). |
+| `JOB_RADAR_UID` / `JOB_RADAR_GID` | `1000` | Host UID/GID owning `data/` (set to `id -u` / `id -g` if different). |
+| `JOB_RADAR_DB` | `data/job-radar.sqlite3` | SQLite database path (Compose maps `./data` to `/app/data`). |
+| `JOB_RADAR_MASTER_KEY_FILE` | `data/master.key` | Persistent `0600` Fernet master key file path. |
 | `JOB_RADAR_ALLOWED_HOSTS` | `localhost,127.0.0.1` | Allowed `Host` headers (add your domain for public HTTPS). |
 | `JOB_RADAR_PUBLIC_ORIGIN` | *(blank)* | Public base URL (e.g. `https://jobs.example.com`) for email/Telegram links and OAuth. |
 | `JOB_RADAR_SECURE_COOKIES` | `false` | Set `true` behind HTTPS. |
 | `JOB_RADAR_TRUSTED_PROXIES` | *(blank)* | Reverse-proxy CIDR(s) trusted for forwarded headers. |
 | `JOB_RADAR_REQUIRE_ADMIN_APPROVAL` | `true` | Default signup policy (`true` = wait for admin approval; `false` = auto-approve after email verification). Overridable live in `/admin`. |
+| `JOB_RADAR_WORKER_CONCURRENCY` | `4` | Concurrent runs inside the single durable worker (`1`–`8`, reserving 1 fast-lane interactive slot when `>= 2`). |
+| `COMPOSE_FILE` | `compose.yaml` | Compose overlay list (e.g. `compose.yaml:compose.public.yaml` behind HTTPS). |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | *(blank)* | Optional Google sign-in (`openid email`). Blank hides the button. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM` | *(blank / 587)* | Optional operator SMTP passed to `worker` only. Port `465` uses implicit TLS; others require STARTTLS. |
 | `ADMIN_ALERT_EMAIL` | *(blank)* | Optional email address for operator health alerts. |

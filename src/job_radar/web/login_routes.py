@@ -105,7 +105,12 @@ def install(app, auth, db_path, forms, read_page, render, secure_cookies, sessio
 
     @app.post("/join/{token}")
     def join(request: Request, token: str, data=Depends(forms.anonymous_password)):
+        client_ip = request.client.host if request.client else "local"
         with Store(db_path) as store:
+            try:
+                accounts.throttle(store, [("join:" + client_ip, 10)], 900)
+            except ValueError as exc:
+                raise HTTPException(429, str(exc)) from None
             exists=accounts.invitation(store,token_hash=digest(token))
         if not exists:
             raise HTTPException(404,'Invitation is invalid or expired')

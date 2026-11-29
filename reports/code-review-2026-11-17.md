@@ -36,7 +36,7 @@ The historical test corrections now distinguish current defaults from frozen ver
 
 ### 1. P1 — Most form bodies bypass the request-size limit when sent chunked
 
-Sources: [web/app.py](/home/agent/infra/apps/job-radar/src/job_radar/web/app.py:110), [shared form parser](/home/agent/infra/apps/job-radar/src/job_radar/web/app.py:185).
+Sources: [web/app.py](../src/job_radar/web/app.py:110), [shared form parser](../src/job_radar/web/app.py:185).
 
 The middleware checks only the declared `Content-Length`, defaulting a missing value to zero. Actual received bytes are bounded for Location preferences and CV uploads, but not for ordinary forms. Parsing happens before CSRF validation. URL-encoded forms also do not gain a byte bound from the multipart parser's field/part options.
 
@@ -46,7 +46,7 @@ The middleware checks only the declared `Content-Length`, defaulting a missing v
 
 ### 2. P1 — Password operations block the sole web event loop
 
-Sources: [login](/home/agent/infra/apps/job-radar/src/job_radar/web/app.py:367), [confirmation](/home/agent/infra/apps/job-radar/src/job_radar/web/app.py:211), [registration completion](/home/agent/infra/apps/job-radar/src/job_radar/web/auth_routes.py:110).
+Sources: [login](../src/job_radar/web/app.py:367), [confirmation](../src/job_radar/web/app.py:211), [registration completion](../src/job_radar/web/auth_routes.py:110).
 
 Async route handlers call synchronous Argon2 hashing/verification directly. Several also perform SQLite operations with potentially long busy waits on that event loop. Offloading session lookup and heavy workspace GETs does not cover these paths.
 
@@ -56,7 +56,7 @@ Async route handlers call synchronous Argon2 hashing/verification directly. Seve
 
 ### 3. P2 — Connection/setup saves can overwrite a concurrent CV/profile update
 
-Sources: [connection settings](/home/agent/infra/apps/job-radar/src/job_radar/web/app.py:1083), [setup save](/home/agent/infra/apps/job-radar/src/job_radar/web/app.py:864), [settings persistence](/home/agent/infra/apps/job-radar/src/job_radar/platform/store.py:22).
+Sources: [connection settings](../src/job_radar/web/app.py:1083), [setup save](../src/job_radar/web/app.py:864), [settings persistence](../src/job_radar/platform/store.py:22).
 
 These routes read an entire Settings object, change a section and later write the entire JSON object without holding a write lock across the read/merge. CV processing runs in another thread and atomically updates that same settings row. A previously read connection-settings object can therefore overwrite the successful upload. The section preference route already demonstrates the safer locked merge.
 
@@ -66,7 +66,7 @@ These routes read an entire Settings object, change a section and later write th
 
 ### 4. P2 — Backups have weaker filesystem privacy than the live database
 
-Source: [Repository.backup](/home/agent/infra/apps/job-radar/src/job_radar/storage/repository.py:133).
+Source: [Repository.backup](../src/job_radar/storage/repository.py:133).
 
 The normal database opener sets mode 0600. Backup creates its directory and SQLite file with process defaults, and the existence check is separate from file creation.
 
@@ -76,7 +76,7 @@ The normal database opener sets mode 0600. Backup creates its directory and SQLi
 
 ### 5. P2 — Background refresh can mix two account contexts
 
-Source: [refreshProgress](/home/agent/infra/apps/job-radar/src/job_radar/web/static/app.js:401).
+Source: [refreshProgress](../src/job_radar/web/static/app.js:401).
 
 Normal navigation validates the returned owner and UI revision. Polling parses returned HTML and replaces `[data-live]` blocks without those checks. It also lacks a total fetch/body-read timeout.
 
@@ -86,7 +86,7 @@ Normal navigation validates the returned owner and UI revision. Polling parses r
 
 ### 6. P2 — Automatic salary scoring has no reachable normal ingestion input
 
-Sources: [normalization](/home/agent/infra/apps/job-radar/src/job_radar/ingestion/normalize.py:46), [base comparison](/home/agent/infra/apps/job-radar/src/job_radar/platform/compensation.py:19), [assessment validation](/home/agent/infra/apps/job-radar/src/job_radar/platform/evaluation.py:200).
+Sources: [normalization](../src/job_radar/ingestion/normalize.py:46), [base comparison](../src/job_radar/platform/compensation.py:19), [assessment validation](../src/job_radar/platform/evaluation.py:200).
 
 Normalization always sets a supplied salary to `salary_kind='unspecified'`. The server-side comparison requires `salary_kind='base'`, and validation overwrites the AI compensation finding using only normalized metadata. No production writer was found that supplies a base-pay kind. Clear annual base pay in the description cannot remedy this path.
 
@@ -98,7 +98,7 @@ Conservative treatment of unspecified pay is correct. The functional gap is that
 
 ### 7. P2 — Valid slow collection can make the worker appear dead
 
-Sources: [worker loop](/home/agent/infra/apps/job-radar/src/job_radar/platform/worker.py:100), [collection phase](/home/agent/infra/apps/job-radar/src/job_radar/platform/service.py:192), [health check](/home/agent/infra/apps/job-radar/src/job_radar/cli.py:119).
+Sources: [worker loop](../src/job_radar/platform/worker.py:100), [collection phase](../src/job_radar/platform/service.py:192), [health check](../src/job_radar/cli.py:119).
 
 **Source trace:** the loop updates `worker_state` before executing a run, but collection does not report progress until all segments finish. Source requests have 60-second individual bounds; a run can continue for 900 seconds. Several individually valid slow requests can exceed the 180-second heartbeat freshness check. Mail-thread updates affect `mail_state`, not this heartbeat.
 
@@ -108,7 +108,7 @@ Consequently, a working collection can be shown as offline and fail the Compose 
 
 ### 8. P2 — Telegram transports lack the bounds used for source and AI responses
 
-Sources: [digest send](/home/agent/infra/apps/job-radar/src/job_radar/platform/service.py:434), [bot API](/home/agent/infra/apps/job-radar/src/job_radar/platform/bot.py:219).
+Sources: [digest send](../src/job_radar/platform/service.py:434), [bot API](../src/job_radar/platform/bot.py:219).
 
 Both eagerly buffer responses and call `.json()` without an explicit byte limit. Their socket inactivity timeout is not an overall deadline. Digest sending also occurs outside the evaluation run's deadline checks. An oversized or slowly trickling upstream response can occupy the only worker or a bot polling cycle.
 
@@ -118,7 +118,7 @@ Both eagerly buffer responses and call `.json()` without an explicit byte limit.
 
 ### 9. P2 — The dependency cap excludes published cryptography security fixes
 
-Sources: [dependency declaration](/home/agent/infra/apps/job-radar/pyproject.toml:9), [lock entry](/home/agent/infra/apps/job-radar/uv.lock:208).
+Sources: [dependency declaration](../pyproject.toml:9), [lock entry](../uv.lock:208).
 
 The lock selects `cryptography==47.0.0`; the declaration restricts it to `<48`. A pinned runtime-dependency audit returned seven records for this package, representing four distinct advisories after duplicate IDs were removed. The local installed wheel reports OpenSSL 4.0.0.
 
@@ -130,7 +130,7 @@ This is a confirmed dependency-maintenance issue, not proof that these vulnerabi
 
 ### 10. P2 — Manual requirement corrections do not override automatic exclusion
 
-Source: [score rejection decision](/home/agent/infra/apps/job-radar/src/job_radar/platform/models.py:292).
+Source: [score rejection decision](../src/job_radar/platform/models.py:292).
 
 The normal requirement calculation uses the owner's override, but the separate automatic-rejection calculation still reads an earlier high-confidence `unmet` finding from the assessment. Setting that requirement to `met` or `unknown` therefore cannot clear the model's exclusion when automatic exclusion is enabled. The result can even say `status='excluded'` with no unmet or unknown requirements.
 
@@ -159,7 +159,7 @@ The largest maintenance problem is inconsistent ownership of transactions and sh
 
 The frontend appropriately avoids a build pipeline. Its 444-line `app.js` nevertheless implements a substantial navigation/prefetch/history/dirty-form/polling state machine. Sharing response validation and request lifecycle handling would reduce duplication and address finding 5. Small native JavaScript modules are sufficient; a framework replacement is not needed.
 
-There is confirmed unused runtime code. Repository-wide references show no callers for `companies.official_website`, `companies.restricted`, `companies.listing` or `RATING_NAMES`. Their source locations include [companies.py:58](/home/agent/infra/apps/job-radar/src/job_radar/platform/companies.py:58), [companies.py:68](/home/agent/infra/apps/job-radar/src/job_radar/platform/companies.py:68) and [companies.py:286](/home/agent/infra/apps/job-radar/src/job_radar/platform/companies.py:286). Legacy company-writing helpers such as `save_marks`, `save_observation`, `save_product` and `link_job` are called by tests but have no application entrypoint callers. Consider moving fixture-only writers to test helpers while retaining historical readers and migrations. Do not delete old migrations or compatibility tests merely because their feature has no current editor.
+There is confirmed unused runtime code. Repository-wide references show no callers for `companies.official_website`, `companies.restricted`, `companies.listing` or `RATING_NAMES`. Their source locations include [companies.py:58](../src/job_radar/platform/companies.py:58), [companies.py:68](../src/job_radar/platform/companies.py:68) and [companies.py:286](../src/job_radar/platform/companies.py:286). Legacy company-writing helpers such as `save_marks`, `save_observation`, `save_product` and `link_job` are called by tests but have no application entrypoint callers. Consider moving fixture-only writers to test helpers while retaining historical readers and migrations. Do not delete old migrations or compatibility tests merely because their feature has no current editor.
 
 An AST scan also found unused imports (`service.for_job`, `worker.os`, and `web.app` imports of `fingerprint`, `safe_url` and `companies`). It found no duplicate same-scope test definitions silently replacing earlier tests. Static searches cannot prove the absence of every dynamically referenced object.
 

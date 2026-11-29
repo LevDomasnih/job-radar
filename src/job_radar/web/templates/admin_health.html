@@ -135,5 +135,5 @@
 </tbody></table></div></details>
 {% endif %}
 </section>
-<p class="small muted spacing-top">On the VPS, run <code>job-radar-diagnose --since {{ window }}</code> for the full host, container and log bundle.</p>
+<p class="small muted spacing-top">Run <code>docker compose exec web job-radar diagnose --since {{ window }}</code> for the full CLI health report.</p>
 {% endblock %}

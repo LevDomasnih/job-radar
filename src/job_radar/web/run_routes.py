@@ -29,9 +29,11 @@ def install(app, auth, db_path, forms, read_page, render):
             histories={kind:history.browse(store,user['id'],kind,selection,page) for kind in ('runs','email','telegram','usage') if selection['view'] in {'all',kind}}
             search_initialized=store.search_initialized(user['id'])
             heartbeat=store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
-            estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines)
-            old_settings_estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines,refresh_scope='old_settings')
-            posting_updated_estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines,refresh_scope='posting_updated')
+            from job_radar.platform.workspace import Inputs
+            shared_inputs = Inputs(store, user['id']) if app.state.baselines is not None else None
+            estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines,inputs=shared_inputs)
+            old_settings_estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines,refresh_scope='old_settings',inputs=shared_inputs)
+            posting_updated_estimate=estimate_work(store,user['id'],settings,baselines=app.state.baselines,refresh_scope='posting_updated',inputs=shared_inputs)
             from job_radar.platform.profile import needs_cv as profile_needs_cv
             missing_profile=profile_needs_cv(settings)
             notifications_enabled=bool(settings.email_enabled or settings.telegram_enabled)

@@ -94,12 +94,24 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
         eval_query += ' ORDER BY created_at DESC,id DESC'
         for r in store.db.execute(eval_query, eval_args):
             evals_by_job[r['job_id']].append(dict(r))
-    rows = store.db.execute("""SELECT j.*,u.state,u.overrides_json,a.tracked AS application_tracked FROM jobs j
-        LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
-        LEFT JOIN applications a ON a.job_id=j.id AND a.user_id=?
-        WHERE (? IS NULL OR j.id=?) """ + ('AND '+discovery.scope() if personal else '')+
-        ' ORDER BY j.first_seen_at DESC,j.id DESC',
-        (user_id,user_id,target_job_id,target_job_id,*((user_id,)*6 if personal else ())))
+    if personal:
+        rows = store.db.execute(
+            discovery.owned_jobs_cte() +
+            """SELECT j.*,u.state,u.overrides_json,a.tracked AS application_tracked
+            FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id
+            LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
+            LEFT JOIN applications a ON a.job_id=j.id AND a.user_id=?
+            ORDER BY j.first_seen_at DESC,j.id DESC""",
+            (*(user_id,) * 6, user_id, user_id),
+        )
+    else:
+        rows = store.db.execute(
+            """SELECT j.*,u.state,u.overrides_json,a.tracked AS application_tracked FROM jobs j
+            LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
+            LEFT JOIN applications a ON a.job_id=j.id AND a.user_id=?
+            WHERE j.id=? ORDER BY j.first_seen_at DESC,j.id DESC""",
+            (user_id, user_id, target_job_id),
+        )
     for row in rows:
         job = dict(row)
         key = final_key(job)

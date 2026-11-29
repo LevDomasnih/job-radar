@@ -292,11 +292,14 @@ def install(app, forms,db_path,vault,render,auth,recent_auth,read_page):
                 if code:
                     stamp = (latest['ended_at'] or latest['created_at'] or '')[:16].replace('T', ' ')
                     failure_alert = {'run_id':latest['id'], 'message':failure_message(code), 'at': stamp, 'action':failure_action(code)}
+            from job_radar.storage.repository import day_bounds, month_bounds
+            month_start, month_end = month_bounds()
+            day_start, day_end = day_bounds()
             costs=dict(store.db.execute('''SELECT COALESCE(SUM(charged_usd),0) AS charged,
                 COALESCE(SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END),0) AS held
-                FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?''',(user['id'],today[:7])).fetchone())
+                FROM usage_ledger WHERE user_id=? AND created_at>=? AND created_at<?''',(user['id'],month_start,month_end)).fetchone())
             spending=costs['charged']+costs['held']
-            day=store.db.execute('SELECT count(*) FROM app_runs WHERE user_id=? AND substr(created_at,1,10)=?',(user['id'],today)).fetchone()[0]
+            day=store.db.execute('SELECT count(*) FROM app_runs WHERE user_id=? AND created_at>=? AND created_at<?',(user['id'],day_start,day_end)).fetchone()[0]
             schedule=scheduling.get(store,user['id'])
             configuration=configuration_checklist(store,user['id'],settings)
         return render(request,'overview.html',today=today,match_count=match_count,review_count=review_count,

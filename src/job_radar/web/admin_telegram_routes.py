@@ -23,9 +23,10 @@ def install(app, auth, db_path, forms, recent_auth, vault):
         )
 
     @app.post('/admin/telegram-bot/token')
-    async def save_shared_bot_token(request: Request, data=Depends(forms.authenticated_password)):
+    async def save_shared_bot_token(request: Request, data=Depends(forms.authenticated)):
         actor = auth(request, True)
-        await run_in_threadpool(recent_auth, request, data)
+        async with forms.password_slot():
+            await run_in_threadpool(recent_auth, request, data)
         action = str(data.get('action', 'save')).strip()
         if action == 'delete':
             def remove():
@@ -134,9 +135,10 @@ def install(app, auth, db_path, forms, recent_auth, vault):
         return RedirectResponse('/admin?view=telegram&checked=1', 303)
 
     @app.post('/admin/telegram-bot/profile')
-    async def update_shared_bot_profile(request: Request, data=Depends(forms.authenticated_password)):
+    async def update_shared_bot_profile(request: Request, data=Depends(forms.authenticated)):
         actor = auth(request, True)
-        await run_in_threadpool(recent_auth, request, data)
+        async with forms.password_slot():
+            await run_in_threadpool(recent_auth, request, data)
 
         def load_token():
             with Store(db_path) as store:
@@ -188,22 +190,54 @@ def install(app, auth, db_path, forms, recent_auth, vault):
         return RedirectResponse('/admin?view=telegram&profile_saved=1', 303)
 
     @app.post('/admin/telegram-bot/icon')
-    async def update_shared_bot_icon(request: Request, data=Depends(forms.authenticated_password_upload)):
-        actor = auth(request, True)
-        await run_in_threadpool(recent_auth, request, data)
+    async def update_shared_bot_icon(request: Request, data=Depends(forms.authenticated_upload)):
+        try:
+            actor = auth(request, True)
+            async with forms.password_slot():
+                await run_in_threadpool(recent_auth, request, data)
 
-        def load_token():
-            with Store(db_path) as store:
-                return store.app_secret(shared_telegram.SECRET_KIND, vault), store.app_secret_status(shared_telegram.SECRET_KIND)
+            def load_token():
+                with Store(db_path) as store:
+                    return store.app_secret(shared_telegram.SECRET_KIND, vault), store.app_secret_status(shared_telegram.SECRET_KIND)
 
-        token, revision = await run_in_threadpool(load_token)
-        if not token or not revision:
-            raise HTTPException(400, 'Save a shared Telegram bot token first.')
+            token, revision = await run_in_threadpool(load_token)
+            if not token or not revision:
+                raise HTTPException(400, 'Save a shared Telegram bot token first.')
 
-        action = str(data.get('action', 'upload')).strip()
-        if action == 'remove':
+            action = str(data.get('action', 'upload')).strip()
+            if action == 'remove':
+                try:
+                    await shared_telegram.remove_bot_photo(token, app.state.connection_transport)
+                except shared_telegram.SharedBotAPIError as exc:
+                    if exc.code == 'invalid':
+                        def mark_inv():
+                            with Store(db_path) as store:
+                                shared_telegram.mark_check_status(store, revision, 'invalid')
+                        await run_in_threadpool(mark_inv)
+                    raise HTTPException(400, str(exc)) from None
+
+                def persist_remove():
+                    with Store(db_path) as store:
+                        shared_telegram.save_icon_meta(store, actor['id'], source='none')
+
+                await run_in_threadpool(persist_remove)
+                return RedirectResponse('/admin?view=telegram&icon_saved=1', 303)
+
+            if action == 'default':
+                raw_bytes = shared_telegram.default_icon_bytes()
+                source = 'default'
+            else:
+                upload = data.get('icon_file')
+                if upload is None or not hasattr(upload, 'read'):
+                    raise HTTPException(400, 'Choose a JPEG (.jpg) icon image to upload.')
+                raw_bytes = await upload.read()
+                source = 'custom'
+
             try:
-                await shared_telegram.remove_bot_photo(token, app.state.connection_transport)
+                shared_telegram.validate_jpeg_icon(raw_bytes)
+                await shared_telegram.set_bot_photo(token, raw_bytes, app.state.connection_transport)
+            except ValueError as exc:
+                raise HTTPException(400, str(exc)) from None
             except shared_telegram.SharedBotAPIError as exc:
                 if exc.code == 'invalid':
                     def mark_inv():
@@ -212,44 +246,16 @@ def install(app, auth, db_path, forms, recent_auth, vault):
                     await run_in_threadpool(mark_inv)
                 raise HTTPException(400, str(exc)) from None
 
-            def persist_remove():
+            def persist_icon():
                 with Store(db_path) as store:
-                    shared_telegram.save_icon_meta(store, actor['id'], source='none')
+                    shared_telegram.save_icon_meta(
+                        store,
+                        actor['id'],
+                        source=source,
+                        raw_bytes=raw_bytes if source == 'custom' else None,
+                    )
 
-            await run_in_threadpool(persist_remove)
+            await run_in_threadpool(persist_icon)
             return RedirectResponse('/admin?view=telegram&icon_saved=1', 303)
-
-        if action == 'default':
-            raw_bytes = shared_telegram.default_icon_bytes()
-            source = 'default'
-        else:
-            upload = data.get('icon_file')
-            if upload is None or not hasattr(upload, 'read'):
-                raise HTTPException(400, 'Choose a JPEG (.jpg) icon image to upload.')
-            raw_bytes = await upload.read()
-            source = 'custom'
-
-        try:
-            shared_telegram.validate_jpeg_icon(raw_bytes)
-            await shared_telegram.set_bot_photo(token, raw_bytes, app.state.connection_transport)
-        except ValueError as exc:
-            raise HTTPException(400, str(exc)) from None
-        except shared_telegram.SharedBotAPIError as exc:
-            if exc.code == 'invalid':
-                def mark_inv():
-                    with Store(db_path) as store:
-                        shared_telegram.mark_check_status(store, revision, 'invalid')
-                await run_in_threadpool(mark_inv)
-            raise HTTPException(400, str(exc)) from None
-
-        def persist_icon():
-            with Store(db_path) as store:
-                shared_telegram.save_icon_meta(
-                    store,
-                    actor['id'],
-                    source=source,
-                    raw_bytes=raw_bytes if source == 'custom' else None,
-                )
-
-        await run_in_threadpool(persist_icon)
-        return RedirectResponse('/admin?view=telegram&icon_saved=1', 303)
+        finally:
+            await data.close()

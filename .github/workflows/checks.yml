@@ -19,10 +19,10 @@ jobs:
         with:
           fetch-depth: 0
       - id: classify
-        run: >-
-          python3 scripts/classify_ci_changes.py
-          "${{ github.event.pull_request.base.sha }}"
-          "${{ github.event.pull_request.head.sha }}"
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/classify_ci_changes.py "$BASE_SHA" "$HEAD_SHA"
       - uses: astral-sh/setup-uv@v6
         with:
           version: '0.9.8'
@@ -49,7 +49,7 @@ jobs:
       - name: Validate production and development Compose
         if: ${{ steps.classify.outputs.docs_only != 'true' }}
         run: |
-          JOB_RADAR_TRUSTED_PROXIES=172.24.0.0/16 docker compose -f compose.yaml -f compose.public.yaml config --quiet
+          JOB_RADAR_ALLOWED_HOSTS=jobs.example.com,localhost,127.0.0.1 JOB_RADAR_PUBLIC_ORIGIN=https://jobs.example.com JOB_RADAR_TRUSTED_PROXIES=172.24.0.0/16 docker compose -f compose.yaml -f compose.public.yaml config --quiet
           JOB_RADAR_DEV_DATA=/tmp/job-radar-dev docker compose -f compose.yaml -f compose.development.yaml config --quiet
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}

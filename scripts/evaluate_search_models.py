@@ -105,7 +105,7 @@ def execute_pilot(cases, output, budget, credential, *, client=None, directory=N
         'reasoning': {MODELS[0]: 'disabled (comparison)', MODELS[1]: 'medium; excluded from returned content'},
         'max_output_tokens': {MODELS[0]: 4000, MODELS[1]: MAX_OUTPUT},
         'retries': 0, 'source_requests': 0, 'records': [], 'stop_reason': None,
-        'private_state_directory': str(directory)}
+        'private_state_directory': directory.name}
     def checkpoint():
         report['summary'] = summarize(report['records'])
         with tempfile.NamedTemporaryFile(mode='w', dir=output.parent, prefix=output.name+'.', suffix='.tmp', delete=False) as target:

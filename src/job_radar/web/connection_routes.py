@@ -6,16 +6,17 @@ from fastapi.responses import RedirectResponse
 from job_radar.platform.bot import controller
 from job_radar.platform.models import Settings
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
-from job_radar.platform.security import SECRET_KINDS, digest
-from job_radar.platform import shared_telegram
+from job_radar.platform.security import SECRET_KINDS, digest, is_safe_secret_value, is_valid_telegram_token
+from job_radar.platform import accounts, shared_telegram
 from job_radar.platform.store import Store
-from job_radar.platform import sessions
 from job_radar.platform import mail, scheduling
 from job_radar.platform import connections as connection_api
 from job_radar.storage.repository import now
 
 
 def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
+    inflight_checks = set()
+    inflight_links = set()
     def draft_values(settings, draft, section):
         values = settings.model_dump()
         allowed = {'openrouter_model', 'openrouter_jev_model', 'screening', 'summaries', 'auto_reject', 'run_budget', 'monthly_budget', 'max_jobs', 'collection_limit', 'redistribute_collection_quota', 'reject_threshold', 'queue_fresh_days', 'queue_max_age_days', 'queue_backlog_percent', 'telegram_chat', 'telegram_command_user', 'telegram_enabled', 'telegram_commands_enabled', 'notification_min', 'notification_limit', 'notify_review', 'email_enabled'}
@@ -146,25 +147,32 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
     @read_page("/budget")
     def budget_page(request: Request):
         user = auth(request)
-        today = time.strftime('%Y-%m-%d', time.gmtime())
+        from job_radar.storage.repository import month_bounds
+        month_start, month_end = month_bounds()
         with Store(db_path) as store:
             settings = store.settings(user["id"])
             costs = dict(store.db.execute('''SELECT COALESCE(SUM(charged_usd),0) AS charged,
                 COALESCE(SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END),0) AS held
-                FROM usage_ledger WHERE user_id=? AND substr(created_at,1,7)=?''', (user['id'], today[:7])).fetchone())
+                FROM usage_ledger WHERE user_id=? AND created_at>=? AND created_at<?''', (user['id'], month_start, month_end)).fetchone())
         spending = costs['charged'] + costs['held']
         values = draft_values(settings, getattr(request.state, 'safe_form', {}), 'budget')
         return render(request, "budget.html", settings=values, costs=costs, spending=spending, monthly_limit=settings.monthly_budget, run_limit=settings.run_budget)
 
     @app.post("/connections/credentials/{kind}")
-    async def credential(request: Request, kind: str, data=Depends(forms.authenticated_password)):
+    async def credential(request: Request, kind: str, data=Depends(forms.authenticated)):
         user = auth(request)
         if kind not in SECRET_KINDS:
             raise HTTPException(404, "Connection not found")
         token = str(data.get("token", "")).strip()
         deleting = data.get("action") == "delete"
+        if not deleting and token:
+            if kind == "telegram" and not is_valid_telegram_token(token):
+                raise HTTPException(400, "Enter a valid Telegram bot token from @BotFather.")
+            if not is_safe_secret_value(kind, token):
+                raise HTTPException(400, "Credential contains invalid characters.")
+        async with forms.password_slot():
+            await run_in_threadpool(recent_auth, request, data)
         def save_credential():
-            recent_auth(request, data)
             with Store(db_path) as store:
                 if deleting:
                     with store.transaction():
@@ -232,73 +240,94 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         user=auth(request)
         if kind not in {'openrouter','telegram'}:
             raise HTTPException(404,'Connection not found')
-        def load():
-            with Store(db_path) as store:
-                token=store.secret(user['id'],kind,vault)
-                updated=store.secret_status(user['id']).get(kind)
-            return token,updated
-        token,updated=await run_in_threadpool(load)
-        if not token:
-            raise HTTPException(400,'Save your credential before checking it.')
-        result=await connection_api.check(kind,token,app.state.connection_transport)
-        def save():
-            with Store(db_path) as store,store.transaction():
-                if store.secret_status(user['id']).get(kind)==updated:
-                    store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],kind,updated,result['status'],now()))
-        await run_in_threadpool(save)
+        key = (user['id'], kind)
+        if key in inflight_checks:
+            raise HTTPException(429, 'Connection check already in progress. Try again shortly.')
+        inflight_checks.add(key)
+        try:
+            def load():
+                with Store(db_path) as store:
+                    try:
+                        accounts.throttle(store, [(f'conn-check:{user["id"]}', 20)], 900)
+                    except ValueError as exc:
+                        raise HTTPException(429, str(exc)) from None
+                    token=store.secret(user['id'],kind,vault)
+                    updated=store.secret_status(user['id']).get(kind)
+                return token,updated
+            token,updated=await run_in_threadpool(load)
+            if not token:
+                raise HTTPException(400,'Save your credential before checking it.')
+            result=await connection_api.check(kind,token,app.state.connection_transport)
+            def save():
+                with Store(db_path) as store,store.transaction():
+                    if store.secret_status(user['id']).get(kind)==updated:
+                        store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],kind,updated,result['status'],now()))
+            await run_in_threadpool(save)
+        finally:
+            inflight_checks.discard(key)
         return RedirectResponse('/connections?section=keys&checked=1',303)
 
     @app.post('/connections/telegram/link')
     async def link_telegram(request:Request, data=Depends(forms.authenticated)):
         user=auth(request)
-        def load():
-            with Store(db_path) as store:
-                bot_info = shared_telegram.resolve_bot(store, vault, user['id'])
-                mode = shared_telegram.effective_mode(store, user['id'])
-                return bot_info, mode
-        bot_info, mode = await run_in_threadpool(load)
-        if not bot_info or not bot_info.get('token'):
-            if mode == 'managed':
-                raise HTTPException(400, 'The shared Telegram bot is not configured yet. Ask an administrator or use your own bot.')
-            raise HTTPException(400, 'Save your Telegram bot token first.')
-        token = bot_info['token']
-        result=await connection_api.check('telegram',token,app.state.connection_transport)
-        if result['status']!='valid':
-            if bot_info['mode'] == 'managed':
-                if result['status'] == 'invalid':
-                    def mark_shared_invalid():
-                        with Store(db_path) as store:
-                            shared_telegram.mark_check_status(store, bot_info['revision'], 'invalid')
-                    await run_in_threadpool(mark_shared_invalid)
-                raise HTTPException(400, 'The Job Radar Telegram bot could not be verified right now. Ask an administrator to check it, or use your own bot.')
-            raise HTTPException(400,'Telegram could not verify this bot. Check its saved token and try again.')
-        code=secrets.token_urlsafe(32)
-        stamp=time.time()
-        def save():
-            with Store(db_path) as store,store.transaction():
-                current = shared_telegram.resolve_bot(store, vault, user['id'])
-                if not current or current['token'] != token or current['mode'] != bot_info['mode']:
-                    raise HTTPException(409,'The bot configuration changed. Start linking again.')
-                if current['mode'] == 'managed':
-                    settings = store.settings(user['id'])
-                    if settings.telegram_mode != 'managed':
-                        store.save_settings(user['id'], settings.model_copy(update={'telegram_mode': 'managed'}))
-                    meta = shared_telegram.get_meta(store)
-                    meta['check_status'] = 'valid'
-                    meta['checked_at'] = now()
-                    meta['secret_updated_at'] = current['revision']
-                    if result.get('username'):
-                        meta['username'] = result['username']
-                    if result.get('bot_id'):
-                        meta['bot_id'] = result['bot_id']
-                    shared_telegram.save_meta(store, meta)
-                else:
-                    updated=store.secret_status(user['id']).get('telegram')
-                    if updated:
-                        store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],'telegram',updated,'valid',now()))
-                store.db.execute('INSERT INTO telegram_links VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at',(user['id'],digest(token),digest(code),stamp,stamp+600))
-        await run_in_threadpool(save)
-        return await run_in_threadpool(render,request,'telegram_link.html',telegram_url='https://t.me/'+result['username']+'?start='+code,bot_username=result['username'])
+        if user['id'] in inflight_links:
+            raise HTTPException(429, 'Telegram link request already in progress. Try again shortly.')
+        inflight_links.add(user['id'])
+        try:
+            def load():
+                with Store(db_path) as store:
+                    try:
+                        accounts.throttle(store, [(f'tg-link:{user["id"]}', 15)], 900)
+                    except ValueError as exc:
+                        raise HTTPException(429, str(exc)) from None
+                    bot_info = shared_telegram.resolve_bot(store, vault, user['id'])
+                    mode = shared_telegram.effective_mode(store, user['id'])
+                    return bot_info, mode
+            bot_info, mode = await run_in_threadpool(load)
+            if not bot_info or not bot_info.get('token'):
+                if mode == 'managed':
+                    raise HTTPException(400, 'The shared Telegram bot is not configured yet. Ask an administrator or use your own bot.')
+                raise HTTPException(400, 'Save your Telegram bot token first.')
+            token = bot_info['token']
+            result=await connection_api.check('telegram',token,app.state.connection_transport)
+            if result['status']!='valid':
+                if bot_info['mode'] == 'managed':
+                    if result['status'] == 'invalid':
+                        def mark_shared_invalid():
+                            with Store(db_path) as store:
+                                shared_telegram.mark_check_status(store, bot_info['revision'], 'invalid')
+                        await run_in_threadpool(mark_shared_invalid)
+                    raise HTTPException(400, 'The Job Radar Telegram bot could not be verified right now. Ask an administrator to check it, or use your own bot.')
+                raise HTTPException(400,'Telegram could not verify this bot. Check its saved token and try again.')
+            code=secrets.token_urlsafe(32)
+            stamp=time.time()
+            def save():
+                with Store(db_path) as store,store.transaction():
+                    current = shared_telegram.resolve_bot(store, vault, user['id'])
+                    if not current or current['token'] != token or current['mode'] != bot_info['mode']:
+                        raise HTTPException(409,'The bot configuration changed. Start linking again.')
+                    if current['mode'] == 'managed':
+                        settings = store.settings(user['id'])
+                        if settings.telegram_mode != 'managed':
+                            store.save_settings(user['id'], settings.model_copy(update={'telegram_mode': 'managed'}))
+                        meta = shared_telegram.get_meta(store)
+                        meta['check_status'] = 'valid'
+                        meta['checked_at'] = now()
+                        meta['secret_updated_at'] = current['revision']
+                        if result.get('username'):
+                            meta['username'] = result['username']
+                        if result.get('bot_id'):
+                            meta['bot_id'] = result['bot_id']
+                        shared_telegram.save_meta(store, meta)
+                    else:
+                        updated=store.secret_status(user['id']).get('telegram')
+                        if updated:
+                            store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],'telegram',updated,'valid',now()))
+                    store.db.execute('INSERT INTO telegram_links VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at',(user['id'],digest(token),digest(code),stamp,stamp+600))
+            await run_in_threadpool(save)
+            return await run_in_threadpool(render,request,'telegram_link.html',telegram_url='https://t.me/'+result['username']+'?start='+code,bot_username=result['username'])
+        finally:
+            inflight_links.discard(user['id'])
 
     @app.post('/connections/telegram/link/cancel')
     def cancel_telegram_link(request:Request, data=Depends(forms.authenticated)):
@@ -386,22 +415,27 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
             return Settings.model_validate(values)
 
-        with Store(db_path) as store:
-            mode = shared_telegram.effective_mode(store, user['id'])
-            if mode == 'managed' and (
+        def _reject_manual_destination(store, mode):
+            wants_manual = (
                 (section == 'telegram' and data.get('update_destination') == 'on')
                 or (section == 'all' and any(k in data and str(data.get(k, '')).strip() != getattr(store.settings(user['id']), k) for k in ('telegram_chat', 'telegram_command_user')))
-            ):
+            )
+            if not wants_manual:
+                return
+            has_own_bot = 'telegram' in store.secret_status(user['id'])
+            if mode == 'managed' or not has_own_bot:
                 raise HTTPException(400, 'Manual chat or group IDs require your own Telegram bot. Connect your private chat with the Start link instead.')
+
+        with Store(db_path) as store:
+            mode = shared_telegram.effective_mode(store, user['id'])
+            _reject_manual_destination(store, mode)
             merge(store.settings(user['id']), mode=mode)
         with Store(db_path) as store,store.transaction():
             mode = shared_telegram.effective_mode(store, user['id'])
-            if mode == 'managed' and (
-                (section == 'telegram' and data.get('update_destination') == 'on')
-                or (section == 'all' and any(k in data and str(data.get(k, '')).strip() != getattr(store.settings(user['id']), k) for k in ('telegram_chat', 'telegram_command_user')))
-            ):
-                raise HTTPException(400, 'Manual chat or group IDs require your own Telegram bot. Connect your private chat with the Start link instead.')
+            _reject_manual_destination(store, mode)
             settings=merge(store.settings(user['id']), mode=mode)
+            if 'telegram' in store.secret_status(user['id']) and settings.telegram_mode is None and (settings.telegram_chat or settings.telegram_command_user):
+                settings = settings.model_copy(update={'telegram_mode': 'custom'})
             if settings.email_enabled:
                 owner=store.db.execute('SELECT email,email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
                 if not owner or not owner['email_verified_at']:

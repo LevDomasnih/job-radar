@@ -1,4 +1,6 @@
+from concurrent.futures import ThreadPoolExecutor
 import fcntl
+import os
 import signal
 import sqlite3
 import threading
@@ -11,6 +13,27 @@ from job_radar.platform import password_recovery, account_deletion, admin_notifi
 from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
+
+DEFAULT_WORKER_CONCURRENCY = 4
+MAX_WORKER_CONCURRENCY = 8
+
+
+def _worker_concurrency() -> int:
+    raw = os.getenv("JOB_RADAR_WORKER_CONCURRENCY", str(DEFAULT_WORKER_CONCURRENCY)).strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return DEFAULT_WORKER_CONCURRENCY
+    return max(1, min(MAX_WORKER_CONCURRENCY, value))
+
+
+def _recover_mail_senders(store) -> None:
+    mail.recover(store)
+    email_verification.recover(store)
+    email_digests.recover(store)
+    password_recovery.recover(store)
+    diagnostics.recover_alerts(store)
+    admin_notifications.recover(store)
 
 
 def mail_cycle(store,vault,config,stopping):
@@ -57,16 +80,17 @@ def mail_loop(db_path,key_path,config,stopping,send_lock):
                 # A failed checkpoint after SMTP may have sent the message.
                 # Mark that outcome uncertain, never replay a claimed message.
                 try:
-                    mail.recover(store)
-                    email_verification.recover(store)
-                    email_digests.recover(store)
-                    password_recovery.recover(store)
-                    diagnostics.recover_alerts(store)
-                    admin_notifications.recover(store)
+                    _recover_mail_senders(store)
                 except sqlite3.Error:
                     pass
                 processed=False
             if not processed:stopping.wait(2)
+
+
+def _run_in_worker_thread(db_path, key_path, run):
+    with Store(db_path) as run_store:
+        run_vault = Vault(key_path)
+        return execute_run(run_store, run_vault, run)
 
 
 def worker(db_path, key_path, once=False):
@@ -87,6 +111,8 @@ def worker(db_path, key_path, once=False):
         stopping = False
         mail_stopping=threading.Event()
         send_lock=threading.Lock()
+        concurrency = 1 if once else _worker_concurrency()
+        batch_limit = max(1, concurrency - 1) if concurrency >= 2 else concurrency
 
         def stop(*_):
             nonlocal stopping
@@ -97,28 +123,33 @@ def worker(db_path, key_path, once=False):
         signal.signal(signal.SIGINT, stop)
         with Store(db_path) as store:
             mail_config=mail.configuration(store)
-            mail.recover(store)
-            email_verification.recover(store)
-            email_digests.recover(store)
-            password_recovery.recover(store)
-            diagnostics.recover_alerts(store)
-            admin_notifications.recover(store)
+            _recover_mail_senders(store)
             telemetry.touch_heartbeat('admin_alerts', store=store, status=diagnostics.alert_email_status()[0])
-            telemetry.emit('worker','worker.started',level='info',db_path=db_path,persist=False,meta={'once':bool(once)})
+            telemetry.emit('worker','worker.started',level='info',db_path=db_path,persist=False,meta={'once':bool(once),'concurrency':concurrency})
             # Owning the file lock proves the previous worker is gone. Never replay ambiguous paid requests.
             with store.transaction():
                 store.db.execute("UPDATE app_runs SET status='interrupted',ended_at=?,error='Worker restarted; completed assessments and cost reservations were retained.' WHERE status IN ('running','cancel_requested')", (now(),))
                 store.db.execute("UPDATE deliveries SET status='uncertain',updated_at=? WHERE status='sending'", (now(),))
             sender=None
+            pool=None
+            active_futures={}  # future -> priority
             if not once:
                 sender=threading.Thread(target=mail_loop,args=(db_path,key_path,mail_config,mail_stopping,send_lock),name='job-radar-mail',daemon=True)
                 sender.start()
+                if concurrency > 1:
+                    pool=ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix='job-radar-run')
             last_health_check=0.0
             try:
                 while not stopping:
                     if sender and not sender.is_alive():
                         telemetry.emit('worker','worker.mail_thread_stopped',level='critical',db_path=db_path,store=store)
                         raise RuntimeError("Email sender stopped; worker restart required")
+                    for done in [fut for fut in active_futures if fut.done()]:
+                        active_futures.pop(done, None)
+                        try:
+                            done.result()
+                        except Exception as exc:
+                            telemetry.emit('worker','worker.run_thread_error',level='error',db_path=db_path,store=store,exc=exc)
                     stamp=time.time()
                     with store.transaction():
                         store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (stamp,))
@@ -137,27 +168,47 @@ def worker(db_path, key_path, once=False):
                     if once:mail_cycle(store,vault,mail_config,mail_stopping)
                     if stopping:break
                     if maintenance.is_draining(store):
-                        telemetry.touch_heartbeat('worker', store=store, status='drained')
+                        status_label = 'drained' if not active_futures else 'draining'
+                        telemetry.touch_heartbeat('worker', store=store, status=status_label)
                         if once:
                             return
-                        mail_stopping.wait(2)
+                        mail_stopping.wait(1 if active_futures else 2)
                         continue
-                    telemetry.touch_heartbeat('worker', store=store, status='ok')
+                    telemetry.touch_heartbeat('worker', store=store, status='ok', meta={'active_runs': len(active_futures), 'concurrency': concurrency})
                     # Cancellation can invalidate a claimed proof during SMTP.
                     # Never erase its owner until the sender has returned too.
-                    if send_lock.acquire(blocking=False):
+                    if not active_futures and send_lock.acquire(blocking=False):
                         try:account_deletion.purge_one(store)
                         finally:send_lock.release()
-                    scheduling.tick(store)
-                    run = store.claim()
-                    if run:
-                        execute_run(store, vault, run)
-                    elif once:
-                        return
-                    else:
-                        mail_stopping.wait(2)
                     if once:
+                        scheduling.tick(store)
+                        run = store.claim()
+                        if run:
+                            execute_run(store, vault, run)
                         return
+                    for _ in range(8):
+                        if not scheduling.tick(store):
+                            break
+                    claimed_any = False
+                    if pool is None:
+                        run = store.claim()
+                        if run:
+                            claimed_any = True
+                            execute_run(store, vault, run)
+                    else:
+                        while len(active_futures) < concurrency and not stopping and not maintenance.is_draining(store):
+                            batch_in_flight = sum(1 for prio in active_futures.values() if prio >= 1)
+                            interactive_only = batch_in_flight >= batch_limit
+                            run = store.claim(interactive_only=interactive_only)
+                            if not run:
+                                break
+                            claimed_any = True
+                            fut = pool.submit(_run_in_worker_thread, db_path, key_path, run)
+                            active_futures[fut] = int(run.get('priority') or 0)
+                    if not claimed_any:
+                        mail_stopping.wait(1 if active_futures else 2)
             finally:
                 mail_stopping.set()
-                if sender:sender.join()  # Release the worker lock only after SMTP stops.
+                if pool is not None:
+                    pool.shutdown(wait=True)
+                if sender:sender.join()  # Release the worker lock only after SMTP and runs stop.

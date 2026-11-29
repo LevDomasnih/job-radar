@@ -125,7 +125,7 @@ def eligible(store,user_id,recipient=None):
     return owner['email']
 
 
-def enqueue(store,user_id,run_id,settings,progress,status):
+def enqueue(store,user_id,run_id,settings,progress,status,*,selected=None):
     """Caller owns the run-completion transaction; no nested commits or sending."""
     if not settings.email_enabled or not (recipient:=eligible(store,user_id)):
         return
@@ -141,8 +141,9 @@ def enqueue(store,user_id,run_id,settings,progress,status):
         # Suppress duplicate failure alerts within the rolling 7-day window
         # without dropping qualifying match digests from partial runs.
         failure = None
-    from job_radar.platform.notifications import select_notifications
-    selected = select_notifications(store,user_id,settings,channel='email')
+    if selected is None:
+        from job_radar.platform.notifications import select_notifications
+        selected = select_notifications(store,user_id,settings,channel='email')
     # Failure alerts do not depend on new matches or digest thresholds.
     if not selected and not failure:return
     run = store.db.execute('SELECT mode,created_at FROM app_runs WHERE id=? AND user_id=?',(run_id,user_id)).fetchone()

@@ -7,17 +7,29 @@ from cryptography.fernet import InvalidToken
 from job_radar.storage.repository import now
 
 PURPOSE='email-unsubscribe-v1'
+UNSUBSCRIBE_TTL_SECONDS = 90 * 86400
 
 
 def link(vault,user_id,email,origin):
-    proof=vault.fernet.encrypt(json.dumps([PURPOSE,user_id,email]).encode()).decode()
+    cipher=getattr(vault,'unsubscribe_fernet',None) or vault.fernet
+    proof=cipher.encrypt(json.dumps([PURPOSE,user_id,email]).encode()).decode()
     return origin.rstrip('/')+'/email/unsubscribe?token='+proof
 
 
 def owner(store,vault,token):
     try:
         if not isinstance(token,str) or not 1<=len(token)<=2048:raise ValueError
-        purpose,uid,email=json.loads(vault.fernet.decrypt(token.encode()))
+        raw=token.encode()
+        primary=getattr(vault,'unsubscribe_fernet',None)
+        decrypted=None
+        if primary is not None:
+            try:
+                decrypted=primary.decrypt(raw,ttl=UNSUBSCRIBE_TTL_SECONDS)
+            except InvalidToken:
+                decrypted=None
+        if decrypted is None:
+            decrypted=vault.fernet.decrypt(raw,ttl=UNSUBSCRIBE_TTL_SECONDS)
+        purpose,uid,email=json.loads(decrypted)
         if purpose!=PURPOSE or not isinstance(uid,str) or not isinstance(email,str):raise ValueError
         row=store.db.execute('SELECT id,email FROM users WHERE id=? AND email=?',(uid,email)).fetchone()
         if not row:raise ValueError

@@ -9,7 +9,7 @@ import httpx
 from pydantic import ValidationError
 
 from job_radar.filtering.attendance import work_mode
-from job_radar.platform.models import Assessment, BenefitFlag, Finding, Settings, derived_criterion, fingerprint, neutral_requirement
+from job_radar.platform.models import Assessment, Finding, Settings, derived_criterion, fingerprint, neutral_requirement
 from job_radar.platform.compensation import BENEFIT_INSTRUCTIONS, target_with_evidence
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_SEARCH_MODELS
 from job_radar.platform.provider_protocol import bounded_response, metadata, object_json, schema_metadata, ObjectJSONError, ResponseTooLarge, ResponseEncodingError

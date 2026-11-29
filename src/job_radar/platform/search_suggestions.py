@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from job_radar.api.client import APIError, CollectionCancelled, FreehireClient
 from job_radar.platform import discovery, locations, search_presets, search_preferences
 from job_radar.platform.cv_contract import CVError
-from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, MAX_OUTPUT, ProviderError
+from job_radar.platform.evaluation import BudgetReached, Evaluator, JobAssessmentError, ProviderError
 from job_radar.platform.models import Settings, fingerprint
 from job_radar.platform.provider_protocol import ObjectJSONError, object_json, schema_metadata
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_SEARCH_MODELS, strict_schema
@@ -270,7 +270,9 @@ def enqueue(store, user_id, token, expected_profile, expected_plan):
             raise ValueError('Increase your run or monthly budget before generating suggestions.')
         if store.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested')", (user_id,)).fetchone():
             raise ValueError('Finish or cancel your active task before generating suggestions.')
-        recent = store.db.execute("SELECT count(*) FROM app_runs WHERE user_id=? AND mode=? AND substr(created_at,1,10)=?", (user_id, MODE, now()[:10])).fetchone()[0]
+        from job_radar.storage.repository import day_bounds
+        day_start, day_end = day_bounds()
+        recent = store.db.execute("SELECT count(*) FROM app_runs WHERE user_id=? AND mode=? AND created_at>=? AND created_at<?", (user_id, MODE, day_start, day_end)).fetchone()[0]
         if recent >= 10:
             raise ValueError('Daily suggestion limit reached. Try again tomorrow.')
         ident = str(uuid.uuid4())
