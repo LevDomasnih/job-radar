@@ -22,7 +22,7 @@ from job_radar.platform.security import Vault, digest, password_matches
 from job_radar.platform.inbox import inbox
 from job_radar.platform.queue import QUEUE_REASONS
 from job_radar.platform.job_states import JOB_STATES, QUEUE_LANES
-from job_radar.platform import cv, telemetry
+from job_radar.platform import cv, maintenance, telemetry
 from job_radar.platform.store import Store
 from job_radar.platform import sessions
 from job_radar.platform import applications, google_auth
@@ -182,17 +182,18 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
 
     def render(request, name, **context):
         user=request.state.user
-        workspace,active_run,active_run_status={},None,None
+        workspace,active_run,active_run_status,deploy_draining={},None,None,False
         if user:
             with Store(db_path) as store:
                 workspace=dict(store.db.execute('SELECT * FROM workspace_state WHERE user_id=?',(user['id'],)).fetchone() or {})
                 row=store.db.execute("SELECT id,status FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1",(user['id'],)).fetchone()
                 active_run=row['id'] if row else None
                 active_run_status=row['status'] if row else None
+                deploy_draining=maintenance.is_draining(store)
         path=request.url.path
         confirm_return='/connections?section='+('telegram' if '/telegram' in path else 'schedule' if path.endswith('/schedule') else 'ai' if path.endswith('/ai') else 'keys') if path.startswith('/connections') else '/account' if path.startswith('/account') else '/companies/'+path.split('/')[2] if re.match(r'/companies/[0-9]+',path) else destination(path)
         if path.startswith('/admin'):
-            default_view = 'telegram' if path.startswith('/admin/telegram-bot') else 'operations' if path.startswith('/admin/operations/') else 'pending'
+            default_view = 'telegram' if path.startswith('/admin/telegram-bot') else 'health' if path.startswith('/admin/maintenance/') else 'operations' if path.startswith('/admin/operations/') else 'pending'
             confirm_return='/admin?view='+request.query_params.get('view',default_view)
             confirm_return=destination(confirm_return,'/admin')
         active='runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
@@ -208,7 +209,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             notice={'job':int(query['job']),'before':query['before_state'],'after':query['after_state'],'return_to':destination(request.url.path) if request.url.path!='/' else inbox_url(request.url.query),
                     'application_revision':query.get('application_revision') if query.get('application_revision','').isdigit() else None}
         return templates.TemplateResponse(request=request, name=name, context={"user": user, "csrf": user["csrf"] if user else request.cookies.get("jr_login_csrf", ""), "active": active, "public_origin": public_origin or str(request.base_url).rstrip("/"),
-            'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'reauth_prompt':bool(getattr(request.state,'reauth_prompt',False)),'workspace_state':workspace,'active_run':active_run,'active_run_status':active_run_status,
+            'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'reauth_prompt':bool(getattr(request.state,'reauth_prompt',False)),'workspace_state':workspace,'active_run':active_run,'active_run_status':active_run_status,'deploy_draining':deploy_draining,
             'google_enabled':bool(google_config),'google_reauth':bool(user and not user.get('password_enabled',1)),'google_confirm_available':bool(google_config and user and user.get('google_linked')),'confirm_return':confirm_return,
             'notice':notice,'errors':getattr(request.state,'errors',{}),'draft':getattr(request.state,'safe_form',{}),**context})
 

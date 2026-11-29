@@ -44,7 +44,33 @@ Access via `http://127.0.0.1:8806` (set `JOB_RADAR_DEV_PORT=8807` for simultaneo
    - `.github/workflows/release.yml` — tags `vX.Y.Z` and publishes a GitHub Release when `pyproject.toml` introduces a new version.
    - `.github/workflows/deploy.yml` — connects via forced-command SSH (`DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `DEPLOY_HOST`) to `/usr/local/libexec/job-radar-release`, which independently verifies every first-parent commit has a merged PR, exact-head `agent-review`, and passing checks before backing up `data/` and replacing containers.
 
-## Maintenance & rollback notes
+## Maintenance, smooth cutover & rollback notes
 
-- Releases build before stopping containers, verify no runs are `queued`/`running`/`cancel_requested` (deferring otherwise), create a private DB + `master.key` backup, and replace containers.
+- **Cooperative drain release flow** ([0122](adr/0122-cooperative-deployment-drain-and-graceful-cutover.md)):
+  1. Build the new image while old containers remain live.
+  2. Enter cooperative drain and wait for in-flight runs and `sending` deliveries to finish (`queued` runs are preserved durably in SQLite and start immediately on the new worker):
+     ```bash
+     docker compose exec -T worker job-radar drain --wait --timeout 960 --reason release
+     ```
+     Exit code `0` means `in_flight_work == 0` (safe to swap); exit code `2` means timeout/cancel — run `job-radar drain --cancel` and abort cleanly without interrupting anyone.
+  3. Stop `web` gracefully (`uvicorn` drains active HTTP requests for up to 15s and closes the Telegram listener cleanly within `stop_grace_period: 25s`), then stop the already-idle `worker`.
+  4. Create the private SQLite + `master.key` backup.
+  5. Apply forward-only migrations on the new image before starting containers:
+     ```bash
+     docker compose run --rm --no-deps worker job-radar migrate
+     ```
+  6. Clear drain state and start updated containers:
+     ```bash
+     docker compose run --rm --no-deps worker job-radar drain --cancel
+     docker compose up -d
+     ```
+- **Zero-502 Caddy buffering**: configure Caddy's `reverse_proxy job-radar:8805` block with request buffering so the 3–5s `web` container swap appears as a brief pause instead of a `502 Bad Gateway`:
+  ```caddy
+  reverse_proxy job-radar:8805 {
+      lb_try_duration 15s
+      lb_try_interval 250ms
+      fail_duration 2s
+  }
+  ```
+- **Manual maintenance**: administrators can also toggle maintenance drain from **Administration → System health** (`/admin?view=health`) before host maintenance or OS reboots.
 - Failed migrations or readiness checks never auto-downgrade or overwrite persistent data/backups; inspect via `job-radar-diagnose --since 24h` ([operations.md](operations.md)) before restoring or shipping a forward fix.

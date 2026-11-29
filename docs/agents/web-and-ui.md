@@ -8,7 +8,7 @@ Read this guide before changing templates, CSS, fonts, JavaScript modules, route
 - `src/job_radar/web/setup.py`, `search_setup.py`, `opportunities.py`, `criterion_cards.py`, `navigation.py` — read-only Overview checklist, `/how-it-works` guide, saved-plan descriptions, position-activity batches, presentation previews and validated local navigation.
 - `src/job_radar/platform/workspace.py` — request-local private batches and owner-scoped, fingerprint-validated prepared reads.
 - `src/job_radar/web/static/theme.css`, `app.css`, `fonts/`, `icons.svg` — neutral monochrome surfaces, semantic accent tokens, bundled OFL console fonts, local SVG icons.
-- `src/job_radar/web/static/app.js`, `workspace-document.js`, `cv-upload.js`, `criterion-switch.js`, `live-regions.js`, `location-editor.js` — progressive enhancement modules; asset revisions must include every JS module.
+- `src/job_radar/web/static/app.js`, `workspace-document.js`, `cv-upload.js`, `criterion-switch.js`, `live-regions.js`, `location-editor.js`, `note-editor.js` — progressive enhancement modules (with bounded transient-failure autosave retries in `note-editor.js`); asset revisions must include every JS module.
 - `src/job_radar/web/templates/_components.html` — decorative icons and presentation-only status/score color macros.
 - `visuals/design-guide.md`, `visuals/reference.html` — visual system specification and local reference.
 

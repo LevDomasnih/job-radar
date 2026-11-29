@@ -1,6 +1,8 @@
 /* Editable notes without buttons: save on blur, navigation, or page close — never per keystroke. */
 const states = new WeakMap();
 const activeForms = new Set();
+const RETRY_DELAYS = [2500, 5000];
+const TRANSIENT_STATUSES = new Set([429, 502, 503, 504]);
 
 function autoSize(textarea) {
   if (!textarea) return;
@@ -56,6 +58,10 @@ export async function saveNote(form, {keepalive = false} = {}) {
   const card = form.closest('.note-card');
   const status = card?.querySelector('[data-note-status]');
   if (!textarea || !csrfInput) return;
+  if (state.retryTimer) {
+    clearTimeout(state.retryTimer);
+    state.retryTimer = null;
+  }
   const value = textarea.value;
   if (value === state.lastSaved) return;
   if (state.inFlight) {
@@ -74,6 +80,17 @@ export async function saveNote(form, {keepalive = false} = {}) {
   if (noteTarget) body.set('note_target', noteTarget.value);
   if (status && !keepalive) status.textContent = 'Saving…';
   state.inFlightValue = value;
+  const scheduleRetry = () => {
+    if (keepalive || !form.isConnected || state.retryCount >= RETRY_DELAYS.length) return false;
+    const delay = RETRY_DELAYS[state.retryCount];
+    state.retryCount += 1;
+    if (status) status.textContent = 'Reconnecting — retrying save…';
+    state.retryTimer = setTimeout(() => {
+      state.retryTimer = null;
+      if (form.isConnected) saveNote(form);
+    }, delay);
+    return true;
+  };
   const task = (async () => {
     try {
       const response = await fetch(form.action, {
@@ -85,20 +102,27 @@ export async function saveNote(form, {keepalive = false} = {}) {
         body,
       });
       if (response.status === 409) {
+        state.retryCount = 0;
         if (status) status.textContent = 'Changed in another tab — reload';
         return;
       }
+      if (TRANSIENT_STATUSES.has(response.status)) {
+        if (!scheduleRetry() && status) status.textContent = 'Could not save — edits kept in editor';
+        return;
+      }
       if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) {
+        state.retryCount = 0;
         if (status) status.textContent = 'Could not save';
         return;
       }
       const data = await response.json();
       state.lastSaved = value;
+      state.retryCount = 0;
       if (hashInput && typeof data.notes_hash === 'string') hashInput.value = data.notes_hash;
       renderHistory(card, data.versions);
       if (status) status.textContent = 'Saved';
     } catch (_) {
-      if (status && !keepalive) status.textContent = 'Could not save';
+      if (!scheduleRetry() && status && !keepalive) status.textContent = 'Could not save — edits kept in editor';
     } finally {
       state.inFlight = null;
       state.inFlightValue = null;
@@ -135,10 +159,20 @@ export function initializeNotes() {
     }
     const textarea = form.querySelector('[data-note-editor]');
     if (!textarea) return;
-    states.set(form, {lastSaved: textarea.value, inFlight: null, inFlightValue: null, queued: false});
+    states.set(form, {lastSaved: textarea.value, inFlight: null, inFlightValue: null, queued: false, retryTimer: null, retryCount: 0});
     activeForms.add(form);
     autoSize(textarea);
-    textarea.addEventListener('input', () => { autoSize(textarea); });
+    textarea.addEventListener('input', () => {
+      autoSize(textarea);
+      const st = states.get(form);
+      if (st) {
+        st.retryCount = 0;
+        if (st.retryTimer) {
+          clearTimeout(st.retryTimer);
+          st.retryTimer = null;
+        }
+      }
+    });
     textarea.addEventListener('blur', () => { saveNote(form); });
     const card = form.closest('.note-card');
     card?.addEventListener('click', event => {

@@ -4,7 +4,7 @@ Read this guide before changing the background worker, schedules/execution choic
 
 ## Key modules
 
-- `src/job_radar/platform/worker.py` — exclusive single-worker lock, heartbeat, run execution, independent single mail thread, interruption handling.
+- `src/job_radar/platform/worker.py`, `maintenance.py` — exclusive single-worker lock, heartbeat, run execution, independent single mail thread, cooperative deployment/maintenance drain (`deploy_state`), interruption handling.
 - `src/job_radar/platform/scheduling.py`, `readiness.py` — explicit execution choice, hourly/daily schedules, shared saved-setup readiness, atomic enqueue and overlap guards.
 - `src/job_radar/platform/mail.py`, `email_digests.py`, `unsubscribe.py` — operator SMTP/TLS transport, verified-address digest outbox, multipart MIME, access-free opt-out proofs.
 - `src/job_radar/platform/telegram.py`, `telegram_transport.py`, `notifications.py`, `shared_telegram.py` — escaped Telegram HTML, bounded pages, byte/time-bounded JSON & multipart transport, notification selection/delivery, and deployment-level admin-managed shared Telegram bot storage/branding/routing.
@@ -17,6 +17,7 @@ Read this guide before changing the background worker, schedules/execution choic
 - Own exactly one durable worker per database (`worker.py`). On restart, interrupt active runs rather than replaying them. `store.claim()` orders interactive runs (`priority=0`) ahead of scheduled runs (`priority=1`), respects `not_before` deferrals, and skips `collect`/`pipeline` during active Freehire cooldowns while allowing `evaluate`/`notify`/`suggest_searches` to proceed ([0119](../adr/0119-provider-rate-limiting-and-query-cache.md)). Runtime schedules apply deterministic non-negative jitter (up to 30m) and backpressure at 25 queued scheduled runs.
 - Collection callbacks check access and run cancellation state between requests, pages and segments and interrupt retry/pacing waits while preserving committed results and charges; in-flight requests may finish ([0040](../adr/0040-admin-operations-and-cooperative-stop.md)).
 - Keep delivery intent and status durable; never automatically replay uncertain SMTP or Telegram sends without explicit duplicate acknowledgement.
+- Cooperative drain ([0122](../adr/0122-cooperative-deployment-drain-and-graceful-cutover.md)): when `app_settings.deploy_state` is `'draining'` (via `job-radar drain --start|--wait` or `/admin?view=health`), `worker` lets any active pipeline or `sending` delivery complete cleanly while skipping `scheduling.tick()`, `store.claim()`, `account_deletion.purge_one()`, and new `mail_cycle()` claims, reporting `worker` heartbeat `status='drained'`. Durable `queued` runs survive container swaps and resume immediately after `job-radar drain --cancel`. `diagnostics.detect_alerts()` suppresses `runs_queue_stuck` while draining.
 
 ## Explicit execution choice and scheduling
 

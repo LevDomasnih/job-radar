@@ -9,7 +9,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from fastapi.concurrency import run_in_threadpool
 
-from job_radar.platform import accounts, diagnostics, google_auth, sessions, mail, operations, shared_telegram, email_verification as verification
+from job_radar.platform import accounts, diagnostics, google_auth, sessions, mail, maintenance, operations, shared_telegram, email_verification as verification
 from job_radar.platform.models import normalize_timezone
 from job_radar.platform.security import digest, password_hash
 from job_radar.platform.store import Store
@@ -266,6 +266,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
         selected=request.query_params.get('view','pending')
         if request.url.path.startswith('/admin/operations/') or getattr(request.state,'safe_form',{}).get('return_operations')=='on':selected='operations'
         if request.url.path.startswith('/admin/telegram-bot'):selected='telegram'
+        if request.url.path.startswith('/admin/maintenance/'):selected='health'
         if selected=='telegram':
             with Store(db_path) as store:
                 bot_summary=shared_telegram.summary(store,vault)
@@ -340,6 +341,20 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
         with Store(db_path) as store,store.transaction():
             accounts.set_require_admin_approval(store, raw=='true')
         return RedirectResponse('/admin?view=pending&saved=1',303)
+
+    @app.post('/admin/maintenance/drain')
+    def update_maintenance_drain(request: Request, data=Depends(forms.authenticated_password)):
+        actor = auth(request, True)
+        recent_auth(request, data)
+        action = str(data.get('action', '')).strip()
+        if action not in {'start', 'cancel'}:
+            raise HTTPException(400, 'Choose a valid maintenance drain action.')
+        with Store(db_path) as store:
+            if action == 'start':
+                maintenance.begin_drain(store, reason='manual_maintenance', actor_id=actor['id'])
+            else:
+                maintenance.end_drain(store, actor_id=actor['id'])
+        return RedirectResponse('/admin?view=health&saved=1', 303)
 
     @app.post('/admin/approve-all-pending')
     def approve_all_pending(request:Request, data=Depends(forms.authenticated_password)):

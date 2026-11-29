@@ -1,4 +1,4 @@
-{% extends 'base.html' %}{% from '_components.html' import status_class %}
+{% extends 'base.html' %}{% from '_forms.html' import password_confirmation with context %}{% from '_components.html' import status_class %}
 {% block title %}System health · Administration · Job Radar{% endblock %}
 {% block content %}
 <div class="page-heading"><h1>System health.</h1><span class="tag {{ status_class(health.status, 'health') }}">{{ health.status|capitalize }}</span></div>
@@ -15,6 +15,24 @@
 <div><dt>CV parser</dt><dd><span class="tag {{ status_class('online' if health.services.cv_parser.online else health.services.cv_parser.status, 'health') }}">{{ 'Online' if health.services.cv_parser.online else health.services.cv_parser.status|capitalize }}</span></dd></div>
 <div><dt>Database</dt><dd>{{ health.database.schema_version or 'Unknown' }}{% if health.database.file_bytes is not none %} <span class="small muted">· DB {{ '%.1f'|format(health.database.file_bytes / 1048576) }} MB · WAL {{ '%.1f'|format((health.database.wal_bytes or 0) / 1048576) }} MB · Logs {{ '%.1f'|format((health.database.logs_bytes or 0) / 1048576) }} MB</span>{% endif %}</dd></div>
 </dl>
+</section>
+
+<section class="panel spacing-top" aria-labelledby="maintenance-drain-heading">
+<div class="section-bar"><h2 id="maintenance-drain-heading">Deployment &amp; maintenance drain</h2><span class="tag {{ 'tone-notice' if health.maintenance.draining else 'tone-positive' }}" data-maintenance-state>{{ 'Draining · ready to restart' if health.maintenance.drained else 'Draining · waiting for active work' if health.maintenance.draining else 'Active' }}</span></div>
+<dl class="operations-metrics">
+<div><dt>Running pipelines</dt><dd><strong>{{ health.maintenance.running_runs }}</strong></dd></div>
+<div><dt>Queued pipelines</dt><dd><strong>{{ health.maintenance.queued_runs }}</strong> <span class="small muted">preserved across restarts</span></dd></div>
+<div><dt>In-flight deliveries</dt><dd><strong>{{ health.maintenance.sending_deliveries }}</strong></dd></div>
+<div><dt>Cutover readiness</dt><dd>{{ 'Ready now (0 in-flight)' if health.maintenance.in_flight_work == 0 else (health.maintenance.in_flight_work ~ ' in-flight item(s)') }}</dd></div>
+</dl>
+<p class="small muted spacing-top">Draining lets any running pipeline and in-flight email/Telegram send finish cleanly without claiming new runs or firing schedules. Users can keep browsing, saving notes, and queuing runs.</p>
+<form action="/admin/maintenance/drain" method="post" class="spacing-top"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}
+{% if health.maintenance.draining %}
+<button class="button primary" name="action" value="cancel">Resume normal processing</button>
+{% else %}
+<button class="button" name="action" value="start" data-confirm="Pause new runs and schedules so in-flight work can drain cleanly?">Pause new runs for maintenance</button>
+{% endif %}
+</form>
 </section>
 
 <section class="panel spacing-top">

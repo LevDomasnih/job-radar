@@ -50,6 +50,7 @@ services:
         condition: service_healthy
     ports:
       - "127.0.0.1:8805:8805"
+    stop_grace_period: 25s
     healthcheck:
       test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8805/healthz', timeout=5)"]
       interval: 30s
