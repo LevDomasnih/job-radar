@@ -4,6 +4,7 @@ import logging
 import os
 from pathlib import Path
 import resource
+import select
 import signal
 import socket
 import struct
@@ -11,6 +12,8 @@ import sys
 import time
 
 from .cv_contract import CVError, MAX_RESPONSE, MAX_UPLOAD, SOCKET
+
+MAX_CHILDREN = 3
 
 
 def receive(connection, count):
@@ -60,30 +63,73 @@ def child(connection):
 def serve(path=SOCKET):
     os.umask(0o077)
     Path(path).unlink(missing_ok=True)
+    children: dict[int, float] = {}
     with socket.socket(socket.AF_UNIX) as listener:
-        listener.bind(path); os.chmod(path, 0o600); listener.listen(2)
-        while True:
-            connection, _ = listener.accept()
-            pid = os.fork()
-            if pid == 0:
-                listener.close()
-                try: child(connection)
-                finally: os._exit(0)
-            connection.close()
-            deadline = time.monotonic()+20
-            while os.waitpid(pid, os.WNOHANG)[0] == 0:
-                if time.monotonic() >= deadline:
-                    try: os.killpg(pid, signal.SIGKILL)
-                    except ProcessLookupError: os.kill(pid, signal.SIGKILL)
-                    os.waitpid(pid, 0); break
-                time.sleep(.02)
+        listener.bind(path); os.chmod(path, 0o600); listener.listen(32)
+        listener.setblocking(False)
+        try:
+            while True:
+                now_mono = time.monotonic()
+                for pid, deadline in list(children.items()):
+                    try:
+                        waited, _ = os.waitpid(pid, os.WNOHANG)
+                    except ChildProcessError:
+                        children.pop(pid, None)
+                        continue
+                    if waited != 0:
+                        children.pop(pid, None)
+                    elif now_mono >= deadline:
+                        try:
+                            os.killpg(pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            try:
+                                os.kill(pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                        try:
+                            os.waitpid(pid, 0)
+                        except ChildProcessError:
+                            pass
+                        children.pop(pid, None)
+                if len(children) >= MAX_CHILDREN:
+                    time.sleep(0.02)
+                    continue
+                timeout = 0.05 if children else 0.5
+                readable, _, _ = select.select([listener], [], [], timeout)
+                if not readable:
+                    continue
+                try:
+                    connection, _ = listener.accept()
+                except BlockingIOError:
+                    continue
+                connection.setblocking(True)
+                pid = os.fork()
+                if pid == 0:
+                    listener.close()
+                    try:
+                        child(connection)
+                    finally:
+                        os._exit(0)
+                connection.close()
+                children[pid] = time.monotonic() + 20
+        finally:
+            for pid in list(children):
+                try:
+                    os.killpg(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                try:
+                    os.waitpid(pid, 0)
+                except ChildProcessError:
+                    pass
 
 
 def check():
     with socket.socket(socket.AF_UNIX) as connection:
         connection.settimeout(5); connection.connect(SOCKET); connection.sendall(b'H'+struct.pack('!I', 0))
         size = struct.unpack('!I', receive(connection, 4))[0]
-        assert size <= 128 and json.loads(receive(connection, size)) == {'ready': True}
+        if size > 128 or json.loads(receive(connection, size)) != {'ready': True}:
+            raise RuntimeError('CV parser health check failed')
 
 
 if __name__ == '__main__':

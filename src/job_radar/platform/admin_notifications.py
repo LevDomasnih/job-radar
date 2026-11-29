@@ -131,20 +131,24 @@ def process_one(store, vault, client=None) -> bool:
             (now(), row_id),
         )
 
+    from job_radar.platform.security import is_safe_secret_value
     outcome = 'uncertain'
     try:
-        if client is not None:
-            status_code, data = telegram_transport.post(client, f'https://api.telegram.org/bot{token}/sendMessage', payload)
-        else:
-            with httpx.Client(timeout=telegram_transport.REQUEST_SECONDS, follow_redirects=False) as http:
-                status_code, data = telegram_transport.post(http, f'https://api.telegram.org/bot{token}/sendMessage', payload)
-        if status_code == 200 and data.get('ok'):
-            outcome = 'sent'
-        elif status_code == 429 or status_code >= 500:
-            outcome = 'queued' if attempts + 1 < 3 else 'failed'
-        else:
+        if not is_safe_secret_value('telegram', token):
             outcome = 'failed'
-    except (httpx.HTTPError, TimeoutError, ValueError):
+        else:
+            if client is not None:
+                status_code, data = telegram_transport.post(client, f'https://api.telegram.org/bot{token}/sendMessage', payload)
+            else:
+                with httpx.Client(timeout=telegram_transport.REQUEST_SECONDS, follow_redirects=False, trust_env=False) as http:
+                    status_code, data = telegram_transport.post(http, f'https://api.telegram.org/bot{token}/sendMessage', payload)
+            if status_code == 200 and data.get('ok'):
+                outcome = 'sent'
+            elif status_code == 429 or status_code >= 500:
+                outcome = 'queued' if attempts + 1 < 3 else 'failed'
+            else:
+                outcome = 'failed'
+    except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError):
         outcome = 'uncertain'
 
     next_at = time.time() + 60 * (2 ** min(attempts, 2)) if outcome == 'queued' else 0

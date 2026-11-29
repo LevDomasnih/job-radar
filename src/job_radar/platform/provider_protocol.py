@@ -314,7 +314,9 @@ def _bounded_response(client, url, secret, payload):
             decoder = zlib.decompressobj(16 + zlib.MAX_WBITS if encoding == 'gzip' else zlib.MAX_WBITS) if encoding != 'identity' else None
             wire_bytes = 0
             try:
+                from job_radar.platform.deadlines import check_http_deadline
                 for chunk in response.iter_raw():
+                    check_http_deadline()
                     wire_bytes += len(chunk)
                     if wire_bytes > MAX_RESPONSE_BYTES:
                         raise ResponseTooLarge(response.status_code)

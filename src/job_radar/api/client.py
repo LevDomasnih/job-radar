@@ -65,7 +65,12 @@ class FreehireClient:
         self.use_cache = bool(use_cache)
         self.rate_limit_provider = rate_limit_provider
         self.deadline = deadline if deadline is not None else time.monotonic() + RUN_SECONDS
-        headers = {"Accept-Encoding": "identity", "Accept": "application/json", "User-Agent": "JobRadar/0.1 personal-research"}
+        from importlib.metadata import PackageNotFoundError, version
+        try:
+            app_version = version("job-radar")
+        except PackageNotFoundError:
+            app_version = "0.2.0"
+        headers = {"Accept-Encoding": "identity", "Accept": "application/json", "User-Agent": f"JobRadar/{app_version}"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         self.http = httpx.Client(base_url="https://freehire.me/api/v1/", headers=headers,
@@ -226,7 +231,9 @@ class FreehireClient:
                 wire = 0
                 try:
                     chunks = response.iter_bytes() if response.is_stream_consumed else response.iter_raw()
+                    from job_radar.platform.deadlines import check_http_deadline
                     for chunk in chunks:
+                        check_http_deadline()
                         wire += len(chunk)
                         if wire > cap:raise APIError('too_large', 'search response exceeds size limit')
                         body.extend(decoder.decompress(chunk, cap-len(body)+1) if decoder else chunk)

@@ -1,6 +1,6 @@
 # Restrained color accents
 
-Status: Accepted — 18 November 2026. Implemented under [0070](../docs/0070-restrained-semantic-color-accents.md); the [design guide](design-guide.md) and [component reference](reference.html) describe current usage.
+Status: Accepted — 18 November 2026. Implemented under [0070](../docs/adr/0070-restrained-semantic-color-accents.md); the [design guide](design-guide.md) and [component reference](reference.html) describe current usage.
 
 ## Direction
 

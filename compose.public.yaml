@@ -1,10 +1,10 @@
-# Production only. Only web joins Caddy's network; worker/data remain private.
+# Production only. Only web joins your reverse proxy network; worker/data remain private.
 services:
   web:
     ports: !reset []
     environment:
-      JOB_RADAR_ALLOWED_HOSTS: jobs.valeriizhyla.com,localhost,127.0.0.1
-      JOB_RADAR_PUBLIC_ORIGIN: https://jobs.valeriizhyla.com
+      JOB_RADAR_ALLOWED_HOSTS: ${JOB_RADAR_ALLOWED_HOSTS:?Set allowed hosts}
+      JOB_RADAR_PUBLIC_ORIGIN: ${JOB_RADAR_PUBLIC_ORIGIN:?Set HTTPS public origin}
       JOB_RADAR_SECURE_COOKIES: "true"
       JOB_RADAR_TRUSTED_PROXIES: ${JOB_RADAR_TRUSTED_PROXIES:?Set the proxy network CIDR}
     networks:
@@ -13,7 +13,7 @@ services:
         aliases: [job-radar]
   worker:
     environment:
-      JOB_RADAR_PUBLIC_ORIGIN: https://jobs.valeriizhyla.com
+      JOB_RADAR_PUBLIC_ORIGIN: ${JOB_RADAR_PUBLIC_ORIGIN:?Set HTTPS public origin}
 networks:
   proxy:
     external: true

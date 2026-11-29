@@ -724,6 +724,10 @@ def recover_alerts(store) -> None:
         store.db.execute(
             "UPDATE admin_alerts SET email_status='uncertain',email_error_code='worker_restarted' WHERE email_status='sending'"
         )
+        if _table_exists(store.db, "admin_alert_sends"):
+            store.db.execute(
+                "UPDATE admin_alert_sends SET status='uncertain',error_code='worker_restarted' WHERE status='sending'"
+            )
 
 
 def _alert_rate_limited(db: sqlite3.Connection, stamp: float) -> bool:
@@ -770,7 +774,7 @@ def process_alert_email(store, mail_config, send_mail=mail.send, *, now_ts: floa
             f"Last seen: {row['last_seen_at']}\n"
             f"Occurrences: {row['occurrences']}\n"
             f"Dashboard: {mail_config.origin}/admin?view=health\n"
-            f"VPS diagnostics: job-radar-diagnose --since 1h\n"
+            f"CLI diagnostics: docker compose exec web job-radar diagnose --since 1h\n"
         )
         outcome, code = send_mail(
             mail_config,
@@ -823,7 +827,7 @@ def process_alert_email(store, mail_config, send_mail=mail.send, *, now_ts: floa
             (stamp,),
         )
         send_id = store.db.execute("SELECT last_insert_rowid()").fetchone()[0]
-    report = snapshot(store, since_seconds=86400, limit=15, now_ts=stamp)
+    report = snapshot(store, db_path=getattr(store, "path", None), since_seconds=86400, limit=15, now_ts=stamp)
     subject = f"[Job Radar Daily Health: {report['status'].upper()}] {dt.strftime('%Y-%m-%d')} UTC"
     plain = format_markdown(report) + f"\nDashboard: {mail_config.origin}/admin?view=health\n"
     outcome, code = send_mail(

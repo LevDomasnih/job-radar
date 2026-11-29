@@ -92,6 +92,12 @@ def send_delivery(store, vault, delivery, client=None, active_run_id=None):
         with store.transaction():
             store.db.execute("UPDATE deliveries SET status='failed',payload_json=?,updated_at=? WHERE id=? AND user_id=?", (json.dumps(payload), now(), delivery["id"], user_id))
         return
+    from job_radar.platform.security import is_safe_secret_value
+    if not is_safe_secret_value("telegram", token):
+        payload["failure_code"] = "telegram_invalid"
+        with store.transaction():
+            store.db.execute("UPDATE deliveries SET status='failed',payload_json=?,updated_at=? WHERE id=? AND user_id=?", (json.dumps(payload), now(), delivery["id"], user_id))
+        return
     owned = client is None
     client = client or httpx.Client(timeout=20, follow_redirects=False, trust_env=False)
     state, message_id = "sent", delivery.get("message_id")
@@ -151,7 +157,7 @@ def send_delivery(store, vault, delivery, client=None, active_run_id=None):
                 store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (time.time(),))
                 for job in message["jobs"]:
                     store.db.execute("INSERT INTO notified_jobs VALUES (?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET signature=excluded.signature,match=excluded.match,updated_at=excluded.updated_at", (user_id, job["id"], job["signature"], job["match"], now()))
-    except (httpx.HTTPError, ValueError, KeyError, TypeError):
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError, KeyError, TypeError):
         state = "uncertain"
     finally:
         if owned:

@@ -4,16 +4,23 @@ services:
     image: ${JOB_RADAR_IMAGE:-job-radar:local}
     build: .
     profiles: [tools]
-    user: "${JOB_RADAR_UID:-1002}:${JOB_RADAR_GID:-1002}"
+    user: "${JOB_RADAR_UID:-1000}:${JOB_RADAR_GID:-1000}"
     command: [bootstrap-test-user, --env-file, /run/secrets/development_env]
     restart: "no"
+    init: true
     network_mode: none
     read_only: true
-    tmpfs: ["/tmp:size=32m,mode=1777"]
+    tmpfs: ["/tmp:size=32m,mode=1777,noexec,nosuid,nodev"]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     mem_limit: 512m
+    cpus: 1
     pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
     volumes:
       - ${JOB_RADAR_DEV_DATA:?Use scripts/develop.sh}:/app/.development
     secrets: [development_env]
@@ -33,6 +40,8 @@ services:
       JOB_RADAR_PUBLIC_ORIGIN: http://127.0.0.1:${JOB_RADAR_DEV_PORT:-8806}
       JOB_RADAR_SECURE_COOKIES: "false"
       JOB_RADAR_TRUSTED_PROXIES: ""
+      GOOGLE_CLIENT_ID: ""
+      GOOGLE_CLIENT_SECRET: ""
   worker:
     volumes:
       - ${JOB_RADAR_DEV_DATA:?Use scripts/develop.sh}:/app/data
@@ -41,6 +50,13 @@ services:
       JOB_RADAR_PUBLIC_ORIGIN: http://127.0.0.1:${JOB_RADAR_DEV_PORT:-8806}
       JOB_RADAR_SECURE_COOKIES: "false"
       JOB_RADAR_TRUSTED_PROXIES: ""
+      SMTP_HOST: ""
+      SMTP_PORT: "587"
+      SMTP_USERNAME: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: ""
+      ADMIN_ALERT_EMAIL: ""
+      ADMIN_HEALTH_DIGEST_UTC_HOUR: ""
 secrets:
   development_env:
     file: ${JOB_RADAR_DEV_ENV_FILE:-.env.example}

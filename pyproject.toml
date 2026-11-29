@@ -2,6 +2,9 @@
 name = "job-radar"
 version = "0.2.0"
 description = "Multi-user vacancy discovery, budgeted OpenRouter AI evaluation, tracking and alerts"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Valerii Zhyla" }]
 requires-python = ">=3.12"
 dependencies = [
     "argon2-cffi>=23,<26",
@@ -19,12 +22,31 @@ dependencies = [
     "uvicorn>=0.34,<1",
 ]
 
+[project.urls]
+Homepage = "https://github.com/ValeriiZhyla/job-radar"
+Repository = "https://github.com/ValeriiZhyla/job-radar"
+Issues = "https://github.com/ValeriiZhyla/job-radar/issues"
+
 [project.scripts]
 job-radar = "job_radar.cli:main"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27,<2"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/config",
+    "/README.md",
+    "/LICENSE",
+    "/pyproject.toml",
+]
+exclude = ["**/AGENTS.md"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/job_radar"]
+exclude = ["**/AGENTS.md"]
 
 [dependency-groups]
 dev = [

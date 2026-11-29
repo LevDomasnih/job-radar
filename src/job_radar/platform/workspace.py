@@ -120,12 +120,12 @@ def resolve_evaluation(rows, content_hash, final_key, config_fp):
 class Inputs:
     """One owner's current inputs, discarded at the end of the read operation."""
     def __init__(self, store, owner):
-        from job_radar.platform.discovery import scope
+        from job_radar.platform.discovery import owned_jobs_cte
         self.owner = owner
         self.companies = {
             r['id']: dict(r)
             for r in store.db.execute(
-                'SELECT DISTINCT c.* FROM companies c WHERE EXISTS (SELECT 1 FROM jobs j WHERE j.company=c.source_name AND ' + scope('j') + ')',
+                owned_jobs_cte() + 'SELECT DISTINCT c.* FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id JOIN companies c ON c.source_name=j.company',
                 (owner,) * 6,
             )
         }

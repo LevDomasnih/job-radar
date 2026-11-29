@@ -110,11 +110,15 @@ def user_hash(user_id: str | None, *, vault=None) -> str | None:
     if not user_id:
         return None
     raw = str(user_id).encode("utf-8")
-    key = getattr(vault, "key", None)
-    if isinstance(key, (bytes, bytearray)) and key:
-        digest = hmac.new(bytes(key), b"job-radar-user-hash-v1:" + raw, hashlib.sha256).hexdigest()
+    hmac_fn = getattr(vault, "telemetry_hmac_digest", None)
+    if callable(hmac_fn):
+        digest = hmac_fn(b"job-radar-user-hash-v1:" + raw)
     else:
-        digest = hashlib.sha256(b"job-radar-user-hash-v1:" + raw).hexdigest()
+        key = getattr(vault, "key", None)
+        if isinstance(key, (bytes, bytearray)) and key:
+            digest = hmac.new(bytes(key), b"job-radar-user-hash-v1:" + raw, hashlib.sha256).hexdigest()
+        else:
+            digest = hashlib.sha256(b"job-radar-user-hash-v1:" + raw).hexdigest()
     return f"u_{digest[:10]}"
 
 
@@ -233,7 +237,8 @@ def emit(
         safe_meta = sanitize_meta(meta)
         if tb_frames:
             safe_meta["traceback"] = tb_frames
-        safe_route = str(route).split("?", 1)[0][:200] if route else None
+        raw_route = str(route).split("?", 1)[0] if route else None
+        safe_route = re.sub(r"[\x00-\x1f\x7f`\s]+", "_", raw_route)[:200] if raw_route else None
         record = {
             "ts": created,
             "epoch": round(stamp, 3),

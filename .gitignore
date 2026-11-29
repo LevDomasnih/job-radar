@@ -10,7 +10,11 @@ data/*
 *.db
 *.db-*
 *.sqlite*
+*.key
 reports/*.log
 dist/
 .development/
 test-results/
+.coverage
+.ruff_cache/
+.mypy_cache/

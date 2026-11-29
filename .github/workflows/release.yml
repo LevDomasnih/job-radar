@@ -3,8 +3,7 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
-permissions:
-  contents: write
+permissions: {}
 concurrency:
   group: job-radar-release
   cancel-in-progress: false
@@ -12,10 +11,13 @@ jobs:
   release:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          persist-credentials: false
       - name: Tag and publish GitHub Release when pyproject version is new
         env:
           GH_TOKEN: ${{ github.token }}

@@ -41,15 +41,27 @@ class Forms:
     async def authenticated(self, request: Request):
         return await self.form(request)
 
+    async def authenticated_upload(self, request: Request):
+        return await self.form(request, True, uploads=True)
+
     async def anonymous(self, request: Request):
         return await self.form(request, False)
 
     @asynccontextmanager
+    async def password_slot(self, *, timeout: float = 1.5):
+        try:
+            await asyncio.wait_for(self.password_slots.acquire(), timeout=timeout)
+        except TimeoutError:
+            raise HTTPException(429, 'Password verification is busy. Try again shortly.') from None
+        try:
+            yield
+        finally:
+            self.password_slots.release()
+
+    @asynccontextmanager
     async def password(self, request, authenticated, *, uploads=False):
         data = await self.form(request, authenticated, uploads=uploads)
-        if self.password_slots.locked():
-            raise HTTPException(429, 'Password verification is busy. Try again shortly.')
-        async with self.password_slots:
+        async with self.password_slot():
             yield data
 
     async def authenticated_password(self, request: Request):

@@ -15,10 +15,11 @@ from job_radar.platform.results import record_result, save_evaluation
 from job_radar.platform.notifications import notify, send_delivery
 
 
-def estimate_work(store, user_id, settings, *, baselines=None, refresh_scope=None):
+def estimate_work(store, user_id, settings, *, baselines=None, refresh_scope=None, inputs=None):
     """Offline planning estimate; the exact atomic reservation still happens before each call."""
     from job_radar.platform.workspace import Inputs
-    inputs = Inputs(store, user_id) if baselines is not None else None
+    if inputs is None and baselines is not None:
+        inputs = Inputs(store, user_id)
     plan, estimate = plan_queue(store, user_id, settings, inputs=inputs, baselines=baselines, refresh_scope=refresh_scope), 0.0
     criteria_size = len(json.dumps(settings.evaluation_config()["criteria"]).encode())
     screen_key = key_builder(settings, screening=True)
@@ -86,16 +87,18 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
             refresh_scope = run["refresh_scope"] if "refresh_scope" in run.keys() else None
             plan = plan_queue(store, user_id, settings, run["target_job_id"], run_id, refresh_scope=refresh_scope)
             selected_ids = {item.job["id"] for item in plan.selected}
-            for item in plan.items:
-                if cancelled():raise CollectionCancelled
-                item.queue["selected"] = item.job["id"] in selected_ids
-                if item.complete:
-                    if refresh_scope is not None:
-                        continue
-                    if item.cached:
-                        save_evaluation(store, user_id, item.job, item.key, item.assessment, settings, run_id)
-                    progress["cached"] += 1
-                record_result(store, user_id, run_id, item.job, item.assessment, settings, pending=not item.complete, queue=item.queue)
+            if cancelled():
+                raise CollectionCancelled
+            with store.transaction():
+                for item in plan.items:
+                    item.queue["selected"] = item.job["id"] in selected_ids
+                    if item.complete:
+                        if refresh_scope is not None:
+                            continue
+                        if item.cached:
+                            save_evaluation(store, user_id, item.job, item.key, item.assessment, settings, run_id)
+                        progress["cached"] += 1
+                    record_result(store, user_id, run_id, item.job, item.assessment, settings, pending=not item.complete, queue=item.queue)
             progress["pending"], progress["deferred"] = plan.pending, plan.deferred
             store.progress(run_id, progress)
             consecutive_job_errors = 0
@@ -383,6 +386,13 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                 if status=='complete':status='partial'
                 failure_code = failure_code or 'telegram_error'
                 error=(error+' ' if error else '')+'Telegram delivery could not finish. Review its status in Runs & delivery.'
+        email_selected = None
+        if settings.email_enabled and not run.get('retry_delivery_id') and (run['mode']!='collect' or failure_code) and status!='cancelled' and email_digests.eligible(store, user_id):
+            try:
+                from job_radar.platform.notifications import select_notifications
+                email_selected = select_notifications(store, user_id, settings, channel='email')
+            except (ValueError, TypeError, KeyError, sqlite3.Error):
+                email_selected = None
         with store.transaction():
             if cancelled():status,error='cancelled',None
             if failure_code and status != 'cancelled':
@@ -392,7 +402,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
             if settings.email_enabled and not run.get('retry_delivery_id') and (run['mode']!='collect' or failure_code) and status!='cancelled':
                 store.db.execute('SAVEPOINT email_digest')
                 try:
-                    email_digests.enqueue(store,user_id,run_id,settings,progress,status)
+                    email_digests.enqueue(store,user_id,run_id,settings,progress,status,selected=email_selected)
                     store.db.execute('RELEASE email_digest')
                 except (ValueError,TypeError,KeyError,sqlite3.Error):
                     store.db.execute('ROLLBACK TO email_digest')

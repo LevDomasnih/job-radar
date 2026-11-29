@@ -1,11 +1,13 @@
 """Authenticated, bounded city autocomplete; no provider credentials."""
 import asyncio
 import json
+import sqlite3
 import time
 from collections import OrderedDict
 
 import httpx
 from fastapi import HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from job_radar.platform.locations import Place
@@ -30,7 +32,7 @@ def install(app, auth):
                 return rate_limits.cooldown_remaining(conn, rate_limits.FREEHIRE_PROVIDER) > 0
             finally:
                 conn.close()
-        except Exception:
+        except (sqlite3.Error, OSError):
             return False
 
     @app.get('/locations/suggest')
@@ -53,7 +55,7 @@ def install(app, auth):
                 city_cache.move_to_end(cache_key)
                 return JSONResponse({'cities':list(cached_values),'available':True})
             city_cache.pop(cache_key, None)
-        if _freehire_cooling_down():
+        if await run_in_threadpool(_freehire_cooling_down):
             return JSONResponse({'cities':[],'available':False})
         owners.add(user['id'])
         try:
@@ -63,7 +65,7 @@ def install(app, auth):
                             headers={'Accept':'application/json','Accept-Encoding':'identity'}) as response:
                         if response.status_code!=200 or response.headers.get('content-encoding','identity')!='identity':raise ValueError
                         body=bytearray()
-                        chunks=response.aiter_bytes() if response.is_stream_consumed else response.iter_raw()
+                        chunks=response.aiter_bytes() if response.is_stream_consumed else response.aiter_raw()
                         async for part in chunks:
                             body.extend(part)
                             if len(body)>65536:raise ValueError

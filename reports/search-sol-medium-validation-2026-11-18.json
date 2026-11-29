@@ -1148,7 +1148,7 @@
     }
   ],
   "stop_reason": null,
-  "private_state_directory": "/home/agent/infra/apps/job-radar/data/search-model-eval-6wkyshs5",
+  "private_state_directory": "search-model-eval-6wkyshs5",
   "summary": {
     "openai/gpt-6-luna": {
       "attempted": 6,

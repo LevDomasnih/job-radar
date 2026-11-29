@@ -1,16 +1,49 @@
 import json
 import os
 import sqlite3
+import threading
 import time
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from contextlib import contextmanager
 
 from job_radar.models import Classification
 
+_INIT_LOCK = threading.Lock()
+_INITIALIZED_DBS: set[tuple[str, int, int, frozenset[str]]] = set()
+
 
 def now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def month_bounds(dt: datetime | None = None) -> tuple[str, str]:
+    """Return [start, next_start) ISO date strings for sargable month range queries."""
+    current = (dt or datetime.now(UTC)).astimezone(UTC)
+    start = f"{current.year:04d}-{current.month:02d}-01"
+    if current.month == 12:
+        end = f"{current.year + 1:04d}-01-01"
+    else:
+        end = f"{current.year:04d}-{current.month + 1:02d}-01"
+    return start, end
+
+
+def day_bounds(dt: datetime | None = None) -> tuple[str, str]:
+    """Return [start, next_start) ISO date strings for sargable UTC day range queries."""
+    current = (dt or datetime.now(UTC)).astimezone(UTC)
+    start_dt = datetime(current.year, current.month, current.day, tzinfo=UTC)
+    end_dt = start_dt + timedelta(days=1)
+    return start_dt.strftime("%Y-%m-%d"), end_dt.strftime("%Y-%m-%d")
+
+
+def _db_identity(path: str | Path, known: frozenset[str]) -> tuple[str, int, int, frozenset[str]] | None:
+    if str(path) == ":memory:":
+        return None
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (str(Path(path).resolve()), st.st_dev, st.st_ino, known)
 
 
 class Repository:
@@ -21,34 +54,57 @@ class Repository:
         self.db = sqlite3.connect(path, timeout=30)
         self.db.row_factory = sqlite3.Row
         try:
-            if str(path) != ':memory:':
-                for private in (Path(path),Path(str(path)+'-wal'),Path(str(path)+'-shm')):
-                    try:
-                        os.chmod(private,0o600,follow_symlinks=False)
-                    except FileNotFoundError:
-                        pass
             self.db.execute("PRAGMA foreign_keys=ON")
-            # A DELETE -> WAL transition can return SQLITE_BUSY immediately
-            # when web and worker open a restored/legacy database together.
-            # Retry only this idempotent local setup, never external work.
-            deadline = time.monotonic() + 2
-            while True:
-                remaining_ms = int((deadline - time.monotonic()) * 1000)
-                if remaining_ms <= 0:
-                    raise sqlite3.OperationalError("Database journal initialization timed out")
-                # Bound the native busy handler too: execute() itself can
-                # otherwise block for the connection's normal 30 seconds.
-                self.db.execute(f"PRAGMA busy_timeout={remaining_ms}")
+            self.db.execute("PRAGMA synchronous=NORMAL")
+            self.db.execute("PRAGMA temp_store=MEMORY")
+            self.db.execute("PRAGMA cache_size=-16000")
+            known = frozenset(p.name for p in Path(__file__).with_name('migrations').glob('*.sql'))
+            ident = _db_identity(path, known)
+            with _INIT_LOCK:
+                already_init = ident is not None and ident in _INITIALIZED_DBS
+            fast_ok = False
+            if already_init and str(self.db.execute("PRAGMA journal_mode").fetchone()[0]).lower() == "wal":
                 try:
-                    self.db.execute("PRAGMA journal_mode=WAL")
-                    break
-                except sqlite3.OperationalError as exc:
-                    code = getattr(exc, "sqlite_errorcode", 0) & 255
-                    if code not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or time.monotonic() >= deadline:
-                        raise
-                    time.sleep(.02)
-            self.db.execute("PRAGMA busy_timeout=30000")
-            self.migrate()
+                    applied_count = self.db.execute("SELECT count(*) FROM schema_migrations").fetchone()[0]
+                    fast_ok = applied_count == len(known)
+                except sqlite3.OperationalError:
+                    fast_ok = False
+            if fast_ok:
+                self.db.execute("PRAGMA busy_timeout=30000")
+            else:
+                if str(path) != ':memory:':
+                    for private in (Path(path),Path(str(path)+'-wal'),Path(str(path)+'-shm')):
+                        try:
+                            os.chmod(private,0o600,follow_symlinks=False)
+                        except FileNotFoundError:
+                            pass
+                # A DELETE -> WAL transition can return SQLITE_BUSY immediately
+                # when web and worker open a restored/legacy database together.
+                # Retry only this idempotent local setup, never external work.
+                deadline = time.monotonic() + 2
+                while True:
+                    remaining_ms = int((deadline - time.monotonic()) * 1000)
+                    if remaining_ms <= 0:
+                        raise sqlite3.OperationalError("Database journal initialization timed out")
+                    # Bound the native busy handler too: execute() itself can
+                    # otherwise block for the connection's normal 30 seconds.
+                    self.db.execute(f"PRAGMA busy_timeout={remaining_ms}")
+                    try:
+                        self.db.execute("PRAGMA journal_mode=WAL")
+                        break
+                    except sqlite3.OperationalError as exc:
+                        code = getattr(exc, "sqlite_errorcode", 0) & 255
+                        if code not in {sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED} or time.monotonic() >= deadline:
+                            raise
+                        time.sleep(.02)
+                self.db.execute("PRAGMA busy_timeout=30000")
+                self.migrate()
+                ident = _db_identity(path, known)
+                if ident is not None:
+                    with _INIT_LOCK:
+                        if len(_INITIALIZED_DBS) > 256:
+                            _INITIALIZED_DBS.clear()
+                        _INITIALIZED_DBS.add(ident)
         except BaseException:
             self.db.close()
             raise

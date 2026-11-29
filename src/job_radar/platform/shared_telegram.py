@@ -339,48 +339,9 @@ def apply_token_change(
         revision = store.save_app_secret(SECRET_KIND, new_token, vault)
 
         same_bot = bool(old_bot_id and new_bot_id and old_bot_id == new_bot_id)
-        if old_bot_key and old_bot_key != new_bot_key:
-            if same_bot:
-                # Token rotated for the exact same Telegram bot: migrate state/bindings transparently.
-                old_state = store.db.execute(
-                    "SELECT initialized, bot_id, username, next_update, last_poll FROM telegram_bot_state WHERE bot_key=?",
-                    (old_bot_key,),
-                ).fetchone()
-                if old_state:
-                    store.db.execute(
-                        """INSERT INTO telegram_bot_state (bot_key, initialized, bot_id, username, next_update, last_poll, error, next_attempt)
-                           VALUES (?, ?, ?, ?, ?, ?, NULL, 0)
-                           ON CONFLICT(bot_key) DO UPDATE SET
-                             initialized=excluded.initialized,
-                             bot_id=excluded.bot_id,
-                             username=excluded.username,
-                             next_update=MAX(telegram_bot_state.next_update, excluded.next_update),
-                             error=NULL,
-                             next_attempt=0""",
-                        (
-                            new_bot_key,
-                            old_state["initialized"],
-                            new_bot_id,
-                            new_username or old_state["username"],
-                            old_state["next_update"],
-                            old_state["last_poll"],
-                        ),
-                    )
-                store.db.execute(
-                    "UPDATE telegram_command_accounts SET bot_key=?, error=NULL WHERE bot_key=?",
-                    (new_bot_key, old_bot_key),
-                )
-                store.db.execute(
-                    "UPDATE telegram_links SET bot_key=? WHERE bot_key=?",
-                    (new_bot_key, old_bot_key),
-                )
-                store.db.execute(
-                    "UPDATE telegram_track_drafts SET bot_key=? WHERE bot_key=?",
-                    (new_bot_key, old_bot_key),
-                )
-                store.db.execute("DELETE FROM telegram_bot_state WHERE bot_key=?", (old_bot_key,))
-            else:
-                # Switched to a different Telegram bot: reset managed users' bindings safely.
+        if not same_bot:
+            if old_bot_key and old_bot_key != new_bot_key:
+                # Switched to a different Telegram bot: cancel old queued replies and clear old bot state.
                 store.db.execute(
                     "UPDATE telegram_command_updates SET status='cancelled' WHERE bot_key=? AND status='queued'",
                     (old_bot_key,),
@@ -391,6 +352,52 @@ def apply_token_change(
                 for uid in _managed_user_ids(store):
                     clear_user_telegram_binding(store, uid, new_mode="managed")
                 store.delete_app_setting(ICON_KEY)
+            else:
+                # Initial shared-bot setup: wipe any unverified pre-populated chat/command IDs
+                # on accounts without a personal bot token, without stamping telegram_mode.
+                for uid in _managed_user_ids(store):
+                    cur = store.settings(uid)
+                    if cur.telegram_chat or cur.telegram_command_user or cur.telegram_enabled or cur.telegram_commands_enabled:
+                        clear_user_telegram_binding(store, uid, new_mode=None)
+        elif old_bot_key and old_bot_key != new_bot_key:
+            # Token rotated for the exact same Telegram bot: migrate state/bindings transparently.
+            old_state = store.db.execute(
+                "SELECT initialized, bot_id, username, next_update, last_poll FROM telegram_bot_state WHERE bot_key=?",
+                (old_bot_key,),
+            ).fetchone()
+            if old_state:
+                store.db.execute(
+                    """INSERT INTO telegram_bot_state (bot_key, initialized, bot_id, username, next_update, last_poll, error, next_attempt)
+                       VALUES (?, ?, ?, ?, ?, ?, NULL, 0)
+                       ON CONFLICT(bot_key) DO UPDATE SET
+                         initialized=excluded.initialized,
+                         bot_id=excluded.bot_id,
+                         username=excluded.username,
+                         next_update=MAX(telegram_bot_state.next_update, excluded.next_update),
+                         error=NULL,
+                         next_attempt=0""",
+                    (
+                        new_bot_key,
+                        old_state["initialized"],
+                        new_bot_id,
+                        new_username or old_state["username"],
+                        old_state["next_update"],
+                        old_state["last_poll"],
+                    ),
+                )
+            store.db.execute(
+                "UPDATE telegram_command_accounts SET bot_key=?, error=NULL WHERE bot_key=?",
+                (new_bot_key, old_bot_key),
+            )
+            store.db.execute(
+                "UPDATE telegram_links SET bot_key=? WHERE bot_key=?",
+                (new_bot_key, old_bot_key),
+            )
+            store.db.execute(
+                "UPDATE telegram_track_drafts SET bot_key=? WHERE bot_key=?",
+                (new_bot_key, old_bot_key),
+            )
+            store.db.execute("DELETE FROM telegram_bot_state WHERE bot_key=?", (old_bot_key,))
 
         meta = dict(old_meta) if same_bot else {}
         meta.update({

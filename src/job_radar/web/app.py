@@ -86,7 +86,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     if google_config and google_config.origin.startswith('https:') and not secure_cookies:
         raise ValueError('Google sign-in on HTTPS requires Secure cookies')
     app.state.google=google_auth.GoogleClient(google_config) if google_config else None
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=os.getenv("JOB_RADAR_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(","))
+    allowed_hosts = [h.strip() for h in os.getenv("JOB_RADAR_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",") if h.strip()]
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=allowed_hosts)
     app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
     templates = Jinja2Templates(directory=ROOT / "templates")
     templates.env.globals['ui_version'] = hashlib.sha256(b''.join(
@@ -104,6 +105,28 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     from job_radar.web.criterion_cards import description as criterion_description
     templates.env.globals['criterion_description']=criterion_description
 
+    def apply_security_headers(response, request=None):
+        csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        if google_config:
+            csp = csp.replace("form-action 'self'", "form-action 'self' https://accounts.google.com")
+        response.headers.update({
+            "X-Content-Type-Options": "nosniff",
+            "X-Frame-Options": "DENY",
+            "Referrer-Policy": "same-origin",
+            "Content-Security-Policy": csp,
+            "Cache-Control": "no-store",
+            "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+        })
+        if secure_cookies:
+            response.headers["Strict-Transport-Security"] = "max-age=31536000"
+        if request is not None and (
+            request.url.path in {google_auth.CALLBACK, '/verify-email', '/reset-password'}
+            or request.url.path.startswith('/join/')
+            or (request.url.path == '/email/unsubscribe' and 'token' in request.query_params)
+        ):
+            response.headers['Referrer-Policy'] = 'no-referrer'
+        return response
+
     @app.middleware("http")
     async def security(request, call_next):
         request.state.user = None
@@ -111,8 +134,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         req_id = secrets.token_hex(6)
         request.state.request_id = req_id
         started = time.monotonic()
+        is_static = request.url.path.startswith("/static/")
         token = request.cookies.get("jr_session", "")
-        if token:
+        if token and not is_static and request.url.path != "/healthz":
             request.state.user = await run_in_threadpool(lookup_session, token)
         length=request.headers.get('content-length','0')
         body_limit = (
@@ -121,19 +145,25 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             else 128000
         )
         if request.method == "POST" and (not length.isascii() or not length.isdigit() or len(length)>10 or int(length) > body_limit):
-            telemetry.emit("web", "http.4xx", level="warning", db_path=db_path, request_id=req_id,
-                           user_id=request.state.user["id"] if request.state.user else None, vault=vault,
-                           route=request.url.path.split("?", 1)[0], status_code=413, meta={"method": "POST"})
+            safe_oversized = request.url.path if request.url.path in {'/preferences/cv/upload', '/admin/telegram-bot/icon'} else '<oversized>'
+            uid = request.state.user["id"] if request.state.user else None
+            await run_in_threadpool(
+                telemetry.emit,
+                "web", "http.4xx", level="warning", db_path=db_path, request_id=req_id,
+                user_id=uid, vault=vault, route=safe_oversized, status_code=413,
+                meta={"method": "POST"}, persist=bool(uid),
+            )
             resp = HTMLResponse("Request too large", status_code=413)
             resp.headers["X-Request-Id"] = req_id
-            return resp
+            return apply_security_headers(resp, request)
         try:
             response = await call_next(request)
         except Exception as exc:
             duration_ms = int((time.monotonic() - started) * 1000)
             route_obj = request.scope.get("route")
             route_path = getattr(route_obj, "path", None) or "<unmatched>"
-            telemetry.emit(
+            await run_in_threadpool(
+                telemetry.emit,
                 "web", "http.5xx", level="error", db_path=db_path, request_id=req_id,
                 user_id=request.state.user["id"] if request.state.user else None, vault=vault,
                 route=route_path, status_code=500, duration_ms=duration_ms, exc=exc,
@@ -143,41 +173,46 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         else:
             duration_ms = int((time.monotonic() - started) * 1000)
             route_obj = request.scope.get("route")
-            route_path = getattr(route_obj, "path", None) or ("<static>" if request.url.path.startswith("/static/") else "<unmatched>")
+            route_path = getattr(route_obj, "path", None) or ("<static>" if is_static else "<unmatched>")
             uid = request.state.user["id"] if request.state.user else None
             if response.status_code >= 500:
-                telemetry.emit("web", "http.5xx", level="error", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
-                               route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method})
+                await run_in_threadpool(
+                    telemetry.emit,
+                    "web", "http.5xx", level="error", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
+                    route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method},
+                )
             elif response.status_code in {403, 413, 429}:
-                telemetry.emit("web", "http.4xx", level="warning", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
-                               route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method})
-            elif duration_ms >= 1500 and not request.url.path.startswith("/static/"):
-                telemetry.emit("web", "http.slow", level="warning", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
-                               route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method})
-            elif request.method != "GET" and not request.url.path.startswith("/static/"):
-                telemetry.emit("web", "http.request", level="info", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
-                               route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method}, persist=False)
+                await run_in_threadpool(
+                    telemetry.emit,
+                    "web", "http.4xx", level="warning", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
+                    route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method},
+                    persist=bool(uid),
+                )
+            elif duration_ms >= 1500 and not is_static:
+                await run_in_threadpool(
+                    telemetry.emit,
+                    "web", "http.slow", level="warning", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
+                    route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method},
+                )
+            elif request.method != "GET" and not is_static:
+                await run_in_threadpool(
+                    telemetry.emit,
+                    "web", "http.request", level="info", db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
+                    route=route_path, status_code=response.status_code, duration_ms=duration_ms, meta={"method": request.method}, persist=False,
+                )
         if response.status_code >= 400:
             response.headers["X-Request-Id"] = req_id
         cookie_written=any(k.lower()==b'set-cookie' and v.startswith(b'jr_session=') for k,v in response.raw_headers)
-        if request.state.user and not cookie_written and not request.url.path.startswith('/static/') and request.url.path!='/healthz' and not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
+        if request.state.user and not cookie_written and not is_static and request.url.path!='/healthz' and not request.headers.get('x-job-radar-refresh') and not request.headers.get('x-job-radar-prefetch'):
             renewed=await run_in_threadpool(renew_session,token,request.state.force_rotation)
             if renewed and renewed['token']!=token:
                 response.set_cookie('jr_session',renewed['token'],httponly=True,secure=secure_cookies,samesite='lax',max_age=renewed['max_age'])
-        response.headers.update({"X-Content-Type-Options": "nosniff", "X-Frame-Options": "DENY", "Referrer-Policy": "same-origin",
-            "Content-Security-Policy": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-            "Cache-Control": "no-store", "Permissions-Policy": "camera=(), microphone=(), geolocation=()"})
+        apply_security_headers(response, request)
         if (request.method in {"GET", "HEAD"} and request.url.path in FONT_PATHS
                 and response.status_code in {200, 206, 304} and "set-cookie" not in response.headers):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
             if response.status_code != 304:
                 response.headers["Content-Type"] = "font/woff2"
-        if secure_cookies:
-            response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        if request.url.path in {google_auth.CALLBACK,'/verify-email','/reset-password'} or request.url.path=='/email/unsubscribe' and 'token' in request.query_params:
-            response.headers['Referrer-Policy']='no-referrer'
-        if google_config:
-            response.headers['Content-Security-Policy']=response.headers['Content-Security-Policy'].replace("form-action 'self'","form-action 'self' https://accounts.google.com")
         return response
 
     def render(request, name, **context):
@@ -360,16 +395,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             response.status_code = 500
         except Exception:
             response = HTMLResponse(f"Internal server error (reference: {req_id})", status_code=500)
-        response.headers.update({
-            "X-Request-Id": req_id,
-            "X-Content-Type-Options": "nosniff",
-            "X-Frame-Options": "DENY",
-            "Referrer-Policy": "same-origin",
-            "Cache-Control": "no-store",
-        })
-        if secure_cookies:
-            response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        return response
+        response.headers["X-Request-Id"] = req_id
+        return apply_security_headers(response, request)
 
     @app.post('/navigation/context')
     def navigation_context(request: Request, data=Depends(forms.authenticated)):

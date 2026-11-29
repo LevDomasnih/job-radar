@@ -47,6 +47,9 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
             activities = activity_ids(store,user['id']) if params.get('view')=='processed' else set()
             from job_radar.web.setup import configuration_checklist
             configuration_ready = configuration_checklist(store, user['id'], settings)['ready'] if not shortlist else True
+            segment = params.get("segment", "")[:80]
+            segments = [dict(r) for r in store.db.execute('SELECT id,name FROM searches WHERE owner_id=? ORDER BY updated_at DESC,id', (user['id'],))]
+            ids = {r[0] for r in store.db.execute('SELECT m.job_id FROM job_search_matches m JOIN searches s ON s.id=m.search_id WHERE m.search_id=? AND s.owner_id=?', (segment, user['id']))} if segment else set()
         counts = {
             "total": len(items),
             "matches": sum(processing_result(j) == "match" and awaiting_decision(j) for j in items),
@@ -71,11 +74,6 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         decision = (ai_triage_view and not show_all_decisions) or (not ai_triage_view and not shortlist and decision_param == 'waiting')
         label_raw = params.get("label", "").strip()[:100]
         label = label_raw.casefold()
-        segment = params.get("segment", "")[:80]
-        with Store(db_path) as store:
-            segments=[dict(r) for r in store.db.execute('SELECT id,name FROM searches WHERE owner_id=? ORDER BY updated_at DESC,id',(user['id'],))]
-            if segment:
-                ids = {r[0] for r in store.db.execute('SELECT m.job_id FROM job_search_matches m JOIN searches s ON s.id=m.search_id WHERE m.search_id=? AND s.owner_id=?', (segment,user['id']))}
         if segment:
             items = [j for j in items if j["id"] in ids]
         after = params.get("after", "")[:10]

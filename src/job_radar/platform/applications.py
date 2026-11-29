@@ -73,16 +73,14 @@ def _check_source_url(store, user_id, key, *, allow_existing_tracked=False):
     """Compare only against source positions this owner can already see."""
     if not key:
         return None
-    from .discovery import scope
+    from .discovery import owned_jobs_cte
     from .telegram import http_url
     path_part = urlsplit(key).path
-    sql = 'SELECT j.id,j.original_url FROM jobs j WHERE j.original_url IS NOT NULL'
-    params = ()
+    sql = owned_jobs_cte() + 'SELECT j.id,j.original_url FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id WHERE j.original_url IS NOT NULL'
+    params = (user_id,) * 6
     if path_part and path_part != '/':
         sql += ' AND instr(j.original_url, ?) > 0'
         params += (path_part,)
-    sql += ' AND ' + scope()
-    params += (user_id,) * 6
     for source in store.db.execute(sql, params):
         if http_url(source['original_url']) and url_key(source['original_url']) == key:
             existing = get(store, user_id, source['id'])
