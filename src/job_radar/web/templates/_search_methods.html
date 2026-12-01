@@ -1,12 +1,12 @@
 <section class="search-methods spacing-top" id="search-start" aria-labelledby="search-methods-heading">
   <h2 id="search-methods-heading">{{ 'Switch search method' if search_initialized else 'Choose your search' }}</h2>
+  <div class="search-method" id="search-customization">
+    <div><div class="search-title"><h3>From your profile</h3><span class="tag">Recommended</span><span class="tag">Tailored for you</span>{% if search_source.kind == 'generated' %}<span class="tag tone-positive">Current</span>{% endif %}</div><p class="muted">Generate a draft from your CV and preferences.</p></div>
+    <a class="button" href="/searches/from-profile#search-customization">Generate from profile →</a>
+  </div>
   <div class="search-method" id="search-starters">
     <div><div class="search-title"><h3>Starter presets</h3><span class="tag">Quick start</span>{% if search_source.kind == 'starter' %}<span class="tag tone-positive">Current</span>{% endif %}</div><p class="muted">Pick role groups. No AI required.</p></div>
     <a class="button" href="/searches/presets">Browse presets →</a>
-  </div>
-  <div class="search-method" id="search-customization">
-    <div><div class="search-title"><h3>From your profile</h3><span class="tag">Tailored for you</span>{% if search_source.kind == 'generated' %}<span class="tag tone-positive">Current</span>{% endif %}</div><p class="muted">Generate a draft from your CV and preferences.</p></div>
-    <a class="button" href="/searches/from-profile#search-customization">Generate from profile →</a>
   </div>
   <div class="search-method" id="search-method-advanced">
     <div><div class="search-title"><h3>Write your own</h3>{% if search_source.kind in ['manual', 'preset'] %}<span class="tag tone-positive">Current</span>{% endif %}</div><p class="muted">Edit queries, manage saved presets and collection limit.</p></div>
