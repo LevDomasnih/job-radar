@@ -37,7 +37,7 @@ class RequestRateLimiter:
         export_window: int = 600,
         run_limit: int = 20,
         run_window: int = 600,
-        cv_upload_limit: int = 12,
+        cv_upload_limit: int = 25,
         cv_upload_window: int = 600,
         max_keys: int = 8192,
         persist_cap_per_window: int = 25,
