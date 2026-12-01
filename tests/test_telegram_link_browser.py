@@ -118,13 +118,15 @@ def test_hidden_link_tab_resumes_after_network_failure_and_stops_after_navigatio
         page.evaluate("""() => {
             const originalFetch = window.fetch;
             window.fetch = (...args) => String(args[0]).endsWith('/telegram/link-status')
-                ? new Promise(resolve => { window.releaseLinkCheck = () => resolve(new Response(JSON.stringify({
+                ? new Promise(resolve => {
+                    document.querySelector('[data-telegram-link]').setAttribute('data-test-check-held', '');
+                    window.releaseLinkCheck = () => resolve(new Response(JSON.stringify({
                     owner: document.body.dataset.workspaceUser, status: 'connected'
                 }), {headers: {'content-type': 'application/json'}})); })
                 : originalFetch(...args);
             window.dispatchEvent(new Event('focus'));
         }""")
-        page.wait_for_function("typeof window.releaseLinkCheck === 'function'")
+        expect(page.locator('[data-test-check-held]')).to_be_attached()
         page.locator('#main-navigation a[href="/overview"]').click()
         expect(page.get_by_role('heading', name='Your overview.', exact=True)).to_be_visible()
         page.evaluate('window.releaseLinkCheck()')
