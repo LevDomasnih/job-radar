@@ -177,7 +177,8 @@ def test_unified_notifications_setup_respects_admin_channels_and_website_only_ch
         assert 'name="email_enabled"' not in notif
         assert 'Job Radar Telegram bot' not in notif
         assert 'Set up your own Telegram bot' in notif
-        assert 'Save · keep website only' in notif
+        assert 'name="website_only"' in notif and 'Keep website only' in notif
+        assert 'checked' not in notif.split('name="website_only"')[1][:30]
         # Overview shows exactly one Notifications checklist row.
         overview_html = client.get('/overview').text
         assert overview_html.count('data-setup-part="notifications"') == 1
@@ -198,11 +199,13 @@ def test_unified_notifications_setup_respects_admin_channels_and_website_only_ch
         assert 'Job Radar Telegram bot' in notif and '@JobRadarOfficialBot' in notif
         assert '<details class="panel spacing-top" id="telegram-custom"><summary>Advanced: set up your own Telegram bot</summary>' in notif
 
-        # Confirming website-only completes the Notifications step without changing AI cache inputs.
-        assert client.post('/connections/notifications', data={'csrf': csrf}).status_code == 200
+        # Confirming "Keep website only" disables channels, completes Notifications, and renders checked.
+        assert client.post('/connections/notifications', data={'csrf': csrf, 'website_only': 'on', 'email_enabled': 'on'}).status_code == 200
         with Store(db) as store:
             current = store.settings(alice)
             assert current.notifications_configured is True
             assert current.email_enabled is False and current.telegram_enabled is False
             assert current.evaluation_config() == before_eval
+        notif_after = client.get('/connections?section=notifications').text
+        assert 'checked' in notif_after.split('name="website_only"')[1][:30]
         assert checked(client.get('/overview').text, 'notifications')

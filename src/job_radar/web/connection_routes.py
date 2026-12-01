@@ -53,7 +53,9 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             telegram_linked = bool(
                 shared_telegram.is_private_chat_id(settings.telegram_command_user) or shared_telegram.is_private_chat_id(settings.telegram_chat)
             ) if telegram_mode == 'managed' else bool(settings.telegram_command_user or settings.telegram_chat)
-            pending_link=bool(store.db.execute('SELECT 1 FROM telegram_links WHERE user_id=? AND expires_at>?',(user['id'],time.time())).fetchone())
+            link_row=store.db.execute('SELECT error FROM telegram_links WHERE user_id=? AND expires_at>?',(user['id'],time.time())).fetchone()
+            pending_link=bool(link_row)
+            pending_link_error=link_row['error'] if link_row else None
             binding = store.db.execute("SELECT a.error AS account_error,b.error,b.last_poll FROM telegram_command_accounts a JOIN telegram_bot_state b ON b.bot_key=a.bot_key WHERE a.user_id=?", (user["id"],)).fetchone()
             if pending_link and not binding:
                 binding=store.db.execute('SELECT NULL AS account_error,b.error,b.last_poll FROM telegram_links l JOIN telegram_bot_state b ON b.bot_key=l.bot_key WHERE l.user_id=? AND l.expires_at>?',(user['id'],time.time())).fetchone()
@@ -62,6 +64,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 if telegram_mode == 'managed':
                     if not shared_bot_configured:
                         command_status = "Shared Telegram bot is not configured"
+                    elif pending_link_error == 'chat_already_linked':
+                        command_status = "This Telegram account is already connected to another Job Radar account. Send /settings in Telegram to disconnect it, then click Connect Telegram again."
                     elif not pending_link and not controller(settings):
                         command_status = "Connect your private Telegram chat to enable commands"
                     elif binding and binding["account_error"]:
@@ -71,11 +75,13 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     elif pending_link:
                         command_status = 'Waiting for Start in Telegram. Open the bot link and press Start, or generate a fresh link below.'
                     elif binding and binding["last_poll"] and time.time() - binding["last_poll"] < 90:
-                        command_status = "Listening · /run /track /links /history /help"
+                        command_status = "Listening · /run /track /links /history /settings /help"
                     else:
                         command_status = "Waiting for the web listener"
                 else:
-                    if "telegram" not in credentials or not pending_link and not controller(settings):
+                    if pending_link_error == 'chat_already_linked':
+                        command_status = "This Telegram account is already connected to another Job Radar account. Send /settings in Telegram to disconnect it, then click Connect Telegram chat again."
+                    elif "telegram" not in credentials or not pending_link and not controller(settings):
                         command_status = "Needs a saved bot token and a positive private controller ID"
                     elif binding and binding["account_error"]:
                         command_status = "This bot and controller belong to multiple accounts; use distinct private controller IDs"
@@ -84,7 +90,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     elif pending_link:
                         command_status = 'Waiting for Start in Telegram. Open your bot link and press Start, or generate a fresh link below.'
                     elif binding and binding["last_poll"] and time.time()-binding["last_poll"] < 90:
-                        command_status = "Listening · /run /track /links /history /help"
+                        command_status = "Listening · /run /track /links /history /settings /help"
                     else:
                         command_status = "Waiting for the web listener"
             owner=store.db.execute('SELECT email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
@@ -116,6 +122,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             credentials=credentials,
             checks=checks,
             pending_link=pending_link,
+            pending_link_error=pending_link_error,
             telegram_linked=telegram_linked,
             telegram_mode=telegram_mode,
             telegram_usable=telegram_usable,
@@ -232,7 +239,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     )
                     if code:
                         store.db.execute(
-                            'INSERT INTO telegram_links VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at',
+                            'INSERT INTO telegram_links (user_id,bot_key,code_hash,created_at,expires_at,error) VALUES (?,?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at,error=NULL',
                             (user['id'], digest(token), digest(code), stamp, stamp + 600),
                         )
                         return True
@@ -335,7 +342,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                         updated=store.secret_status(user['id']).get('telegram')
                         if updated:
                             store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],'telegram',updated,'valid',now()))
-                    store.db.execute('INSERT INTO telegram_links VALUES (?,?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at',(user['id'],digest(token),digest(code),stamp,stamp+600))
+                    store.db.execute('INSERT INTO telegram_links (user_id,bot_key,code_hash,created_at,expires_at,error) VALUES (?,?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at,error=NULL',(user['id'],digest(token),digest(code),stamp,stamp+600))
             await run_in_threadpool(save)
             return await run_in_threadpool(render,request,'telegram_link.html',telegram_url='https://t.me/'+result['username']+'?start='+code,bot_username=result['username'])
         finally:
@@ -423,6 +430,9 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 if mode == 'managed' and key in {'telegram_chat', 'telegram_command_user'}:
                     continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
+            if section == 'notifications' and data.get('website_only') == 'on':
+                values['email_enabled'] = False
+                values['telegram_enabled'] = False
             if section in {'notifications', 'telegram'} or (section == 'all' and any(k in data for k in ('email_enabled', 'telegram_enabled', 'telegram_commands_enabled', 'notification_min'))):
                 values['notifications_configured'] = True
             return Settings.model_validate(values)

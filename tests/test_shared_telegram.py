@@ -520,3 +520,123 @@ def test_managed_bot_delivery_guards_429_retry_401_isolation_and_admin_alerts(pl
             send_delivery(store, vault, d401, client=client)
         assert shared_telegram.get_meta(store)["check_status"] == "invalid"
         assert not store.db.execute("SELECT 1 FROM connection_checks WHERE user_id=? AND kind='telegram'", (alice,)).fetchone()
+
+
+def test_telegram_link_conflict_and_settings_disconnect(platform):
+    import asyncio
+    db, key, alice, bob = platform
+    vault = Vault(key)
+    clock = time.time()
+    bot_key = digest(SHARED_TOKEN)
+    with Store(db) as store:
+        shared_telegram.apply_token_change(
+            store, vault, alice, SHARED_TOKEN,
+            {"status": "valid", "username": "JobRadarSharedBot", "bot_id": 123456},
+            icon_source="default",
+        )
+        with store.transaction():
+            store.db.execute("INSERT OR REPLACE INTO telegram_bot_state (bot_key,initialized,bot_id,username,next_update) VALUES (?,1,123456,'JobRadarSharedBot',1)", (bot_key,))
+            # Link Alice to chat 777001.
+            code_a = "A" * 43
+            store.db.execute(
+                "INSERT INTO telegram_links (user_id,bot_key,code_hash,created_at,expires_at,error) VALUES (?,?,?,?,?,NULL)",
+                (alice, bot_key, digest(code_a), clock - 5, clock + 600),
+            )
+            bot.accept_update(store, vault, bot_key, {
+                "update_id": 1,
+                "message": {
+                    "date": int(clock),
+                    "chat": {"id": 777001, "type": "private"},
+                    "from": {"id": 777001, "is_bot": False},
+                    "text": f"/start {code_a}",
+                    "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+                },
+            }, "https://jobs.example.test", clock)
+            assert store.settings(alice).telegram_command_user == "777001"
+
+            # Bob starts linking with the same shared bot; chat 777001 sends /start <bob_code>.
+            code_b = "B" * 43
+            store.db.execute(
+                "INSERT INTO telegram_links (user_id,bot_key,code_hash,created_at,expires_at,error) VALUES (?,?,?,?,?,NULL)",
+                (bob, bot_key, digest(code_b), clock - 2, clock + 600),
+            )
+            bot.accept_update(store, vault, bot_key, {
+                "update_id": 2,
+                "message": {
+                    "date": int(clock),
+                    "chat": {"id": 777001, "type": "private"},
+                    "from": {"id": 777001, "is_bot": False},
+                    "text": f"/start {code_b}",
+                    "entities": [{"type": "bot_command", "offset": 0, "length": 6}],
+                },
+            }, "https://jobs.example.test", clock)
+            # Bob is NOT bound; link records chat_already_linked; Telegram queues conflict reply without leaking Bob's email.
+            assert store.settings(bob).telegram_command_user == ""
+            link_row = store.db.execute("SELECT error FROM telegram_links WHERE user_id=?", (bob,)).fetchone()
+            assert link_row and link_row["error"] == "chat_already_linked"
+            conflict_reply = store.db.execute("SELECT command, reply_json FROM telegram_command_updates WHERE update_id=2").fetchone()
+            assert conflict_reply and conflict_reply["command"] == "link_conflict"
+            conflict_payload = json.loads(conflict_reply["reply_json"])
+            assert "already connected to another Job Radar account" in conflict_payload["text"]
+            assert "bob@example.test" not in conflict_payload["text"]
+            assert any(btn.get("callback_data") == "settings:disconnect" for row in conflict_payload["reply_markup"]["inline_keyboard"] for btn in row)
+
+    # Bob's Notifications page clearly explains the conflict without leaking Alice's email.
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client, "bob@example.test")
+        notif = client.get("/connections?section=notifications").text
+        assert "Already linked elsewhere" in notif
+        assert "This Telegram account is already connected to another Job Radar account." in notif
+        assert "alice@example.test" not in notif
+
+    # Alice runs /settings in Telegram -> gets account info + Disconnect Telegram button.
+    with Store(db) as store:
+        bot.accept_update(store, vault, bot_key, {
+            "update_id": 3,
+            "message": {
+                "date": int(clock + 1),
+                "chat": {"id": 777001, "type": "private"},
+                "from": {"id": 777001, "is_bot": False},
+                "text": "/settings",
+                "entities": [{"type": "bot_command", "offset": 0, "length": 9}],
+            },
+        }, "https://jobs.example.test", clock + 1)
+        settings_row = store.db.execute("SELECT reply_json FROM telegram_command_updates WHERE update_id=3").fetchone()
+        settings_payload = json.loads(settings_row["reply_json"])
+        assert "alice@example.test" in settings_payload["text"]
+        assert any(btn.get("callback_data") == "settings:disconnect" for row in settings_payload["reply_markup"]["inline_keyboard"] for btn in row)
+
+        # Alice taps "Disconnect Telegram" callback -> unlinks Alice and delivers disconnect confirmation.
+        cb_id = bot.accept_update(store, vault, bot_key, {
+            "update_id": 4,
+            "callback_query": {
+                "id": "cb-disconnect-1",
+                "from": {"id": 777001, "is_bot": False},
+                "data": "settings:disconnect",
+                "message": {"date": int(clock + 1), "chat": {"id": 777001, "type": "private"}},
+            },
+        }, "https://jobs.example.test", clock + 2)
+        assert cb_id == "cb-disconnect-1"
+        assert store.settings(alice).telegram_command_user == ""
+        assert not store.settings(alice).telegram_enabled
+        assert not store.settings(alice).telegram_commands_enabled
+
+        sent_texts = []
+        async def flush():
+            transport = httpx.MockTransport(lambda req: (sent_texts.append(json.loads(req.content)["text"]), httpx.Response(200, json={"ok": True, "result": {"message_id": 99}}))[1])
+            async with httpx.AsyncClient(transport=transport) as http_client:
+                await bot.send_replies(store, vault, bot_key, SHARED_TOKEN, http_client)
+        asyncio.run(flush())
+        assert any("Telegram disconnected." in text for text in sent_texts)
+
+        # Duplicate disconnect tap after unlinking is safely ignored.
+        cb_dup = bot.accept_update(store, vault, bot_key, {
+            "update_id": 5,
+            "callback_query": {
+                "id": "cb-disconnect-2",
+                "from": {"id": 777001, "is_bot": False},
+                "data": "settings:disconnect",
+                "message": {"date": int(clock + 1), "chat": {"id": 777001, "type": "private"}},
+            },
+        }, "https://jobs.example.test", clock + 3)
+        assert cb_dup is None

@@ -290,19 +290,22 @@ function initializeView() {
   document.querySelectorAll('form[action="/connections/notifications"]').forEach(form => {
     if (initialized.has(form)) return;
     initialized.add(form);
+    const websiteOnly = form.querySelector('[name="website_only"]');
     const email = form.querySelector('[name="email_enabled"]');
     const telegram = form.querySelector('[name="telegram_enabled"]');
-    const submit = form.querySelector('[data-notifications-submit]');
-    const unconfigured = form.dataset.unconfigured === '1';
-    const update = () => {
+    const update = source => {
+      if (source === websiteOnly && websiteOnly?.checked) {
+        if (email) email.checked = false;
+        if (telegram) telegram.checked = false;
+      } else if ((source === email && email?.checked) || (source === telegram && telegram?.checked)) {
+        if (websiteOnly) websiteOnly.checked = false;
+      }
       const any = Boolean(email?.checked || telegram?.checked);
       form.querySelectorAll('[data-digest-selection]').forEach(group => { group.hidden = !any; });
-      if (submit && unconfigured) {
-        submit.textContent = any ? 'Save notifications' : 'Save · keep website only';
-      }
     };
-    email?.addEventListener('change', update);
-    telegram?.addEventListener('change', update);
+    websiteOnly?.addEventListener('change', () => update(websiteOnly));
+    email?.addEventListener('change', () => update(email));
+    telegram?.addEventListener('change', () => update(telegram));
     update();
   });
   document.querySelectorAll('form[action="/schedule"], form[action="/connections/schedule"]').forEach(form => {
