@@ -33,20 +33,34 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
         elif width < 800 and javascript:
             geom = page.evaluate('''() => {
                 const s = document.querySelector('.sidebar');
+                const w = document.querySelector('.workspace');
                 const p = document.querySelector('.primary-navigation');
                 const h = document.querySelector('.main-content h1');
+                const sr = s.getBoundingClientRect();
+                const wr = w.getBoundingClientRect();
+                const pr = p.getBoundingClientRect();
                 return {
+                    htmlOverflow: getComputedStyle(document.documentElement).overflowY,
+                    bodyOverflow: getComputedStyle(document.body).overflowY,
                     sidebarPos: getComputedStyle(s).position,
-                    sidebarBottom: s.getBoundingClientRect().bottom,
+                    sidebarBottom: sr.bottom,
+                    workspaceOverflow: getComputedStyle(w).overflowY,
+                    workspaceTop: wr.top,
+                    workspaceBottom: wr.bottom,
+                    workspaceOverflowX: w.scrollWidth <= w.clientWidth,
                     headingTop: h.getBoundingClientRect().top,
-                    topSkirt: parseFloat(getComputedStyle(s, '::before').height),
                     navPos: getComputedStyle(p).position,
-                    bottomSkirt: parseFloat(getComputedStyle(p, '::after').height),
+                    navTop: pr.top,
+                    navTransform: getComputedStyle(p).transform,
                 };
             }''')
-            assert geom['sidebarPos'] == 'fixed' and geom['navPos'] == 'fixed'
+            assert geom['htmlOverflow'] == 'hidden' and geom['bodyOverflow'] == 'hidden', geom
+            assert geom['sidebarPos'] == 'relative' and geom['navPos'] == 'fixed', geom
+            assert geom['navTransform'] == 'none', geom
+            assert geom['workspaceOverflow'] == 'auto' and geom['workspaceOverflowX'], geom
+            assert geom['workspaceTop'] >= geom['sidebarBottom'] - 1, geom
+            assert geom['workspaceBottom'] <= geom['navTop'] + 1, geom
             assert geom['headingTop'] >= geom['sidebarBottom'] - 1, geom
-            assert geom['topSkirt'] >= 100 and geom['bottomSkirt'] >= 100, geom
         daily = page.locator('.primary-navigation a')
         assert daily.count() == 4
         for link in daily.all():
