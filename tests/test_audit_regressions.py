@@ -663,3 +663,41 @@ def test_clean_location_display_fallbacks_and_card_omission(platform, payload):
         assert '<div class="job-location">Germany · Remote</div>' in inbox_html2
         detail_html2 = client.get("/jobs/1").text
         assert "Germany · Remote · First seen" in detail_html2
+
+
+def test_large_location_list_summary_and_detail_disclosure(platform):
+    from job_radar.platform.locations import COUNTRIES, display_location, location_details
+
+    assert COUNTRIES["XK"] == "Kosovo"
+
+    six_countries = '["AD","AE","AL","DE","NL","XK"]'
+    summary, full = location_details({"location": "", "countries": six_countries, "work_mode": "remote"}, preferred=["DE"])
+    assert summary == "Germany + 5 other countries · Remote"
+    assert full == "Albania, Andorra, Germany, Kosovo, Netherlands, United Arab Emirates"
+
+    assert display_location({"location": "", "countries": six_countries, "work_mode": "remote"}, preferred=["DE", "NL"]) == "Germany, Netherlands + 4 other countries · Remote"
+    assert display_location({"location": "", "countries": six_countries, "work_mode": "remote"}, preferred=["US"]) == "6 countries · Remote"
+    assert display_location({"location": "", "countries": six_countries, "work_mode": "remote"}) == "6 countries · Remote"
+
+    raw_countries = "Andorra, United Arab Emirates, Albania, Germany, Netherlands, XK"
+    raw_summary, raw_full = location_details({"location": raw_countries, "work_mode": "remote"}, preferred=["DE"])
+    assert raw_summary == "Germany + 5 other countries · Remote"
+    assert raw_full == "Albania, Andorra, Germany, Kosovo, Netherlands, United Arab Emirates"
+
+    raw_cities = "Berlin, Munich, Hamburg, Cologne, Frankfurt, Leipzig"
+    city_summary, city_full = location_details({"location": raw_cities, "work_mode": "hybrid"}, preferred=["DE"])
+    assert city_summary == "6 locations · Hybrid"
+    assert city_full == raw_cities
+
+    db, key, alice, _ = platform
+    with Store(db) as store, store.transaction():
+        store.db.execute("UPDATE jobs SET location=NULL, countries=?, work_mode='remote' WHERE id=1", (six_countries,))
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        inbox_html = client.get("/?view=all").text
+        assert '<div class="job-location">Germany + 5 other countries · Remote</div>' in inbox_html
+        assert "United Arab Emirates" not in inbox_html
+        detail_html = client.get("/jobs/1").text
+        assert "Germany + 5 other countries · Remote · First seen" in detail_html
+        assert 'class="location-full-details"' in detail_html
+        assert "Albania, Andorra, Germany, Kosovo, Netherlands, United Arab Emirates" in detail_html
