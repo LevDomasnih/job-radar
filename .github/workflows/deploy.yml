@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   deploy:
-    if: github.repository == 'ValeriiZhyla/job-radar' && vars.DEPLOY_HOST != ''
+    if: github.repository == 'ValeriiZhyla/job-radar'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     environment: production
@@ -19,7 +19,7 @@ jobs:
         env:
           DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           RELEASE_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
