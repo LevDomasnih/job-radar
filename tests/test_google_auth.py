@@ -129,7 +129,7 @@ def test_uninvited_google_is_pending_and_admin_can_approve_without_private_data(
             assert row['approval_status']=='pending' and not row['active']
         csrf=sign_in(client)
         page=client.get('/admin')
-        assert fixture['email'] in page.text and 'Email ownership verified' in page.text
+        assert fixture['email'] in page.text and '>Verified<' in page.text and 'Email ownership verified' not in page.text
         assert client.post('/admin/users/'+uid,data={'csrf':csrf,'action':'approve','expected':'pending'}).status_code==200
         assert client.post('/admin/users/'+uid,data={'csrf':csrf,'action':'approve','expected':'pending'}).status_code==409
         client.post('/logout',data={'csrf':csrf})
