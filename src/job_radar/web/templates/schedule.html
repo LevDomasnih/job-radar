@@ -16,6 +16,5 @@
 </div>
 {% if schedule.admin_paused %}<p class="notice">Scheduled runs are paused by an administrator. Manual runs remain available.</p>{% elif schedule.blocked_reason %}<p class="notice notice-warning">{{ schedule_reasons.get(schedule.blocked_reason,'Schedule is waiting.') }}</p>{% elif schedule.enabled and schedule.first_run_pending %}<p class="notice notice-info">Waiting for your confirmation on <a href="/overview">Overview</a> to start the first run and activate the schedule.</p>{% elif schedule.enabled and schedule.next_run_at %}<p class="small">Next run: {{ schedule.next_run_at|datetime }}</p>{% endif %}
 {% if schedule.last_run_id %}<a class="button" href="/runs/{{ schedule.last_run_id }}">Last scheduled run →</a>{% endif %}
-<p class="small muted">You can also start a run from Overview in either mode.</p>
-<button class="button primary">Save schedule</button></section></form>
+<div class="form-footer sticky-save"><button class="button primary">Save schedule</button></div></section></form>
 {% endblock %}

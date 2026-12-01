@@ -13,7 +13,7 @@
       <p class="notice notice-warning">Draft · awaiting your review. Nothing changes until you use this search.</p>
       <p>{{ suggestion.draft.summary }}</p>
       {% if suggestion.stale %}<p class="notice notice-warning">Your profile or active search changed. Generate a new draft, or edit it in Advanced.</p>{% endif %}
-      <p class="small muted">Draft only. Source counts can overlap; samples are not AI-evaluated matches.</p>
+      <p class="small muted">Source counts can overlap; samples are not AI-evaluated matches.</p>
       {% if suggestion.shared_locations %}<p class="small muted">Each preview checks one arrangement using the locations saved when generated. Full runs use all currently enabled arrangements; location changes require no new draft.</p>{% endif %}
       {% if suggestion.sample_unique_total is not none %}<p class="small">{{ suggestion.sample_unique_total }} distinct positions across the samples. Full overlap is measured during collection.</p>{% endif %}
       {% for query in suggestion.queries %}{% set index=loop.index0 %}{% set sample=suggestion.previews[index] if index<suggestion.previews|length else none %}

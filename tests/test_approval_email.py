@@ -170,6 +170,19 @@ def test_email_contains_login_and_own_keys_in_text_and_html_without_access_token
     assert 'private-smtp-password' not in raw.decode() and 'private-smtp-password' not in repr(config)
 
 
+@pytest.mark.parametrize('row',[
+    {'id':'v1','purpose':'verification','recipient':'new@example.test','token':'a'*43},
+    {'id':'r1','purpose':'password-reset','recipient':'new@example.test','token':'b'*43},
+    {'user_id':'u1','recipient':'new@example.test'},
+])
+def test_transactional_html_emails_embed_inline_brand_icon(config,row):
+    parsed=BytesParser(policy=policy.default).parsebytes(mail.message(config,row))
+    html=parsed.get_body(preferencelist=('html',)).get_content()
+    assert f'src="cid:{mail.BRAND_ICON_CID}"' in html and 'job radar_' in html
+    icons=[p for p in parsed.walk() if p.get_content_type()=='image/jpeg' and p.get('Content-ID')==f'<{mail.BRAND_ICON_CID}>']
+    assert len(icons)==1 and icons[0].get_content_disposition()=='inline' and len(icons[0].get_payload(decode=True))>1000
+
+
 @pytest.mark.parametrize('bad',[
     {'SMTP_HOST':'smtp.example.test'},
     {'SMTP_HOST':'smtp.example.test','SMTP_FROM':'sender@example.test','SMTP_PORT':'invalid'},

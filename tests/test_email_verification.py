@@ -79,6 +79,7 @@ def test_scanner_get_is_read_only_url_is_cleared_and_secure_cookie_not_html_cont
         assert response.headers['referrer-policy']=='no-referrer' and response.headers['cache-control']=='no-store'
         page=client.get('/register/complete')
         assert page.status_code==200 and 'Choose your password' in page.text and token not in page.text
+        assert 'Request a new verification link' not in page.text
         assert page.headers['referrer-policy']=='same-origin'
         client.get('/verify-email',params={'token':token})
         with Store(db) as store:
@@ -89,7 +90,8 @@ def test_scanner_get_is_read_only_url_is_cleared_and_secure_cookie_not_html_cont
             assert page.status_code==200
             result=owner.post('/register/complete',data={'csrf':owner.cookies['jr_login_csrf'],'password':PASSWORD,'password_confirmation':PASSWORD})
             assert 'Waiting for approval' in result.text and not owner.cookies.get('jr_session')
-        assert client.get('/register/complete').status_code==400
+        expired=client.get('/register/complete')
+        assert expired.status_code==400 and 'Request a new verification link' in expired.text
     with Store(db) as store:
         user=store.db.execute("SELECT * FROM users WHERE email='new@example.test'").fetchone()
         assert user['email_verified_at'] and user['password_enabled'] and not user['active'] and user['approval_status']=='pending'

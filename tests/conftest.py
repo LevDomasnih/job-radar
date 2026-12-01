@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 from argon2 import PasswordHasher
 import pytest
 
@@ -35,11 +37,14 @@ def fast_test_argon2():
 
 @pytest.fixture
 def payload():
+    recent = datetime.now(UTC)
+    created = (recent - timedelta(days=2)).strftime("%Y-%m-%dT00:00:00Z")
+    posted = (recent - timedelta(days=5)).strftime("%Y-%m-%dT00:00:00Z")
     return {"public_slug": "senior-backend-acme", "title": "Senior Backend Engineer",
             "company": "Acme", "url": "https://example.com/jobs/42", "location": "Remote Germany",
             "countries": ["de"], "regions": ["eu"], "work_mode": "remote",
             "description": "<p>Design and build distributed systems, APIs and backend services. Own architecture and write production code.</p>",
-            "created_at": "2026-11-01T00:00:00Z", "posted_at": "2026-10-01T00:00:00Z",
+            "created_at": created, "posted_at": posted,
             "enrichment": {"seniority": "senior", "category": "backend", "employment_type": "full_time"}}
 
 

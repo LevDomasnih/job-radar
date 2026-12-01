@@ -2,11 +2,12 @@
 {% from "_forms.html" import problems %}
 {% block title %}{{ 'Sign up' if joining or registering else 'Sign in' }} · Job Radar{% endblock %}
 {% block content %}
+{% set signing_in = not joining and not registering %}
 <section class="auth-panel" aria-labelledby="auth-title">
   <h1 id="auth-title">{{ 'Create your account.' if joining else 'Sign up.' if registering else 'Sign in.' }}</h1>
   {% if empty %}<div class="notice notice-warning">The first administrator account needs to be created by the server operator. Contact the person hosting this workspace.</div>{% endif %}
 
-  {% if registering %}<div class="notice">{% if approval_required|default(true) %}Everyone can sign up. Verify your email, set a password and wait for admin approval.{% else %}Verify your email and set a password to start using Job Radar.{% endif %}</div>{% elif joining %}<div class="notice notice-success">Set up the first administrator account for {{ email }}. This private setup link is single-use.</div>{% endif %}
+  {% if registering %}<p class="auth-description">{% if approval_required|default(true) %}Everyone can sign up. Verify your email, set a password and wait for admin approval.{% else %}Verify your email and set a password to start using Job Radar.{% endif %}</p>{% elif joining %}<div class="notice notice-success">Set up the first administrator account for {{ email }}. This private setup link is single-use.</div>{% endif %}
   <form method="post" action="{{ '/join/'+token if joining else '/register' if registering else '/login' }}">
     <input type="hidden" name="csrf" value="{{ csrf }}">
     <input type="hidden" name="timezone" value="" data-browser-timezone>
@@ -15,11 +16,27 @@
     <label>Email address<input name="email" type="email" autocomplete="username" required value="{{ email or '' }}" {{ 'readonly' if joining else '' }} placeholder="you@example.com"></label>
     {% if not registering %}<div class="auth-password-field"><label for="signin-password">Password</label>{% if not joining %}<a href="/forgot-password">Forgot password?</a>{% endif %}<input id="signin-password" name="password" type="password" autocomplete="{{ 'new-password' if joining else 'current-password' }}" required minlength="12" maxlength="256" placeholder="{{ 'At least 12 characters' if joining else 'Your password' }}"></div>
     {% if joining %}<p class="small muted">Use at least 12 characters. </p>{% endif %}
-    <label class="checkbox"><input type="checkbox" name="remember" {{ 'checked' if draft.get('remember')=='on' else '' }}> Keep me signed in</label>
+    {% if joining %}<label class="checkbox"><input type="checkbox" name="remember" {{ 'checked' if draft.get('remember')=='on' else '' }}> Keep me signed in</label>{% endif %}
     {% endif %}
-    <button class="button primary full">{{ 'Send verification link' if registering else 'Create account' if joining else 'Sign in' }} {{ icon('arrow') }}</button>
-    <a class="button full auth-secondary" href="{{ '/login' if joining or registering else '/register' }}">{{ 'Already registered? Sign in' if joining or registering else 'Sign up' }}</a>
-    {% if google_enabled %}<button class="button full google-button" type="submit" formaction="/auth/google/start" name="action" value="signin" formnovalidate>Continue with Google</button>{% endif %}
+    {% if signing_in %}
+    <fieldset class="auth-signin-options">
+      <legend class="sr-only">Sign-in options</legend>
+      <div class="auth-session-choice">
+        <label class="checkbox"><input type="checkbox" name="remember" {{ 'aria-describedby=signin-session-scope' if google_enabled else '' }} {{ 'checked' if draft.get('remember')=='on' else '' }}> Keep me signed in</label>
+        {% if google_enabled %}<span class="small muted" id="signin-session-scope">Email &amp; Google</span>{% endif %}
+      </div>
+      <div class="auth-signin-actions">
+        <button class="button primary full">Sign in {{ icon('arrow') }}</button>
+        {% if google_enabled %}<div class="auth-method-divider" aria-hidden="true"><span>or</span></div><button class="button full google-button" type="submit" formaction="/auth/google/start" name="action" value="signin" formnovalidate>Continue with Google</button>{% endif %}
+      </div>
+    </fieldset>
+    {% else %}
+    <div class="auth-signin-actions">
+      <button class="button primary full">{{ 'Send verification link' if registering else 'Create account' }} {{ icon('arrow') }}</button>
+      {% if google_enabled %}<div class="auth-method-divider" aria-hidden="true"><span>or</span></div><button class="button full google-button" type="submit" formaction="/auth/google/start" name="action" value="signin" formnovalidate>Continue with Google</button>{% endif %}
+    </div>
+    {% endif %}
   </form>
+  {% if signing_in %}<p class="auth-signup-footer"><span>New here?</span> <a href="/register">Sign up</a></p>{% else %}<p class="auth-signup-footer"><span>Already registered?</span> <a href="/login">Sign in</a></p>{% endif %}
 </section>
 {% endblock %}

@@ -10,12 +10,13 @@
 {% if not search_initialized %}
 <p>Nothing is active until you choose a search method below and confirm to use it.</p>
 {% else %}
+{% set profile_changed = search_source.kind == 'generated' and customization.generated_at and ((customization.required + customization.optional)|selectattr('change', 'equalto', 'Changed')|list) %}
+{% if search_source.label or profile_changed %}
 <p class="small muted">
-  {% if search_source.kind == 'starter' %}From starter preset{% if search_source.label %}: {{ search_source.label }}{% endif %}.
-  {% elif search_source.kind == 'generated' %}Generated from your profile{% if search_source.label %} on {{ search_source.label }}{% endif %}.{% if customization.generated_at and ((customization.required + customization.optional)|selectattr('change', 'equalto', 'Changed')|list) %} Profile changed since generation.{% endif %}
-  {% elif search_source.kind == 'preset' %}From saved preset{% if search_source.label %}: {{ search_source.label }}{% endif %}.
-  {% else %}Customized manually in Advanced.{% endif %}
+  {% if search_source.kind == 'generated' %}{% if search_source.label %}Generated {{ search_source.label }}.{% endif %}{% if profile_changed %} Profile changed since generation.{% endif %}
+  {% else %}{{ search_source.label }}{% endif %}
 </p>
+{% endif %}
 {% if current_search.roles %}<ul class="current-search-roles">{% for role in current_search.roles[:3] %}<li><div class="current-search-role-head"><strong>{{ role.name }}</strong>{% if role.usefulness and (role.usefulness.evaluated or role.usefulness.discovered) %}<span class="tag {{ role.usefulness.tone }}" data-query-usefulness>{{ role.usefulness.label }}</span>{% endif %}</div><p class="small muted">{{ role.details }}</p>{% if role.usefulness and role.usefulness.breakdown %}<p class="small muted query-usefulness-detail">{{ role.usefulness.breakdown }}</p>{% endif %}</li>{% endfor %}</ul>
 {% if current_search.roles|length>3 %}<details><summary>Show {{ current_search.roles|length-3 }} more searches</summary><ul class="current-search-roles">{% for role in current_search.roles[3:] %}<li><div class="current-search-role-head"><strong>{{ role.name }}</strong>{% if role.usefulness and (role.usefulness.evaluated or role.usefulness.discovered) %}<span class="tag {{ role.usefulness.tone }}" data-query-usefulness>{{ role.usefulness.label }}</span>{% endif %}</div><p class="small muted">{{ role.details }}</p>{% if role.usefulness and role.usefulness.breakdown %}<p class="small muted query-usefulness-detail">{{ role.usefulness.breakdown }}</p>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
 {% else %}<p class="muted">All queries are paused. Runs can still evaluate previously discovered positions.</p>{% endif %}

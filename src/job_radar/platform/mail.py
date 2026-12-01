@@ -11,12 +11,71 @@ from email.errors import MessageError
 from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import formatdate
+from functools import lru_cache
 from html import escape
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from job_radar.storage.repository import now
 from job_radar.platform.accounts import email_address
 from job_radar.platform.unsubscribe import footer
+
+BRAND_ICON_CID = 'job-radar-icon'
+BRAND_ICON_PATH = Path(__file__).resolve().parents[1] / 'web/static/bot-icon-default.jpg'
+EMAIL_MONO = "'JetBrains Mono',ui-monospace,'SFMono-Regular',Consolas,'Liberation Mono',monospace"
+EMAIL_SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
+BRAND_HEADER_HTML = (
+    '<tr><td style="padding:18px 28px;background:#111111;border-bottom:1px solid #262626">'
+    '<table role="presentation" cellspacing="0" cellpadding="0"><tr>'
+    f'<td style="padding-right:10px;vertical-align:middle"><img src="cid:{BRAND_ICON_CID}" alt="" width="24" height="24" style="display:block;border:0;border-radius:5px"></td>'
+    f'<td style="vertical-align:middle;color:#f5f5f5;font:600 17px/1.2 {EMAIL_MONO};letter-spacing:-0.02em">job radar_</td>'
+    '</tr></table></td></tr>'
+)
+
+
+@lru_cache(maxsize=1)
+def _brand_icon_bytes():
+    return BRAND_ICON_PATH.read_bytes()
+
+
+def email_shell(body_html, footer_html, origin=''):
+    host = urlsplit(origin).netloc if origin else ''
+    host_note = f' &nbsp;·&nbsp; <span style="color:#666666">{escape(host)}</span>' if host else ''
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+        '<meta name="color-scheme" content="dark light"><meta name="supported-color-schemes" content="dark light">'
+        '<title>Job Radar</title></head>'
+        f'<body style="margin:0;padding:24px 16px;background:#101010;color:#f5f5f5;font:400 15px/1.65 {EMAIL_SANS}">'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#141414;border:1px solid #2e2e2e;border-radius:8px;border-collapse:separate;overflow:hidden">'
+        + BRAND_HEADER_HTML
+        + '<tr><td style="padding:28px">'
+        + body_html
+        + '</td></tr>'
+        + f'<tr><td style="padding:16px 28px;background:#111111;border-top:1px solid #262626;font:400 12px/1.6 {EMAIL_SANS};color:#8a8a8a">'
+        + footer_html + host_note
+        + '</td></tr></table></body></html>'
+    )
+
+
+def cta_button(url, label):
+    return (
+        '<p style="margin:0 0 24px">'
+        f'<a href="{escape(url, quote=True)}" style="display:inline-block;background:#f5f5f5;color:#111111;padding:13px 22px;border-radius:5px;text-decoration:none;font:500 14px/1.2 {EMAIL_MONO}">{label}</a>'
+        '</p>'
+    )
+
+
+def _attach_html(msg, html):
+    msg.add_alternative(html, subtype='html')
+    if f'cid:{BRAND_ICON_CID}' in html:
+        msg.get_payload()[-1].add_related(
+            _brand_icon_bytes(),
+            maintype='image',
+            subtype='jpeg',
+            cid=f'<{BRAND_ICON_CID}>',
+            filename='job-radar-icon.jpg',
+            disposition='inline',
+        )
 
 
 def mailbox(value):
@@ -96,24 +155,30 @@ def message(config,row):
         msg['Subject']=subject
         msg['Message-ID']=f"<digest-{row['id']}@{config.sender.rsplit('@',1)[1]}>"
         msg.set_content(plain)
-        msg.add_alternative(html,subtype='html')
+        _attach_html(msg,html)
         return msg.as_bytes()
     if row.get('purpose')=='verification':
         msg['Subject']='Verify your email for Job Radar'
         msg['Message-ID']=f"<verification-{row['id']}@{config.sender.rsplit('@',1)[1]}>"
         link=config.origin+'/verify-email?token='+row['token']
+        approval_required=row.get('approval_required',True)
+        approval_plain='\nAfter choosing a password, wait for administrator approval. We will email you when access is ready.' if approval_required else ''
+        approval_html='<p style="margin:6px 0 0;font:400 13px/1.55 '+EMAIL_SANS+';color:#b8b8b8">Administrator approval follows password setup. We will email you when access is ready.</p>' if approval_required else ''
         msg.set_content('Verify your email to create your Job Radar account.\n\n'
             'Open this link to choose your password: '+link+
             '\n\nThe link expires 24 hours after your request and can complete registration only once.'
-            '\nAfter choosing a password, wait for administrator approval. We will email you when access is ready.'
+            +approval_plain+
             '\n\nIf you did not request this, ignore this email. Your account will not be activated.\n'+optout_plain)
-        msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
-            '<h1>Verify your email.</h1><p>Confirm your address and choose your Job Radar password.</p>'
-            f'<p><a href="{escape(link,quote=True)}">Verify email &amp; set password →</a></p>'
-            '<p>This link expires 24 hours after your request and can complete registration only once.</p>'
-            '<p>Administrator approval follows password setup. We will email you when access is ready.</p>'
-            '<p style="color:#666">If you did not request this, ignore this email. Your account will not be activated.</p>'
-            +optout_html+'</body></html>',subtype='html')
+        _attach_html(msg,email_shell(
+            f'<p style="margin:0 0 8px;font:500 12px/1.4 {EMAIL_MONO};letter-spacing:0.06em;text-transform:uppercase;color:#8a8a8a">Account setup</p>'
+            f'<h1 style="margin:0 0 14px;font:600 26px/1.25 {EMAIL_SANS};letter-spacing:-0.025em;color:#f5f5f5">Verify your email.</h1>'
+            f'<p style="margin:0 0 24px;font:400 15px/1.65 {EMAIL_SANS};color:#b8b8b8">Confirm your address and choose your Job Radar password.</p>'
+            +cta_button(link,'Verify email &amp; set password →')
+            +'<div style="padding:14px 16px;background:#1b1b1b;border:1px solid #262626;border-radius:5px;margin:0 0 20px">'
+            f'<p style="margin:0;font:400 13px/1.55 {EMAIL_SANS};color:#b8b8b8">This link expires <strong style="color:#f5f5f5">24 hours</strong> after your request and can complete registration only once.</p>'
+            +approval_html+'</div>'
+            f'<p style="margin:0;font:400 13px/1.6 {EMAIL_SANS};color:#8a8a8a">If you did not request this, ignore this email. Your account will not be activated.</p>',
+            optout_html,config.origin))
         return msg.as_bytes()
     if row.get('purpose')=='password-reset':
         msg['Subject']='Reset your Job Radar password'
@@ -122,12 +187,15 @@ def message(config,row):
         msg.set_content('Reset your Job Radar password: '+link+
             '\n\nThis link expires in 30 minutes and can be used once. Resetting signs out all devices.'
             '\nIf you did not request this, ignore the email. Your password will stay unchanged.\n'+optout_plain)
-        msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
-            '<h1>Reset your password.</h1>'
-            f'<p><a style="display:inline-block;background:#171717;color:#fff;padding:14px 20px;text-decoration:none;border-radius:6px" href="{escape(link,quote=True)}">Choose a new password →</a></p>'
-            '<p>This link expires in 30 minutes and can be used once. Resetting signs out all devices.</p>'
-            '<p>If you did not request this, ignore the email. Your password will stay unchanged.</p>'
-            +optout_html+'</body></html>',subtype='html')
+        _attach_html(msg,email_shell(
+            f'<p style="margin:0 0 8px;font:500 12px/1.4 {EMAIL_MONO};letter-spacing:0.06em;text-transform:uppercase;color:#e79c70">Security</p>'
+            f'<h1 style="margin:0 0 14px;font:600 26px/1.25 {EMAIL_SANS};letter-spacing:-0.025em;color:#f5f5f5">Reset your password.</h1>'
+            f'<p style="margin:0 0 24px;font:400 15px/1.65 {EMAIL_SANS};color:#b8b8b8">Use the link below to choose a new password for your Job Radar account.</p>'
+            +cta_button(link,'Choose a new password →')
+            +'<div style="padding:14px 16px;background:#1b1b1b;border:1px solid #262626;border-radius:5px;margin:0 0 20px">'
+            f'<p style="margin:0;font:400 13px/1.55 {EMAIL_SANS};color:#b8b8b8">This link expires in <strong style="color:#f5f5f5">30 minutes</strong> and can be used once. Resetting signs out all devices.</p></div>'
+            f'<p style="margin:0;font:400 13px/1.6 {EMAIL_SANS};color:#8a8a8a">If you did not request this, ignore the email. Your password will stay unchanged.</p>',
+            optout_html,config.origin))
         return msg.as_bytes()
     msg['Subject']='Your Job Radar account is ready'
     # Stable across explicit retries. SMTP does not guarantee deduplication.
@@ -137,12 +205,15 @@ def message(config,row):
         '\n\nSet your job preferences and add your own OpenRouter API key. Telegram is optional.'
         '\n\nYour workspace and saved keys are private to your account.'
         '\n\nIf you did not register, you can ignore this email.\n'+optout_plain)
-    msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
-        '<h1>Your next move starts here.</h1><p>Your Job Radar account has been approved.</p>'
-        f'<p><a href="{escape(link,quote=True)}">Sign in to Job Radar →</a></p>'
-        '<p>Set your job preferences and add your own OpenRouter API key. Telegram is optional.</p>'
-        '<p>Your workspace and saved keys are private to your account.</p>'
-        '<p style="color:#666">If you did not register, you can ignore this email.</p>'+optout_html+'</body></html>',subtype='html')
+    _attach_html(msg,email_shell(
+        f'<p style="margin:0 0 8px;font:500 12px/1.4 {EMAIL_MONO};letter-spacing:0.06em;text-transform:uppercase;color:#97c77b">Access approved</p>'
+        f'<h1 style="margin:0 0 14px;font:600 26px/1.25 {EMAIL_SANS};letter-spacing:-0.025em;color:#f5f5f5">Your next move starts here.</h1>'
+        f'<p style="margin:0 0 24px;font:400 15px/1.65 {EMAIL_SANS};color:#b8b8b8">Your Job Radar account has been approved. Set your job preferences and add your own OpenRouter API key. Telegram is optional.</p>'
+        +cta_button(link,'Sign in to Job Radar →')
+        +'<div style="padding:14px 16px;background:#1b1b1b;border:1px solid #262626;border-radius:5px;margin:0 0 20px">'
+        f'<p style="margin:0;font:400 13px/1.55 {EMAIL_SANS};color:#b8b8b8">Your workspace and saved keys are private to your account.</p></div>'
+        f'<p style="margin:0;font:400 13px/1.6 {EMAIL_SANS};color:#8a8a8a">If you did not register, you can ignore this email.</p>',
+        optout_html,config.origin))
     return msg.as_bytes()
 
 

@@ -54,5 +54,4 @@ def confirm(store,vault,token):
 
 def footer(url):
     return ('\n\nUnsubscribe from Job Radar email: '+url+'\n',
-            '<p style="margin:24px 0 0;font:14px/1.6 Arial,sans-serif">'
-            f'<a href="{escape(url,quote=True)}" style="display:inline-block;padding:12px 18px;border:1px solid #777;border-radius:4px;color:#333;background:#fff;text-decoration:none">Unsubscribe</a></p>')
+            f'<a href="{escape(url,quote=True)}" style="color:#8a8a8a;text-decoration:underline;text-underline-offset:3px">Unsubscribe</a>')

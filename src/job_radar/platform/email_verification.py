@@ -127,7 +127,8 @@ def process_one(store, vault, config, send_mail=None):
             store.db.execute("UPDATE email_verifications SET status='failed',token_ciphertext=NULL,error_code='payload_unavailable',updated_at=? WHERE id=?",(now(),row['id']))
             return True
         store.db.execute("UPDATE email_verifications SET status='sending',attempts=attempts+1,updated_at=? WHERE id=?",(now(),row['id']))
-    outcome,code = send_mail(config,dict(row)|{'purpose':'verification','token':token})
+        approval_required = accounts.require_admin_approval(store)
+    outcome,code = send_mail(config,dict(row)|{'purpose':'verification','token':token,'approval_required':approval_required})
     if outcome=='retry':
         outcome='queued' if row['attempts']+1<3 else 'failed'
     with store.transaction():

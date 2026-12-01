@@ -224,7 +224,7 @@ def test_position_summary_and_fit_summary_render_across_cards_detail_runs_and_di
         assert pos_text in tg[0]['text'] and f'Fit: {fit_text}' in tg[0]['text']
         _, plain, html_body = email_digests.content({'version': 1, 'run_id': run_id, 'created_at': now(), 'mode': 'evaluate', 'status': 'complete', 'progress': {}, 'jobs': [snapshot]}, 'https://jobs.example.test')
         assert pos_text in plain and f'Posting fit: {fit_text}' in plain
-        assert f'<strong>Posting fit:</strong> {fit_text}' in html_body
+        assert f'Posting fit:</strong> {fit_text}' in html_body
     with TestClient(create_app(db, key)) as client:
         sign_in(client)
         inbox_page = client.get('/?view=all').text

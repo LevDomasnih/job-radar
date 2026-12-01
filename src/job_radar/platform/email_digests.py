@@ -42,16 +42,16 @@ def content(payload, origin, unsubscribe_url=None):
     heading = ' · '.join(x for x in [f'{matches} match'+('es' if matches!=1 else '') if matches else '',f'{reviews} for review' if reviews else ''] if x) or 'No new matches'
     from .run_alerts import status_label
     status = status_label(payload['status'], payload.get('progress',{}))
-    color = '#216c3b' if payload['status']=='complete' else '#a12e2e' if payload['status']=='failed' else '#856600'
+    color = '#97c77b' if payload['status']=='complete' else '#ff4d5a' if payload['status']=='failed' else '#e79c70'
     plain = [f'JOB RADAR — {heading}',f'{status} · {stamp}',f'Overview: {overview_url}']
     cards = []
     if failure:
         heading = 'Your run needs attention'
         plain = [f'JOB RADAR — {heading}', f'{status} · {stamp}', message(failure),
                  f'Overview: {overview_url}', 'Connections: '+root+'/connections?section=keys']
-        cards.append('<tr><td style="padding:24px 0;border-bottom:1px solid #dedede">'
-                     +'<p>'+escape(message(failure))+'</p>'
-                     +'<p><a href="'+escape(root+'/connections?section=keys',quote=True)+'">Review Connections →</a></p></td></tr>')
+        cards.append('<tr><td style="padding:20px 0;border-top:1px solid #262626">'
+                     f'<p style="margin:0 0 12px;color:#b8b8b8;font:400 14px/1.65 {mail.EMAIL_SANS}">'+escape(message(failure))+'</p>'
+                     f'<p style="margin:0;font:500 13px/1.5 {mail.EMAIL_MONO}"><a href="'+escape(root+'/connections?section=keys',quote=True)+'" style="color:#f5f5f5;text-decoration:underline;text-underline-offset:3px">Review Connections →</a></p></td></tr>')
     for job in jobs:
         identity = int(job['id'])
         if identity<=0:raise ValueError('Invalid vacancy')
@@ -59,7 +59,14 @@ def content(payload, origin, unsubscribe_url=None):
         match = float(job['match'])
         if not 0<=match<=10:raise ValueError('Invalid score')
         label = 'Needs review' if job.get('review') else 'Match'
-        score_color = '#856600' if job.get('review') else '#216c3b' if match>=8 else '#856600' if match>=5 else '#a12e2e'
+        if job.get('review'):
+            score_color, score_bg = '#e79c70', '#2c1f19'
+        elif match>=8:
+            score_color, score_bg = '#97c77b', '#1d291c'
+        elif match>=5:
+            score_color, score_bg = '#e0bc70', '#2a2417'
+        else:
+            score_color, score_bg = '#ff4d5a', '#2e1719'
         location=clean_location(job.get('location')) or ''
         mode=str(job.get('work_mode') or '')
         assessment = job.get('assessment') or {}
@@ -80,34 +87,32 @@ def content(payload, origin, unsubscribe_url=None):
         plain += [f'Assessment: {detail}']
         if checks:plain.append(checks)
         if original:plain.append('Original posting: '+original)
-        links = f'<a href="{escape(detail,quote=True)}" style="color:#171717;text-decoration:underline">View assessment →</a>'
-        if original:links += f' &nbsp; <a href="{escape(original,quote=True)}" style="color:#555;text-decoration:underline">Original posting ↗</a>'
-        cards.append('<tr><td style="padding:24px 0;border-bottom:1px solid #dedede">'
-            f'<p style="margin:0 0 10px;font:600 14px/1.5 Consolas,monospace;color:{score_color}">{match:.1f}/10 · {escape(label)}</p>'
-            f'<h2 style="margin:0 0 8px;font-size:22px;line-height:1.3;overflow-wrap:anywhere"><a href="{escape(detail,quote=True)}" style="color:#111;text-decoration:none">{escape(str(job["title"]))}</a></h2>'
-            f'<p style="margin:0 0 16px;color:#555;font-size:14px;overflow-wrap:anywhere">{escape(scope)}</p>'
-            f'<p style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere">{escape(summary).replace(chr(10),"<br>")}</p>'
-            +(f'<p style="margin:0 0 16px;line-height:1.7;overflow-wrap:anywhere"><strong>Posting fit:</strong> {escape(fit_summary).replace(chr(10),"<br>")}</p>' if fit_summary else '')
-            +(f'<p style="color:#856600;font-size:14px">{escape(component_warning)}</p>' if component_warning else '')
-            +(f'<p style="margin:0 0 16px;color:#856600;font-size:14px">{escape(checks)}</p>' if checks else '')
-            +f'<p style="margin:0;font-size:14px;line-height:1.7">{links}</p></td></tr>')
+        links = f'<a href="{escape(detail,quote=True)}" style="color:#f5f5f5;text-decoration:underline;text-underline-offset:3px">View assessment →</a>'
+        if original:links += f' <span style="color:#666666">&nbsp;·&nbsp;</span> <a href="{escape(original,quote=True)}" style="color:#8a8a8a;text-decoration:underline;text-underline-offset:3px">Original posting ↗</a>'
+        cards.append('<tr><td style="padding:20px 0;border-top:1px solid #262626">'
+            f'<p style="margin:0 0 10px"><span style="display:inline-block;padding:3px 9px;border-radius:4px;background:{score_bg};color:{score_color};font:600 12px/1.4 {mail.EMAIL_MONO}">{match:.1f}/10 · {escape(label)}</span></p>'
+            f'<h2 style="margin:0 0 6px;font:600 18px/1.35 {mail.EMAIL_SANS};overflow-wrap:anywhere"><a href="{escape(detail,quote=True)}" style="color:#f5f5f5;text-decoration:none">{escape(str(job["title"]))}</a></h2>'
+            f'<p style="margin:0 0 12px;color:#8a8a8a;font:400 13px/1.5 {mail.EMAIL_MONO};overflow-wrap:anywhere">{escape(scope)}</p>'
+            f'<p style="margin:0 0 12px;color:#b8b8b8;font:400 14px/1.65 {mail.EMAIL_SANS};overflow-wrap:anywhere">{escape(summary).replace(chr(10),"<br>")}</p>'
+            +(f'<p style="margin:0 0 14px;color:#b8b8b8;font:400 14px/1.6 {mail.EMAIL_SANS};overflow-wrap:anywhere"><strong style="color:#f5f5f5">Posting fit:</strong> {escape(fit_summary).replace(chr(10),"<br>")}</p>' if fit_summary else '')
+            +(f'<p style="margin:0 0 12px;color:#e0bc70;font:400 13px/1.5 {mail.EMAIL_MONO}">{escape(component_warning)}</p>' if component_warning else '')
+            +(f'<p style="margin:0 0 14px;color:#e79c70;font:400 13px/1.5 {mail.EMAIL_MONO}">{escape(checks)}</p>' if checks else '')
+            +f'<p style="margin:0;font:500 13px/1.5 {mail.EMAIL_MONO}">{links}</p></td></tr>')
     if not jobs and not failure:
         plain.append('\nNo new matches.')
-        cards.append('<tr><td style="padding:24px 0">No new matches.</td></tr>')
+        cards.append('<tr><td style="padding:20px 0;border-top:1px solid #262626;color:#8a8a8a">No new matches.</td></tr>')
     settings_url = origin.rstrip('/')+'/connections?section=notifications'
     plain += ['',f'Notification preferences: {settings_url}']
     from job_radar.platform.unsubscribe import footer
     optout_plain,optout_html=footer(unsubscribe_url or origin.rstrip('/')+'/email/unsubscribe')
-    html = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Job Radar</title></head>'
-        '<body style="margin:0;padding:16px;background:#f1f1f1;color:#171717;font:16px/1.6 Arial,sans-serif">'
-        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;margin:0 auto;background:#fff;border:1px solid #dedede">'
-        '<tr><td style="padding:20px 24px;background:#111;color:#fff;font:600 18px/1.5 Consolas,monospace">job radar_</td></tr>'
-        f'<tr><td style="padding:24px 24px 0"><p style="margin:0 0 8px;color:{color};font-size:14px">{escape(status)} · {escape(stamp)}</p>'
-        f'<h1 style="margin:0 0 12px;font-size:30px;line-height:1.2">{escape(heading)}</h1>'
-        +f'<a href="{escape(overview_url,quote=True)}" style="display:inline-block;background:#111;color:#fff;padding:14px 20px;text-decoration:none;border-radius:4px">Open Overview →</a>'
-        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0">'+''.join(cards)+'</table></td></tr>'
-        f'<tr><td style="padding:24px;color:#555;font-size:14px"><a href="{escape(settings_url,quote=True)}" style="color:#555">Notification preferences</a>{optout_html}</td></tr>'
-        '</table></body></html>')
+    body_html = (
+        f'<p style="margin:0 0 8px;font:500 12px/1.4 {mail.EMAIL_MONO};color:{color}">{escape(status)} · {escape(stamp)}</p>'
+        f'<h1 style="margin:0 0 18px;font:600 26px/1.25 {mail.EMAIL_SANS};letter-spacing:-0.025em;color:#f5f5f5">{escape(heading)}</h1>'
+        + mail.cta_button(overview_url, 'Open Overview →')
+        + '<table role="presentation" width="100%" cellspacing="0" cellpadding="0">' + ''.join(cards) + '</table>'
+    )
+    footer_html = f'<a href="{escape(settings_url,quote=True)}" style="color:#b8b8b8;text-decoration:underline;text-underline-offset:3px">Notification preferences</a> &nbsp;·&nbsp; {optout_html}'
+    html = mail.email_shell(body_html, footer_html, origin)
     return 'Job Radar · '+('Run needs attention' if failure else 'Run failed' if payload['status']=='failed' else heading),'\n'.join(x for x in plain if x is not None)+optout_plain,html
 
 

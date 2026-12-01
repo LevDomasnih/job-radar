@@ -75,7 +75,7 @@ def test_shared_selector_is_private_atomic_and_freezes_queued_runs(platform):
         page=web.get('/preferences/search')
         assert 'data-language-picker' in page.text and '<select name="posting_languages"' not in page.text
         assert 'All languages (default · no posting-language filter)' in page.text
-        assert 'Defaults: all employment types · all role durations · all posting languages' in page.text
+        assert 'Employment types to collect · none selected means all (default)' in page.text
         assert 'Working languages (optional)' not in page.text and 'Fellowship' not in page.text
         with Store(db) as store:assert store.settings(alice).model_dump_json()==old
         form=options_form(csrf,language_selector_present='1',languages=['en','de'],user_id=bob)

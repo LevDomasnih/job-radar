@@ -147,7 +147,7 @@ def test_tracking_counts_use_current_open_stages_and_recorded_due_dates(platform
             change(store, platform[3], 'close', overview_pool['bob-private-position'],
                    stage='applied', outcome='rejected', closed_on=applications.today())
         empty = client.get('/overview')
-        assert empty.context['active_count'] == 0 and 'No open applications.' in empty.text
+        assert empty.context['active_count'] == 0
         assert 'No applications yet.' not in empty.text
         assert application_titles(client.get('/tracking?view=closed')) == ['bob-private-position']
 

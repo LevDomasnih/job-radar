@@ -73,7 +73,9 @@ def test_channels_and_live_delivery_status_with_formatted_email(browser_factory,
         assert email_page.evaluate('document.documentElement.scrollWidth<=innerWidth')
         assert email_page.get_by_role('heading',name=sent_payloads[0]['jobs'][0]['title'],exact=True).is_visible()
         assert email_page.get_by_role('link',name='Open Overview',exact=False).count()==1
-        assert email_page.locator('img,script,iframe').count()==0
+        assert email_page.locator('script,iframe').count()==0
+        img_srcs=email_page.locator('img').evaluate_all('els => els.map(e => e.getAttribute("src"))')
+        assert img_srcs==[f'cid:{mail.BRAND_ICON_CID}']
         email_page.screenshot(path=str(output/f'email-{width}.png'),full_page=True)
 
 @pytest.mark.browser
