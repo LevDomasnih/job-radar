@@ -1,8 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Collection &amp; evaluation · Job Radar{% endblock %}
+{% block title %}{{ 'AI evaluation' if section=='ai' else 'Collection' }} · Job Radar{% endblock %}
 {% block content %}
-<div class="page-heading"><div><h1>Collection &amp; evaluation.</h1></div></div>
-<nav class="tabs settings-tabs" aria-label="Collection and evaluation settings">{% for key,name in [('collection','Collection & queue'),('ai','AI evaluation')] %}<a href="/evaluation?section={{ key }}" class="{{ 'active' if section==key else '' }}" {{ 'aria-current=page' if section==key else '' }}>{{ name }}</a>{% endfor %}</nav>
+<div class="page-heading"><div><h1>{{ 'AI evaluation.' if section=='ai' else 'Collection.' }}</h1></div></div>
 {% if section=='ai' %}
 <form action="/evaluation/ai" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><section class="panel">
 {% if settings.screening=='rules' and not settings.summaries %}<p class="muted">Jobs use basic rule checks. AI review is off.</p>{% elif settings.screening=='jev' and not settings.summaries %}<p class="muted">AI screens jobs against your CV and criteria. Full review and summaries are off.</p>{% elif settings.screening=='jev' %}<p class="muted">Jev screens jobs against your CV and criteria. The selected text model verifies the findings and writes summaries.</p>{% else %}<p class="muted">AI reviews jobs against your CV and criteria.</p>{% endif %}

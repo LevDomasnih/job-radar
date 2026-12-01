@@ -231,7 +231,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             default_view = 'telegram' if path.startswith('/admin/telegram-bot') else 'health' if path.startswith('/admin/maintenance/') else 'operations' if path.startswith('/admin/operations/') else 'pending'
             confirm_return='/admin?view='+request.query_params.get('view',default_view)
             confirm_return=destination(confirm_return,'/admin')
-        active='runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
+        active='evaluation_ai' if name=='evaluation.html' and context.get('section')=='ai' else 'runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
         origin=list_destination(context.get('back_to'), '')
         if name=='detail.html':
             if origin.startswith(('/matches','/tracking','/applications')):

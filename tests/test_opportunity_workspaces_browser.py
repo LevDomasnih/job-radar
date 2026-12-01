@@ -142,7 +142,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         reveal_navigation(page,'/connections').click()
         expect(page.get_by_role('heading',name='Connectors.',exact=True)).to_be_visible()
         assert page.locator('[data-navigation-group="execution"]').evaluate('element=>element.open')
-        for path, heading in [('/schedule', 'Schedule.'), ('/evaluation', 'Collection & evaluation.'), ('/budget', 'Budget.')]:
+        for path, heading in [('/schedule', 'Schedule.'), ('/evaluation', 'Collection.'), ('/evaluation?section=ai', 'AI evaluation.'), ('/budget', 'Budget.')]:
             reveal_navigation(page, path).click()
             expect(page.get_by_role('heading', name=heading, exact=True)).to_be_visible()
             assert page.locator('[data-navigation-group="execution"]').evaluate('element=>element.open')
