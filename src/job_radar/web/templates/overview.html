@@ -33,12 +33,10 @@
     {{ summary_link(processing_now_count, 'In processing now', 'Being evaluated in your active run.' if processing_now_count else 'No evaluations running right now.', processing_now_url) }}
     {{ summary_link(match_count, 'Selected for you by AI', 'Matches to consider.', '/?view=match', 'match') }}
     {{ summary_link(review_count, 'Needs human review', 'Uncertain requirements to check.', '/?view=review', 'review') }}
-    {% if not match_count and not review_count %}<p class="small muted">No selections or reviews waiting.</p>{% endif %}
   </section>
   <section class="overview-section" aria-labelledby="overview-shortlist-heading">
     <h2 id="overview-shortlist-heading">Want to Apply</h2>
     {{ summary_link(shortlist_count, 'Saved positions', 'Saved by you. Not yet marked applied.', '/matches') }}
-    {% if not shortlist_count %}<p class="small muted">No saved positions.</p>{% endif %}
   </section>
   <section class="overview-section" aria-labelledby="overview-tracking-heading">
     <div class="overview-section-heading"><h2 id="overview-tracking-heading">Tracking</h2></div>
@@ -46,8 +44,7 @@
     <div class="overview-stages">
       {% for stage in application_stages_summary %}<a class="overview-stage" href="/tracking?view=open&amp;stage={{ stage.id }}"><strong class="overview-count {{ 'is-empty' if not stage.count else '' }}">{{ stage.count }}</strong><span>{{ stage.label }}</span></a>{% endfor %}
     </div>
-    {% if followup_count %}<a class="overview-count-link overview-followups" href="/tracking?view=followups"><span class="overview-count-label"><span>Follow-ups due</span><small>{% if overdue_count %}<span class="signal-text tone-review">{{ overdue_count }} overdue</span>{% endif %}{{ ' · ' if overdue_count and due_today_count else '' }}{% if due_today_count %}{{ due_today_count }} today{% endif %}</small></span><strong class="overview-count">{{ followup_count }}</strong>{{ icon('arrow') }}</a>
-    {% elif not active_count %}<p class="small muted">No open applications.</p>{% endif %}
+    {% if followup_count %}<a class="overview-count-link overview-followups" href="/tracking?view=followups"><span class="overview-count-label"><span>Follow-ups due</span><small>{% if overdue_count %}<span class="signal-text tone-review">{{ overdue_count }} overdue</span>{% endif %}{{ ' · ' if overdue_count and due_today_count else '' }}{% if due_today_count %}{{ due_today_count }} today{% endif %}</small></span><strong class="overview-count">{{ followup_count }}</strong>{{ icon('arrow') }}</a>{% endif %}
   </section>
 </div>
 <div class="overview-grid spacing-top">
@@ -94,6 +91,6 @@
   <div class="section-bar"><h2 id="budget-heading">Budget</h2>{% if settings.monthly_budget > 0 %}{% set budget_pct = ((spending / settings.monthly_budget) * 100)|round|int %}<span class="tag {{ 'tone-negative' if budget_pct >= 90 else 'tone-review' if budget_pct >= 75 else 'tone-positive' }}" data-budget-percent>{{ budget_pct }}%</span>{% endif %}</div>
   <p class="budget-headline">This month <strong>${{ '%.3f'|format(spending) }}</strong> / ${{ '%.2f'|format(settings.monthly_budget) }}</p>
   <p class="small muted budget-detail">${{ '%.4f'|format(costs.charged) }} reported this month · ${{ '%.4f'|format(costs.held) }} held / uncertain · ${{ '%.2f'|format(settings.run_budget) }} per-run limit</p>
-  <div class="overview-card-actions"><a class="text-button" href="/budget">Budget →</a><a class="text-button" href="/runs?view=usage">Usage history →</a></div>
+  <div class="overview-card-actions"><a class="text-button" href="/budget">Edit limits →</a><a class="text-button" href="/runs?view=usage">Usage history →</a></div>
 </section></div>
 {% endblock %}

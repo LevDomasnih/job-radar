@@ -94,7 +94,6 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         expect(selected.locator('strong')).to_have_text('0')
         expect(review.locator('strong')).to_have_text('0')
         assert selected.locator('strong').evaluate('e => getComputedStyle(e).color') == 'rgb(153, 153, 153)'
-        expect(summary.get_by_text('No selections or reviews waiting.', exact=True)).to_be_visible()
         page.screenshot(path=str(captures / f'empty-inbox-{width}.png'), full_page=True)
         assert not errors
 

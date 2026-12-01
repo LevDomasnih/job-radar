@@ -14,10 +14,7 @@
 {% if bot.poll_error %}<div class="notice notice-warning spacing-top" role="status">Listener reported <code>{{ bot.poll_error }}</code>.{% if bot.poll_error == 'polling_conflict' %} Keep only one deployment polling this bot token.{% elif bot.poll_error == 'unauthorized' %} Check or replace the bot token below.{% endif %}</div>{% endif %}
 
 <section class="panel spacing-top" aria-labelledby="shared-bot-heading">
-  <div class="section-bar">
-    <h2 id="shared-bot-heading">Deployment bot token</h2>
-    {% if bot.username %}<code>@{{ bot.username }}</code>{% endif %}
-  </div>
+  <h2 id="shared-bot-heading">Deployment bot token</h2>
   <p class="small muted">Configure one Telegram bot for all users so they can connect with a single click — no @BotFather setup needed. Advanced users can still opt in to their own personal bot in Connectors. In @BotFather, disable <strong>Allow Groups</strong> (<code>/setjoingroups</code>) so the shared bot accepts private chats only, and never reuse a production token in development.</p>
 
   {% if bot.configured %}
@@ -66,7 +63,7 @@
     <div>
       <p class="small muted">{% if bot.icon_source == 'default' %}Using the default Job Radar icon (black circle).{% elif bot.icon_source == 'custom' %}Using a custom uploaded JPEG icon.{% else %}No icon applied from Job Radar yet. Telegram displays its current BotFather photo or initials.{% endif %}</p>
       <div class="connection-actions">
-        <form action="/admin/telegram-bot/icon" method="post" enctype="multipart/form-data"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}<button class="button primary" name="action" value="default">Use default Job Radar icon</button></form>
+        <form action="/admin/telegram-bot/icon" method="post" enctype="multipart/form-data"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}<button class="button{{ '' if bot.icon_source == 'default' else ' primary' }}" name="action" value="default">Use default Job Radar icon</button></form>
         <form action="/admin/telegram-bot/icon" method="post" enctype="multipart/form-data"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}<button class="button" name="action" value="remove" data-confirm="Remove the bot profile photo in Telegram?">Remove icon</button></form>
       </div>
     </div>

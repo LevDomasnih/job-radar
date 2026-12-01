@@ -144,16 +144,19 @@ def message(config,row):
         msg['Subject']='Verify your email for Job Radar'
         msg['Message-ID']=f"<verification-{row['id']}@{config.sender.rsplit('@',1)[1]}>"
         link=config.origin+'/verify-email?token='+row['token']
+        approval_required=row.get('approval_required',True)
+        approval_plain='\nAfter choosing a password, wait for administrator approval. We will email you when access is ready.' if approval_required else ''
+        approval_html='<p>Administrator approval follows password setup. We will email you when access is ready.</p>' if approval_required else ''
         msg.set_content('Verify your email to create your Job Radar account.\n\n'
             'Open this link to choose your password: '+link+
             '\n\nThe link expires 24 hours after your request and can complete registration only once.'
-            '\nAfter choosing a password, wait for administrator approval. We will email you when access is ready.'
+            +approval_plain+
             '\n\nIf you did not request this, ignore this email. Your account will not be activated.\n'+optout_plain)
         _attach_html(msg,_transactional_html(
             '<h1 style="margin-top:0">Verify your email.</h1><p>Confirm your address and choose your Job Radar password.</p>'
             f'<p><a href="{escape(link,quote=True)}">Verify email &amp; set password →</a></p>'
             '<p>This link expires 24 hours after your request and can complete registration only once.</p>'
-            '<p>Administrator approval follows password setup. We will email you when access is ready.</p>'
+            +approval_html+
             '<p style="color:#666">If you did not request this, ignore this email. Your account will not be activated.</p>'
             +optout_html))
         return msg.as_bytes()

@@ -1,7 +1,9 @@
 {% extends 'base.html' %}{% block title %}Check your email · Job Radar{% endblock %}
 {% block content %}<section class="auth-panel"><h1>Check your email.</h1>
 <p class="auth-description" role="status">If this address can be registered, we’ll email a link to verify it and choose your password.</p>
-<p class="muted">The link lasts 24 hours. Check your spam folder too.</p>
-<form method="post" action="/register"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Email address<input name="email" type="email" value="{{ email }}" required autocomplete="email" maxlength="254"></label><button class="button primary full">Resend verification email</button></form>
+<p class="small muted">The link lasts 24 hours. Check your spam folder too.</p>
+<details class="auth-resend"><summary>Didn’t get the email?</summary>
+<form method="post" action="/register"><input type="hidden" name="csrf" value="{{ csrf }}"><label>Email address<input name="email" type="email" value="{{ email }}" required autocomplete="email" maxlength="254"></label><button class="button full">Resend verification email</button></form>
 <p class="small muted">You can request another email after a minute.</p>
-<a class="button full" href="/login">Back to sign in →</a></section>{% endblock %}
+</details>
+<p class="auth-signup-footer"><a href="/login">← Back to sign in</a></p></section>{% endblock %}

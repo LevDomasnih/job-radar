@@ -1,5 +1,4 @@
 <p class="small muted">Employment types and languages apply to every query from your next run. Role duration and working languages also guide AI review.</p>
-<p class="small muted">Defaults: all employment types · all role durations · all posting languages (no language filter; AI review reads languages from your CV) · 60-day age limit · 14-day fresh window · balanced breadth.</p>
 <input type="hidden" name="search_options_present" value="1">
 <fieldset class="collection-employment"><legend>Employment types to collect · none selected means all (default)</legend><div class="search-options">{% for value,label in employment_types.items() %}<label class="checkbox"><input type="checkbox" name="employment_types" value="{{ value }}" {{ 'checked' if value in collection.employment_types else '' }}>{{ label }}</label>{% endfor %}</div></fieldset>
 <label>Role duration<select name="contract_duration" aria-label="Role duration">{% for value,label in contract_durations.items() %}<option value="{{ value }}" {{ 'selected' if collection.contract_duration==value else '' }}>{{ label }}</option>{% endfor %}</select></label>

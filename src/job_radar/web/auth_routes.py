@@ -52,10 +52,11 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
             with Store(db_path) as store:
                 row=verification.proof(store,request.cookies.get('jr_email_setup',''))
                 email=row['email']
+                approval_required=accounts.require_admin_approval(store)
         except ValueError:
             return invalid_verification(request)
         csrf=csrf_value(request)
-        response=render(request,'registration_password.html',email=email,csrf=csrf,errors={'form':error} if error else {})
+        response=render(request,'registration_password.html',email=email,approval_required=approval_required,csrf=csrf,errors={'form':error} if error else {})
         response.status_code=400 if error else 200
         return anonymous_csrf(request,response,csrf)
 

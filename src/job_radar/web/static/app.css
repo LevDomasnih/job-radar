@@ -371,6 +371,10 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .auth-method-divider::before, .auth-method-divider::after { content: ''; height: 1px; background: var(--line); flex: 1; }
 .auth-signup-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 .5rem; margin: .75rem 0 0; color: var(--secondary); }
 .auth-signup-footer a { display: inline-flex; align-items: center; min-height: var(--control-size); color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
+.auth-resend { margin-top: 1rem; border-top: 1px solid var(--divider); padding-top: .25rem; }
+.auth-resend > summary { color: var(--secondary); font-size: var(--text-meta); cursor: pointer; }
+.auth-resend > summary:hover { color: var(--ink); }
+.auth-resend form { margin-top: .5rem; }
 .auth-panel .notice { margin: 0 0 1rem; font-size: var(--text-meta); line-height: 1.5; padding: .75rem; }
 .auth-workspace .main-content > .notice { margin: 1rem 1.5rem 0; }
 .auth-workspace .error-panel { margin: 1rem 1.5rem 1.5rem; padding: 1rem; }

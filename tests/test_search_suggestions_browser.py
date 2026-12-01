@@ -251,7 +251,7 @@ def test_suggestion_generate_preview_edit_and_apply(browser_factory, browser_art
             active_queries=store.settings(alice).searches
         reveal_navigation(page,'/searches').click()
         expect(page).to_have_url(origin+'/searches')
-        page.get_by_role('link',name='Open checklist',exact=False).click()
+        page.get_by_role('link',name='Generate from profile',exact=False).click()
         page.locator('main').screenshot(path=str(captures/f'setup-{width}.png'))
         page.get_by_role('button', name=re.compile('Generate from profile|Regenerate from profile'), exact=True).click()
         expect(page.get_by_text('Waiting for worker', exact=True)).to_be_visible()
@@ -331,7 +331,7 @@ def test_initial_search_checklist_links_completion_and_read_only_states(browser_
         page.locator('.overview-configuration').screenshot(path=str(captures/f'overview-{width}.png'))
         page.locator('[data-setup-part="search-plan"] a').click()
         expect(page).to_have_url(origin+'/searches#search-start')
-        page.get_by_role('link',name='Open checklist',exact=False).click()
+        page.get_by_role('link',name='Generate from profile',exact=False).click()
         expect(page.get_by_text('2/5 required ready', exact=True)).to_be_visible()
         button = page.get_by_role('button', name='Generate from profile', exact=True)
         expect(button).to_be_disabled()
