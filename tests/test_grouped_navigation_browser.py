@@ -30,6 +30,23 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
         page.goto(origin + '/overview')
         if width >= 800 or not javascript:
             expect(page.locator('[data-menu]')).to_be_hidden()
+        elif width < 800 and javascript:
+            geom = page.evaluate('''() => {
+                const s = document.querySelector('.sidebar');
+                const p = document.querySelector('.primary-navigation');
+                const h = document.querySelector('.main-content h1');
+                return {
+                    sidebarPos: getComputedStyle(s).position,
+                    sidebarBottom: s.getBoundingClientRect().bottom,
+                    headingTop: h.getBoundingClientRect().top,
+                    topSkirt: parseFloat(getComputedStyle(s, '::before').height),
+                    navPos: getComputedStyle(p).position,
+                    bottomSkirt: parseFloat(getComputedStyle(p, '::after').height),
+                };
+            }''')
+            assert geom['sidebarPos'] == 'fixed' and geom['navPos'] == 'fixed'
+            assert geom['headingTop'] >= geom['sidebarBottom'] - 1, geom
+            assert geom['topSkirt'] >= 100 and geom['bottomSkirt'] >= 100, geom
         daily = page.locator('.primary-navigation a')
         assert daily.count() == 4
         for link in daily.all():
@@ -132,6 +149,18 @@ def test_daily_views_disclosures_history_and_session_access(browser_factory, bro
             output = browser_artifacts
             output.mkdir(exist_ok=True)
             page.screenshot(path=str(output / f'overview-{width}.png'), full_page=True)
+            if width == 375:
+                touch_ctx = browser.new_context(viewport={'width': 375, 'height': 844}, is_mobile=True, has_touch=True)
+                touch_ctx.add_cookies([{'name': 'jr_session', 'value': token, 'url': origin}])
+                touch_page = touch_ctx.new_page()
+                touch_page.goto(origin + '/')
+                expect(touch_page.locator('.primary-navigation')).to_be_visible()
+                search_input = touch_page.locator('input[name="q"]')
+                search_input.focus()
+                expect(touch_page.locator('.primary-navigation')).to_be_hidden()
+                search_input.blur()
+                expect(touch_page.locator('.primary-navigation')).to_be_visible()
+                touch_ctx.close()
             open_navigation_group(page, 'settings')
         page.get_by_role('button', name='Sign out', exact=True).click()
         expect(page).to_have_url(origin + '/login')

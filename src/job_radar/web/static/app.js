@@ -22,10 +22,38 @@ const isMobileViewport = () => window.innerWidth <= 800;
 function syncMobileBarHeight() {
   const sidebar = document.querySelector('.sidebar');
   if (sidebar && isMobileViewport()) {
-    const bottom = Math.max(48, Math.ceil(sidebar.getBoundingClientRect().bottom));
-    document.documentElement.style.setProperty('--mobile-bar-height', `${bottom}px`);
+    const height = Math.max(56, Math.ceil(sidebar.getBoundingClientRect().height));
+    document.documentElement.style.setProperty('--mobile-bar-height', `${height}px`);
   }
 }
+const nonTextInputTypes = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'hidden', 'image']);
+const isTextEntry = el => Boolean(el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !nonTextInputTypes.has((el.type || 'text').toLowerCase())) || el.isContentEditable));
+const isCoarsePointer = () => Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+let keyboardBlurTimer = 0;
+function syncKeyboardState() {
+  if (!isMobileViewport()) {
+    document.body.classList.remove('keyboard-open');
+    return;
+  }
+  const vv = window.visualViewport;
+  const viewportShrunk = Boolean(vv && (window.innerHeight - vv.height) > 120);
+  const open = viewportShrunk || (isTextEntry(document.activeElement) && isCoarsePointer());
+  document.body.classList.toggle('keyboard-open', open);
+}
+syncMobileBarHeight();
+if (typeof ResizeObserver === 'function') {
+  const sidebarEl = document.querySelector('.sidebar');
+  if (sidebarEl) new ResizeObserver(syncMobileBarHeight).observe(sidebarEl);
+}
+document.addEventListener('focusin', () => {
+  clearTimeout(keyboardBlurTimer);
+  syncKeyboardState();
+});
+document.addEventListener('focusout', () => {
+  clearTimeout(keyboardBlurTimer);
+  keyboardBlurTimer = window.setTimeout(syncKeyboardState, 80);
+});
+window.visualViewport?.addEventListener('resize', syncKeyboardState);
 function setMenuOpen(open) {
   const active = Boolean(open);
   if (active && isMobileViewport()) syncMobileBarHeight();
@@ -76,8 +104,13 @@ window.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('resize', () => {
-  if (!isMobileViewport()) document.body.classList.remove('menu-open');
-  else if (menu?.getAttribute('aria-expanded') === 'true') syncMobileBarHeight();
+  if (!isMobileViewport()) {
+    document.body.classList.remove('menu-open');
+    document.body.classList.remove('keyboard-open');
+  } else {
+    syncMobileBarHeight();
+    syncKeyboardState();
+  }
 });
 document.addEventListener('click', event => {
   const btn = event.target.closest('[data-tracking-dates-toggle]');
