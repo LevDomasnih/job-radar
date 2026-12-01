@@ -7,6 +7,9 @@ import {initializeDatePickers, closeDatePicker} from './date-picker.js';
 import {initializeLabelFilters, closeLabelFilter} from './label-filter.js';
 
 document.documentElement.classList.add('enhanced');
+if (document.body?.hasAttribute('data-workspace-user')) {
+  document.documentElement.classList.add('has-workspace');
+}
 try {
   const detectedTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   if (detectedTimezone) {
@@ -19,11 +22,32 @@ const menu = document.querySelector('[data-menu]');
 const navigationGroups = [...document.querySelectorAll('#main-navigation [data-navigation-group]')];
 const navigationStorageKey = 'jr-navigation-v1';
 const isMobileViewport = () => window.innerWidth <= 800;
-function syncMobileBarHeight() {
+const workspaceShell = () => (isMobileViewport() && document.documentElement.classList.contains('has-workspace'))
+  ? document.querySelector('.workspace')
+  : null;
+function getScrollPosition() {
+  const shell = workspaceShell();
+  return shell ? [shell.scrollLeft, shell.scrollTop] : [window.scrollX, window.scrollY];
+}
+function setScrollPosition(position) {
+  const [x, y] = position || [0, 0];
+  const shell = workspaceShell();
+  if (shell) shell.scrollTo(x, y);
+  else window.scrollTo(x, y);
+}
+function syncMobileBarHeights() {
+  if (!isMobileViewport()) return;
   const sidebar = document.querySelector('.sidebar');
-  if (sidebar && isMobileViewport()) {
+  if (sidebar) {
     const height = Math.max(56, Math.ceil(sidebar.getBoundingClientRect().height));
     document.documentElement.style.setProperty('--mobile-bar-height', `${height}px`);
+  }
+  const primaryNav = document.querySelector('.primary-navigation');
+  if (primaryNav && !document.body.classList.contains('keyboard-open')) {
+    const bottomHeight = Math.ceil(primaryNav.getBoundingClientRect().height);
+    if (bottomHeight > 0) {
+      document.documentElement.style.setProperty('--mobile-bottom-bar-height', `${bottomHeight}px`);
+    }
   }
 }
 const nonTextInputTypes = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'file', 'range', 'color', 'hidden', 'image']);
@@ -33,17 +57,26 @@ let keyboardBlurTimer = 0;
 function syncKeyboardState() {
   if (!isMobileViewport()) {
     document.body.classList.remove('keyboard-open');
+    document.documentElement.style.removeProperty('--app-viewport-height');
     return;
   }
   const vv = window.visualViewport;
   const viewportShrunk = Boolean(vv && (window.innerHeight - vv.height) > 120);
   const open = viewportShrunk || (isTextEntry(document.activeElement) && isCoarsePointer());
   document.body.classList.toggle('keyboard-open', open);
+  if (viewportShrunk && vv) {
+    document.documentElement.style.setProperty('--app-viewport-height', `${Math.round(vv.height)}px`);
+  } else {
+    document.documentElement.style.removeProperty('--app-viewport-height');
+  }
 }
-syncMobileBarHeight();
+syncMobileBarHeights();
 if (typeof ResizeObserver === 'function') {
+  const barObserver = new ResizeObserver(syncMobileBarHeights);
   const sidebarEl = document.querySelector('.sidebar');
-  if (sidebarEl) new ResizeObserver(syncMobileBarHeight).observe(sidebarEl);
+  const primaryNavEl = document.querySelector('.primary-navigation');
+  if (sidebarEl) barObserver.observe(sidebarEl);
+  if (primaryNavEl) barObserver.observe(primaryNavEl);
 }
 document.addEventListener('focusin', () => {
   clearTimeout(keyboardBlurTimer);
@@ -56,7 +89,7 @@ document.addEventListener('focusout', () => {
 window.visualViewport?.addEventListener('resize', syncKeyboardState);
 function setMenuOpen(open) {
   const active = Boolean(open);
-  if (active && isMobileViewport()) syncMobileBarHeight();
+  if (active && isMobileViewport()) syncMobileBarHeights();
   menu?.setAttribute('aria-expanded', String(active));
   document.getElementById(menu?.getAttribute('aria-controls'))?.classList.toggle('open', active);
   document.body.classList.toggle('menu-open', active && isMobileViewport());
@@ -107,8 +140,9 @@ window.addEventListener('resize', () => {
   if (!isMobileViewport()) {
     document.body.classList.remove('menu-open');
     document.body.classList.remove('keyboard-open');
+    document.documentElement.style.removeProperty('--app-viewport-height');
   } else {
-    syncMobileBarHeight();
+    syncMobileBarHeights();
     syncKeyboardState();
   }
 });
@@ -256,19 +290,22 @@ function initializeView() {
   document.querySelectorAll('form[action="/connections/notifications"]').forEach(form => {
     if (initialized.has(form)) return;
     initialized.add(form);
+    const websiteOnly = form.querySelector('[name="website_only"]');
     const email = form.querySelector('[name="email_enabled"]');
     const telegram = form.querySelector('[name="telegram_enabled"]');
-    const submit = form.querySelector('[data-notifications-submit]');
-    const unconfigured = form.dataset.unconfigured === '1';
-    const update = () => {
+    const update = source => {
+      if (source === websiteOnly && websiteOnly?.checked) {
+        if (email) email.checked = false;
+        if (telegram) telegram.checked = false;
+      } else if ((source === email && email?.checked) || (source === telegram && telegram?.checked)) {
+        if (websiteOnly) websiteOnly.checked = false;
+      }
       const any = Boolean(email?.checked || telegram?.checked);
       form.querySelectorAll('[data-digest-selection]').forEach(group => { group.hidden = !any; });
-      if (submit && unconfigured) {
-        submit.textContent = any ? 'Save notifications' : 'Save · keep website only';
-      }
     };
-    email?.addEventListener('change', update);
-    telegram?.addEventListener('change', update);
+    websiteOnly?.addEventListener('change', () => update(websiteOnly));
+    email?.addEventListener('change', () => update(email));
+    telegram?.addEventListener('change', () => update(telegram));
     update();
   });
   document.querySelectorAll('form[action="/schedule"], form[action="/connections/schedule"]').forEach(form => {
@@ -810,7 +847,7 @@ async function applyAutoFilter(form) {
       if (replacement) node.replaceChildren(...replacement.childNodes);
     });
     document.title = next.title;
-    history.replaceState({...history.state, jrIndex: historyIndex, scroll: [scrollX, scrollY]}, '', target.href);
+    history.replaceState({...history.state, jrIndex: historyIndex, scroll: getScrollPosition()}, '', target.href);
     renderedURL = target;
     clearPrefetches();
     registerForms();
@@ -830,12 +867,18 @@ async function applyAutoFilter(form) {
   }
 }
 function saveScroll() {
-  if (owner) history.replaceState({...history.state, jrIndex: historyIndex, scroll: [scrollX, scrollY]}, '', location.href);
+  if (owner) history.replaceState({...history.state, jrIndex: historyIndex, scroll: getScrollPosition()}, '', location.href);
 }
 if (owner) { history.scrollRestoration = 'manual'; saveScroll(); }
-window.addEventListener('scroll', () => {
+const onScroll = () => {
   clearTimeout(scrollTimer);
   if (!navigationController) scrollTimer = setTimeout(saveScroll, 100);
+};
+window.addEventListener('scroll', onScroll, {passive: true});
+document.querySelector('.workspace')?.addEventListener('scroll', () => {
+  closeDatePicker();
+  closeLabelFilter();
+  onScroll();
 }, {passive: true});
 function clearPrefetches() {
   clearTimeout(prefetchTimer);
@@ -899,7 +942,7 @@ function scrollView(url, position) {
   try { fragment = decodeURIComponent(fragment); } catch (_) { /* Keep malformed fragments harmless. */ }
   const anchor = fragment && document.getElementById(fragment);
   if (anchor) anchor.scrollIntoView();
-  else window.scrollTo(...(position || [0, 0]));
+  else setScrollPosition(position || [0, 0]);
 }
 async function navigate(value, options = {}) {
   closeDatePicker();

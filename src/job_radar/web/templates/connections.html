@@ -31,6 +31,7 @@
 <form action="/connections/notifications" method="post"{{ ' data-unconfigured=1' if not notifications_configured else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">
 <section class="panel"><h2>Delivery channels</h2>
 <div class="notification-channels">
+  <label class="checkbox"><input type="checkbox" name="website_only" {{ 'checked' if (notifications_configured and not settings.email_enabled and not settings.telegram_enabled) else '' }}> Keep website only</label>
 {% if email_configured or settings.email_enabled %}
   <label class="checkbox"><input type="checkbox" name="email_enabled" {{ 'checked' if settings.email_enabled else '' }} {{ 'disabled' if not email_verified else '' }}> Email</label><span class="account-email">{{ user.email }}</span>
 {% endif %}
@@ -42,23 +43,23 @@
 {% if (email_configured or settings.email_enabled) and not email_verified %}<p class="small muted">Email notifications require a verified sign-in address.</p>{% endif %}
 {% if (email_configured or settings.email_enabled) and not email_available %}<div class="notice notice-warning">Email delivery is unavailable; messages stay queued.</div>{% endif %}
 {% if telegram_linked or settings.telegram_enabled or settings.telegram_commands_enabled %}
-  <label class="checkbox"><input type="checkbox" name="telegram_commands_enabled" {{ 'checked' if settings.telegram_commands_enabled else '' }}> Enable /run, /track, /links, /history and /help</label>
+  <label class="checkbox"><input type="checkbox" name="telegram_commands_enabled" {{ 'checked' if settings.telegram_commands_enabled else '' }}> Enable /run, /track, /links, /history, /settings and /help</label>
 {% elif not email_configured and not settings.email_enabled %}
-  <p class="small muted">All channels start off. Connect Telegram below or save to keep website-only notifications.</p>
+  <p class="small muted">All channels start off. Connect Telegram below or check Keep website only.</p>
 {% else %}
   <p class="small muted">Connect Telegram below to also enable Telegram digests and bot commands.</p>
 {% endif %}
 <div data-digest-selection><h2>Digest selection</h2><div class="connection-fields"><label>Minimum match, 0–10<input type="number" name="notification_min" min="0" max="10" step="0.1" value="{{ settings.notification_min }}"></label><label>Maximum jobs per digest<input type="number" name="notification_limit" min="1" max="10" value="{{ settings.notification_limit }}"></label></div>
 <label class="checkbox"><input type="checkbox" name="notify_review" {{ 'checked' if settings.notify_review else '' }}> Include jobs needing review</label></div>
 <p class="small muted">Telegram reports every evaluation run, including failures and no new matches. Email sends new qualifying jobs and at most one failure alert every seven days, even when no jobs match. Failed or uncertain deliveries are never automatically replayed.</p>
-<div class="form-footer sticky-save"><button class="button primary" data-notifications-submit>{{ 'Save · keep website only' if (not notifications_configured and not settings.email_enabled and not settings.telegram_enabled) else 'Save notifications' }}</button></div>
+<div class="form-footer sticky-save"><button class="button primary" data-notifications-submit>Save notifications</button></div>
 </section></form>
 
 {% if shared_bot_configured %}
 <section class="panel connection-card spacing-top" id="telegram"><div class="section-bar"><h2>Job Radar Telegram bot</h2>
-<span class="tag {{ status_class('valid' if (telegram_mode == 'managed' and telegram_linked and telegram_usable) else 'invalid' if shared_bot_status == 'invalid' else 'unverified' if (telegram_mode == 'managed' and pending_link) else 'not_configured', 'connection') }}">{{ 'Connected' if (telegram_mode == 'managed' and telegram_linked and telegram_usable) else 'Bot unavailable' if shared_bot_status == 'invalid' else 'Waiting for Start' if (telegram_mode == 'managed' and pending_link) else 'Off' }}</span>
+<span class="tag {{ status_class('valid' if (telegram_mode == 'managed' and telegram_linked and telegram_usable) else 'invalid' if shared_bot_status == 'invalid' else 'unverified' if (telegram_mode == 'managed' and pending_link) else 'not_configured', 'connection') }}">{{ 'Connected' if (telegram_mode == 'managed' and telegram_linked and telegram_usable) else 'Bot unavailable' if shared_bot_status == 'invalid' else 'Already linked elsewhere' if (telegram_mode == 'managed' and pending_link_error == 'chat_already_linked') else 'Waiting for Start' if (telegram_mode == 'managed' and pending_link) else 'Off' }}</span>
 </div>
-<p class="small muted">Connect directly to the Job Radar Telegram bot{% if shared_bot_username %} (<code>@{{ shared_bot_username }}</code>){% endif %} to receive pipeline digests and use <code>/run</code>, <code>/track</code>, <code>/links</code>, <code>/history</code>, and <code>/help</code> in your private chat.</p>
+<p class="small muted">Connect directly to the Job Radar Telegram bot{% if shared_bot_username %} (<code>@{{ shared_bot_username }}</code>){% endif %} to receive pipeline digests and use <code>/run</code>, <code>/track</code>, <code>/links</code>, <code>/history</code>, <code>/settings</code>, and <code>/help</code> in your private chat.</p>
 {% if telegram_mode == 'managed' %}
   {% if telegram_linked %}
   <div class="callout spacing-top" role="status">{{ command_status }}{{ ' · A private linking request is waiting for Start.' if pending_link else '' }}</div>
@@ -68,7 +69,7 @@
     {% if pending_link %}<form action="/connections/telegram/link/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Cancel pending link</button></form>{% endif %}
   </div>
   {% else %}
-  {% if pending_link %}<div class="callout spacing-top" role="status">{{ command_status }}</div>{% endif %}
+  {% if pending_link %}<div class="{{ 'notice notice-warning' if pending_link_error == 'chat_already_linked' else 'callout' }} spacing-top" role="status">{{ command_status }}</div>{% endif %}
   <div class="connection-actions spacing-top">
     <form action="/connections/telegram/link" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button primary">Connect Telegram</button></form>
     {% if pending_link %}<form action="/connections/telegram/link/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Cancel pending link</button></form>{% endif %}
@@ -101,7 +102,7 @@
   <form action="/connections/credentials/telegram" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}"><label>Personal bot token<input type="password" name="token" autocomplete="off" maxlength="4000" placeholder="Paste your bot token"></label>{{ password_confirmation(recent_auth_needed) }}<div class="connection-actions"><button class="button{{ ' primary' if not shared_bot_configured else '' }}" name="action" value="save">Save personal bot token</button></div></form>
   {% endif %}
   {% if telegram_mode == 'custom' and 'telegram' in credentials %}
-    <div class="callout spacing-top" role="status">{% if telegram_linked %}{{ command_status }}{{ ' · A private linking request is waiting for Start.' if pending_link else '' }}{% elif pending_link %}{{ command_status }}{% else %}Bot token saved, but your Telegram chat is not connected yet. Connect your chat to receive pipeline notifications and run commands.{% endif %}</div>
+    <div class="{{ 'notice notice-warning' if pending_link_error == 'chat_already_linked' else 'callout' }} spacing-top" role="status">{% if telegram_linked %}{{ command_status }}{{ ' · A private linking request is waiting for Start.' if pending_link else '' }}{% elif pending_link %}{{ command_status }}{% else %}Bot token saved, but your Telegram chat is not connected yet. Connect your chat to receive pipeline notifications and run commands.{% endif %}</div>
     <div class="connection-actions spacing-top">
       <form action="/connections/telegram/link" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button{{ '' if telegram_linked else ' primary' }}">{{ 'Link a different chat' if telegram_linked else 'Connect Telegram chat' }}</button></form>
       {% if telegram_linked %}<form action="/connections/telegram/disconnect" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button" data-confirm="Disconnect your Telegram chat and pause Telegram notifications?">Disconnect Telegram</button></form>{% endif %}
@@ -109,7 +110,7 @@
     </div>
     <details class="spacing-top"><summary>Advanced: group destination or manual IDs</summary>
       <form action="/connections/telegram" method="post" class="spacing-top"><input type="hidden" name="csrf" value="{{ csrf }}">
-      {% if not (telegram_linked or settings.telegram_enabled or settings.telegram_commands_enabled) %}<label class="checkbox"><input type="checkbox" name="telegram_commands_enabled"> Enable /run, /track, /links, /history and /help</label>{% else %}<input type="hidden" name="telegram_commands_enabled" value="{{ 'on' if settings.telegram_commands_enabled else '' }}">{% endif %}
+      {% if not (telegram_linked or settings.telegram_enabled or settings.telegram_commands_enabled) %}<label class="checkbox"><input type="checkbox" name="telegram_commands_enabled"> Enable /run, /track, /links, /history, /settings and /help</label>{% else %}<input type="hidden" name="telegram_commands_enabled" value="{{ 'on' if settings.telegram_commands_enabled else '' }}">{% endif %}
       <label class="checkbox"><input type="checkbox" name="update_destination" {{ 'checked' if draft.get('update_destination')=='on' else '' }}> Update destination or private controller IDs</label>
       <label>Your chat ID<input name="telegram_chat" value="{{ settings.telegram_chat }}" pattern="-?[0-9]{0,20}" data-manual-destination></label>
       <label>Private controller ID (optional)<input name="telegram_command_user" value="{{ settings.telegram_command_user }}" pattern="[1-9][0-9]{0,19}" data-manual-destination></label>

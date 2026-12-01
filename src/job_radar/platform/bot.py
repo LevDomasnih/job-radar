@@ -35,6 +35,7 @@ COMMANDS = [
     {"command": "cancel", "description": "Discard an application draft"},
     {"command": "links", "description": "Open your dashboard and settings"},
     {"command": "history", "description": "Show your last five runs"},
+    {"command": "settings", "description": "View connection status or disconnect Telegram"},
     {"command": "help", "description": "Show commands and usage"},
 ]
 MAX_AGE = 300
@@ -254,7 +255,23 @@ def command_reply(store, user_id, command, origin, clock, sender):
         if not rows:
             lines.append("No runs yet. Send /run to start your first pipeline.")
         return "\n\n".join(lines), [[button("Open Overview →", root + "/overview")]], None
-    return ("<b>Job Radar commands</b>\n\n/run — collect and evaluate new vacancies\n/track — add an application to Tracking\n/cancel — discard an application draft\n/links — open Job Radar pages\n/history — show your last five runs\n/help — show this message", links[:1], None)
+    if command == "settings":
+        settings = store.settings(user_id)
+        user_row = store.db.execute("SELECT email FROM users WHERE id=?", (user_id,)).fetchone()
+        email = escape(user_row["email"]) if user_row and user_row["email"] else "your account"
+        digests = "On" if settings.telegram_enabled else "Off"
+        text = (
+            f"<b>Telegram settings</b>\n"
+            f"Account: <code>{email}</code>\n"
+            f"Digests: {digests} · Commands: On\n\n"
+            "Disconnecting stops Telegram digests and bot commands for this account. You can reconnect anytime in Job Radar."
+        )
+        keyboard = [
+            [{"text": "Disconnect Telegram", "callback_data": "settings:disconnect"}],
+            [button("Notifications →", root + "/connections?section=notifications")],
+        ]
+        return text, keyboard, None
+    return ("<b>Job Radar commands</b>\n\n/run — collect and evaluate new vacancies\n/track — add an application to Tracking\n/cancel — discard an application draft\n/links — open Job Radar pages\n/history — show your last five runs\n/settings — view connection or disconnect Telegram\n/help — show this message", links[:1], None)
 
 
 def _reply_intent(store, bot_key, update_id, user_id, command, clock, sender, reply):
@@ -284,6 +301,15 @@ def _track_callback(store, vault, bot_key, update_id, callback, origin, clock):
     if not owner or type(message.get('date')) is not int or not int(owner['activated_at']) <= message['date'] <= clock + CLOCK_SKEW:
         return
     root = run_url(origin, 'placeholder').rsplit('/runs/', 1)[0]
+    if value == 'settings:disconnect':
+        shared_telegram.clear_user_telegram_binding(store, owner['user_id'])
+        reply = (
+            '<b>Telegram disconnected.</b>\nDigests and bot commands are now off for this account. You can reconnect anytime in Job Radar.',
+            [[button('Notifications →', root + '/connections?section=notifications')]],
+            None,
+        )
+        _reply_intent(store, bot_key, update_id, owner['user_id'], 'disconnect', clock, sender['id'], reply)
+        return callback_id
     reply = telegram_tracking.callback(store, owner, value, root, clock)
     if reply is None:
         return
@@ -333,6 +359,28 @@ def accept_update(store, vault, bot_key, update, origin, clock):
                 return
             # One private Telegram identity cannot silently take over another account's binding.
             if _has_chat_collision(store, vault, bot_key, sender['id'], link['user_id'], mode=resolved['mode']):
+                store.db.execute(
+                    "UPDATE telegram_links SET error='chat_already_linked' WHERE user_id=? AND code_hash=?",
+                    (link['user_id'], link['code_hash']),
+                )
+                existing_owner = authorize(store, vault, bot_key, sender['id'])
+                if existing_owner and not store.db.execute(
+                    "SELECT 1 FROM telegram_command_updates WHERE bot_key=? AND update_id=?",
+                    (bot_key, update_id),
+                ).fetchone():
+                    root = run_url(origin, 'placeholder').rsplit('/runs/', 1)[0]
+                    _reply_intent(
+                        store, bot_key, update_id, existing_owner['user_id'], 'link_conflict', clock, sender['id'],
+                        (
+                            '<b>This Telegram account is already connected to another Job Radar account.</b>\n'
+                            'Disconnect it first with /settings (or from Notifications on that account), then tap <b>Connect Telegram</b> again.',
+                            [
+                                [{"text": "Disconnect Telegram", "callback_data": "settings:disconnect"}],
+                                [button("Notifications →", root + "/connections?section=notifications")],
+                            ],
+                            None,
+                        ),
+                    )
                 return
             settings=store.settings(link['user_id'])
             settings.telegram_command_user=str(sender['id'])
@@ -348,7 +396,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),min(clock,sent_at)))
             store.db.execute('DELETE FROM telegram_links WHERE user_id=? AND code_hash=?',(link['user_id'],link['code_hash']))
             root=run_url(origin,'placeholder').rsplit('/runs/',1)[0]
-            payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Commands (/run, /track, /links, /history, /help) and pipeline run notifications are now active. Adjust notification filters anytime in Job Radar.','parse_mode':'HTML','link_preview_options':{'is_disabled':True}}
+            payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Commands (/run, /track, /links, /history, /settings, /help) and pipeline run notifications are now active. Adjust notification filters anytime in Job Radar.','parse_mode':'HTML','link_preview_options':{'is_disabled':True}}
             safe=_safe_keyboard([[button('Open dashboard →',root+'/'),button('Notifications →',root+'/connections?section=notifications')]])
             if safe:
                 payload['reply_markup']={'inline_keyboard':safe}
@@ -408,11 +456,18 @@ async def send_replies(store, vault, bot_key, token, client):
     rows = store.db.execute("SELECT * FROM telegram_command_updates WHERE bot_key=? AND status='queued' ORDER BY update_id LIMIT 3", (bot_key,)).fetchall()
     for row in rows:
         payload = json.loads(row["reply_json"])
-        owner = authorize(store, vault, bot_key, payload["chat_id"])
-        if not owner or owner["user_id"] != row["user_id"]:
-            with store.transaction():
-                store.db.execute("UPDATE telegram_command_updates SET status='failed' WHERE bot_key=? AND update_id=? AND status='queued'", (bot_key, row["update_id"]))
-            continue
+        if row["command"] == "disconnect":
+            active = store.db.execute("SELECT 1 FROM users WHERE id=? AND active=1", (row["user_id"],)).fetchone()
+            if not active:
+                with store.transaction():
+                    store.db.execute("UPDATE telegram_command_updates SET status='failed' WHERE bot_key=? AND update_id=? AND status='queued'", (bot_key, row["update_id"]))
+                continue
+        else:
+            owner = authorize(store, vault, bot_key, payload["chat_id"])
+            if not owner or owner["user_id"] != row["user_id"]:
+                with store.transaction():
+                    store.db.execute("UPDATE telegram_command_updates SET status='failed' WHERE bot_key=? AND update_id=? AND status='queued'", (bot_key, row["update_id"]))
+                continue
         with store.transaction():
             claim = store.db.execute("UPDATE telegram_command_updates SET status='sending' WHERE bot_key=? AND update_id=? AND status='queued'", (bot_key, row["update_id"]))
         if not claim.rowcount:

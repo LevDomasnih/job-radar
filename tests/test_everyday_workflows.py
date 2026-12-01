@@ -201,7 +201,7 @@ def test_private_telegram_link_rejects_invalid_or_ambiguous_claims(platform,fail
     with Store(db) as store:
         store.save_secret(alice,'telegram',FAKE_BOT,vault)
         with store.db:
-            store.db.execute('INSERT INTO telegram_links VALUES (?,?,?,?,?)',(alice,digest(FAKE_BOT),digest(code),clock-1,clock+600))
+            store.db.execute('INSERT INTO telegram_links (user_id,bot_key,code_hash,created_at,expires_at) VALUES (?,?,?,?,?)',(alice,digest(FAKE_BOT),digest(code),clock-1,clock+600))
             store.db.execute('INSERT INTO telegram_bot_state (bot_key) VALUES (?)',(digest(FAKE_BOT),))
             if failure=='expired':store.db.execute('UPDATE telegram_links SET expires_at=?',(clock-1,))
             if failure=='inactive':store.db.execute('UPDATE users SET active=0 WHERE id=?',(alice,))
@@ -229,7 +229,7 @@ def test_telegram_link_rolls_back_binding_and_nonce_if_reply_intent_cannot_persi
     with Store(db) as store:
         store.save_secret(alice,'telegram',FAKE_BOT,vault)
         with store.db:
-            store.db.execute('INSERT INTO telegram_links VALUES (?,?,?,?,?)',(alice,digest(FAKE_BOT),digest(code),clock-1,clock+600))
+            store.db.execute('INSERT INTO telegram_links (user_id,bot_key,code_hash,created_at,expires_at) VALUES (?,?,?,?,?)',(alice,digest(FAKE_BOT),digest(code),clock-1,clock+600))
             store.db.execute('INSERT INTO telegram_bot_state (bot_key) VALUES (?)',(digest(FAKE_BOT),))
             store.db.execute("CREATE TRIGGER fail_link_reply BEFORE INSERT ON telegram_command_updates BEGIN SELECT RAISE(ABORT,'synthetic disk error'); END")
         incoming={'update_id':1,'message':{'date':int(clock),'from':{'id':123,'is_bot':False},'chat':{'id':123,'type':'private'},'text':'/start '+code,'entities':[{'type':'bot_command','offset':0,'length':6}]}}
@@ -261,7 +261,7 @@ def test_pending_link_reports_listener_errors_and_can_be_cancelled(platform,erro
         with Store(db) as store:
             store.save_secret(alice,'telegram',FAKE_BOT,client.app.state.vault)
             with store.db:
-                store.db.execute('INSERT INTO telegram_links VALUES (?,?,?,?,?)',(alice,digest(FAKE_BOT),digest('synthetic-nonce'),time.time(),time.time()+600))
+                store.db.execute('INSERT INTO telegram_links (user_id,bot_key,code_hash,created_at,expires_at) VALUES (?,?,?,?,?)',(alice,digest(FAKE_BOT),digest('synthetic-nonce'),time.time(),time.time()+600))
                 store.db.execute('INSERT INTO telegram_bot_state (bot_key,error) VALUES (?,?)',(digest(FAKE_BOT),error))
         assert text in client.get('/connections?section=telegram').text
         assert client.post('/connections/telegram/link/cancel',data={'csrf':csrf}).status_code==200
