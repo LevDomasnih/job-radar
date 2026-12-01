@@ -177,10 +177,12 @@ def test_email_contains_login_and_own_keys_in_text_and_html_without_access_token
 ])
 def test_transactional_html_emails_embed_inline_brand_icon(config,row):
     parsed=BytesParser(policy=policy.default).parsebytes(mail.message(config,row))
+    again=BytesParser(policy=policy.default).parsebytes(mail.message(config,row))
+    assert parsed['X-Entity-Ref-ID'] and parsed['X-Entity-Ref-ID']!=again['X-Entity-Ref-ID']
     html=parsed.get_body(preferencelist=('html',)).get_content()
-    assert f'src="cid:{mail.BRAND_ICON_CID}"' in html and 'job radar_' in html
-    icons=[p for p in parsed.walk() if p.get_content_type()=='image/jpeg' and p.get('Content-ID')==f'<{mail.BRAND_ICON_CID}>']
-    assert len(icons)==1 and icons[0].get_content_disposition()=='inline' and len(icons[0].get_payload(decode=True))>1000
+    assert f'src="{config.origin}{mail.BRAND_ICON_STATIC_PATH}"' in html and 'job radar_' in html
+    assert 'cid:' not in html
+    assert f'<a href="{config.origin}" style="color:#666666;text-decoration:none">jobs.example.test</a>' in html
 
 
 @pytest.mark.parametrize('bad',[
