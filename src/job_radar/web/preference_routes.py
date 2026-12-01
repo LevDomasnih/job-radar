@@ -148,8 +148,11 @@ def install(app, auth, db_path, form, forms, public_origin, read_page, render, t
 
     @read_page('/how-it-works')
     def setup_page(request:Request):
-        auth(request)
-        return render(request,'setup.html')
+        user = auth(request)
+        from job_radar.web.setup import configuration_checklist
+        with Store(db_path) as store:
+            setup_ready = configuration_checklist(store, user['id'], store.settings(user['id']))['ready']
+        return render(request,'setup.html', setup_ready=setup_ready)
 
     def criteria_catalog(settings):
         # Defaults are templates, never shared mutable user settings. Missing

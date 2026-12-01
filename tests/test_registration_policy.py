@@ -75,7 +75,7 @@ def test_auto_approve_email_and_google_registrations_without_enabling_disabled(p
             data={'csrf': complete_csrf, 'password': PASSWORD, 'password_confirmation': PASSWORD},
             follow_redirects=False,
         )
-        assert done.status_code == 303 and done.headers['location'] == '/overview'
+        assert done.status_code == 303 and done.headers['location'] == '/how-it-works'
         assert 'jr_session' in client.cookies
 
     with Store(db) as store:

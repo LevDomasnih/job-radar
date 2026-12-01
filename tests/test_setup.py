@@ -15,7 +15,7 @@ def checked(html, ident):
     return 'checked' in re.search(r'<input[^>]*>', checklist_row(html, ident))[0]
 
 
-def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overview(empty_platform):
+def test_guide_is_revisitable_private_and_read_only_and_first_login_shows_guide_once(empty_platform):
     db, key, alice, _ = empty_platform
     app = create_app(db, key)
     with TestClient(app) as client:
@@ -24,7 +24,7 @@ def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overvie
         client.get('/login')
         response = client.post('/login', data={'csrf': client.cookies['jr_login_csrf'],
             'email': 'alice@example.test', 'password': PASSWORD})
-        assert response.url.path == '/overview'
+        assert response.url.path == '/how-it-works'
         with Store(db) as store:
             before = store.settings(alice).model_dump_json()
         for _ in range(2):
@@ -33,6 +33,10 @@ def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overvie
             page = client.get('/how-it-works')
             assert page.status_code == 200 and page.headers['cache-control'] == 'no-store'
             assert 'How it works.' in page.text and 'Go to Overview' in page.text
+            assert '<div class="page-heading"><h1>How it works.</h1></div>' in page.text
+            assert 'class="guide-cta"' in page.text
+            assert 'Your setup checklist is ready there.' in page.text
+            assert 'Automatic waits for your confirmation on Overview' in page.text
             assert 'name="cv_file"' not in page.text
             assert 'Search finds postings. Evaluation checks the fit.' in page.text and 'Ranking weights' in page.text
             notes = page.text.index('data-navigation-group="notes"')
@@ -46,10 +50,17 @@ def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overvie
             assert not store.search_initialized(alice)
             for table in ('app_runs', 'usage_ledger', 'deliveries', 'email_deliveries'):
                 assert not store.db.execute('SELECT 1 FROM '+table).fetchone()
+        # Second sign-in goes straight to Overview even while setup is incomplete.
+        client.cookies.clear()
+        client.get('/login')
+        second = client.post('/login', data={'csrf': client.cookies['jr_login_csrf'],
+            'email': 'alice@example.test', 'password': PASSWORD})
+        assert second.url.path == '/overview'
+        # Explicit ?next= is always honored, even on a brand-new user's first sign-in.
         client.cookies.clear()
         client.get('/login?next=/preferences/target-role')
         response = client.post('/login', data={'csrf': client.cookies['jr_login_csrf'],
-            'email': 'alice@example.test', 'password': PASSWORD, 'next': '/preferences/target-role'})
+            'email': 'bob@example.test', 'password': PASSWORD, 'next': '/preferences/target-role'})
         assert response.url.path == '/preferences/target-role'
 
 

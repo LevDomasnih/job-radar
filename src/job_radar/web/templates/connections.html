@@ -68,7 +68,7 @@
     {% if pending_link %}<form action="/connections/telegram/link/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Cancel pending link</button></form>{% endif %}
   </div>
   {% else %}
-  {% if pending_link %}<div class="callout spacing-top" role="status">Waiting for Start in Telegram. Open the bot link and press Start, or generate a fresh link below.</div>{% endif %}
+  {% if pending_link %}<div class="callout spacing-top" role="status">{{ command_status }}</div>{% endif %}
   <div class="connection-actions spacing-top">
     <form action="/connections/telegram/link" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button primary">Connect Telegram</button></form>
     {% if pending_link %}<form action="/connections/telegram/link/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Cancel pending link</button></form>{% endif %}
@@ -101,7 +101,7 @@
   <form action="/connections/credentials/telegram" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}"><label>Personal bot token<input type="password" name="token" autocomplete="off" maxlength="4000" placeholder="Paste your bot token"></label>{{ password_confirmation(recent_auth_needed) }}<div class="connection-actions"><button class="button{{ ' primary' if not shared_bot_configured else '' }}" name="action" value="save">Save personal bot token</button></div></form>
   {% endif %}
   {% if telegram_mode == 'custom' and 'telegram' in credentials %}
-    <div class="callout spacing-top" role="status">{% if telegram_linked %}{{ command_status }}{{ ' · A private linking request is waiting for Start.' if pending_link else '' }}{% elif pending_link %}Waiting for Start in Telegram. Open your bot link and press Start, or generate a fresh link below.{% else %}Bot token saved, but your Telegram chat is not connected yet. Connect your chat to receive pipeline notifications and run commands.{% endif %}</div>
+    <div class="callout spacing-top" role="status">{% if telegram_linked %}{{ command_status }}{{ ' · A private linking request is waiting for Start.' if pending_link else '' }}{% elif pending_link %}{{ command_status }}{% else %}Bot token saved, but your Telegram chat is not connected yet. Connect your chat to receive pipeline notifications and run commands.{% endif %}</div>
     <div class="connection-actions spacing-top">
       <form action="/connections/telegram/link" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button{{ '' if telegram_linked else ' primary' }}">{{ 'Link a different chat' if telegram_linked else 'Connect Telegram chat' }}</button></form>
       {% if telegram_linked %}<form action="/connections/telegram/disconnect" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button" data-confirm="Disconnect your Telegram chat and pause Telegram notifications?">Disconnect Telegram</button></form>{% endif %}

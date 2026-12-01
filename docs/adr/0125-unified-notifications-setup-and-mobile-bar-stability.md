@@ -24,6 +24,10 @@
    - Switch mobile `.enhanced .sidebar` (`<= 800px`) from `position: sticky` to `position: fixed; inset: 0 0 auto 0` (transform-free so fixed descendants stay viewport-anchored) with dynamic `ResizeObserver`-synced `--mobile-bar-height` top padding and `scroll-padding-top`.
    - Add solid `#0b0b0b` `160px` upward (`::before` on `.sidebar`) and downward (`::after` on `.primary-navigation`) bleed skirts and GPU-composite `.primary-navigation` (`transform: translate3d(0, 0, 0)`).
    - Toggle `body.keyboard-open` in `app.js` when editing text inputs on coarse-pointer devices or when `visualViewport` shrinks for the virtual keyboard, hiding `.primary-navigation` and dropping sticky `.form-footer` bars to `env(safe-area-inset-bottom)`.
+4. **First-login `/how-it-works` landing & guide polish (`018_first_signin_guide.sql`):**
+   - Add `workspace_state.first_signin_seen` (default `0`, backfilled to `1` for existing signed-in/active/initialized users) and claim it atomically via `sessions.claim_first_signin` during `session_response`.
+   - Redirect brand-new unconfigured users (first-ever sign-in with default `/overview` destination, no CV, and no initialized search) to `/how-it-works` once; every subsequent sign-in and every explicit `?next=` deep link goes straight to its destination.
+   - Move the `Go to Overview →` primary CTA on `/how-it-works` from `.page-heading` to the bottom (`.guide-cta`, with setup checklist hint when incomplete), align all 6 cards with the current Overview checklist (including Notifications and explicit Automatic confirmation on Overview), and route action-oriented empty/incomplete profile links in Inbox, search generation, and Telegram `/run` directly to `/overview` or `/preferences/target-role`.
 
 ## Consequences
 
