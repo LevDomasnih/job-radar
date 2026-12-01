@@ -46,8 +46,8 @@ def action(code):
         'cv_error': {'href': '/preferences/cv', 'label': 'Your CV'},
         'email_error': {'href': '/connections?section=notifications', 'label': 'Notifications'},
         'telegram_invalid': {'href': '/connections?section=keys', 'label': 'Connections'},
-        'telegram_forbidden': {'href': '/connections?section=telegram', 'label': 'Telegram'},
-        'telegram_error': {'href': '/connections?section=telegram', 'label': 'Telegram'},
+        'telegram_forbidden': {'href': '/connections?section=notifications#telegram', 'label': 'Notifications'},
+        'telegram_error': {'href': '/connections?section=notifications#telegram', 'label': 'Notifications'},
     }.get(code)
 
 

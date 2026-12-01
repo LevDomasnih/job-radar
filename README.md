@@ -32,6 +32,8 @@ flowchart TD
     setup --> pipeline --> act
 ```
 
+**Typical AI cost (OpenRouter defaults):** roughly ~$0.001–$0.002 per job (~$0.04–$0.06 for a 30-job run) and ~$0.004 to generate a search draft — actual spend depends on model choice and posting length, capped by your per-run and monthly USD limits.
+
 ## Deployment
 
 Job Radar runs as three unprivileged Docker containers (`web`, `worker`, and a networkless `cv-parser` sandbox) backed by SQLite.

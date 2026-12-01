@@ -22,6 +22,23 @@ def browser_label(agent):
     return browser+(' on '+system if system else '')
 
 
+def claim_first_signin(store, user_id):
+    """Record a user's first-ever sign-in atomically; returns True only once."""
+    with store.transaction():
+        row = store.db.execute(
+            "SELECT first_signin_seen FROM workspace_state WHERE user_id=?",
+            (user_id,),
+        ).fetchone()
+        if row and row["first_signin_seen"]:
+            return False
+        store.db.execute(
+            "INSERT INTO workspace_state (user_id, first_signin_seen) VALUES (?, 1) "
+            "ON CONFLICT(user_id) DO UPDATE SET first_signin_seen=1",
+            (user_id,),
+        )
+        return True
+
+
 def issue(store, user_id, trusted=False, label="Browser", clock=None):
     stamp = time.time() if clock is None else clock
     token, csrf, device = secrets.token_urlsafe(48), secrets.token_urlsafe(32), str(uuid.uuid4())

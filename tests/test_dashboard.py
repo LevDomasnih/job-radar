@@ -55,6 +55,7 @@ def platform(tmp_path, row):
             settings.screening = 'rules'
             settings.target_roles = 'Backend and platform engineering'
             settings.searches = saved_searches()
+            settings.notifications_configured = True
             store.save_settings(owner, settings)
             cv.replace(store, vault, owner, 'none', 'fixture.pdf', b'synthetic-private-file',
                        'Built Python services and distributed PostgreSQL systems.')
@@ -520,8 +521,9 @@ def test_account_wide_panels_and_connections_saved_credential_ux(platform):
         assert "Trusted devices: 90-day maximum, 30-day inactivity limit." in account_html
 
         before_keys = client.get("/connections?section=keys").text
+        before_notifications = client.get("/connections?section=notifications").text
         assert 'data-saved-credential="openrouter"' not in before_keys
-        assert 'data-saved-credential="telegram"' not in before_keys
+        assert 'data-saved-credential="telegram"' not in before_notifications
         assert "Save securely" in before_keys
 
         with Store(db) as store:
@@ -529,17 +531,20 @@ def test_account_wide_panels_and_connections_saved_credential_ux(platform):
             store.save_secret(alice, "telegram", "123456:secret-telegram-token", vault)
 
         after_keys = client.get("/connections?section=keys").text
+        after_notifications = client.get("/connections?section=notifications").text
         assert "sk-secret-openrouter-test" not in after_keys
         assert "123456:secret-telegram-token" not in after_keys
+        assert "123456:secret-telegram-token" not in after_notifications
         assert 'data-saved-credential="openrouter"' in after_keys
         assert "API key saved (encrypted)" in after_keys
-        assert 'data-saved-credential="telegram"' in after_keys
-        assert "Bot token saved (encrypted)" in after_keys
         assert "Check OpenRouter key" in after_keys
-        assert "Check Telegram token" in after_keys
         assert 'class="button danger" name="action" value="delete"' in after_keys
         assert "Remove key" in after_keys
-        assert "Remove token" in after_keys
         assert "<summary>Replace API key</summary>" in after_keys
-        assert "<summary>Replace bot token</summary>" in after_keys
+        assert 'data-saved-credential="telegram"' in after_notifications
+        assert "Bot token saved (encrypted)" in after_notifications
+        assert "Check Telegram token" in after_notifications
+        assert 'class="button danger" name="action" value="delete"' in after_notifications
+        assert "Remove token" in after_notifications
+        assert "<summary>Replace bot token</summary>" in after_notifications
 

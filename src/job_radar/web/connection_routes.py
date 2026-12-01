@@ -38,6 +38,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 return RedirectResponse('/evaluation', 302)
             if requested == 'ai':
                 return RedirectResponse('/evaluation?section=ai', 302)
+            if requested == 'telegram':
+                return RedirectResponse('/connections?section=notifications#telegram', 302)
         with Store(db_path) as store:
             settings, credentials = store.settings(user["id"]), store.secret_status(user["id"])
             checks={r['kind']:r['status'] for r in store.db.execute('SELECT * FROM connection_checks WHERE user_id=?',(user['id'],)) if credentials.get(r['kind'])==r['secret_updated_at']}
@@ -67,7 +69,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     elif binding and binding["error"]:
                         command_status = {"webhook_active": "An existing webhook prevents polling; ask an administrator to remove it", "polling_conflict": "Another listener is using this bot", "unauthorized": "Shared bot token needs administrator attention"}.get(binding["error"], "Telegram unavailable; the listener will reconnect")
                     elif pending_link:
-                        command_status = 'Waiting for Start in your private chat'
+                        command_status = 'Waiting for Start in Telegram. Open the bot link and press Start, or generate a fresh link below.'
                     elif binding and binding["last_poll"] and time.time() - binding["last_poll"] < 90:
                         command_status = "Listening · /run /track /links /history /help"
                     else:
@@ -80,7 +82,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     elif binding and binding["error"]:
                         command_status = {"webhook_active": "An existing webhook prevents polling; it was left unchanged", "polling_conflict": "Another listener is using this bot; keep only one active deployment", "unauthorized": "Telegram rejected the saved bot token"}.get(binding["error"], "Telegram unavailable; the listener will reconnect")
                     elif pending_link:
-                        command_status='Waiting for Start in your private chat'
+                        command_status = 'Waiting for Start in Telegram. Open your bot link and press Start, or generate a fresh link below.'
                     elif binding and binding["last_poll"] and time.time()-binding["last_poll"] < 90:
                         command_status = "Listening · /run /track /links /history /help"
                     else:
@@ -88,15 +90,23 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             owner=store.db.execute('SELECT email_verified_at FROM users WHERE id=?',(user['id'],)).fetchone()
             email_verified=bool(owner and owner['email_verified_at'])
             state=store.db.execute('SELECT status,heartbeat FROM mail_state WHERE id=1').fetchone()
-            email_available=bool(state and state['status']=='ready' and time.time()-state['heartbeat']<180)
+            email_configured=bool(state and state['status']=='ready')
+            email_available=bool(email_configured and time.time()-state['heartbeat']<180)
+            notifications_configured=bool(
+                settings.notifications_configured
+                or settings.email_enabled
+                or settings.telegram_enabled
+                or settings.telegram_commands_enabled
+                or store.db.execute('SELECT 1 FROM app_runs WHERE user_id=? LIMIT 1',(user['id'],)).fetchone()
+            )
         section=request.query_params.get('section','keys')
         if request.method=='POST':
-            section=str(request.url.path.rsplit('/',1)[-1])
-            if '/telegram/' in request.url.path:
-                section='telegram'
-            if section not in {'telegram','notifications'}:
+            tail=str(request.url.path.rsplit('/',1)[-1])
+            if '/telegram/' in request.url.path or tail in {'telegram','notifications'}:
+                section='notifications'
+            else:
                 section='keys'
-        if section not in {'keys','telegram','notifications'}:
+        if section not in {'keys','notifications'}:
             section='keys'
         values=draft_values(settings, getattr(request.state,'safe_form',{}), section)
         return render(
@@ -115,7 +125,9 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             section=section,
             command_status=command_status,
             email_verified=email_verified,
+            email_configured=email_configured,
             email_available=email_available,
+            notifications_configured=notifications_configured,
         )
 
     @read_page("/schedule")
@@ -233,7 +245,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     telegram_url='https://t.me/' + result['username'] + '?start=' + code,
                     bot_username=result['username'],
                 )
-        return RedirectResponse("/connections?section=keys&saved=1", 303)
+        return RedirectResponse("/connections?section=" + ("notifications" if kind == "telegram" else "keys") + "&saved=1", 303)
 
     @app.post('/connections/check/{kind}')
     async def check_connection(request:Request,kind:str, data=Depends(forms.authenticated)):
@@ -265,7 +277,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             await run_in_threadpool(save)
         finally:
             inflight_checks.discard(key)
-        return RedirectResponse('/connections?section=keys&checked=1',303)
+        return RedirectResponse('/connections?section=' + ('notifications' if kind == 'telegram' else 'keys') + '&checked=1',303)
 
     @app.post('/connections/telegram/link')
     async def link_telegram(request:Request, data=Depends(forms.authenticated)):
@@ -334,16 +346,14 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         user=auth(request)
         with Store(db_path) as store,store.transaction():
             store.db.execute('DELETE FROM telegram_links WHERE user_id=?',(user['id'],))
-        target = 'keys' if data.get('return_section') == 'keys' else 'telegram'
-        return RedirectResponse('/connections?section=' + target + '&saved=1',303)
+        return RedirectResponse('/connections?section=notifications&saved=1',303)
 
     @app.post('/connections/telegram/disconnect')
     def disconnect_telegram(request: Request, data=Depends(forms.authenticated)):
         user = auth(request)
         with Store(db_path) as store, store.transaction():
             shared_telegram.clear_user_telegram_binding(store, user['id'])
-        target = 'keys' if data.get('return_section') == 'keys' else 'telegram'
-        return RedirectResponse('/connections?section=' + target + '&saved=1', 303)
+        return RedirectResponse('/connections?section=notifications&saved=1', 303)
 
     @app.post('/connections/telegram/mode')
     def switch_telegram_mode(request: Request, data=Depends(forms.authenticated)):
@@ -361,8 +371,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 settings = store.settings(user['id'])
                 if settings.telegram_mode != mode:
                     store.save_settings(user['id'], settings.model_copy(update={'telegram_mode': mode}))
-        target = 'keys' if data.get('return_section') == 'keys' else 'telegram'
-        return RedirectResponse('/connections?section=' + target + '&saved=1', 303)
+        return RedirectResponse('/connections?section=notifications&saved=1', 303)
 
     @app.post('/schedule')
     @app.post('/connections/schedule')
@@ -394,7 +403,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             'evaluation_ai':{'screening','openrouter_model','openrouter_jev_model','summaries','auto_reject','reject_threshold'},
             'queue':{'max_jobs','collection_limit','redistribute_collection_quota','queue_backlog_percent'},
             'telegram':{'telegram_chat','telegram_command_user','telegram_commands_enabled'},
-            'notifications':{'email_enabled','telegram_enabled','notification_min','notification_limit','notify_review'},
+            'notifications':{'email_enabled','telegram_enabled','telegram_commands_enabled','notification_min','notification_limit','notify_review'},
         }
         if section not in {*groups,'all'}:
             raise HTTPException(404,'Settings section not found')
@@ -409,10 +418,13 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 if key == 'auto_reject' and key not in data: continue
                 if key == 'redistribute_collection_quota' and key not in data and data.get('collection_options_present') != '1': continue
                 if key=='email_enabled' and section!='notifications' and key not in data:continue
+                if key=='telegram_commands_enabled' and section=='notifications' and key not in data and data.get('telegram_commands_present')!='1':continue
                 if section=='telegram' and key in {'telegram_chat','telegram_command_user'} and data.get('update_destination')!='on':continue
                 if mode == 'managed' and key in {'telegram_chat', 'telegram_command_user'}:
                     continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
+            if section in {'notifications', 'telegram'} or (section == 'all' and any(k in data for k in ('email_enabled', 'telegram_enabled', 'telegram_commands_enabled', 'notification_min'))):
+                values['notifications_configured'] = True
             return Settings.model_validate(values)
 
         def _reject_manual_destination(store, mode):
@@ -476,7 +488,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             if any(k in data for k in ('run_budget', 'monthly_budget')) and not any(k in data for k in ('screening', 'openrouter_model', 'openrouter_jev_model', 'summaries', 'reject_threshold')):
                 return RedirectResponse('/budget?saved=1', 303)
             return RedirectResponse('/evaluation?section=ai&saved=1', 303)
-        target_section=('notifications' if any(key in data for key in groups['notifications']) else 'telegram' if any(key in data for key in groups['telegram']) else 'keys') if section=='all' else section
+        target_section=('notifications' if any(key in data for key in groups['notifications'] | groups['telegram']) else 'keys') if section=='all' else ('notifications' if section=='telegram' else section)
         return RedirectResponse('/connections?section='+target_section+'&saved=1',303)
 
     return connections, schedule_page, evaluation_page, budget_page

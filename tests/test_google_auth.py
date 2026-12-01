@@ -134,10 +134,14 @@ def test_uninvited_google_is_pending_and_admin_can_approve_without_private_data(
         assert client.post('/admin/users/'+uid,data={'csrf':csrf,'action':'approve','expected':'pending'}).status_code==409
         client.post('/logout',data={'csrf':csrf})
         state=begin(client,fixture)
-        assert finish(client,state).url.path=='/overview'
+        assert finish(client,state).url.path=='/how-it-works'
         assert client.get('/admin').status_code==403
         with Store(platform[0]) as store:
             assert store.session(client.cookies['jr_session'])['id']==uid
+            user_csrf=store.session(client.cookies['jr_session'])['csrf']
+        client.post('/logout',data={'csrf':user_csrf})
+        state=begin(client,fixture)
+        assert finish(client,state).url.path=='/overview'
 
 
 @pytest.mark.parametrize('change',[
@@ -229,7 +233,7 @@ def test_disabled_google_account_cannot_reactivate(google_app,platform):
     app,fixture=google_app
     with Store(platform[0]) as store:uid=approved_google(store,fixture)
     with TestClient(app,base_url='https://testserver') as client:
-        assert finish(client,begin(client,fixture)).url.path=='/overview'
+        assert finish(client,begin(client,fixture)).url.path=='/how-it-works'
         with Store(platform[0]) as store,store.db:
             store.db.execute("UPDATE users SET active=0,approval_status='disabled' WHERE id=?",(uid,))
         client.cookies.clear()

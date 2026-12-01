@@ -145,6 +145,7 @@ class Settings(BaseModel):
     queue_backlog_percent: int = Field(default=20, ge=0, le=100)
     reject_threshold: float = Field(default=.85, ge=.5, le=1)
     auto_reject: bool = True
+    notifications_configured: bool = False
     email_enabled: bool = False
     telegram_mode: Literal["managed", "custom"] | None = None
     telegram_enabled: bool = False

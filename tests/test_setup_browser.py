@@ -59,6 +59,8 @@ def test_guide_configuration_navigation_and_reflow(browser_factory, browser_arti
         expect(page.locator('.guide-navigation svg')).to_have_count(0)
         page.goto(origin+'/setup')
         expect(page).to_have_url(origin+'/how-it-works')
+        expect(page.locator('.page-heading a')).to_have_count(0)
+        expect(page.locator('.guide-cta a[href="/overview"]')).to_be_visible()
         page.get_by_role('link', name='Go to Overview', exact=False).click()
         expect(page).to_have_url(origin+'/overview')
         warning.locator('.configuration-ready > summary').click()

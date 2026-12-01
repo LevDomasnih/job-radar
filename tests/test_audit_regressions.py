@@ -487,9 +487,9 @@ def test_telegram_managed_lifecycle_auto_verifies_links_enables_digests_and_refr
     with TestClient(app) as client:
         csrf = sign_in(client)
         bad = client.post("/connections/credentials/telegram", data={"csrf": csrf, "token": fake_bot}, follow_redirects=False)
-        assert bad.status_code == 303 and bad.headers["location"] == "/connections?section=keys&saved=1"
-        keys_page = client.get("/connections?section=keys").text
-        assert "Key not accepted" in keys_page and "Connect Telegram chat" in keys_page
+        assert bad.status_code == 303 and bad.headers["location"] == "/connections?section=notifications&saved=1"
+        notif_page = client.get("/connections?section=notifications").text
+        assert "Key not accepted" in notif_page and "Connect Telegram chat" in notif_page
     with Store(db) as store:
         assert not store.db.execute("SELECT 1 FROM telegram_links WHERE user_id=?", (alice,)).fetchone()
 
@@ -503,7 +503,7 @@ def test_telegram_managed_lifecycle_auto_verifies_links_enables_digests_and_refr
         assert ok.status_code == 200 and "@JobRadarTestBot" in ok.text
         code = re.search(r"https://t\.me/JobRadarTestBot\?start=([A-Za-z0-9_-]+)", ok.text)[1]
         assert fake_bot not in ok.text
-        assert "Waiting for Start in Telegram" in client.get("/connections?section=keys").text
+        assert "Waiting for Start in Telegram" in client.get("/connections?section=notifications").text
 
     # 3) Tapping Start activates commands + pipeline notifications and replies cleanly even on localhost origin.
     clock = int(time.time())
@@ -572,11 +572,11 @@ def test_telegram_managed_lifecycle_auto_verifies_links_enables_digests_and_refr
         asyncio.run(run_polls())
         assert methods.count("setMyCommands") == 1
 
-    # 5) Connections page now reflects the connected state cleanly.
+    # 5) Notifications page now reflects the connected state cleanly.
     with TestClient(app) as client:
         sign_in(client)
-        keys_page = client.get("/connections?section=keys").text
-        assert "Chat connected" in keys_page and "Pipeline notifications on" in keys_page
+        notif_page = client.get("/connections?section=notifications").text
+        assert 'name="telegram_enabled" checked' in notif_page and "Disconnect Telegram" in notif_page
 
 
 def test_reauth_is_hidden_in_normal_menus_and_removed_from_routine_settings(platform):
@@ -609,7 +609,9 @@ def test_reauth_is_hidden_in_normal_menus_and_removed_from_routine_settings(plat
         assert "data-recent-auth" in client.get("/admin?view=approved").text
         assert "data-recent-auth" not in client.get("/connections?section=ai").text
         assert "data-recent-auth" not in client.get("/connections?section=schedule").text
-        assert "data-recent-auth" not in client.get("/connections?section=telegram").text
+        notif_html = client.get("/connections?section=notifications").text
+        assert 'action="/connections/notifications" method="post" data-recent-auth' not in notif_html
+        assert 'action="/connections/telegram" method="post" data-recent-auth' not in notif_html
 
         # Routine settings succeed without re-auth even when authenticated_at=0.
         assert client.post("/connections/check/openrouter", data={"csrf": csrf}).status_code == 200

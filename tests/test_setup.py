@@ -15,7 +15,7 @@ def checked(html, ident):
     return 'checked' in re.search(r'<input[^>]*>', checklist_row(html, ident))[0]
 
 
-def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overview(empty_platform):
+def test_guide_is_revisitable_private_and_read_only_and_first_login_shows_guide_once(empty_platform):
     db, key, alice, _ = empty_platform
     app = create_app(db, key)
     with TestClient(app) as client:
@@ -24,7 +24,7 @@ def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overvie
         client.get('/login')
         response = client.post('/login', data={'csrf': client.cookies['jr_login_csrf'],
             'email': 'alice@example.test', 'password': PASSWORD})
-        assert response.url.path == '/overview'
+        assert response.url.path == '/how-it-works'
         with Store(db) as store:
             before = store.settings(alice).model_dump_json()
         for _ in range(2):
@@ -33,6 +33,10 @@ def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overvie
             page = client.get('/how-it-works')
             assert page.status_code == 200 and page.headers['cache-control'] == 'no-store'
             assert 'How it works.' in page.text and 'Go to Overview' in page.text
+            assert '<div class="page-heading"><h1>How it works.</h1></div>' in page.text
+            assert 'class="guide-cta"' in page.text
+            assert 'Your setup checklist is ready there.' in page.text
+            assert 'Automatic waits for your confirmation on Overview' in page.text
             assert 'name="cv_file"' not in page.text
             assert 'Search finds postings. Evaluation checks the fit.' in page.text and 'Ranking weights' in page.text
             notes = page.text.index('data-navigation-group="notes"')
@@ -46,10 +50,17 @@ def test_guide_is_revisitable_private_and_read_only_and_default_login_is_overvie
             assert not store.search_initialized(alice)
             for table in ('app_runs', 'usage_ledger', 'deliveries', 'email_deliveries'):
                 assert not store.db.execute('SELECT 1 FROM '+table).fetchone()
+        # Second sign-in goes straight to Overview even while setup is incomplete.
+        client.cookies.clear()
+        client.get('/login')
+        second = client.post('/login', data={'csrf': client.cookies['jr_login_csrf'],
+            'email': 'alice@example.test', 'password': PASSWORD})
+        assert second.url.path == '/overview'
+        # Explicit ?next= is always honored, even on a brand-new user's first sign-in.
         client.cookies.clear()
         client.get('/login?next=/preferences/target-role')
         response = client.post('/login', data={'csrf': client.cookies['jr_login_csrf'],
-            'email': 'alice@example.test', 'password': PASSWORD, 'next': '/preferences/target-role'})
+            'email': 'bob@example.test', 'password': PASSWORD, 'next': '/preferences/target-role'})
         assert response.url.path == '/preferences/target-role'
 
 
@@ -58,9 +69,9 @@ def test_checklist_follows_real_profile_search_key_and_budget_and_disappears(emp
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
         html = client.get('/overview').text
-        for ident in ('cv', 'target-role', 'search-plan', 'openrouter', 'schedule'):
+        for ident in ('cv', 'target-role', 'search-plan', 'openrouter', 'notifications', 'schedule'):
             assert not checked(html, ident)
-        for ident in ('location', 'criteria', 'weights', 'notifications'):
+        for ident in ('location', 'criteria', 'weights'):
             assert checked(html, ident)
         for check in re.findall(r'<input type="checkbox"[^>]*>', html):
             assert 'disabled' in check and 'name=' not in check
@@ -73,6 +84,10 @@ def test_checklist_follows_real_profile_search_key_and_budget_and_disappears(emp
         assert client.post('/connections/schedule', data={'csrf': csrf, 'schedule_editor':'2', 'mode':'manual'}).status_code == 200
         client.post('/searches', data={'csrf': csrf, 'action': 'save', 'count': '1',
             '0_name': 'Backend', '0_query': 'backend'})
+        # Still blocked until notifications choice is explicitly saved (even website-only).
+        assert 'overview-configuration-heading' in client.get('/overview').text
+        assert not checked(client.get('/overview').text, 'notifications')
+        assert client.post('/connections/notifications', data={'csrf': csrf}).status_code == 200
         assert 'overview-configuration-heading' not in client.get('/overview').text
         with Store(db) as store:
             settings = store.settings(alice)
@@ -106,7 +121,7 @@ def test_only_enabled_integrations_need_configuration_and_paused_search_is_confi
         client.post('/connections/schedule', data={'csrf':csrf, 'schedule_editor':'2', 'mode':'manual'})
         html = client.get('/overview').text
         assert checked(html, 'search-plan') and 'Saved · paused' in html
-        assert not checked(html, 'notifications') and not checked(html, 'telegram-commands')
+        assert not checked(html, 'notifications') and 'data-setup-part="telegram-commands"' not in html
         with Store(db) as store:
             store.save_secret(alice, 'telegram', 'synthetic-bot-token', Vault(key))
             settings = store.settings(alice)
@@ -144,3 +159,50 @@ def test_key_failures_are_revision_bound_and_budget_counts_held_reservations(pla
             run = store.enqueue(alice, 'evaluate')
             assert store.reserve(alice, run, 'text', settings.monthly_budget, settings)
         assert not checked(client.get('/overview').text, 'budget')
+
+
+def test_unified_notifications_setup_respects_admin_channels_and_website_only_choice(empty_platform):
+    import time
+    from job_radar.platform import shared_telegram
+    db, key, alice, _ = empty_platform
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        # Legacy ?section=telegram redirects cleanly to unified Notifications tab.
+        redir = client.get('/connections?section=telegram', follow_redirects=False)
+        assert redir.status_code == 302 and redir.headers['location'] == '/connections?section=notifications#telegram'
+
+        # Neither admin SMTP nor admin shared Telegram bot configured:
+        # Email digest and Job Radar bot cards are hidden; custom bot is shown directly.
+        notif = client.get('/connections?section=notifications').text
+        assert 'name="email_enabled"' not in notif
+        assert 'Job Radar Telegram bot' not in notif
+        assert 'Set up your own Telegram bot' in notif
+        assert 'Save · keep website only' in notif
+        # Overview shows exactly one Notifications checklist row.
+        overview_html = client.get('/overview').text
+        assert overview_html.count('data-setup-part="notifications"') == 1
+        assert 'Choose how to get notified' in overview_html and not checked(overview_html, 'notifications')
+
+        # Admin configures SMTP + shared Telegram bot -> both options appear, still off by default.
+        with Store(db) as store:
+            with store.transaction():
+                store.db.execute("INSERT INTO mail_state VALUES (1,'ready',?)", (time.time(),))
+            shared_telegram.apply_token_change(
+                store, Vault(key), alice, '123456:' + ('a' * 35),
+                {'status': 'valid', 'username': 'JobRadarOfficialBot', 'bot_id': 123456},
+                icon_source='default',
+            )
+            before_eval = store.settings(alice).evaluation_config()
+        notif = client.get('/connections?section=notifications').text
+        assert 'name="email_enabled"' in notif and 'checked' not in notif.split('name="email_enabled"')[1][:30]
+        assert 'Job Radar Telegram bot' in notif and '@JobRadarOfficialBot' in notif
+        assert '<details class="panel spacing-top" id="telegram-custom"><summary>Advanced: set up your own Telegram bot</summary>' in notif
+
+        # Confirming website-only completes the Notifications step without changing AI cache inputs.
+        assert client.post('/connections/notifications', data={'csrf': csrf}).status_code == 200
+        with Store(db) as store:
+            current = store.settings(alice)
+            assert current.notifications_configured is True
+            assert current.email_enabled is False and current.telegram_enabled is False
+            assert current.evaluation_config() == before_eval
+        assert checked(client.get('/overview').text, 'notifications')

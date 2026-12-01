@@ -17,7 +17,7 @@
   {% if policy.required %}
   <form action="/admin/notifications" method="post" class="spacing-top"><input type="hidden" name="csrf" value="{{ csrf }}">
     <label class="checkbox"><input type="checkbox" name="admin_pending_approval_telegram" {{ 'checked' if admin_notify_telegram else '' }}><span>Notify me on Telegram when a verified registration awaits approval</span></label>
-    <p class="small muted">{% if admin_telegram_ready %}Sent to your connected Telegram chat.{% else %}Connect your Telegram bot and chat in <a href="/connections?section=keys">Connectors →</a> to receive alerts.{% endif %}</p>
+    <p class="small muted">{% if admin_telegram_ready %}Sent to your connected Telegram chat.{% else %}Connect Telegram in <a href="/connections?section=notifications#telegram">Connectors → Notifications</a> to receive alerts.{% endif %}</p>
     <button class="button">Save notification preference</button>
   </form>
   {% endif %}

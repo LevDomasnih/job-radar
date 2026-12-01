@@ -249,8 +249,14 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             'notice':notice,'errors':getattr(request.state,'errors',{}),'draft':getattr(request.state,'safe_form',{}),**context})
 
     def session_response(request,store,user_id,trusted=False,next_url='/'):
+        target=destination(next_url)
+        first_signin=sessions.claim_first_signin(store,user_id)
+        if first_signin and target=='/overview':
+            settings=store.settings(user_id)
+            if settings.cv_context is None and not store.search_initialized(user_id):
+                target='/how-it-works'
         token=sessions.issue(store,user_id,trusted,request.headers.get('user-agent','Browser'))
-        response=RedirectResponse(destination(next_url),303)
+        response=RedirectResponse(target,303)
         response.set_cookie('jr_session',token,httponly=True,secure=secure_cookies,samesite='lax',max_age=sessions.TRUSTED_IDLE if trusted else None)
         response.delete_cookie('jr_login_csrf')
         return response

@@ -42,7 +42,7 @@ def test_online_worker_does_not_imply_owner_setup_or_provider_readiness(empty_pl
             assert '<h3>Latest runs</h3>' in panel and 'No runs yet.' in panel
             assert 'Pipeline &amp; budget' not in page.text
             assert 'data-pipeline-state="setup"' in panel and 'tone-notice' in panel
-            assert '5 settings left.' in panel and 'Finish setup' in panel
+            assert '6 settings left.' in panel and 'Finish setup' in panel
             assert 'href="#overview-configuration-heading"' in panel
             assert '<h2 id="budget-heading">Budget</h2>' in budget
             assert 'This month <strong>$0.000</strong> / $5.00' in budget

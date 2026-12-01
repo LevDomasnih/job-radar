@@ -133,10 +133,13 @@ def test_public_signup_admin_approval_and_google_on_mobile_and_desktop(browser_f
         page.get_by_label('Keep me signed in',exact=True).check()
         page.get_by_role('button',name='Continue with Google',exact=True).click()
         try:
-            page.wait_for_url('**/overview',timeout=7000)
+            page.wait_for_url('**/how-it-works',timeout=7000)
         except Exception:
             (output/f'flow-error-{width}.json').write_text(json.dumps({'url':page.url,'console':console,'text':page.locator('body').inner_text()}))
             raise
+        assert page.get_by_role('heading',name='How it works.',exact=True).is_visible()
+        page.get_by_role('link',name='Go to Overview',exact=False).click()
+        page.wait_for_url('**/overview',timeout=7000)
         assert page.get_by_role('heading',name='Your overview.',exact=True).is_visible()
         cookie=next(cookie for cookie in page.context.cookies() if cookie['name']=='jr_session')
         assert cookie['expires']>time.time()+29*86400

@@ -289,17 +289,17 @@ def test_shared_bot_multi_tenant_linking_isolation_and_byo_coexistence(platform)
         sign_in(alice_client, "alice@example.test")
         sign_in(bob_client, "bob@example.test")
 
-        alice_conn = alice_client.get("/connections?section=keys")
+        alice_conn = alice_client.get("/connections?section=notifications")
         assert alice_conn.status_code == 200
         assert "@SharedRadarBot" in alice_conn.text
         assert "Connect Telegram" in alice_conn.text
-        assert "Advanced: use your own Telegram bot" in alice_conn.text
+        assert "Advanced: set up your own Telegram bot" in alice_conn.text
 
         alice_link = alice_client.post("/connections/telegram/link", data={"csrf": _csrf(alice_conn.text)})
         assert alice_link.status_code == 200
         alice_code = re.search(r"https://t\.me/SharedRadarBot\?start=([A-Za-z0-9_-]{43})", alice_link.text).group(1)
 
-        bob_conn = bob_client.get("/connections?section=keys")
+        bob_conn = bob_client.get("/connections?section=notifications")
         bob_link = bob_client.post("/connections/telegram/link", data={"csrf": _csrf(bob_conn.text)})
         assert bob_link.status_code == 200
         bob_code = re.search(r"https://t\.me/SharedRadarBot\?start=([A-Za-z0-9_-]{43})", bob_link.text).group(1)
