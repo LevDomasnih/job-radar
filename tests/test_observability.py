@@ -367,3 +367,42 @@ def test_telegram_poll_error_requires_sustained_failures_and_hold_down(tmp_path,
         diagnostics.evaluate_health(store, now_ts=t1 + 365)
         assert diagnostics.process_alert_email(store, mail_config, send_mail=fake_send, now_ts=t1 + 365)
         assert len(sent) == 2 and "[Job Radar RESOLVED]" in sent[1]["subject"]
+
+
+def test_cv_parser_live_socket_probe(tmp_path):
+    import socket as sock_mod
+    import struct
+    import threading
+
+    # Unmounted directory falls back to heartbeat status ("unknown" when absent).
+    unmounted = str(tmp_path / "missing-dir" / "parser.sock")
+    assert diagnostics._cv_parser_service_status({}, socket_path=unmounted)["status"] == "unknown"
+
+    # Mounted directory without a listening socket reports offline.
+    sock_dir = tmp_path / "cv-sock"
+    sock_dir.mkdir()
+    sock_path = str(sock_dir / "parser.sock")
+    offline = diagnostics._cv_parser_service_status({}, socket_path=sock_path)
+    assert offline["status"] == "offline" and offline["online"] is False
+
+    # Ready Unix-socket responder reports online.
+    server = sock_mod.socket(sock_mod.AF_UNIX, sock_mod.SOCK_STREAM)
+    server.bind(sock_path)
+    server.listen(1)
+
+    def serve_once():
+        conn, _ = server.accept()
+        with conn:
+            req = conn.recv(5)
+            if req == b"H" + struct.pack("!I", 0):
+                body = b'{"ready": true}'
+                conn.sendall(struct.pack("!I", len(body)) + body)
+
+    t = threading.Thread(target=serve_once, daemon=True)
+    t.start()
+    try:
+        online = diagnostics._cv_parser_service_status({}, socket_path=sock_path)
+        assert online["status"] == "online" and online["online"] is True
+    finally:
+        t.join(timeout=2)
+        server.close()
