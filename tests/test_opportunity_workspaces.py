@@ -327,7 +327,7 @@ def test_ai_mismatch_tab_triage_explanations_and_dormant_product_interest(platfo
         assert 'Why this is an AI mismatch' in detail_html and 'Requires on-site presence in London.' in detail_html
         assert '<strong class="score tone-neutral">8.5</strong>' in detail_html
         assert 'Add your product interests in Preferences to enable this rating.' not in detail_html
-        ratings_section = re.search(r'<h2>Ratings & supporting evidence</h2>(.*?)</section>', detail_html, re.S)[1]
+        ratings_section = re.search(r'id="ratings-evidence">(.*?)</details>\s*<details class="panel spacing-top detail-disclosure"><summary><strong>Assessment history</strong>', detail_html, re.S)[1]
         assert 'Product interest' not in ratings_section
 
         # Preferences products page shows Product anti-interests only (Product interest rating is retired).
@@ -487,15 +487,22 @@ def test_detail_labels_panel_shows_all_labels_and_inline_overrides_work_independ
 
     with TestClient(create_app(db, key)) as client:
         csrf = sign_in(client)
-        # Detail page omits sidebar Status select and shows all position labels in Labels panel.
+        # Detail page omits sidebar Status select, collapses secondary disclosures, and places Assessment history below Ratings.
         initial = client.get('/jobs/1').text
         assert 'aria-label="Status"' not in initial
         assert 'data-manual-override-badge' not in initial
+        assert 'Company page →' in initial
+        assert '<details class="panel spacing-top detail-disclosure"><summary><strong>Bonuses &amp; equity</strong></summary>' in initial
+        assert '<details class="panel spacing-top detail-disclosure" id="ratings-evidence">' in initial
+        assert initial.index('id="ratings-evidence"') < initial.index('<strong>Assessment history</strong>') < initial.index('<strong>Original stored description</strong>')
         labels_block = re.search(r'data-position-labels>(.*?)</div>', initial, re.S)[1]
         for expected in ('Equity', 'Product review', 'backend', 'remote'):
             assert f'>{expected}<' in labels_block
 
-        # Save personal labels without clobbering status or overrides.
+        # Inline JSON label save returns normalized labels without clobbering status or overrides.
+        json_res = client.post('/jobs/1', data={'csrf': csrf, 'labels': 'team-lead, follow-up'}, headers={'accept': 'application/json'})
+        assert json_res.status_code == 200 and json_res.json() == {'labels': ['team-lead', 'follow-up']}
+        # Native form fallback also still works.
         res = client.post('/jobs/1', data={'csrf': csrf, 'return_to': '/jobs/1', 'labels': 'team-lead, follow-up'}, follow_redirects=False)
         assert res.status_code == 303 and res.headers['location'].endswith('#position-details')
         after_labels = client.get('/jobs/1').text
