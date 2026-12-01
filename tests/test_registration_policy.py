@@ -171,7 +171,9 @@ def test_admin_telegram_pending_approval_notifications_opt_in_default_and_lifecy
         assert len(sent_payloads) == 1
         body = sent_payloads[0]
         assert body['chat_id'] == '999888'
-        assert 'pending1@example.test' in body['text'] and 'Password' in body['text']
+        assert '<b>Pending approval (2)</b>' in body['text']
+        assert 'pending1@example.test' in body['text'] and 'pending2@example.test' in body['text']
+        assert 'verified their email' not in body['text'] and 'Password' not in body['text']
         assert body['reply_markup']['inline_keyboard'][0][0]['url'] == 'https://jobs.example.test/admin?view=pending'
         assert store.db.execute('SELECT status FROM admin_pending_notifications WHERE applicant_id=?', (uid1,)).fetchone()[0] == 'sent'
 

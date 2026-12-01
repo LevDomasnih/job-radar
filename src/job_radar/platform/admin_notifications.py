@@ -53,17 +53,15 @@ def recover(store) -> None:
         )
 
 
-def _message_payload(chat_id: str, email: str, method: str, pending_count: int) -> dict:
+def _message_payload(chat_id: str, emails: list[str], total: int) -> dict:
     origin = http_url(os.getenv('JOB_RADAR_PUBLIC_ORIGIN') or 'http://localhost:8805')
-    queue_line = f'{pending_count} pending in queue.' if pending_count > 1 else '1 pending in queue.'
-    text = (
-        f'<b>JOB RADAR</b> · Pending approval\n'
-        f'<code>{escape(email)}</code> verified their email ({escape(method)}) and is waiting for approval.\n'
-        f'{escape(queue_line)}'
-    )
+    header = f'<b>Pending approval ({total})</b>' if total > 1 else '<b>Pending approval</b>'
+    lines = [header, *(f'• <code>{escape(addr)}</code>' for addr in emails[:20])]
+    if total > 20:
+        lines.append(f'…and {total - 20} more')
     body = {
         'chat_id': chat_id,
-        'text': text,
+        'text': '\n'.join(lines),
         'parse_mode': 'HTML',
         'disable_web_page_preview': True,
     }
@@ -124,8 +122,12 @@ def process_one(store, vault, client=None) -> bool:
         pending_count = store.db.execute(
             "SELECT count(*) FROM users WHERE approval_status='pending' AND email_verified_at IS NOT NULL"
         ).fetchone()[0]
-        method = 'Google' if applicant['google_linked'] else 'Password'
-        payload = _message_payload(chat_id, applicant['email'], method, pending_count)
+        pending_emails = [
+            r['email'] for r in store.db.execute(
+                "SELECT email FROM users WHERE approval_status='pending' AND email_verified_at IS NOT NULL ORDER BY created_at DESC LIMIT 20"
+            ).fetchall()
+        ]
+        payload = _message_payload(chat_id, pending_emails, pending_count)
         store.db.execute(
             "UPDATE admin_pending_notifications SET status='sending', attempts=attempts+1, updated_at=? WHERE id=?",
             (now(), row_id),
