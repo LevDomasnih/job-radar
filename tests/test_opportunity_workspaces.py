@@ -495,7 +495,9 @@ def test_detail_labels_panel_shows_all_labels_and_inline_overrides_work_independ
         assert '<details class="panel spacing-top detail-disclosure"><summary><strong>Bonuses &amp; equity</strong></summary>' in initial
         assert '<details class="panel spacing-top detail-disclosure" id="ratings-evidence">' in initial
         assert initial.index('id="ratings-evidence"') < initial.index('<strong>Assessment history</strong>') < initial.index('<strong>Original stored description</strong>')
-        labels_block = re.search(r'data-position-labels>(.*?)</div>', initial, re.S)[1]
+        # Evaluated undecided job omits the .assessment-meta footer on Posting summary (provider/coverage moved into Assessment history).
+        assert 'class="assessment-meta"' not in initial
+        labels_block = re.search(r'id="position-details".*?</section>', initial, re.S)[0]
         for expected in ('Equity', 'Product review', 'backend', 'remote'):
             assert f'>{expected}<' in labels_block
 
@@ -506,7 +508,7 @@ def test_detail_labels_panel_shows_all_labels_and_inline_overrides_work_independ
         res = client.post('/jobs/1', data={'csrf': csrf, 'return_to': '/jobs/1', 'labels': 'team-lead, follow-up'}, follow_redirects=False)
         assert res.status_code == 303 and res.headers['location'].endswith('#position-details')
         after_labels = client.get('/jobs/1').text
-        labels_block = re.search(r'data-position-labels>(.*?)</div>', after_labels, re.S)[1]
+        labels_block = re.search(r'id="position-details".*?</section>', after_labels, re.S)[0]
         for expected in ('Equity', 'Product review', 'backend', 'remote', 'team-lead', 'follow-up'):
             assert f'>{expected}<' in labels_block
 

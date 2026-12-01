@@ -1,4 +1,4 @@
-/* Inline click-to-edit CSV personal labels on Job Detail: click chips -> CSV input -> Enter/blur saves. */
+/* Inline click-to-edit CSV personal labels on Job Detail: system row stays static; personal row edits on click. */
 const states = new WeakMap();
 const activeEditors = new Set();
 
@@ -10,24 +10,18 @@ function parseCsv(raw) {
     .slice(0, 20);
 }
 
-function renderChips(display, systemLabels, personalLabels) {
+function renderPersonalChips(display, personalLabels) {
   display.replaceChildren();
   const seen = new Set();
-  const appendTag = (text, tone = '') => {
-    const clean = String(text || '').trim();
+  for (const label of personalLabels) {
+    const clean = String(label || '').trim();
     const key = clean.toLowerCase();
-    if (!clean || seen.has(key)) return;
+    if (!clean || seen.has(key)) continue;
     seen.add(key);
     const span = document.createElement('span');
-    span.className = tone ? `tag ${tone}` : 'tag';
+    span.className = 'tag';
     span.textContent = clean;
     display.append(span);
-  };
-  for (const entry of systemLabels) {
-    if (Array.isArray(entry)) appendTag(entry[0], entry[1] || '');
-  }
-  for (const label of personalLabels) {
-    appendTag(label);
   }
   if (!display.children.length) {
     const plus = document.createElement('span');
@@ -41,7 +35,7 @@ async function saveLabels(shell, {keepalive = false} = {}) {
   const state = states.get(shell);
   if (!state) return;
   const input = shell.querySelector('.label-inline-input');
-  const display = shell.querySelector('[data-position-labels]');
+  const display = shell.querySelector('[data-personal-labels-display]');
   const card = shell.closest('.label-card');
   const status = card?.querySelector('[data-labels-status]');
   if (!input || !display) return;
@@ -83,7 +77,7 @@ async function saveLabels(shell, {keepalive = false} = {}) {
     input.value = state.lastSaved;
     const fallbackInput = card?.querySelector('.label-fallback-form input[name="labels"]');
     if (fallbackInput) fallbackInput.value = state.lastSaved;
-    renderChips(display, state.systemLabels, saved);
+    renderPersonalChips(display, saved);
     closeEditor(shell, false);
     if (status) status.textContent = 'Saved';
   }).catch(err => {
@@ -98,7 +92,7 @@ async function saveLabels(shell, {keepalive = false} = {}) {
 function openEditor(shell) {
   const state = states.get(shell);
   if (!state || state.editing) return;
-  const display = shell.querySelector('[data-position-labels]');
+  const display = shell.querySelector('[data-personal-labels-display]');
   const input = shell.querySelector('.label-inline-input');
   const status = shell.closest('.label-card')?.querySelector('[data-labels-status]');
   if (!display || !input) return;
@@ -114,7 +108,7 @@ function openEditor(shell) {
 function closeEditor(shell, restoreFocus = false) {
   const state = states.get(shell);
   if (!state || !state.editing) return;
-  const display = shell.querySelector('[data-position-labels]');
+  const display = shell.querySelector('[data-personal-labels-display]');
   const input = shell.querySelector('.label-inline-input');
   if (!display || !input) return;
   state.editing = false;
@@ -136,21 +130,15 @@ export function initializeLabelEditors(root = document) {
   }
   root.querySelectorAll('[data-label-editor]').forEach(shell => {
     if (states.has(shell)) return;
-    let systemLabels = [];
-    try {
-      const parsed = JSON.parse(shell.dataset.systemLabels || '[]');
-      if (Array.isArray(parsed)) systemLabels = parsed;
-    } catch (_) {}
     const state = {
       lastSaved: shell.dataset.personalLabels || '',
-      systemLabels,
       editing: false,
       inFlight: null,
       cancelling: false,
     };
     states.set(shell, state);
     activeEditors.add(shell);
-    const display = shell.querySelector('[data-position-labels]');
+    const display = shell.querySelector('[data-personal-labels-display]');
     const input = shell.querySelector('.label-inline-input');
     if (!display || !input) return;
     display.addEventListener('click', () => openEditor(shell));

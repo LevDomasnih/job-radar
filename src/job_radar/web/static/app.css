@@ -340,6 +340,7 @@ tr:last-child td { border-bottom: 0; }
 .query-usefulness-detail { margin-top: 2px; }
 .detail-label-list { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 14px; }
 .label-card .note-card-head { margin-bottom: 10px; }
+.label-rows { display: flex; flex-direction: column; gap: 10px; }
 .label-card .detail-label-list { margin-bottom: 0; }
 .enhanced .label-fallback-form { display: none; }
 .enhanced .label-display { cursor: text; min-height: 36px; padding: 6px 8px; margin: -6px -8px; border: 1px dashed transparent; border-radius: var(--control-radius); transition: border-color 120ms ease, background-color 120ms ease; }
