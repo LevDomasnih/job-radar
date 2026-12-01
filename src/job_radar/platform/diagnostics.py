@@ -556,6 +556,43 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                 "meta": {"count": sq_row["c"]},
             }
 
+        # 4b. Security / rate-limit abuse spike (>= 25 blocked overall or >= 15 from one account in 15m)
+        abuse_row = db.execute(
+            """SELECT count(*) AS total,
+                      SUM(CASE WHEN event='http.rate_limit' OR status_code=429 THEN 1 ELSE 0 END) AS rate_limited,
+                      COUNT(DISTINCT user_hash) AS users
+               FROM system_events
+               WHERE ts >= ? AND (event='http.rate_limit' OR (event='http.4xx' AND status_code IN (403, 413, 429)))""",
+            (stamp - 900,),
+        ).fetchone()
+        top_user_row = db.execute(
+            """SELECT user_hash, count(*) AS c
+               FROM system_events
+               WHERE ts >= ? AND user_hash IS NOT NULL
+                 AND (event='http.rate_limit' OR (event='http.4xx' AND status_code IN (403, 413, 429)))
+               GROUP BY user_hash ORDER BY c DESC LIMIT 1""",
+            (stamp - 900,),
+        ).fetchone()
+        total_blocked = int(abuse_row["total"] or 0) if abuse_row else 0
+        rate_limited_count = int(abuse_row["rate_limited"] or 0) if abuse_row else 0
+        distinct_users = int(abuse_row["users"] or 0) if abuse_row else 0
+        top_user_count = int(top_user_row["c"] or 0) if top_user_row else 0
+        if total_blocked >= 25 or top_user_count >= 15:
+            detail = f"{rate_limited_count} rate-limited, {distinct_users} distinct account(s)"
+            if top_user_count:
+                detail += f", top account: {top_user_count}"
+            firing["security_abuse_spike"] = {
+                "severity": "warning",
+                "title": "Abuse or rate-limit spike detected",
+                "summary": f"{total_blocked} blocked request(s) (429/403/413) in the last 15m ({detail}).",
+                "meta": {
+                    "total_blocked": total_blocked,
+                    "rate_limited": rate_limited_count,
+                    "distinct_users": distinct_users,
+                    "top_user_count": top_user_count,
+                },
+            }
+
     # 5. Auth/system email failures or stuck queued > 5m
     auth_issues = []
     for table, time_col in (("email_verifications", "requested_at"), ("password_resets", "requested_at"), ("approval_emails", "created_at")):

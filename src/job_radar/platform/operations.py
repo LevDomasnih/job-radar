@@ -3,6 +3,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 from job_radar.storage.repository import now
+from job_radar.platform import telemetry
 from job_radar.platform.scheduling import interval_seconds, interval_label
 
 
@@ -47,7 +48,7 @@ def stop_user(store,actor,user_id):
         WHERE user_id=? AND status IN ('queued','running')""",(now(),user_id))
 
 
-def report(store,query='',period='30',page=1):
+def report(store,query='',period='30',page=1,vault=None):
     """Fixed aggregate projections; no credentials, prompts, job details or raw errors."""
     cutoff='' if period=='all' else (datetime.now(UTC)-timedelta(days=int(period))).isoformat()
     cte='''WITH r AS (
@@ -80,12 +81,33 @@ def report(store,query='',period='30',page=1):
     users=[dict(row) for row in store.db.execute(cte+selection+' ORDER BY u.email LIMIT 25 OFFSET ?',(*params,(page-1)*25))]
     ids=[row['id'] for row in users]
     active={uid:[] for uid in ids}
+    blocked_counts={uid:(0,0) for uid in ids}
     if ids:
         for row in store.db.execute("SELECT id,user_id,mode,status,created_at FROM app_runs WHERE user_id IN ("+','.join('?' for _ in ids)+") AND status IN ('queued','running','cancel_requested') ORDER BY created_at",ids):
             active[row['user_id']].append(dict(row))
+        has_events = store.db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='system_events'").fetchone()
+        if has_events:
+            hash_to_uid = {telemetry.user_hash(uid, vault=vault): uid for uid in ids}
+            hashes = [h for h in hash_to_uid if h]
+            if hashes:
+                since_24h = time.time() - 86400
+                sql = (
+                    "SELECT user_hash, "
+                    "SUM(CASE WHEN event='http.rate_limit' OR status_code=429 THEN 1 ELSE 0 END) AS rl, "
+                    "count(*) AS total "
+                    "FROM system_events "
+                    "WHERE ts >= ? AND user_hash IN (" + ",".join("?" for _ in hashes) + ") "
+                    "AND (event='http.rate_limit' OR (event='http.4xx' AND status_code IN (403, 413, 429))) "
+                    "GROUP BY user_hash"
+                )
+                for row in store.db.execute(sql, (since_24h, *hashes)):
+                    uid = hash_to_uid.get(row['user_hash'])
+                    if uid:
+                        blocked_counts[uid] = (int(row['rl'] or 0), int(row['total'] or 0))
     for row in users:
         row['active_runs']=active[row['id']]
         row['interval_label']=interval_label(row) if row['interval_value'] else ''
+        row['rate_limited_24h'], row['blocked_24h'] = blocked_counts[row['id']]
     heartbeat = store.db.execute('SELECT heartbeat FROM worker_state WHERE id=1').fetchone()
     return {'users':users,'totals':totals,'count':count,'page':page,'pages':pages,'q':query,'period':period,'running':any(row['active_runs'] for row in users),
         'worker_online': bool(heartbeat and time.time() - heartbeat[0] < 180)}
