@@ -69,7 +69,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     elif binding and binding["error"]:
                         command_status = {"webhook_active": "An existing webhook prevents polling; ask an administrator to remove it", "polling_conflict": "Another listener is using this bot", "unauthorized": "Shared bot token needs administrator attention"}.get(binding["error"], "Telegram unavailable; the listener will reconnect")
                     elif pending_link:
-                        command_status = 'Waiting for Start in your private chat'
+                        command_status = 'Waiting for Start in Telegram. Open the bot link and press Start, or generate a fresh link below.'
                     elif binding and binding["last_poll"] and time.time() - binding["last_poll"] < 90:
                         command_status = "Listening · /run /track /links /history /help"
                     else:
@@ -82,7 +82,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     elif binding and binding["error"]:
                         command_status = {"webhook_active": "An existing webhook prevents polling; it was left unchanged", "polling_conflict": "Another listener is using this bot; keep only one active deployment", "unauthorized": "Telegram rejected the saved bot token"}.get(binding["error"], "Telegram unavailable; the listener will reconnect")
                     elif pending_link:
-                        command_status='Waiting for Start in your private chat'
+                        command_status = 'Waiting for Start in Telegram. Open your bot link and press Start, or generate a fresh link below.'
                     elif binding and binding["last_poll"] and time.time()-binding["last_poll"] < 90:
                         command_status = "Listening · /run /track /links /history /help"
                     else:
