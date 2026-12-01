@@ -233,24 +233,30 @@ def test_review_triage_note_alignment_and_detail_notice_alignment(browser_factor
         })''')
         assert abs(detail_tops['noticeTop'] - detail_tops['noteTop']) < 1
 
-        # Secondary detail disclosures are collapsed by default.
+        # Secondary detail disclosures are collapsed by default and Posting summary omits the provider/coverage footer.
         assert page.locator('details.detail-disclosure[open]').count() == 0
+        expect(page.locator('.assessment-meta')).to_have_count(0)
         expect(page.locator('#company-notes a', has_text='Company page')).to_be_visible()
 
-        # Labels card renders clickable chips only (fallback form hidden), edits as CSV on click, saves on Enter, cancels on Escape.
+        # Labels card keeps AI/system tags static on row 1 while row 2 edits personal CSV on click.
         expect(page.locator('#position-details .label-fallback-form')).to_be_hidden()
-        label_display = page.locator('#position-details [data-position-labels]')
+        system_row = page.locator('#position-details [data-system-labels-row]')
+        label_display = page.locator('#position-details [data-personal-labels-display]')
         label_input = page.locator('#position-details .label-inline-input')
+        expect(system_row.locator('.tag', has_text='Product review')).to_be_visible()
         expect(label_display).to_be_visible()
         expect(label_input).to_be_hidden()
         assert label_display.evaluate('el => getComputedStyle(el).cursor') == 'text'
         label_display.click()
+        # System row remains visible while editing personal CSV.
+        expect(system_row.locator('.tag', has_text='Product review')).to_be_visible()
         expect(label_input).to_be_visible()
         label_input.fill('ask-team, remote-ok')
         label_input.press('Enter')
         expect(label_input).to_be_hidden()
         expect(page.locator('#position-details [data-labels-status]')).to_have_text('Saved')
-        for tag in ('Product review', 'ask-team', 'remote-ok'):
+        expect(system_row.locator('.tag', has_text='Product review')).to_be_visible()
+        for tag in ('ask-team', 'remote-ok'):
             expect(label_display.locator('.tag', has_text=tag)).to_be_visible()
         # Escape cancels edits without overwriting saved labels.
         label_display.click()
