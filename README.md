@@ -1,6 +1,6 @@
 # Job Radar
 
-**Job Radar** is a self-hosted job-search workspace built to save you from manually sifting through hundreds of repetitive postings. It collects vacancies via [freehire](https://github.com/strelov1/freehire), screens and summarizes them against your CV and personal criteria using your own OpenRouter API key (**BYOK** with hard USD limits), and organizes matches into a private inbox and application tracker. You can try the hosted instance at [jobs.valeriizhyla.com](https://jobs.valeriizhyla.com) or deploy your own in minutes with Docker Compose.
+**Job Radar** is a self-hosted job-search workspace built to save you from manually sifting through hundreds of repetitive postings. It collects vacancies via [freehire](https://github.com/strelov1/freehire), screens and summarizes them against your CV and personal criteria using your own OpenRouter API key (BYOK with hard USD limits), and organizes matches into a private inbox and application tracker. You can try the hosted instance at [jobs.valeriizhyla.com](https://jobs.valeriizhyla.com) or deploy your own in minutes with Docker Compose.
 
 ## How it works
 
@@ -32,7 +32,7 @@ flowchart TD
     setup --> pipeline --> act
 ```
 
-**Typical AI cost (OpenRouter defaults):** roughly ~$0.001–$0.002 per job (~$0.04–$0.06 for a 30-job run) and ~$0.004 to generate a search draft — actual spend depends on model choice and posting length, capped by your per-run and monthly USD limits.
+**Typical AI cost (OpenRouter defaults):** roughly $0.001–$0.002 per job ($0.04–$0.06 for a 30-job run) and about $0.004 to generate a search draft — actual spend depends on model choice and posting length, capped by your per-run and monthly USD limits.
 
 ## Deployment
 

@@ -35,10 +35,11 @@ def test_channels_and_live_delivery_status_with_formatted_email(browser_factory,
         submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         page.goto(origin+'/connections?section=notifications')
         for email,telegram in [(True,False),(True,True),(False,True),(False,False),(True,False)]:
-            page.get_by_label('Email',exact=True).set_checked(email)
-            page.get_by_label('Telegram',exact=True).set_checked(telegram)
+            page.get_by_label('Keep website only',exact=True).uncheck()
+            page.get_by_label('Send email digests',exact=True).set_checked(email)
+            page.get_by_label('Send digests and run alerts',exact=True).set_checked(telegram)
             submit_native(page, page.get_by_role('button',name='Save notifications',exact=True))
-            expect(page.get_by_role('heading',name='Delivery channels',exact=True)).to_be_visible()
+            expect(page.get_by_label('Keep website only',exact=True)).to_be_visible()
             with Store(db) as store:
                 assert (store.settings(alice).email_enabled,store.settings(alice).telegram_enabled)==(email,telegram)
                 assert not store.settings(bob).email_enabled
@@ -77,6 +78,82 @@ def test_channels_and_live_delivery_status_with_formatted_email(browser_factory,
         img_srcs=email_page.locator('img').evaluate_all('els => els.map(e => e.getAttribute("src"))')
         assert img_srcs==[f'{origin}{mail.BRAND_ICON_STATIC_PATH}']
         email_page.screenshot(path=str(output/f'email-{width}.png'),full_page=True)
+
+@pytest.mark.browser
+@pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')
+@pytest.mark.parametrize('width,javascript,engine', [(320, True, 'chromium'), (1440, True, 'chromium'), (375, False, 'chromium'), (375, True, 'webkit')])
+def test_notification_layout_and_website_only(browser_factory, browser_artifacts, platform, width, javascript, engine):
+    from playwright.sync_api import expect
+    from job_radar.platform import shared_telegram
+    db, key, alice, bob = platform
+    with Store(db) as store:
+        shared_telegram.apply_token_change(store, Vault(key), alice, '123456:' + 'a' * 35,
+                                          {'status': 'valid', 'username': 'JobRadarOfficialBot', 'bot_id': 123456}, icon_source='default')
+        settings = enable(store, alice, email=True, telegram=True)
+        settings.telegram_mode = 'managed'
+        settings.telegram_commands_enabled = True
+        settings.telegram_command_user = '123456'
+        store.save_settings(alice, settings)
+        with store.transaction():
+            store.db.execute("INSERT INTO mail_state VALUES (1,'ready',?)", (time.time(),))
+    with dashboard_server(platform) as origin:
+        browser = browser_factory(engine)
+        page = browser.new_page(viewport={'width': width, 'height': 900}, java_script_enabled=javascript)
+        page.route('**/*', lambda route: route.continue_() if route.request.url.startswith(origin + '/') else route.abort())
+        page.goto(origin + '/login')
+        page.get_by_label('Email address').fill('alice@example.test')
+        page.get_by_label('Password', exact=True).fill(PASSWORD)
+        submit_native(page, page.get_by_role('button', name='Sign in', exact=True))
+        page.goto(origin + '/connections?section=notifications')
+        website = page.get_by_label('Keep website only', exact=True)
+        digest = page.locator('[data-digest-selection]')
+        expect(page.get_by_text('Connected', exact=True)).to_be_visible()
+        expect(page.get_by_label('Allow bot commands', exact=True)).to_be_checked()
+        expect(page.get_by_role('button', name='Disconnect Telegram', exact=True)).not_to_be_visible()
+        expect(digest).to_be_visible()
+        expect(digest).to_contain_text('Applies to email and Telegram digests.')
+        email_heading = page.get_by_role('heading', name='Email', exact=True).bounding_box()
+        email_toggle = page.get_by_label('Send email digests', exact=True).bounding_box()
+        assert email_toggle['y'] > email_heading['y'] + email_heading['height']
+        for scale in ['100%', '200%']:
+            page.evaluate('(scale) => document.documentElement.style.fontSize = scale', scale)
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+        page.evaluate('document.documentElement.style.fontSize = "100%"')
+        page.screenshot(path=str(browser_artifacts / f'connected-notifications-{width}-{javascript}.png'), full_page=True)
+        website.check()
+        expect(page.locator('[data-notification-options]')).not_to_be_visible()
+        website.uncheck()
+        expect(page.get_by_label('Send email digests', exact=True)).to_be_checked()
+        expect(page.get_by_label('Send digests and run alerts', exact=True)).to_be_checked()
+        # Only digests reveal shared preferences; bot commands alone do not.
+        page.get_by_label('Send email digests', exact=True).uncheck()
+        page.get_by_label('Send digests and run alerts', exact=True).uncheck()
+        expect(digest).not_to_be_visible()
+        expect(page.get_by_label('Allow bot commands', exact=True)).to_be_visible()
+        website.check()
+        submit_native(page, page.locator('[data-notifications-submit]'))
+        expect(website).to_be_checked()
+        expect(page.locator('[data-notification-options]')).not_to_be_visible()
+        with Store(db) as store:
+            actual = store.settings(alice)
+            assert not actual.email_enabled and not actual.telegram_enabled and not actual.telegram_commands_enabled
+            assert actual.telegram_chat == '123456' and actual.telegram_command_user == '123456'
+            assert not store.settings(bob).email_enabled
+        page.screenshot(path=str(browser_artifacts / f'website-only-{width}-{javascript}.png'), full_page=True)
+        website.uncheck()
+        expect(page.get_by_text('Connected', exact=True)).to_be_visible()
+        expect(page.get_by_label('Allow bot commands', exact=True)).not_to_be_checked()
+        expect(digest).not_to_be_visible()
+        if javascript:
+            page.get_by_label('Allow bot commands', exact=True).check()
+            page.locator('.settings-tabs a[href="/connections?section=keys"]').click()
+            expect(page.locator('#unsaved-dialog')).to_be_visible()
+            page.locator('[data-unsaved-save]').click()
+            expect(page.get_by_role('heading', name='OpenRouter', exact=True)).to_be_visible()
+            with Store(db) as store:
+                assert store.settings(alice).telegram_commands_enabled
+                assert not store.settings(alice).email_enabled and not store.settings(alice).telegram_enabled
+
 
 @pytest.mark.browser
 @pytest.mark.skipif(os.getenv('RUN_BROWSER')!='1',reason='Explicit offline browser check')

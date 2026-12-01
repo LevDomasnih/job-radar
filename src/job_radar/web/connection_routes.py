@@ -1,8 +1,9 @@
+import re
 import secrets
 import time
 from fastapi import Depends, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from job_radar.platform.bot import controller
 from job_radar.platform.models import Settings
 from job_radar.platform.providers import OPENROUTER_MODELS, OPENROUTER_JEV_MODELS, UNAVAILABLE_TEXT_MODELS
@@ -17,6 +18,50 @@ from job_radar.storage.repository import now
 def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
     inflight_checks = set()
     inflight_links = set()
+
+    def link_completion(store, user_id):
+        # A completed /start is already durably recorded; no additional receipt table is needed.
+        row = store.db.execute(
+            "SELECT bot_key,update_id FROM telegram_command_updates WHERE user_id=? AND command='link' ORDER BY received_at DESC,update_id DESC LIMIT 1",
+            (user_id,),
+        ).fetchone()
+        return (digest(f"{row['bot_key']}:{row['update_id']}"), row['bot_key']) if row else ('', None)
+
+    def render_telegram_link(request, code, username):
+        user = auth(request)
+        with Store(db_path) as store, store.transaction(write=False):
+            baseline, _ = link_completion(store, user['id'])
+            row = store.db.execute('SELECT expires_at FROM telegram_links WHERE user_id=? AND code_hash=?',
+                                   (user['id'], digest(code))).fetchone()
+        return render(request, 'telegram_link.html', telegram_url='https://t.me/' + username + '?start=' + code,
+                      bot_username=username, link_attempt=digest(code), link_baseline=baseline,
+                      link_expires=row['expires_at'] if row else time.time())
+
+    @read_page('/connections/telegram/link-status')
+    def telegram_link_status(request: Request):
+        if not request.state.user:
+            return JSONResponse({'status': 'unauthenticated'}, status_code=401)
+        user = auth(request)
+        attempt = request.headers.get('x-job-radar-link-attempt', '')
+        baseline = request.headers.get('x-job-radar-link-baseline', '')
+        if not re.fullmatch(r'[a-f0-9]{64}', attempt) or (baseline and not re.fullmatch(r'[a-f0-9]{64}', baseline)):
+            raise HTTPException(400, 'Invalid Telegram linking check.')
+        with Store(db_path) as store, store.transaction(write=False):
+            pending = store.db.execute('SELECT code_hash,expires_at,error FROM telegram_links WHERE user_id=?', (user['id'],)).fetchone()
+            if pending:
+                status = ('replaced' if pending['code_hash'] != attempt else 'expired' if pending['expires_at'] <= time.time()
+                          else 'conflict' if pending['error'] == 'chat_already_linked' else 'pending')
+            else:
+                completed, bot_key = link_completion(store, user['id'])
+                settings = store.settings(user['id'])
+                current = shared_telegram.resolve_bot(store, vault, user['id'])
+                binding = store.db.execute('SELECT bot_key,controller_id,error FROM telegram_command_accounts WHERE user_id=?', (user['id'],)).fetchone()
+                connected = bool(completed and completed != baseline and current and current['bot_key'] == bot_key
+                                 and binding and binding['bot_key'] == bot_key and not binding['error']
+                                 and binding['controller_id'] == controller(settings) and settings.telegram_commands_enabled)
+                status = 'connected' if connected else 'inactive'
+        return JSONResponse({'owner': user['id'], 'status': status})
+
     def draft_values(settings, draft, section):
         values = settings.model_dump()
         allowed = {'openrouter_model', 'openrouter_jev_model', 'screening', 'summaries', 'auto_reject', 'run_budget', 'monthly_budget', 'max_jobs', 'collection_limit', 'redistribute_collection_quota', 'reject_threshold', 'queue_fresh_days', 'queue_max_age_days', 'queue_backlog_percent', 'telegram_chat', 'telegram_command_user', 'telegram_enabled', 'telegram_commands_enabled', 'notification_min', 'notification_limit', 'notify_review', 'email_enabled'}
@@ -25,6 +70,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 values[key] = draft[key] == 'on' if isinstance(values[key], bool) else draft[key]
             elif draft and isinstance(values[key], bool) and (key in {'summaries', 'auto_reject'} and section == 'ai' or key == 'redistribute_collection_quota' and section in {'queue', 'collection'} and draft.get('collection_options_present') == '1' or key == 'telegram_commands_enabled' and section == 'telegram' or key in {'email_enabled', 'telegram_enabled', 'notify_review'} and section == 'notifications'):
                 values[key] = False
+        if section == 'notifications' and draft.get('telegram_commands_present') == '1':
+            values['telegram_commands_enabled'] = draft.get('telegram_commands_enabled') == 'on'
         return values
 
     @read_page("/connections")
@@ -131,6 +178,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             shared_bot_status=shared_bot_status,
             section=section,
             command_status=command_status,
+            telegram_command_problem=bool(settings.telegram_commands_enabled and binding and (binding['account_error'] or binding['error'])),
             email_verified=email_verified,
             email_configured=email_configured,
             email_available=email_available,
@@ -245,13 +293,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                         return True
                     return False
             if await run_in_threadpool(finish_telegram):
-                return await run_in_threadpool(
-                    render,
-                    request,
-                    'telegram_link.html',
-                    telegram_url='https://t.me/' + result['username'] + '?start=' + code,
-                    bot_username=result['username'],
-                )
+                return await run_in_threadpool(render_telegram_link, request, code, result['username'])
         return RedirectResponse("/connections?section=" + ("notifications" if kind == "telegram" else "keys") + "&saved=1", 303)
 
     @app.post('/connections/check/{kind}')
@@ -344,7 +386,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                             store.db.execute('INSERT INTO connection_checks VALUES (?,?,?,?,?) ON CONFLICT(user_id,kind) DO UPDATE SET secret_updated_at=excluded.secret_updated_at,status=excluded.status,checked_at=excluded.checked_at',(user['id'],'telegram',updated,'valid',now()))
                     store.db.execute('INSERT INTO telegram_links (user_id,bot_key,code_hash,created_at,expires_at,error) VALUES (?,?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,code_hash=excluded.code_hash,created_at=excluded.created_at,expires_at=excluded.expires_at,error=NULL',(user['id'],digest(token),digest(code),stamp,stamp+600))
             await run_in_threadpool(save)
-            return await run_in_threadpool(render,request,'telegram_link.html',telegram_url='https://t.me/'+result['username']+'?start='+code,bot_username=result['username'])
+            return await run_in_threadpool(render_telegram_link, request, code, result['username'])
         finally:
             inflight_links.discard(user['id'])
 
@@ -421,7 +463,10 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         def merge(current, *, mode='custom'):
             before=current.model_dump()
             values=dict(before)
+            website_only = section == 'notifications' and data.get('website_only') == 'on'
+            digest_enabled = not website_only and any(data.get(key) == 'on' for key in ('email_enabled', 'telegram_enabled'))
             for key in allowed:
+                if section == 'notifications' and not digest_enabled and key in {'notification_min', 'notification_limit', 'notify_review'}: continue
                 if key == 'auto_reject' and key not in data: continue
                 if key == 'redistribute_collection_quota' and key not in data and data.get('collection_options_present') != '1': continue
                 if key=='email_enabled' and section!='notifications' and key not in data:continue
@@ -430,9 +475,10 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 if mode == 'managed' and key in {'telegram_chat', 'telegram_command_user'}:
                     continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
-            if section == 'notifications' and data.get('website_only') == 'on':
+            if website_only:
                 values['email_enabled'] = False
                 values['telegram_enabled'] = False
+                values['telegram_commands_enabled'] = False
             if section in {'notifications', 'telegram'} or (section == 'all' and any(k in data for k in ('email_enabled', 'telegram_enabled', 'telegram_commands_enabled', 'notification_min'))):
                 values['notifications_configured'] = True
             return Settings.model_validate(values)
@@ -464,6 +510,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     raise HTTPException(400,'Verify your sign-in email before enabling email notifications.')
                 mail.mailbox(owner['email'])
             store.save_settings(user['id'],settings)
+            if section == 'notifications' and data.get('website_only') == 'on':
+                store.db.execute('DELETE FROM telegram_links WHERE user_id=?', (user['id'],))
             if settings.email_enabled and section in {'all','notifications'} and data.get('email_enabled')=='on':
                 store.db.execute('DELETE FROM email_opt_outs WHERE user_id=?',(user['id'],))
             if not settings.email_enabled:

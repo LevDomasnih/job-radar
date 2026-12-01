@@ -620,8 +620,20 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 @media (max-width: 800px) { .admin-account { flex-direction: column; gap: 12px; } .admin-account form { width: 100%; max-width: none; } }
 @media (forced-colors: active) { select { appearance: auto; background-image: none; } }
 
-.notification-channels { display: grid; grid-template-columns: minmax(0, 1fr); gap: .5rem; margin-bottom: 1.5rem; }
-.notification-channels .checkbox { margin: 0; }
+.notification-settings { max-width: 56rem; }
+.notification-settings .checkbox { margin: 0; }
+.notification-section { min-width: 0; border-top: 1px solid var(--line); padding: 1.5rem 0; }
+.notification-section .section-bar { flex-wrap: wrap; margin-bottom: .5rem; }
+.notification-section .section-bar h2 { margin: 0; }
+.notification-section p, .notification-section code { overflow-wrap: anywhere; }
+.notification-controls { display: grid; grid-template-columns: minmax(0, 1fr); }
+.notification-management { margin-top: .75rem; }
+.notification-settings .sticky-save { position: static; }
+@media (max-width: 800px) {
+  .enhanced .notification-settings .sticky-save { position: sticky; bottom: 0; }
+}
+.notification-settings:has([name="website_only"]:checked) [data-notification-options],
+.notification-settings:not(:has([name="email_enabled"]:checked, [name="telegram_enabled"]:checked)) [data-digest-selection] { display: none; }
 
 .execution-choice { min-width: 0; padding: 0; margin: 1rem 0; border: 0; }
 .execution-choice legend { color: var(--secondary); overflow-wrap: anywhere; }

@@ -137,6 +137,51 @@ def test_settings_are_owner_scoped_verified_and_preserve_other_sections_and_lega
             assert not store.db.execute('SELECT 1 FROM email_deliveries').fetchone()
 
 
+def test_website_only_pauses_all_channels_preserves_connection_and_digest_preferences(platform):
+    import time
+    db, key, alice, bob = platform
+    with Store(db) as store:
+        settings = enable(store, alice, telegram=True)
+        settings.telegram_commands_enabled = True
+        settings.telegram_command_user = '123456'
+        settings.notification_min = 8
+        settings.notification_limit = 3
+        settings.notify_review = True
+        store.save_settings(alice, settings)
+        bob_before = store.settings(bob).model_dump()
+        with store.transaction():
+            store.db.execute('INSERT INTO telegram_links (user_id,bot_key,code_hash,created_at,expires_at) VALUES (?,?,?,?,?)',
+                             (alice, 'synthetic-bot', 'synthetic-link', time.time(), time.time() + 600))
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        response = client.post('/connections/notifications', data={
+            'csrf': csrf, 'website_only': 'on', 'email_enabled': 'on', 'telegram_enabled': 'on',
+            'telegram_commands_enabled': 'on', 'notification_min': 'invalid', 'notification_limit': '100',
+        })
+        assert response.status_code == 200
+        with Store(db) as store:
+            actual = store.settings(alice)
+            assert not actual.email_enabled and not actual.telegram_enabled and not actual.telegram_commands_enabled
+            assert actual.telegram_chat == '123456' and actual.telegram_command_user == '123456'
+            assert (actual.notification_min, actual.notification_limit, actual.notify_review) == (8, 3, True)
+            assert actual.evaluation_config() == settings.evaluation_config()
+            assert actual.notifications_configured
+            assert not store.db.execute('SELECT 1 FROM telegram_links WHERE user_id=?', (alice,)).fetchone()
+            assert store.settings(bob).model_dump() == bob_before
+        # Commands alone are a valid choice and must not render as website-only.
+        response = client.post('/connections/notifications', data={
+            'csrf': csrf, 'telegram_commands_present': '1', 'telegram_commands_enabled': 'on',
+        })
+        assert response.status_code == 200
+        assert 'checked' not in response.text.split('name="website_only"')[1].split('>')[0]
+        # An invalid digest draft retains an explicit unchecked commands choice.
+        response = client.post('/connections/notifications', data={
+            'csrf': csrf, 'telegram_commands_present': '1', 'telegram_enabled': 'on', 'notification_min': '11',
+        })
+        assert response.status_code == 400
+        assert 'checked' not in response.text.split('name="telegram_commands_enabled"')[1].split('>')[0]
+
+
 def test_optout_cancels_queued_email_and_saving_telegram_commands_preserves_channels(platform):
     db,key,alice,_=platform
     with Store(db) as store:

@@ -1,2 +1,12 @@
 {% extends 'base.html' %}{% block title %}Link Telegram · Job Radar{% endblock %}
-{% block content %}<section class="panel narrow-panel spacing-top"><h1>Connect your private chat.</h1><p>Bot verified{% if bot_username %} (<code>@{{ bot_username }}</code>){% endif %}. Open your bot in Telegram and press <strong>Start</strong> — Job Radar will send a confirmation message, activate bot commands (<code>/run</code>, <code>/track</code>, <code>/links</code>, <code>/history</code>, <code>/help</code>), and enable pipeline run notifications.</p><a class="button primary" href="{{ telegram_url }}" target="_blank" rel="noopener noreferrer">Open Telegram and press Start ↗</a><p class="muted">Single-use link; expires in ten minutes. You can adjust notification filters anytime under Notifications.</p><a class="button" href="/connections?section=notifications">Back to Notifications</a></section>{% endblock %}
+{% block content %}
+<section class="panel narrow-panel spacing-top" data-telegram-link data-link-attempt="{{ link_attempt }}" data-link-baseline="{{ link_baseline }}" data-link-expires="{{ link_expires }}">
+  <h1>Connect your private chat.</h1>
+  <p>Bot verified{% if bot_username %} (<code>@{{ bot_username }}</code>){% endif %}. Open your bot in Telegram and press <strong>Start</strong> — Job Radar will send a confirmation message, activate bot commands (<code>/run</code>, <code>/track</code>, <code>/links</code>, <code>/history</code>, <code>/settings</code>, <code>/help</code>), and enable pipeline run notifications.</p>
+  <a class="button primary" href="{{ telegram_url }}" target="_blank" rel="noopener noreferrer">Open Telegram and press Start ↗</a>
+  <p class="muted">Single-use link; expires in ten minutes.</p>
+  <p class="muted" data-telegram-link-status role="status" aria-live="polite" hidden>Waiting for Start in Telegram. This tab will return to Notifications once connected.</p>
+  <p class="muted native-only">After pressing Start, return here and select Back to Notifications.</p>
+  <a class="button" href="/connections?section=notifications#telegram">Back to Notifications</a>
+</section>
+{% endblock %}

@@ -265,6 +265,80 @@ def test_admin_telegram_bot_lifecycle_branding_and_icon_controls(platform):
             assert {"shared_telegram_bot_save", "shared_telegram_bot_profile", "shared_telegram_bot_icon"} <= actions
 
 
+@pytest.mark.parametrize('mode', ['managed', 'custom'])
+def test_link_status_is_owner_scoped_read_only_and_requires_new_start(platform, mode):
+    db, key, alice, bob = platform
+    vault = Vault(key)
+    token = SHARED_TOKEN if mode == 'managed' else CUSTOM_TOKEN
+    username = 'SharedRadarBot' if mode == 'managed' else 'BobOwnBot'
+    app = create_app(db, key)
+    calls = []
+    app.state.connection_transport = _mock_telegram_transport({token: {'id': 123456789, 'username': username}}, calls)
+    with Store(db) as store:
+        if mode == 'managed':
+            shared_telegram.apply_token_change(store, vault, alice, token,
+                {'status': 'valid', 'username': username, 'bot_id': 123456789}, icon_source='default')
+        else:
+            store.save_secret(alice, 'telegram', token, vault)
+    with TestClient(app) as client, TestClient(app) as other:
+        assert client.get('/connections/telegram/link-status', follow_redirects=False).status_code == 401
+        csrf = sign_in(client)
+        sign_in(other, 'bob@example.test')
+
+        def link():
+            result = client.post('/connections/telegram/link', data={'csrf': csrf})
+            assert result.status_code == 200
+            code = re.search(r'https://t.me/[^?]+\?start=([A-Za-z0-9_-]{43})', result.text)[1]
+            baseline = re.search(r'data-link-baseline="([a-f0-9]*)"', result.text)[1]
+            attempt = re.search(r'data-link-attempt="([a-f0-9]{64})"', result.text)[1]
+            assert attempt == digest(code)
+            assert code not in attempt and token not in result.text
+            return code, {'X-Job-Radar-Refresh': '1', 'X-Job-Radar-Link-Attempt': attempt, 'X-Job-Radar-Link-Baseline': baseline}
+
+        def status(headers, expected):
+            before_calls = len(calls)
+            response = client.get('/connections/telegram/link-status', headers=headers)
+            assert response.status_code == 200
+            assert response.json() == {'owner': alice, 'status': expected}
+            assert response.headers['cache-control'] == 'no-store'
+            assert 'set-cookie' not in response.headers
+            assert len(calls) == before_calls  # Polling never calls Telegram.
+
+        code, headers = link()
+        status(headers, 'pending')
+        assert other.get('/connections/telegram/link-status', headers=headers).json() == {'owner': bob, 'status': 'inactive'}
+        assert client.get('/connections/telegram/link-status').status_code == 400
+        with Store(db) as store:
+            before = store.settings(alice).model_dump()
+            link_before = dict(store.db.execute('SELECT * FROM telegram_links WHERE user_id=?', (alice,)).fetchone())
+        status(headers, 'pending')
+        with Store(db) as store:
+            assert store.settings(alice).model_dump() == before
+            assert dict(store.db.execute('SELECT * FROM telegram_links WHERE user_id=?', (alice,)).fetchone()) == link_before
+            clock = int(time.time())
+            bot.synchronize(store, bot.enabled_accounts(store, vault), clock)
+            bot.accept_update(store, vault, digest(token), _start_update(100, 1001, code, clock), ORIGIN, clock)
+        status(headers, 'connected')
+
+        # A relink must await a new /start, even though a previous chat is connected.
+        _, relink_headers = link()
+        assert relink_headers['X-Job-Radar-Link-Baseline']
+        status(relink_headers, 'pending')
+        client.post('/connections/telegram/link/cancel', data={'csrf': csrf})
+        status(relink_headers, 'inactive')
+        _, expired_headers = link()
+        with Store(db) as store, store.transaction():
+            store.db.execute('UPDATE telegram_links SET expires_at=? WHERE user_id=?', (time.time() - 1, alice))
+        status(expired_headers, 'expired')
+        _, conflict_headers = link()
+        with Store(db) as store, store.transaction():
+            store.db.execute("UPDATE telegram_links SET error='chat_already_linked' WHERE user_id=?", (alice,))
+        status(conflict_headers, 'conflict')
+        _, newest_headers = link()
+        status(conflict_headers, 'replaced')
+        status(newest_headers, 'pending')
+
+
 def test_shared_bot_multi_tenant_linking_isolation_and_byo_coexistence(platform):
     db, key, alice, bob = platform
     vault = Vault(key)
@@ -293,7 +367,7 @@ def test_shared_bot_multi_tenant_linking_isolation_and_byo_coexistence(platform)
         assert alice_conn.status_code == 200
         assert "@SharedRadarBot" in alice_conn.text
         assert "Connect Telegram" in alice_conn.text
-        assert "Advanced: set up your own Telegram bot" in alice_conn.text
+        assert "Advanced setup" in alice_conn.text
 
         alice_link = alice_client.post("/connections/telegram/link", data={"csrf": _csrf(alice_conn.text)})
         assert alice_link.status_code == 200
