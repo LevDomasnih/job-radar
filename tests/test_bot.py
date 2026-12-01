@@ -270,7 +270,7 @@ def test_poll_initialization_menu_cursor_and_durable_reply(platform):
         assert len([c for c in calls if c[0] == "setMyCommands"]) == 1
         assert [c[1]["offset"] for c in calls if c[0] == "getUpdates"] == [0, 10]
         menu = next(c[1] for c in calls if c[0] == "setMyCommands")
-        assert [c["command"] for c in menu["commands"]] == ["run", "track", "cancel", "links", "history", "help"]
+        assert [c["command"] for c in menu["commands"]] == ["run", "track", "cancel", "links", "history", "settings", "help"]
         assert menu["scope"] == {"type": "all_private_chats"}
 
 
