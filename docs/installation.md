@@ -19,10 +19,50 @@ docker compose exec web job-radar create-user you@example.com --admin
 
 This starts `web` (loopback `127.0.0.1:8805`), `worker` (private background runner + mail sender), and `cv-parser` (networkless CV sandbox). Open `http://localhost:8805` and sign in.
 
+## Minimal required `.env` setup
+
+### Local / loopback quick start
+
+`cp .env.example .env` works out of the box with no edits. Set `JOB_RADAR_UID` and `JOB_RADAR_GID` only if your host user's `id -u` / `id -g` is not `1000`.
+
+### Public HTTPS deployment (behind a reverse proxy)
+
+These variables are the minimum required for a public HTTPS deployment using `compose.public.yaml` (which sets `JOB_RADAR_SECURE_COOKIES=true` automatically):
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.public.yaml   # Enables public proxy overlay and Secure cookies
+JOB_RADAR_UID=1000                              # Host UID owning ./data (`id -u`)
+JOB_RADAR_GID=1000                              # Host GID owning ./data (`id -g`)
+JOB_RADAR_ALLOWED_HOSTS=jobs.example.com        # Allowed Host header(s), comma-separated
+JOB_RADAR_PUBLIC_ORIGIN=https://jobs.example.com # Public HTTPS base URL for links & OAuth
+JOB_RADAR_TRUSTED_PROXIES=172.18.0.0/16         # Reverse-proxy Docker network CIDR
+```
+
+For full production functionality, add the optional integrations below (blank values cleanly disable each feature):
+
+```dotenv
+# Optional: Google sign-in (passed to web only; blank hides the button)
+GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-client-secret
+
+# Optional: Service email for verification, approvals, password resets, digests & failure alerts (worker only)
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_USERNAME=your-smtp-user
+SMTP_PASSWORD=your-smtp-password
+SMTP_FROM=noreply@example.com
+
+# Optional: Operator health alerts (worker + host watchdog)
+ADMIN_ALERT_EMAIL=admin@example.com
+```
+
+> After editing `.env`, run `docker compose up -d` so `web` and `worker` recreate with the new values. Queued signup verification emails created before SMTP was configured send automatically once `worker` starts (within their 24-hour link lifetime).
+
 ## Environment variables (`.env`)
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
+| `JOB_RADAR_IMAGE` | `job-radar:local` | Docker image tag built/run by Compose. |
 | `JOB_RADAR_UID` / `JOB_RADAR_GID` | `1000` | Host UID/GID owning `data/` (set to `id -u` / `id -g` if different). |
 | `JOB_RADAR_DB` | `data/job-radar.sqlite3` | SQLite database path (Compose maps `./data` to `/app/data`). |
 | `JOB_RADAR_MASTER_KEY_FILE` | `data/master.key` | Persistent `0600` Fernet master key file path. |

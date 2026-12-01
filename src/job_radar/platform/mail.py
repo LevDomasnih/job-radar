@@ -11,12 +11,54 @@ from email.errors import MessageError
 from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import formatdate
+from functools import lru_cache
 from html import escape
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from job_radar.storage.repository import now
 from job_radar.platform.accounts import email_address
 from job_radar.platform.unsubscribe import footer
+
+BRAND_ICON_CID = 'job-radar-icon'
+BRAND_ICON_PATH = Path(__file__).resolve().parents[1] / 'web/static/bot-icon-default.jpg'
+BRAND_HEADER_HTML = (
+    '<tr><td style="padding:18px 24px;background:#111;color:#fff;font:600 18px/1.5 Consolas,monospace">'
+    '<table role="presentation" cellspacing="0" cellpadding="0"><tr>'
+    f'<td style="padding-right:10px;vertical-align:middle"><img src="cid:{BRAND_ICON_CID}" alt="" width="24" height="24" style="display:block;border:0;border-radius:4px"></td>'
+    '<td style="vertical-align:middle;color:#fff;font:600 18px/1.5 Consolas,monospace">job radar_</td>'
+    '</tr></table></td></tr>'
+)
+
+
+@lru_cache(maxsize=1)
+def _brand_icon_bytes():
+    return BRAND_ICON_PATH.read_bytes()
+
+
+def _transactional_html(body_html):
+    return (
+        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Job Radar</title></head>'
+        '<body style="margin:0;padding:16px;background:#f1f1f1;color:#171717;font:16px/1.6 Arial,sans-serif">'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;margin:0 auto;background:#fff;border:1px solid #dedede">'
+        + BRAND_HEADER_HTML
+        + '<tr><td style="padding:24px">'
+        + body_html
+        + '</td></tr></table></body></html>'
+    )
+
+
+def _attach_html(msg, html):
+    msg.add_alternative(html, subtype='html')
+    if f'cid:{BRAND_ICON_CID}' in html:
+        msg.get_payload()[-1].add_related(
+            _brand_icon_bytes(),
+            maintype='image',
+            subtype='jpeg',
+            cid=f'<{BRAND_ICON_CID}>',
+            filename='job-radar-icon.jpg',
+            disposition='inline',
+        )
 
 
 def mailbox(value):
@@ -96,7 +138,7 @@ def message(config,row):
         msg['Subject']=subject
         msg['Message-ID']=f"<digest-{row['id']}@{config.sender.rsplit('@',1)[1]}>"
         msg.set_content(plain)
-        msg.add_alternative(html,subtype='html')
+        _attach_html(msg,html)
         return msg.as_bytes()
     if row.get('purpose')=='verification':
         msg['Subject']='Verify your email for Job Radar'
@@ -107,13 +149,13 @@ def message(config,row):
             '\n\nThe link expires 24 hours after your request and can complete registration only once.'
             '\nAfter choosing a password, wait for administrator approval. We will email you when access is ready.'
             '\n\nIf you did not request this, ignore this email. Your account will not be activated.\n'+optout_plain)
-        msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
-            '<h1>Verify your email.</h1><p>Confirm your address and choose your Job Radar password.</p>'
+        _attach_html(msg,_transactional_html(
+            '<h1 style="margin-top:0">Verify your email.</h1><p>Confirm your address and choose your Job Radar password.</p>'
             f'<p><a href="{escape(link,quote=True)}">Verify email &amp; set password →</a></p>'
             '<p>This link expires 24 hours after your request and can complete registration only once.</p>'
             '<p>Administrator approval follows password setup. We will email you when access is ready.</p>'
             '<p style="color:#666">If you did not request this, ignore this email. Your account will not be activated.</p>'
-            +optout_html+'</body></html>',subtype='html')
+            +optout_html))
         return msg.as_bytes()
     if row.get('purpose')=='password-reset':
         msg['Subject']='Reset your Job Radar password'
@@ -122,12 +164,12 @@ def message(config,row):
         msg.set_content('Reset your Job Radar password: '+link+
             '\n\nThis link expires in 30 minutes and can be used once. Resetting signs out all devices.'
             '\nIf you did not request this, ignore the email. Your password will stay unchanged.\n'+optout_plain)
-        msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
-            '<h1>Reset your password.</h1>'
+        _attach_html(msg,_transactional_html(
+            '<h1 style="margin-top:0">Reset your password.</h1>'
             f'<p><a style="display:inline-block;background:#171717;color:#fff;padding:14px 20px;text-decoration:none;border-radius:6px" href="{escape(link,quote=True)}">Choose a new password →</a></p>'
             '<p>This link expires in 30 minutes and can be used once. Resetting signs out all devices.</p>'
             '<p>If you did not request this, ignore the email. Your password will stay unchanged.</p>'
-            +optout_html+'</body></html>',subtype='html')
+            +optout_html))
         return msg.as_bytes()
     msg['Subject']='Your Job Radar account is ready'
     # Stable across explicit retries. SMTP does not guarantee deduplication.
@@ -137,12 +179,12 @@ def message(config,row):
         '\n\nSet your job preferences and add your own OpenRouter API key. Telegram is optional.'
         '\n\nYour workspace and saved keys are private to your account.'
         '\n\nIf you did not register, you can ignore this email.\n'+optout_plain)
-    msg.add_alternative('<!doctype html><html><body style="font-family:Arial,sans-serif;line-height:1.6;color:#171717">'
-        '<h1>Your next move starts here.</h1><p>Your Job Radar account has been approved.</p>'
+    _attach_html(msg,_transactional_html(
+        '<h1 style="margin-top:0">Your next move starts here.</h1><p>Your Job Radar account has been approved.</p>'
         f'<p><a href="{escape(link,quote=True)}">Sign in to Job Radar →</a></p>'
         '<p>Set your job preferences and add your own OpenRouter API key. Telegram is optional.</p>'
         '<p>Your workspace and saved keys are private to your account.</p>'
-        '<p style="color:#666">If you did not register, you can ignore this email.</p>'+optout_html+'</body></html>',subtype='html')
+        '<p style="color:#666">If you did not register, you can ignore this email.</p>'+optout_html))
     return msg.as_bytes()
 
 

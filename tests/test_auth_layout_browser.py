@@ -44,6 +44,8 @@ def capture(page,name,engine,browser_artifacts):
     filename=f'{os.getenv("AUTH_LAYOUT_CAPTURE","after")}-{engine}-{name}-{measured["width"]}x{measured["height"]}'
     (directory/(filename+'.json')).write_text(json.dumps(measured,indent=2))
     page.screenshot(path=str(directory/(filename+'.png')),full_page=True)
+    if name=='signin' and measured['width']==1440:
+        page.locator('.auth-workspace').screenshot(path=str(directory/(filename+'-card.png')))
     return measured
 
 
@@ -64,6 +66,13 @@ def test_signin_actions_fit_usable_phone_viewport(browser_factory, browser_artif
         assert float(control['font'].removesuffix('px'))>=16
         if control['name']!='remember':assert control['height']>=48
     assert page.locator('label.checkbox').bounding_box()['height']>=44
+    remember=page.get_by_label('Keep me signed in',exact=True)
+    assert remember.get_attribute('aria-describedby')=='signin-session-scope'
+    assert page.locator('#signin-session-scope').inner_text()=='Email & Google'
+    assert not remember.is_checked()
+    signup=page.get_by_role('link',name='Sign up',exact=True).bounding_box()
+    google=page.get_by_role('button',name='Continue with Google',exact=True).bounding_box()
+    assert signup['y']>google['y']+google['height'] and signup['height']>=44
     assert page.get_by_role('button',name='Sign in',exact=True).is_visible()
     assert page.get_by_role('link',name='Sign up',exact=True).is_visible()
     assert page.get_by_role('button',name='Continue with Google',exact=True).is_visible()

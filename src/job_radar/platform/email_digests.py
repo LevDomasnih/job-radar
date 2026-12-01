@@ -101,7 +101,7 @@ def content(payload, origin, unsubscribe_url=None):
     html = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Job Radar</title></head>'
         '<body style="margin:0;padding:16px;background:#f1f1f1;color:#171717;font:16px/1.6 Arial,sans-serif">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:640px;margin:0 auto;background:#fff;border:1px solid #dedede">'
-        '<tr><td style="padding:20px 24px;background:#111;color:#fff;font:600 18px/1.5 Consolas,monospace">job radar_</td></tr>'
+        +mail.BRAND_HEADER_HTML+
         f'<tr><td style="padding:24px 24px 0"><p style="margin:0 0 8px;color:{color};font-size:14px">{escape(status)} · {escape(stamp)}</p>'
         f'<h1 style="margin:0 0 12px;font-size:30px;line-height:1.2">{escape(heading)}</h1>'
         +f'<a href="{escape(overview_url,quote=True)}" style="display:inline-block;background:#111;color:#fff;padding:14px 20px;text-decoration:none;border-radius:4px">Open Overview →</a>'

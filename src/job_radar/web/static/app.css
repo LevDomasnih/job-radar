@@ -360,6 +360,17 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .auth-panel .checkbox input { margin: 0; }
 .auth-panel .full { margin-top: .5rem; }
 .auth-panel .google-button { margin-top: 1.5rem; }
+.auth-signin-options { min-width: 0; padding: 0; margin: 0; border: 0; }
+.auth-session-choice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 .75rem; margin-bottom: .5rem; }
+.auth-session-choice > span { line-height: 1.5; }
+.auth-signin-actions { display: grid; gap: .25rem; }
+.auth-panel .auth-signin-actions .full { margin: 0; }
+.auth-panel .auth-signin-actions .google-button { background: var(--surface); color: var(--ink); border-color: var(--line); }
+.auth-panel .auth-signin-actions .google-button:hover { background: var(--hover); border-color: var(--hover-line); }
+.auth-method-divider { display: flex; align-items: center; gap: .75rem; color: var(--muted); font-size: var(--text-meta); line-height: 1.5; }
+.auth-method-divider::before, .auth-method-divider::after { content: ''; height: 1px; background: var(--line); flex: 1; }
+.auth-signup-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0 .5rem; margin: .75rem 0 0; color: var(--secondary); }
+.auth-signup-footer a { display: inline-flex; align-items: center; min-height: var(--control-size); color: var(--ink); text-decoration: underline; text-underline-offset: 4px; }
 .auth-panel .notice { margin: 0 0 1rem; font-size: var(--text-meta); line-height: 1.5; padding: .75rem; }
 .auth-workspace .main-content > .notice { margin: 1rem 1.5rem 0; }
 .auth-workspace .error-panel { margin: 1rem 1.5rem 1.5rem; padding: 1rem; }

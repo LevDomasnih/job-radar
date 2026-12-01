@@ -80,6 +80,8 @@
 
 - [0077: Reusable guide and Overview configuration checklist](adr/0077-reusable-guide-and-overview-configuration.md): permanent How it works page, default Overview and automatic linked setup readiness.
 
+- [0076: Clear sign-in action group](adr/0076-clear-sign-in-action-group.md): shared session preference, grouped email/Google actions and a quiet sign-up link.
+
 - [0075: Actionable run failure alerts](adr/0075-actionable-run-failure-alerts.md): credential guidance, per-run website/Telegram actions, weekly email alerts and encryption limits.
 
 - [0074: Focused search setup subpages](adr/0074-focused-search-setup-subpages.md): separate presets, profile generation and Advanced, explicit review, semantic states and spacious controls.
