@@ -142,7 +142,7 @@ def test_select_apply_track_and_ignore_without_changing_ai_results(browser_facto
         reveal_navigation(page,'/connections').click()
         expect(page.get_by_role('heading',name='Connectors.',exact=True)).to_be_visible()
         assert page.locator('[data-navigation-group="execution"]').evaluate('element=>element.open')
-        for path, heading in [('/schedule', 'Schedule.'), ('/evaluation', 'Collection & evaluation.'), ('/budget', 'Budget.')]:
+        for path, heading in [('/schedule', 'Schedule.'), ('/evaluation', 'Collection.'), ('/evaluation?section=ai', 'AI evaluation.'), ('/budget', 'Budget.')]:
             reveal_navigation(page, path).click()
             expect(page.get_by_role('heading', name=heading, exact=True)).to_be_visible()
             assert page.locator('[data-navigation-group="execution"]').evaluate('element=>element.open')
@@ -232,4 +232,31 @@ def test_review_triage_note_alignment_and_detail_notice_alignment(browser_factor
             noteTop: document.querySelector('#position-notes').getBoundingClientRect().top,
         })''')
         assert abs(detail_tops['noticeTop'] - detail_tops['noteTop']) < 1
+
+        # Secondary detail disclosures are collapsed by default.
+        assert page.locator('details.detail-disclosure[open]').count() == 0
+        expect(page.locator('#company-notes a', has_text='Company page')).to_be_visible()
+
+        # Labels card renders clickable chips only (fallback form hidden), edits as CSV on click, saves on Enter, cancels on Escape.
+        expect(page.locator('#position-details .label-fallback-form')).to_be_hidden()
+        label_display = page.locator('#position-details [data-position-labels]')
+        label_input = page.locator('#position-details .label-inline-input')
+        expect(label_display).to_be_visible()
+        expect(label_input).to_be_hidden()
+        assert label_display.evaluate('el => getComputedStyle(el).cursor') == 'text'
+        label_display.click()
+        expect(label_input).to_be_visible()
+        label_input.fill('ask-team, remote-ok')
+        label_input.press('Enter')
+        expect(label_input).to_be_hidden()
+        expect(page.locator('#position-details [data-labels-status]')).to_have_text('Saved')
+        for tag in ('Product review', 'ask-team', 'remote-ok'):
+            expect(label_display.locator('.tag', has_text=tag)).to_be_visible()
+        # Escape cancels edits without overwriting saved labels.
+        label_display.click()
+        label_input.fill('discard-me')
+        label_input.press('Escape')
+        expect(label_input).to_be_hidden()
+        expect(label_display.locator('.tag', has_text='discard-me')).to_have_count(0)
+        expect(label_display.locator('.tag', has_text='ask-team')).to_be_visible()
 

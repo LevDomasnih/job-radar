@@ -35,7 +35,8 @@ def test_subpages_have_one_task_and_never_initialize_or_start_work(empty_platfor
             assert destination(path) == path
         sign_in(web)
         home = web.get('/searches').text
-        assert 'Quick start' in home and 'Tailored for you' in home
+        assert 'Quick start' in home and 'Tailored for you' in home and 'Recommended' in home
+        assert home.index('id="search-customization"') < home.index('id="search-starters"')
         assert 'name="intent"' not in home and 'data-search-plan' not in home
         assert 'name="starter"' not in home and 'notice-info' in home
         presets = web.get('/searches/presets').text

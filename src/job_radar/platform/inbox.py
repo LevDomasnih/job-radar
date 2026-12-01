@@ -1,6 +1,6 @@
 import json
 from job_radar.platform.evaluation import rule_assessment, key_builder
-from job_radar.platform.locations import display_location
+from job_radar.platform.locations import location_details, preferred_countries
 from job_radar.platform.models import assessment_complete, fingerprint, score
 from job_radar.platform.queue import queue_metadata
 from job_radar.platform.job_states import review_stop_reason
@@ -56,6 +56,7 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
         return cached['items']
     items = []
     retry_keys = {}
+    pref_countries = preferred_countries(settings)
     for raw in rows:
         job = dict(raw)
         job["state"] = job["state"] or "new"
@@ -92,7 +93,7 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
             job['retry_reason']=job['retry_state']['reason']
             if not job['queue']['deferred']:job['queue']['deferred']=job['retry_reason']
         job["company_record"] = company
-        job["location"] = display_location(job)
+        job["location"], job["location_full"] = location_details(job, preferred=pref_countries)
         job["url"] = safe_url(job["original_url"])
         job["criterion_values"] = {f["criterion_id"]: f.get("value") for f in job["assessment"]["findings"]}
         items.append(job)

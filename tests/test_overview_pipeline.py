@@ -53,7 +53,8 @@ def test_online_worker_does_not_imply_owner_setup_or_provider_readiness(empty_pl
             budget_page = client.get('/budget').text
             assert '<h1>Budget.</h1>' in budget_page and 'This month <strong>$0.000</strong> / $5.00' in budget_page
             assert '<h1>Schedule.</h1>' in client.get('/schedule').text
-            assert '<h1>Collection &amp; evaluation.</h1>' in client.get('/evaluation').text
+            assert '<h1>Collection.</h1>' in client.get('/evaluation').text
+            assert '<h1>AI evaluation.</h1>' in client.get('/evaluation?section=ai').text
             assert '<h1>Connectors.</h1>' in client.get('/connections').text
             assert 'Worker online' not in page.text and 'Worker offline' not in page.text
             assert 'bob-private-key' not in page.text

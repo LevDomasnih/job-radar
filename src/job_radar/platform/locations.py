@@ -8,15 +8,22 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 # Public-domain IANA tzdb iso3166.tab (2025-07-01); bundled for offline names.
 COUNTRIES = json.loads(Path(__file__).with_name('countries.json').read_text())
-COUNTRIES.update(GB='United Kingdom', US='United States', KR='South Korea', KP='North Korea')
-COUNTRIES=dict(sorted(COUNTRIES.items(),key=lambda item:''.join(c for c in unicodedata.normalize('NFKD',item[1]) if not unicodedata.combining(c)).casefold()))
+COUNTRIES.update(GB='United Kingdom', US='United States', KR='South Korea', KP='North Korea', XK='Kosovo')
+def _alpha_key(value: str) -> str:
+    return ''.join(c for c in unicodedata.normalize('NFKD', value) if not unicodedata.combining(c)).casefold()
+COUNTRIES=dict(sorted(COUNTRIES.items(),key=lambda item:_alpha_key(item[1])))
+_COUNTRY_BY_NAME = {name.casefold(): code for code, name in COUNTRIES.items()}
+_COUNTRY_BY_NAME.update({'uk': 'GB', 'usa': 'US'})
 MODES = {'remote':'Remote', 'hybrid':'Hybrid', 'onsite':'Office'}
+_MODE_TOKENS = {label.casefold(): label for label in MODES.values()} | {'onsite': 'Office', 'on-site': 'Office'}
 REGION_LABELS = {
     'eu': 'European Union', 'eea': 'EEA', 'europe': 'Europe', 'emea': 'EMEA',
     'americas': 'Americas', 'north_america': 'North America', 'latam': 'Latin America',
     'apac': 'APAC', 'worldwide': 'Worldwide', 'global': 'Worldwide',
 }
 _EMPTY_LOCATION_TOKENS = {'', '-', '–', '—', 'n/a', 'na', 'null', 'none', 'unspecified', 'unknown', 'tbd'}
+_LOCATION_SUMMARY_LIMIT = 4
+_MAX_HIGHLIGHTED_MATCHES = 3
 
 
 def clean_location(value):
@@ -46,26 +53,116 @@ def _parse_list(raw):
     return []
 
 
-def display_location(job):
-    """Return cleaned location text, falling back to structured countries/regions/work_mode, or None."""
+def preferred_countries(settings) -> list[str]:
+    """Return ordered unique ISO-2 country codes from owner destinations and base country."""
+    if settings is None:
+        return []
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for raw in [*(getattr(dest, 'country', None) for dest in (getattr(settings, 'simple_destinations', None) or ())),
+                getattr(settings, 'country', None)]:
+        code = str(raw or '').strip().upper()
+        if code and code in COUNTRIES and code not in seen:
+            seen.add(code)
+            ordered.append(code)
+    return ordered
+
+
+def _dedupe_items(items: list[str]) -> list[str]:
+    seen: set[str] = set()
+    out: list[str] = []
+    for item in items:
+        key = item.casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+def _summarize_places(items: list[str], *, is_countries: bool, pref_names: list[str], mode: str | None) -> tuple[str, str | None]:
+    unique = _dedupe_items(items)
+    if is_countries:
+        unique.sort(key=_alpha_key)
+    if len(unique) <= _LOCATION_SUMMARY_LIMIT:
+        place_text = ', '.join(unique)
+        full_list = None
+    else:
+        full_list = ', '.join(unique)
+        matched: list[str] = []
+        if pref_names:
+            for pref in pref_names:
+                pref_cf = pref.casefold()
+                if is_countries:
+                    hit = next((item for item in unique if item.casefold() == pref_cf), None)
+                else:
+                    hit = next((item for item in unique if item.casefold() == pref_cf or pref_cf in item.casefold().split()), None)
+                if hit and hit not in matched:
+                    matched.append(hit)
+                    if len(matched) >= _MAX_HIGHLIGHTED_MATCHES:
+                        break
+        remaining = len(unique) - len(matched)
+        if matched and remaining > 0:
+            unit = ('other country' if remaining == 1 else 'other countries') if is_countries else ('other location' if remaining == 1 else 'other locations')
+            place_text = f"{', '.join(matched)} + {remaining} {unit}"
+        elif matched:
+            place_text = ', '.join(matched)
+        else:
+            unit = 'countries' if is_countries else 'locations'
+            place_text = f'{len(unique)} {unit}'
+    if mode and mode.casefold() not in place_text.casefold():
+        return f'{place_text} · {mode}', full_list
+    return place_text, full_list
+
+
+def location_details(job, *, settings=None, preferred=None) -> tuple[str | None, str | None]:
+    """Return (display_summary, full_list_when_collapsed) without altering stored fields."""
     if not isinstance(job, dict):
-        return clean_location(job)
+        return clean_location(job), None
+    pref_codes = list(preferred) if preferred is not None else preferred_countries(settings)
+    pref_names = [COUNTRIES[c] for c in pref_codes if c in COUNTRIES]
+    mode = MODES.get(str(job.get('work_mode') or '').strip().lower())
     cleaned = clean_location(job.get('location'))
     if cleaned:
-        return cleaned
+        parts = [p.strip() for p in cleaned.split(',') if p.strip()]
+        if len(parts) <= _LOCATION_SUMMARY_LIMIT:
+            return cleaned, None
+        extracted_mode = mode
+        clean_parts: list[str] = []
+        for idx, part in enumerate(parts):
+            if idx == len(parts) - 1 and '·' in part:
+                head, tail = part.rsplit('·', 1)
+                tail_mode = _MODE_TOKENS.get(tail.strip().casefold())
+                if tail_mode:
+                    extracted_mode = extracted_mode or tail_mode
+                    part = head.strip()
+                    if not part:
+                        continue
+            bare_mode = _MODE_TOKENS.get(part.casefold())
+            if bare_mode:
+                extracted_mode = extracted_mode or bare_mode
+                continue
+            resolved = COUNTRIES.get(part.upper(), part) if len(part) == 2 and part.isalpha() else part
+            clean_parts.append(resolved)
+        if len(clean_parts) <= _LOCATION_SUMMARY_LIMIT:
+            return cleaned, None
+        known = sum(1 for p in clean_parts if p.casefold() in _COUNTRY_BY_NAME)
+        is_countries = known >= max(1, (len(clean_parts) + 1) // 2)
+        return _summarize_places(clean_parts, is_countries=is_countries, pref_names=pref_names, mode=extracted_mode)
     countries = [COUNTRIES.get(c.upper(), c.upper()) for c in _parse_list(job.get('countries'))]
+    if countries:
+        return _summarize_places(countries, is_countries=True, pref_names=pref_names, mode=mode)
     regions = [
         REGION_LABELS.get(r.casefold(), r.upper() if len(r) <= 4 else r.replace('_', ' ').title())
         for r in _parse_list(job.get('regions'))
     ]
-    places = countries or regions
-    mode = MODES.get(str(job.get('work_mode') or '').strip().lower())
-    if places and mode:
-        place_text = ', '.join(places)
-        return place_text if mode.casefold() in place_text.casefold() else f'{place_text} · {mode}'
-    if places:
-        return ', '.join(places)
-    return mode
+    if regions:
+        return _summarize_places(regions, is_countries=False, pref_names=pref_names, mode=mode)
+    return mode, None
+
+
+def display_location(job, *, settings=None, preferred=None):
+    """Return cleaned location text, collapsing long multi-country lists cleanly, or None."""
+    return location_details(job, settings=settings, preferred=preferred)[0]
 
 
 def country(value):

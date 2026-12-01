@@ -6,10 +6,13 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import sqlite3
+import struct
 import time
 
 from job_radar.platform import mail, maintenance, rate_limits, telemetry
+from job_radar.platform.cv_contract import SOCKET as CV_PARSER_SOCKET
 from job_radar.storage.repository import now
 
 HEARTBEAT_STALE_SECONDS = 180
@@ -62,6 +65,45 @@ def open_readonly(db_path: str | Path) -> sqlite3.Connection:
     conn.execute("PRAGMA busy_timeout=5000")
     conn.execute("PRAGMA query_only=ON")
     return conn
+
+
+def _probe_cv_parser(socket_path: str = CV_PARSER_SOCKET, timeout: float = 1.0) -> bool | None:
+    """Read-only Unix-socket ping for the sandboxed CV parser; None if socket dir is unmounted."""
+    if not socket_path or not os.path.isdir(os.path.dirname(socket_path)):
+        return None
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            conn.settimeout(timeout)
+            conn.connect(socket_path)
+            conn.sendall(b"H" + struct.pack("!I", 0))
+            header = bytearray()
+            while len(header) < 4:
+                chunk = conn.recv(4 - len(header))
+                if not chunk:
+                    return False
+                header.extend(chunk)
+            size = struct.unpack("!I", bytes(header))[0]
+            if size <= 0 or size > 128:
+                return False
+            body = bytearray()
+            while len(body) < size:
+                chunk = conn.recv(size - len(body))
+                if not chunk:
+                    return False
+                body.extend(chunk)
+            return json.loads(body.decode("utf-8")) == {"ready": True}
+    except (OSError, ValueError, struct.error):
+        return False
+
+
+def _cv_parser_service_status(heartbeats: dict[str, dict], socket_path: str = CV_PARSER_SOCKET) -> dict:
+    fallback = heartbeats.get("cv_parser", {"status": "unknown", "age_seconds": None, "online": None, "meta": {}})
+    probe = _probe_cv_parser(socket_path)
+    if probe is True:
+        return {"status": "online", "age_seconds": 0, "online": True, "meta": {"probe": "socket"}}
+    if probe is False:
+        return {"status": "offline", "age_seconds": fallback.get("age_seconds"), "online": False, "meta": {"probe": "socket"}}
+    return fallback
 
 
 def _table_exists(db: sqlite3.Connection, name: str) -> bool:
@@ -185,7 +227,7 @@ def snapshot(
             "enabled_accounts": bot_enabled_count,
             "bot_errors": bot_errors,
         },
-        "cv_parser": heartbeats.get("cv_parser", {"status": "unknown", "age_seconds": None, "online": None, "meta": {}}),
+        "cv_parser": _cv_parser_service_status(heartbeats),
     }
 
     # 2. Database & storage metadata

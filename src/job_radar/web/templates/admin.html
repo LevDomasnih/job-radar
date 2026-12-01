@@ -30,11 +30,11 @@
 <section class="panel spacing-top">
 {% for account in users %}
 <article class="admin-account">
-  <div><strong class="account-email">{{ account.email }}</strong>{% if account.is_admin %} <span class="tag">Admin</span>{% endif %}
+  <div><div class="admin-account-heading"><strong class="account-email">{{ account.email }}</strong>{% if account.email_verified_at %}<span class="tag tone-positive">Verified</span>{% endif %}{% if account.is_admin %}<span class="tag">Admin</span>{% endif %}</div>
     <p class="small muted">Registered {{ account.created_at[:10] }} · {{ 'Google' if account.google_linked else 'Password' if account.password_enabled else 'Email signup' }}{{ ' + password' if account.google_linked and account.password_enabled else '' }}</p>
-    <p class="small {{ 'green' if account.email_verified_at else 'yellow' }}">{{ 'Email ownership verified' if account.email_verified_at else 'Awaiting email verification; approval unavailable.' }}</p>
+    {% if not account.email_verified_at %}<p class="small yellow">Awaiting email verification; approval unavailable.</p>{% endif %}
     {% if selected=='unverified' and account.verification %}<p class="small muted">Verification email: {{ {'queued':'queued','sending':'sending','sent':'accepted by mail provider','failed':'failed — a new link can be requested','uncertain':'delivery unknown — a new link can be requested','cancelled':'cancelled or expired'}.get(account.verification.status,account.verification.status) }} · Link expires {{ account.verification.expires_at|int|datetime }}</p>{% endif %}
-    {% if account.notice %}<p class="small {{ 'green' if account.notice.status=='sent' else 'yellow' if account.notice.status in ['failed','uncertain'] else 'muted' }}">Approval email: {{ {'queued':'queued','sending':'sending','sent':'accepted by mail provider','failed':'failed — check mail settings or recipient','uncertain':'delivery unknown — may have been sent','cancelled':'cancelled while account was disabled'}.get(account.notice.status,account.notice.status) }}</p>{% endif %}
+    {% if account.notice and account.notice.status != 'sent' %}<p class="small {{ 'yellow' if account.notice.status in ['failed','uncertain'] else 'muted' }}">Approval email: {{ {'queued':'queued','sending':'sending','failed':'failed — check mail settings or recipient','uncertain':'delivery unknown — may have been sent','cancelled':'cancelled while account was disabled'}.get(account.notice.status,account.notice.status) }}</p>{% endif %}
   </div>
   {% if account.id!=user.id %}<div>
     <form action="/admin/users/{{ account.id }}" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="expected" value="{{ account.approval_status }}">{{ password_confirmation(recent_auth_needed) }}

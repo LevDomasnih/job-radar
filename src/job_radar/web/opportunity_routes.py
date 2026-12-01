@@ -206,12 +206,13 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
                 val = job['effective_overrides'].get(c.id, f.get('value') if f else None)
                 if isinstance(val, str) and val != 'unknown':
                     add_position_label(val)
+        system_labels = list(position_labels)
         for personal in job.get('labels') or ():
             add_position_label(personal)
         return render(request, "detail.html", job=job, application=application, today=applications.today(settings.timezone), settings=settings, history=history, company_notes=company_notes,
                       company_note=company_note, company_note_hash=digest(company_note['text']), company_note_versions=company_note_versions, position_note_versions=position_note_versions,
                       company_id=company_id, notes_hash=digest(job['notes']), back_to=back_to,back_label=label,return_to=job_url(job_id,back_to),criteria={c.id: c for c in settings.criteria},
-                      findings_by_id=findings_by_id, detail_criteria=detail_criteria, manual_override_ids=manual_override_ids, position_labels=position_labels,
+                      findings_by_id=findings_by_id, detail_criteria=detail_criteria, manual_override_ids=manual_override_ids, position_labels=position_labels, system_labels=system_labels,
                       neutral_criteria={c.id for c in settings.criteria if neutral_requirement(c, settings)})
 
     @read_page('/position-notes')
@@ -423,6 +424,8 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
                 store.db.execute("INSERT INTO user_jobs (user_id,job_id,state,notes,labels_json,overrides_json,updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,notes=excluded.notes,labels_json=excluded.labels_json,overrides_json=excluded.overrides_json,updated_at=excluded.updated_at", (user["id"], job_id, final_state, final_notes, json.dumps(final_labels), json.dumps(final_overrides), now()))
                 if has_state:
                     applications.sync_state(store, user['id'], job_id, final_state)
+        if request.headers.get('accept') == 'application/json' and has_labels and not has_state and not override_criterion and not has_bulk_overrides and not has_notes:
+            return JSONResponse({'labels': final_labels})
         target = detail_destination(data.get('return_to'), job_id)
         fragment = f'#finding-{override_criterion}' if override_criterion else ('#position-details' if has_labels and not has_state else '')
         return RedirectResponse(target + ('&' if '?' in target else '?') + 'saved=1' + fragment, 303)

@@ -11,7 +11,7 @@ from datetime import date, datetime
 from statistics import median
 from zoneinfo import ZoneInfo
 
-from job_radar.platform.locations import display_location
+from job_radar.platform.locations import display_location, preferred_countries
 from job_radar.platform import notes
 from job_radar.platform.models import DEFAULT_TIMEZONE, fingerprint, normalize_timezone
 from job_radar.storage.repository import now
@@ -252,7 +252,7 @@ def _read_record(store, user_id, raw, *, history=False, history_limit=100):
             'countries': record.pop('_countries', None),
             'regions': record.pop('_regions', None),
             'work_mode': record.pop('_work_mode', None),
-        })
+        }, preferred=preferred_countries(store.settings(user_id)))
     application_id = record['id']
     record['milestones'] = {r['stage']: r['occurred_on'] for r in store.db.execute('SELECT stage,occurred_on FROM application_milestones WHERE user_id=? AND application_id=?', (user_id, application_id))}
     if history:
@@ -294,6 +294,7 @@ def records(store, user_id, *, include_untracked=False, tz=None):
     for row in store.db.execute('SELECT * FROM application_milestones WHERE user_id=?', (user_id,)):
         milestones.setdefault(row['application_id'], {})[row['stage']] = row['occurred_on']
     result = []
+    pref_countries = preferred_countries(store.settings(user_id))
     for raw in store.db.execute('SELECT '+POSITION_COLUMNS+' FROM applications a LEFT JOIN jobs j ON j.id=a.job_id WHERE a.user_id=?'+('' if include_untracked else ' AND a.tracked=1')+' ORDER BY a.updated_at DESC,a.id DESC', (user_id,)):
         record = dict(raw)
         record['location'] = display_location({
@@ -301,7 +302,7 @@ def records(store, user_id, *, include_untracked=False, tz=None):
             'countries': record.pop('_countries', None),
             'regions': record.pop('_regions', None),
             'work_mode': record.pop('_work_mode', None),
-        })
+        }, preferred=pref_countries)
         record['milestones'] = milestones.get(record['id'], {})
         record['overdue'] = bool(not record['outcome'] and record['follow_up_on'] and record['follow_up_on'] < day)
         result.append(record)
