@@ -1,0 +1,79 @@
+{% from '_telegram_setup.html' import custom_telegram_body with context %}
+{% set website_only = draft.get('website_only') == 'on' if request.url.path == '/connections/notifications' and draft else notifications_configured and not settings.email_enabled and not settings.telegram_enabled and not settings.telegram_commands_enabled and not pending_link %}
+{% set telegram_settings = telegram_linked or settings.telegram_enabled or settings.telegram_commands_enabled %}
+<section class="panel notification-settings" data-notifications-settings aria-label="Notifications">
+  <form id="notification-preferences" action="/connections/notifications" method="post"{{ ' data-unconfigured=1' if not notifications_configured else '' }}>
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {# Revealing options from saved website-only mode is not an opt-in until a channel or commands are selected. #}
+    <label class="checkbox"><input type="checkbox" name="website_only" {{ 'checked data-ui-only' if website_only else '' }} aria-describedby="website-only-hint"> Keep website only</label>
+    <p class="small muted" id="website-only-hint">Website-only pauses email, Telegram digests and bot commands when saved. Your Telegram connection is kept.</p>
+  </form>
+
+  <div data-notification-options>
+    <section class="notification-section" id="telegram" aria-labelledby="telegram-heading">
+      <div class="section-bar"><h2 id="telegram-heading">Telegram</h2>
+        <span class="tag {{ status_class('valid' if telegram_linked and telegram_usable else 'invalid' if telegram_mode == 'managed' and shared_bot_status == 'invalid' else 'unverified' if pending_link else 'not_configured', 'connection') }}">{{ 'Bot unavailable' if telegram_mode == 'managed' and shared_bot_status == 'invalid' else 'Already linked elsewhere' if pending_link_error == 'chat_already_linked' else 'Connected' if telegram_linked and telegram_usable else 'Waiting for Start' if pending_link else 'Connection needs attention' if telegram_linked else 'Not connected' }}</span>
+      </div>
+      {% if telegram_mode == 'managed' and shared_bot_configured %}
+      <p class="small muted">Job Radar Telegram bot{% if shared_bot_username %} · <code>@{{ shared_bot_username }}</code>{% endif %} · Private chat</p>
+      {% else %}
+      <p class="small muted">{{ 'Your personal Telegram bot' if 'telegram' in credentials else 'Set up your own Telegram bot in Advanced setup.' }}</p>
+      {% endif %}
+      {% if telegram_settings %}
+      <div class="notification-controls">
+        <input form="notification-preferences" type="hidden" name="telegram_commands_present" value="1">
+        <label class="checkbox"><input form="notification-preferences" type="checkbox" name="telegram_enabled" {{ 'checked' if settings.telegram_enabled else '' }}> Send digests and run alerts</label>
+        <label class="checkbox"><input form="notification-preferences" type="checkbox" name="telegram_commands_enabled" {{ 'checked' if settings.telegram_commands_enabled else '' }}> Allow bot commands</label>
+      </div>
+      {% endif %}
+      {% if pending_link %}
+      <div class="{{ 'notice notice-warning' if pending_link_error == 'chat_already_linked' else 'callout' }}" role="status">{{ command_status }}</div>
+      {% elif telegram_command_problem %}
+      <div class="notice notice-warning" role="status">{{ command_status }}</div>
+      {% endif %}
+      {% if telegram_linked %}
+      <details class="notification-management"><summary>Manage connection</summary>
+        <p class="small muted">Bot commands: {{ command_status }}</p>
+        <div class="connection-actions">
+          <form action="/connections/telegram/link" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">Link a different chat</button></form>
+          <form action="/connections/telegram/disconnect" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button" data-confirm="Disconnect your Telegram chat and pause Telegram notifications?">Disconnect Telegram</button></form>
+        </div>
+      </details>
+      {% elif shared_bot_configured and telegram_mode == 'managed' or 'telegram' in credentials and telegram_mode == 'custom' %}
+      <form action="/connections/telegram/link" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="button">{{ 'Connect Telegram' if telegram_mode == 'managed' else 'Connect Telegram chat' }}</button></form>
+      {% endif %}
+      {% if pending_link %}<form action="/connections/telegram/link/cancel" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><button class="text-button">Cancel pending link</button></form>{% endif %}
+    </section>
+
+    {% if email_configured or settings.email_enabled %}
+    <section class="notification-section" aria-labelledby="email-heading">
+      <h2 id="email-heading">Email</h2>
+      <p class="small muted account-email">{{ user.email }}</p>
+      <label class="checkbox"><input form="notification-preferences" type="checkbox" name="email_enabled" {{ 'checked' if settings.email_enabled else '' }} {{ 'disabled' if not email_verified else '' }}> Send email digests</label>
+      {% if not email_verified %}<p class="small muted">Email notifications require a verified sign-in address.</p>{% endif %}
+      {% if not email_available %}<div class="notice notice-warning">Email delivery is unavailable; messages stay queued.</div>{% endif %}
+    </section>
+    {% endif %}
+
+    <section class="notification-section" data-digest-selection aria-labelledby="digest-heading">
+      <h2 id="digest-heading">Shared digest preferences</h2>
+      <p class="small muted">Applies to email and Telegram digests.</p>
+      <div class="connection-fields">
+        <label>Minimum match, 0–10<input form="notification-preferences" type="number" name="notification_min" min="0" max="10" step="0.1" value="{{ settings.notification_min }}"></label>
+        <label>Maximum jobs per digest<input form="notification-preferences" type="number" name="notification_limit" min="1" max="10" value="{{ settings.notification_limit }}"></label>
+      </div>
+      <label class="checkbox"><input form="notification-preferences" type="checkbox" name="notify_review" {{ 'checked' if settings.notify_review else '' }}> Include jobs needing review</label>
+      <details><summary>About digests and run alerts</summary><p class="small muted">Telegram sends digests and actionable run failures; scheduled runs with no new matches stay quiet. Email sends new qualifying jobs and at most one failure alert every seven days, even when no jobs match. These preferences filter digest jobs, not failure alerts. Failed or uncertain deliveries are never automatically replayed.</p></details>
+    </section>
+
+    <details class="notification-section" id="telegram-custom" {{ 'open' if errors else '' }}><summary>Advanced setup</summary>
+      <h2>Set up your own Telegram bot</h2>
+      {% if 'telegram' in credentials %}<span class="tag {{ status_class(checks.get('telegram', 'unverified'), 'connection') }}">{{ 'Key checked' if checks.get('telegram')=='valid' else 'Key not accepted' if checks.get('telegram')=='invalid' else 'Key expired' if checks.get('telegram')=='expired' else 'Insufficient credit' if checks.get('telegram')=='insufficient_funds' else 'Spending limit reached' if checks.get('telegram')=='budget_exhausted' else 'Request blocked' if checks.get('telegram')=='blocked' else 'Check unavailable' if checks.get('telegram')=='unavailable' else 'Saved · not verified' }}</span>{% endif %}
+      {% if shared_bot_configured and telegram_mode == 'custom' %}
+      <form action="/connections/telegram/mode" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="managed"><button class="button">Switch to Job Radar bot{% if shared_bot_username %} (@{{ shared_bot_username }}){% endif %}</button></form>
+      {% endif %}
+      {{ custom_telegram_body() }}
+    </details>
+  </div>
+  <div class="form-footer sticky-save"><button form="notification-preferences" class="button primary" data-notifications-submit>Save notifications</button></div>
+</section>

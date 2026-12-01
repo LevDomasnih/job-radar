@@ -290,22 +290,25 @@ function initializeView() {
   document.querySelectorAll('form[action="/connections/notifications"]').forEach(form => {
     if (initialized.has(form)) return;
     initialized.add(form);
-    const websiteOnly = form.querySelector('[name="website_only"]');
-    const email = form.querySelector('[name="email_enabled"]');
-    const telegram = form.querySelector('[name="telegram_enabled"]');
-    const update = source => {
-      if (source === websiteOnly && websiteOnly?.checked) {
-        if (email) email.checked = false;
-        if (telegram) telegram.checked = false;
-      } else if ((source === email && email?.checked) || (source === telegram && telegram?.checked)) {
-        if (websiteOnly) websiteOnly.checked = false;
-      }
-      const any = Boolean(email?.checked || telegram?.checked);
-      form.querySelectorAll('[data-digest-selection]').forEach(group => { group.hidden = !any; });
+    const settings = form.closest('[data-notifications-settings]');
+    if (!settings) return;
+    const websiteOnly = form.elements.namedItem('website_only');
+    const email = form.elements.namedItem('email_enabled');
+    const telegram = form.elements.namedItem('telegram_enabled');
+    const update = () => {
+      const website = Boolean(websiteOnly?.checked);
+      settings.querySelector('[data-notification-options]').hidden = website;
+      const any = !website && Boolean(email?.checked || telegram?.checked);
+      settings.querySelectorAll('[data-digest-selection]').forEach(group => {
+        group.hidden = !any;
+        group.querySelectorAll('input').forEach(input => { input.disabled = !any; });
+      });
+      settings.querySelector('[data-notifications-submit]').textContent = website ? 'Save website only' : 'Save notifications';
     };
-    websiteOnly?.addEventListener('change', () => update(websiteOnly));
-    email?.addEventListener('change', () => update(email));
-    telegram?.addEventListener('change', () => update(telegram));
+    websiteOnly?.addEventListener('change', update);
+    email?.addEventListener('change', update);
+    telegram?.addEventListener('change', update);
+    form.addEventListener('reset', () => queueMicrotask(update));
     update();
   });
   document.querySelectorAll('form[action="/schedule"], form[action="/connections/schedule"]').forEach(form => {

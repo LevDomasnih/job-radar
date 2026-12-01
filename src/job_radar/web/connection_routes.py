@@ -25,6 +25,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 values[key] = draft[key] == 'on' if isinstance(values[key], bool) else draft[key]
             elif draft and isinstance(values[key], bool) and (key in {'summaries', 'auto_reject'} and section == 'ai' or key == 'redistribute_collection_quota' and section in {'queue', 'collection'} and draft.get('collection_options_present') == '1' or key == 'telegram_commands_enabled' and section == 'telegram' or key in {'email_enabled', 'telegram_enabled', 'notify_review'} and section == 'notifications'):
                 values[key] = False
+        if section == 'notifications' and draft.get('telegram_commands_present') == '1':
+            values['telegram_commands_enabled'] = draft.get('telegram_commands_enabled') == 'on'
         return values
 
     @read_page("/connections")
@@ -131,6 +133,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
             shared_bot_status=shared_bot_status,
             section=section,
             command_status=command_status,
+            telegram_command_problem=bool(settings.telegram_commands_enabled and binding and (binding['account_error'] or binding['error'])),
             email_verified=email_verified,
             email_configured=email_configured,
             email_available=email_available,
@@ -421,7 +424,10 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
         def merge(current, *, mode='custom'):
             before=current.model_dump()
             values=dict(before)
+            website_only = section == 'notifications' and data.get('website_only') == 'on'
+            digest_enabled = not website_only and any(data.get(key) == 'on' for key in ('email_enabled', 'telegram_enabled'))
             for key in allowed:
+                if section == 'notifications' and not digest_enabled and key in {'notification_min', 'notification_limit', 'notify_review'}: continue
                 if key == 'auto_reject' and key not in data: continue
                 if key == 'redistribute_collection_quota' and key not in data and data.get('collection_options_present') != '1': continue
                 if key=='email_enabled' and section!='notifications' and key not in data:continue
@@ -430,9 +436,10 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                 if mode == 'managed' and key in {'telegram_chat', 'telegram_command_user'}:
                     continue
                 values[key]=data.get(key)=='on' if isinstance(before[key],bool) else data.get(key,values[key])
-            if section == 'notifications' and data.get('website_only') == 'on':
+            if website_only:
                 values['email_enabled'] = False
                 values['telegram_enabled'] = False
+                values['telegram_commands_enabled'] = False
             if section in {'notifications', 'telegram'} or (section == 'all' and any(k in data for k in ('email_enabled', 'telegram_enabled', 'telegram_commands_enabled', 'notification_min'))):
                 values['notifications_configured'] = True
             return Settings.model_validate(values)
@@ -464,6 +471,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault):
                     raise HTTPException(400,'Verify your sign-in email before enabling email notifications.')
                 mail.mailbox(owner['email'])
             store.save_settings(user['id'],settings)
+            if section == 'notifications' and data.get('website_only') == 'on':
+                store.db.execute('DELETE FROM telegram_links WHERE user_id=?', (user['id'],))
             if settings.email_enabled and section in {'all','notifications'} and data.get('email_enabled')=='on':
                 store.db.execute('DELETE FROM email_opt_outs WHERE user_id=?',(user['id'],))
             if not settings.email_enabled:

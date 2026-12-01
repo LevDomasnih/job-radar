@@ -172,7 +172,7 @@ def test_unified_notifications_setup_respects_admin_channels_and_website_only_ch
         assert redir.status_code == 302 and redir.headers['location'] == '/connections?section=notifications#telegram'
 
         # Neither admin SMTP nor admin shared Telegram bot configured:
-        # Email digest and Job Radar bot cards are hidden; custom bot is shown directly.
+        # Email and shared bot are unavailable; personal bot setup stays under Advanced.
         notif = client.get('/connections?section=notifications').text
         assert 'name="email_enabled"' not in notif
         assert 'Job Radar Telegram bot' not in notif
@@ -197,7 +197,8 @@ def test_unified_notifications_setup_respects_admin_channels_and_website_only_ch
         notif = client.get('/connections?section=notifications').text
         assert 'name="email_enabled"' in notif and 'checked' not in notif.split('name="email_enabled"')[1][:30]
         assert 'Job Radar Telegram bot' in notif and '@JobRadarOfficialBot' in notif
-        assert '<details class="panel spacing-top" id="telegram-custom"><summary>Advanced: set up your own Telegram bot</summary>' in notif
+        assert 'id="telegram-custom"' in notif and '<summary>Advanced setup</summary>' in notif
+        assert 'Shared digest preferences' in notif and 'Applies to email and Telegram digests.' in notif
 
         # Confirming "Keep website only" disables channels, completes Notifications, and renders checked.
         assert client.post('/connections/notifications', data={'csrf': csrf, 'website_only': 'on', 'email_enabled': 'on'}).status_code == 200

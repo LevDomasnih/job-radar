@@ -293,7 +293,7 @@ def test_shared_bot_multi_tenant_linking_isolation_and_byo_coexistence(platform)
         assert alice_conn.status_code == 200
         assert "@SharedRadarBot" in alice_conn.text
         assert "Connect Telegram" in alice_conn.text
-        assert "Advanced: set up your own Telegram bot" in alice_conn.text
+        assert "Advanced setup" in alice_conn.text
 
         alice_link = alice_client.post("/connections/telegram/link", data={"csrf": _csrf(alice_conn.text)})
         assert alice_link.status_code == 200
