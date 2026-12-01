@@ -75,14 +75,16 @@ def test_settings_unsaved_guard_inline_errors_and_direct_active_run(browser_fact
         page.goto(origin+'/connections')
         cards=page.locator('.connection-card')
         cards.nth(0).locator('[name=token]').fill('fake-browser-key')
-        cards.nth(1).locator('[name=token]').fill('another-unsaved-fake-key')
+        page.get_by_text('Optional collection credential',exact=True).click()
+        freehire_token=page.locator('form[action="/connections/credentials/freehire"] [name=token]')
+        freehire_token.fill('another-unsaved-fake-key')
         cards.nth(0).get_by_role('button',name='Save securely',exact=True).click()
         dialog = page.locator('#unsaved-dialog')
         expect(dialog).to_be_visible()
         dialog.get_by_role('button',name='Stay',exact=True).click()
         expect(dialog).to_be_hidden()
-        assert cards.nth(1).locator('[name=token]').input_value()=='another-unsaved-fake-key'
-        cards.nth(1).locator('[name=token]').fill('')
+        assert freehire_token.input_value()=='another-unsaved-fake-key'
+        freehire_token.fill('')
         submit_native(page, cards.nth(0).get_by_role('button',name='Save securely',exact=True))
         assert 'fake-browser-key' not in page.content()
         assert page.get_by_text('Saved · not verified',exact=True).count()==1
