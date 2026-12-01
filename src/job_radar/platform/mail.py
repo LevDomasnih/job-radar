@@ -5,49 +5,54 @@ import smtplib
 import ssl
 import threading
 import time
+import uuid
 from dataclasses import dataclass, field
 from email.headerregistry import Address
 from email.errors import MessageError
 from email.message import EmailMessage
 from email.policy import SMTP
 from email.utils import formatdate
-from functools import lru_cache
 from html import escape
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from job_radar.storage.repository import now
 from job_radar.platform.accounts import email_address
 from job_radar.platform.unsubscribe import footer
 
-BRAND_ICON_CID = 'job-radar-icon'
-BRAND_ICON_PATH = Path(__file__).resolve().parents[1] / 'web/static/bot-icon-default.jpg'
+BRAND_ICON_STATIC_PATH = '/static/bot-icon-default.jpg'
 EMAIL_MONO = "'JetBrains Mono',ui-monospace,'SFMono-Regular',Consolas,'Liberation Mono',monospace"
 EMAIL_SANS = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif"
-BRAND_HEADER_HTML = (
-    '<tr><td style="padding:18px 28px;background:#111111;border-bottom:1px solid #262626">'
-    '<table role="presentation" cellspacing="0" cellpadding="0"><tr>'
-    f'<td style="padding-right:10px;vertical-align:middle"><img src="cid:{BRAND_ICON_CID}" alt="" width="24" height="24" style="display:block;border:0;border-radius:5px"></td>'
-    f'<td style="vertical-align:middle;color:#f5f5f5;font:600 17px/1.2 {EMAIL_MONO};letter-spacing:-0.02em">job radar_</td>'
-    '</tr></table></td></tr>'
-)
 
 
-@lru_cache(maxsize=1)
-def _brand_icon_bytes():
-    return BRAND_ICON_PATH.read_bytes()
+def brand_header_html(origin=''):
+    icon_cell = ''
+    root = origin.rstrip('/') if origin else ''
+    if root:
+        icon_url = escape(root + BRAND_ICON_STATIC_PATH, quote=True)
+        icon_cell = f'<td style="padding-right:10px;vertical-align:middle"><img src="{icon_url}" alt="" width="24" height="24" style="display:block;border:0;border-radius:5px"></td>'
+    return (
+        '<tr><td style="padding:18px 28px;background:#111111;border-bottom:1px solid #262626">'
+        '<table role="presentation" cellspacing="0" cellpadding="0"><tr>'
+        + icon_cell
+        + f'<td style="vertical-align:middle;color:#f5f5f5;font:600 17px/1.2 {EMAIL_MONO};letter-spacing:-0.02em">job radar_</td>'
+        + '</tr></table></td></tr>'
+    )
 
 
 def email_shell(body_html, footer_html, origin=''):
-    host = urlsplit(origin).netloc if origin else ''
-    host_note = f' &nbsp;·&nbsp; <span style="color:#666666">{escape(host)}</span>' if host else ''
+    root = origin.rstrip('/') if origin else ''
+    host = urlsplit(root).netloc if root else ''
+    host_note = (
+        f' &nbsp;·&nbsp; <a href="{escape(root, quote=True)}" style="color:#666666;text-decoration:none">{escape(host)}</a>'
+        if host else ''
+    )
     return (
         '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         '<meta name="color-scheme" content="dark light"><meta name="supported-color-schemes" content="dark light">'
         '<title>Job Radar</title></head>'
         f'<body style="margin:0;padding:24px 16px;background:#101010;color:#f5f5f5;font:400 15px/1.65 {EMAIL_SANS}">'
         '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;margin:0 auto;background:#141414;border:1px solid #2e2e2e;border-radius:8px;border-collapse:separate;overflow:hidden">'
-        + BRAND_HEADER_HTML
+        + brand_header_html(root)
         + '<tr><td style="padding:28px">'
         + body_html
         + '</td></tr>'
@@ -67,15 +72,6 @@ def cta_button(url, label):
 
 def _attach_html(msg, html):
     msg.add_alternative(html, subtype='html')
-    if f'cid:{BRAND_ICON_CID}' in html:
-        msg.get_payload()[-1].add_related(
-            _brand_icon_bytes(),
-            maintype='image',
-            subtype='jpeg',
-            cid=f'<{BRAND_ICON_CID}>',
-            filename='job-radar-icon.jpg',
-            disposition='inline',
-        )
 
 
 def mailbox(value):
@@ -140,6 +136,9 @@ def message(config,row):
     msg['From']=Address('Job Radar',addr_spec=mailbox(config.sender).addr_spec)
     msg['To']=mailbox(row['recipient'])
     msg['Date']=formatdate(localtime=False)
+    # Prevent Gmail from grouping separate transactional emails into one thread
+    # and collapsing repeated body sections behind its quote trimmer.
+    msg['X-Entity-Ref-ID']=str(uuid.uuid4())
     if row.get('purpose')=='admin-alert':
         msg['Subject']=str(row['subject'])[:200]
         safe_id=re.sub(r'[^a-zA-Z0-9._-]','-',str(row.get('id','alert')))[:80] or 'alert'

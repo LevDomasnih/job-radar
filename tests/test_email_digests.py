@@ -270,9 +270,8 @@ def test_mail_rendering_escapes_source_preserves_full_summary_and_uses_safe_run_
     html=msg.get_body(preferencelist=('html',)).get_content()
     assert summary in plain and '&lt;script&gt;' in html and '<script>' not in html
     assert '&lt;img src=x onerror=alert(1)&gt;' in html and '<img src=x' not in html
-    assert f'src="cid:{mail.BRAND_ICON_CID}"' in html
-    inline_icons=[part for part in msg.walk() if part.get_content_type()=='image/jpeg' and part.get('Content-ID')==f'<{mail.BRAND_ICON_CID}>']
-    assert len(inline_icons)==1 and inline_icons[0].get_content_disposition()=='inline' and len(inline_icons[0].get_payload(decode=True))>1000
+    assert f'src="{config.origin}{mail.BRAND_ICON_STATIC_PATH}"' in html and 'cid:' not in html
+    assert msg['X-Entity-Ref-ID']
     assert 'javascript:' not in html and 'javascript:' not in plain
     assert 'Germany · Remote · remote' not in plain
     for part in [plain,html]:
