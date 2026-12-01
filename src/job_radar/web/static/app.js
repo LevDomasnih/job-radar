@@ -5,6 +5,7 @@ import {updateLiveRegions} from './live-regions.js';
 import {initializeNotes, flushNotes} from './note-editor.js';
 import {initializeDatePickers, closeDatePicker} from './date-picker.js';
 import {initializeLabelFilters, closeLabelFilter} from './label-filter.js';
+import {initializeTelegramLink} from './telegram-link.js';
 
 document.documentElement.classList.add('enhanced');
 if (document.body?.hasAttribute('data-workspace-user')) {
@@ -253,6 +254,7 @@ function initializeFactEditors() {
   });
 }
 function initializeView() {
+  initializeTelegramLink();
   registerForms();
   initializeLocations();
   initializeLanguages();
