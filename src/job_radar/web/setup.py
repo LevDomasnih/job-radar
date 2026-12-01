@@ -60,12 +60,20 @@ def configuration_checklist(store, user_id, settings):
             missing='No available allowance'),
     ]
     channels = [name for enabled, name in [(settings.email_enabled, 'Email'), (settings.telegram_enabled, 'Telegram')] if enabled]
-    connections.append(row('notifications', 'Notifications', '/connections?section=notifications', complete['notifications'],
-        state=', '.join(channels) if channels else 'Optional · website only', missing='Finish enabled channels'))
-    if settings.telegram_commands_enabled:
-        connections.append(row('telegram-commands', 'Telegram commands', '/connections?section=telegram',
-            complete['telegram-commands'],
-            state='Configured', missing='Link a private controller'))
+    notif_state = ', '.join(channels) if channels else 'Website only'
+    notif_missing = (
+        'Choose notifications' if not saved['notifications_chosen']
+        else 'Finish connecting Telegram' if (settings.telegram_enabled or settings.telegram_commands_enabled) and not complete['telegram-commands'] or settings.telegram_enabled and not complete['notifications']
+        else 'Verify your email'
+    )
+    notif_detail = (
+        'All channels start off. Enable email, Telegram, or confirm website-only.'
+        if not saved['notifications_chosen'] else ''
+    )
+    notifications_group = [
+        row('notifications', 'Choose how to get notified', '/connections?section=notifications',
+            complete['notifications'], state=notif_state, missing=notif_missing, detail=notif_detail),
+    ]
     execution = [
         row('execution', 'Pipeline evaluation & limits', '/evaluation?section=ai',
             state={'rules': 'Rules screening', 'jev': 'Jev screening', 'llm': 'Text model review'}[settings.screening] +
@@ -78,7 +86,8 @@ def configuration_checklist(store, user_id, settings):
     ]
     groups = [{'id': ident, 'title': title, 'rows': rows} for ident, title, rows in [
         ('search', 'Profile & search', search), ('matching', 'Filtering & ranking', matching),
-        ('connections', 'Connections & budget', connections), ('execution', 'Pipeline execution', execution)]]
+        ('connections', 'Connections & budget', connections), ('notifications', 'Notifications', notifications_group),
+        ('execution', 'Pipeline execution', execution)]]
     rows = [r for group in groups for r in group['rows']]
     complete = sum(r['complete'] for r in rows)
     return {'groups': groups, 'complete': complete, 'total': len(rows), 'ready': complete == len(rows)}

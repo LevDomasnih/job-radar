@@ -258,9 +258,14 @@ function initializeView() {
     initialized.add(form);
     const email = form.querySelector('[name="email_enabled"]');
     const telegram = form.querySelector('[name="telegram_enabled"]');
+    const submit = form.querySelector('[data-notifications-submit]');
+    const unconfigured = form.dataset.unconfigured === '1';
     const update = () => {
       const any = Boolean(email?.checked || telegram?.checked);
       form.querySelectorAll('[data-digest-selection]').forEach(group => { group.hidden = !any; });
+      if (submit && unconfigured) {
+        submit.textContent = any ? 'Save notifications' : 'Save · keep website only';
+      }
     };
     email?.addEventListener('change', update);
     telegram?.addEventListener('change', update);

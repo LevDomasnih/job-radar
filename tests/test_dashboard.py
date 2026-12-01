@@ -55,6 +55,7 @@ def platform(tmp_path, row):
             settings.screening = 'rules'
             settings.target_roles = 'Backend and platform engineering'
             settings.searches = saved_searches()
+            settings.notifications_configured = True
             store.save_settings(owner, settings)
             cv.replace(store, vault, owner, 'none', 'fixture.pdf', b'synthetic-private-file',
                        'Built Python services and distributed PostgreSQL systems.')

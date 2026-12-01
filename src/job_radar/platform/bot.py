@@ -343,6 +343,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
                 settings.telegram_chat=str(sender['id'])
             settings.telegram_commands_enabled=True
             settings.telegram_enabled=True
+            settings.notifications_configured=True
             store.save_settings(link['user_id'], settings)
             store.db.execute('INSERT INTO telegram_command_accounts VALUES (?,?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET bot_key=excluded.bot_key,controller_id=excluded.controller_id,activated_at=excluded.activated_at,error=NULL',(link['user_id'],bot_key,str(sender['id']),min(clock,sent_at)))
             store.db.execute('DELETE FROM telegram_links WHERE user_id=? AND code_hash=?',(link['user_id'],link['code_hash']))

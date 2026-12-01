@@ -102,13 +102,18 @@ def test_dashboard_browser_flow(browser_factory, browser_artifacts, platform,par
         expect(page.get_by_text('Reserves this share of evaluation slots',exact=False)).to_be_visible()
         page.get_by_role('button', name='Save collection & queue', exact=True).click()
         expect(page.get_by_text('Posting age limit: 90 days', exact=False)).to_be_visible()
+        from job_radar.platform.security import Vault
+        from job_radar.platform.store import Store
+        with Store(platform[0]) as store:
+            store.save_secret(platform[2], "telegram", "123456:" + ("t" * 35), Vault(platform[1]))
         page.goto(origin + '/connections?section=telegram')
-        page.get_by_label("Enable /run, /track, /links, /history and /help", exact=True).check()
         page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
+        page.get_by_label("Enable /run, /track, /links, /history and /help", exact=True).check()
+        page.get_by_label("Update destination or private controller IDs", exact=True).check()
         page.get_by_label("Private controller ID (optional)", exact=True).fill("123456")
         page.get_by_role('button', name='Save Telegram preferences', exact=True).click()
-        assert page.get_by_label("Enable /run, /track, /links, /history and /help", exact=True).is_checked()
         page.get_by_text('Advanced: group destination or manual IDs', exact=True).click()
+        assert page.get_by_label("Enable /run, /track, /links, /history and /help", exact=True).is_checked()
         assert page.get_by_label("Private controller ID (optional)", exact=True).input_value() == "123456"
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
