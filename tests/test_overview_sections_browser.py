@@ -36,11 +36,32 @@ def test_overview_sections_counts_destinations_and_reflow(browser_factory, brows
         assert summary.locator('h2').all_text_contents() == ['Inbox', 'Want to Apply', 'Tracking']
         assert page.locator('.overview-grid > section h2').all_text_contents() == ['Pipeline', 'Budget']
         expect(page.locator('[data-pipeline-summary]').get_by_role('heading', name='Latest runs', exact=True)).to_be_visible()
+        assert not page.locator('[data-pipeline-summary] .overview-runs-disclosure').evaluate('e => e.open')
         expect(page.locator('[data-budget-summary]')).to_contain_text('This month $0.000 / $5.00')
         expect(page.locator('[data-budget-summary] .budget-detail')).to_have_css('opacity', '0')
         if width >= 1024:
             page.locator('[data-budget-summary]').hover()
             expect(page.locator('[data-budget-summary] .budget-detail')).to_have_css('opacity', '1')
+            # Collapsed Pipeline card matches Budget card height and aligns headings, disclosure, and links flush-left.
+            geom = page.evaluate('''() => {
+                const p = document.querySelector('[data-pipeline-summary]');
+                const b = document.querySelector('[data-budget-summary]');
+                const pr = p.getBoundingClientRect();
+                const br = b.getBoundingClientRect();
+                const h = p.querySelector('#pipeline-heading').getBoundingClientRect();
+                const s = p.querySelector('.overview-runs-summary').getBoundingClientRect();
+                const links = Array.from(p.querySelectorAll('.overview-card-actions a')).map(a => a.getBoundingClientRect());
+                return {
+                    pTop: pr.top, bTop: br.top, pHeight: pr.height, bHeight: br.height,
+                    pRight: pr.right, hLeft: h.left, sLeft: s.left, sRight: s.right,
+                    links: links.map(r => ({left: r.left, right: r.right}))
+                };
+            }''')
+            assert abs(geom['pHeight'] - geom['bHeight']) < 1, geom
+            assert abs(geom['sLeft'] - geom['hLeft']) < 1, geom
+            assert geom['links'] and abs(geom['links'][0]['left'] - geom['hLeft']) < 1, geom
+            assert all(r['right'] <= geom['pRight'] for r in geom['links']), geom
+            assert geom['sRight'] <= geom['pRight'], geom
         selected = summary.locator('a[href="/?view=match"]')
         review = summary.locator('a[href="/?view=review"]')
         processing = summary.locator('a[href="/?view=pending"]')
