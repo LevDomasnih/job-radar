@@ -12,10 +12,11 @@
 <div class="panel"><span class="small muted">Unconfirmed reservations</span><strong>${{ '%.4f'|format(totals.unconfirmed) }}</strong></div>
 </div>
 {% for account in users %}<article class="panel spacing-top operations-account" data-account="{{ account.id }}">
-<div class="section-bar"><strong class="account-email">{{ account.email }}</strong><span class="tag {{ status_class(account.approval_status, 'account') }}">{{ account.approval_status|capitalize }}</span></div>
+<div class="section-bar"><strong class="account-email">{{ account.email }}</strong><div>{% if account.blocked_24h %}<span class="tag {{ 'tone-negative' if account.blocked_24h >= 15 else 'tone-review' }}" data-account-blocked>{{ account.blocked_24h }} blocked (24h)</span> {% endif %}<span class="tag {{ status_class(account.approval_status, 'account') }}">{{ account.approval_status|capitalize }}</span></div></div>
 <dl class="operations-metrics">
 <div><dt>Pipeline runs</dt><dd>{{ account.pipelines }}</dd></div><div><dt>Complete / partial</dt><dd>{{ account.completed }} / {{ account.partial }}</dd></div><div><dt>Failed / interrupted</dt><dd>{{ account.failed }} / {{ account.interrupted }}</dd></div><div><dt>Cancelled / other tasks</dt><dd>{{ account.cancelled }} / {{ account.runs-account.pipelines }}</dd></div>
 <div><dt>Jobs evaluated</dt><dd>{{ account.evaluated }}</dd></div><div><dt>Reported AI cost</dt><dd>${{ '%.4f'|format(account.reported_cost) }}</dd></div><div><dt>Unconfirmed reservations</dt><dd>${{ '%.4f'|format(account.unconfirmed) }}</dd></div><div><dt>Reported input / output tokens</dt><dd>{{ account.input_tokens }} / {{ account.output_tokens }}</dd></div>
+<div><dt>Rate-limited / blocked (24h)</dt><dd>{{ account.rate_limited_24h }} / {{ account.blocked_24h }}</dd></div>
 </dl>
 <p class="small muted">Last task: {{ account.last_run_at[:16]|replace('T',' ') ~ ' UTC' if account.last_run_at else 'None in this period' }}</p>
 <div class="operations-controls"><div><strong>Schedule</strong><p class="small">{% if account.admin_paused %}<span class="tag tone-neutral">Paused by administrator</span>{% elif not account.mode_selected %}Execution mode not chosen{% elif not account.schedule_enabled %}Manual only{% elif not account.active %}Blocked by account access{% elif account.blocked_reason %}Waiting · {{ account.blocked_reason|replace('_',' ') }}{% else %}{{ account.interval_label }}{% if account.next_run_at %} · {{ account.next_run_at|datetime }}{% endif %}{% endif %}</p>

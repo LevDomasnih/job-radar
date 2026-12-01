@@ -59,6 +59,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     app.state.db_path, app.state.vault = db_path, vault
     from job_radar.platform.workspace import Baselines
     app.state.baselines = Baselines()
+    from job_radar.web.rate_limit import RequestRateLimiter
+    app.state.rate_limiter = RequestRateLimiter()
 
     def read_page(path):
         """Run SQLite/render work in a thread with request-owned connections."""
@@ -138,6 +140,29 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         token = request.cookies.get("jr_session", "")
         if token and not is_static and request.url.path != "/healthz":
             request.state.user = await run_in_threadpool(lookup_session, token)
+        if not is_static and request.url.path != "/healthz":
+            client_ip = request.client.host if request.client else "unknown"
+            uid = request.state.user["id"] if request.state.user else None
+            decision = app.state.rate_limiter.check(request.method, request.url.path, client_ip=client_ip, user_id=uid)
+            if not decision.allowed:
+                safe_route = request.url.path if len(request.url.path) <= 80 and request.url.path.count("/") <= 4 else "<rate_limited>"
+                ip_tag = telemetry.user_hash(f"ip:{client_ip}", vault=vault) if client_ip else None
+                await run_in_threadpool(
+                    telemetry.emit,
+                    "web", "http.rate_limit", level="warning", code=decision.bucket,
+                    db_path=db_path, request_id=req_id, user_id=uid, vault=vault,
+                    route=safe_route, status_code=429,
+                    meta={"method": request.method, "bucket": decision.bucket, "ip_hash": ip_tag},
+                    persist=decision.should_persist_event,
+                )
+                msg = "Too many requests. Please slow down and try again shortly."
+                if request.headers.get("accept") == "application/json":
+                    resp = JSONResponse({"detail": msg}, status_code=429)
+                else:
+                    resp = HTMLResponse(msg, status_code=429)
+                resp.headers["Retry-After"] = str(decision.retry_after)
+                resp.headers["X-Request-Id"] = req_id
+                return apply_security_headers(resp, request)
         length=request.headers.get('content-length','0')
         body_limit = (
             5 * 1024 * 1024 + 16000 if request.url.path == '/preferences/cv/upload'

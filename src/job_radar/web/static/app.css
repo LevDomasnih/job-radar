@@ -714,10 +714,21 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .page-heading h1{min-width:0;max-width:100%;overflow-wrap:anywhere}
 
 .overview-grid{align-items:start}
+.overview-operational-grid{align-items:stretch}
+.overview-operational-grid:has(.overview-runs-disclosure[open]){align-items:start}
+.overview-operational-card{display:flex;flex-direction:column}
+.overview-card-body{flex:1 1 auto}
+.overview-card-footer{margin-top:auto}
+.overview-runs-disclosure{margin-top:.5rem}
+.overview-runs-summary{cursor:pointer;list-style-position:inside;padding:.5rem 0;color:var(--secondary)}
+.overview-runs-summary:hover{color:var(--ink)}
+.overview-runs-summary h3{display:inline;margin:0;font-size:var(--text-body);font-weight:500;color:inherit}
+.overview-runs-list{margin-top:.25rem;padding-top:.5rem;border-top:1px solid var(--line)}
 .overview-row{padding:.5rem 0}
 .overview-subsection{border-top:1px solid var(--line);margin-top:1.25rem;padding-top:1.25rem}
 .overview-subsection h3{margin:0 0 .5rem}
-.overview-card-actions{display:flex;flex-wrap:wrap;gap:.25rem .75rem;margin-top:.5rem}
+.overview-card-actions{display:flex;flex-wrap:wrap;gap:.25rem 1.25rem;margin-top:.5rem}
+.overview-operational-card .text-button{padding-inline:0;justify-content:flex-start}
 .budget-headline{margin:.5rem 0 .25rem;font-size:var(--text-body);color:var(--secondary);font-variant-numeric:tabular-nums}
 .budget-headline strong{color:var(--ink);font-size:1.5rem;font-weight:400}
 

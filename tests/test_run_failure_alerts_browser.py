@@ -36,6 +36,8 @@ def test_completed_assessment_issues_and_backlog_are_readable(browser_factory,pl
         with page.expect_event('load'):page.get_by_role('button',name='Sign in',exact=True).click()
         for path in ['/overview','/runs','/runs/'+run['id']]:
             page.goto(origin+path)
+            if path=='/overview':
+                page.locator('[data-pipeline-summary] .overview-runs-summary').click()
             expect(page.locator('span.tag:visible').filter(has_text='Completed with assessment issues').first).to_be_visible()
             if path!='/runs/'+run['id']:expect(page.locator('[data-assessment-backlog]')).to_have_count(0)
             else:

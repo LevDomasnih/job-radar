@@ -290,7 +290,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
             if period not in {'7','30','90','all'}:period='30'
             raw=request.query_params.get('page','1')
             page=int(raw) if raw.isdigit() and len(raw)<6 else 1
-            with Store(db_path) as store:report=operations.report(store,query,period,page)
+            with Store(db_path) as store:report=operations.report(store,query,period,page,vault=vault)
             return render(request,'admin_operations.html',active='admin',selected='operations',**report)
         if selected not in {'unverified','pending','approved','disabled'}:selected='pending'
         query=request.query_params.get('q','')[:200].strip()
