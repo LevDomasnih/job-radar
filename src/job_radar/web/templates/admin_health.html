@@ -13,7 +13,16 @@
 <div><dt>Mail sender</dt><dd><span class="tag {{ status_class(health.services.mail.status, 'health') }}">{{ health.services.mail.status|capitalize }}</span> <span class="small muted">Alert email: {{ health.services.mail.admin_alert_email }}</span></dd></div>
 <div><dt>Telegram listener</dt><dd><span class="tag {{ status_class('online' if health.services.telegram_listener.online else health.services.telegram_listener.status, 'health') }}">{{ 'Online' if health.services.telegram_listener.online else health.services.telegram_listener.status|capitalize }}</span> <span class="small muted">{{ health.services.telegram_listener.enabled_accounts }} bot account(s){% if health.services.telegram_listener.bot_errors %}, {{ health.services.telegram_listener.bot_errors|length }} error(s){% endif %}</span></dd></div>
 <div><dt>CV parser</dt><dd><span class="tag {{ status_class('online' if health.services.cv_parser.online else health.services.cv_parser.status, 'health') }}">{{ 'Online' if health.services.cv_parser.online else health.services.cv_parser.status|capitalize }}</span></dd></div>
-<div><dt>Database</dt><dd>{{ health.database.schema_version or 'Unknown' }}{% if health.database.file_bytes is not none %} <span class="small muted">· DB {{ '%.1f'|format(health.database.file_bytes / 1048576) }} MB · WAL {{ '%.1f'|format((health.database.wal_bytes or 0) / 1048576) }} MB · Logs {{ '%.1f'|format((health.database.logs_bytes or 0) / 1048576) }} MB</span>{% endif %}</dd></div>
+</dl>
+</section>
+
+<section class="panel spacing-top" aria-labelledby="database-heading">
+<h2 id="database-heading">Database</h2>
+<dl class="operations-metrics">
+<div><dt>Schema migration</dt><dd><code>{{ health.database.schema_version or 'Unknown' }}</code></dd></div>
+<div><dt>Database size</dt><dd>{% if health.database.file_bytes is not none %}<strong>{{ '%.1f'|format(health.database.file_bytes / 1048576) }} MB</strong>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+<div><dt>WAL size</dt><dd>{% if health.database.file_bytes is not none %}<strong>{{ '%.1f'|format((health.database.wal_bytes or 0) / 1048576) }} MB</strong>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
+<div><dt>Logs size</dt><dd>{% if health.database.file_bytes is not none %}<strong>{{ '%.1f'|format((health.database.logs_bytes or 0) / 1048576) }} MB</strong>{% else %}<span class="muted">—</span>{% endif %}</dd></div>
 </dl>
 </section>
 
