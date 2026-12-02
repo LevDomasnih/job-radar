@@ -57,7 +57,7 @@ class Repository:
             self.db.execute("PRAGMA foreign_keys=ON")
             self.db.execute("PRAGMA synchronous=NORMAL")
             self.db.execute("PRAGMA temp_store=MEMORY")
-            self.db.execute("PRAGMA cache_size=-16000")
+            self.db.execute("PRAGMA cache_size=-4000")
             known = frozenset(p.name for p in Path(__file__).with_name('migrations').glob('*.sql'))
             ident = _db_identity(path, known)
             with _INIT_LOCK:

@@ -20,14 +20,15 @@ def inbox(store, user_id, settings=None, *, baselines=None, full=True, target_jo
 def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, target_job_id=None):
     from job_radar.platform.workspace import Inputs, resolve_evaluation
     settings = settings or store.settings(user_id)
-    inputs = Inputs(store, user_id)
+    inputs = Inputs(store, user_id, target_job_id=target_job_id)
     final_key = key_builder(settings)
     screen_key = key_builder(settings, screening=True) if settings.screening == 'jev' else None
     config_fp = fingerprint(settings.evaluation_config())
     load = lambda ident: dict(store.db.execute('SELECT * FROM jobs WHERE id=?', (ident,)).fetchone())
     baseline = baselines.bind(user_id, settings, load, payload=True) if baselines is not None else lambda job: rule_assessment(job, settings).model_dump()
     application_records = applications.summaries(store, user_id)
-    columns = 'j.*' if full or baselines is None else ','.join('j."'+r[1].replace('"','""')+'"' for r in store.db.execute('PRAGMA table_info(jobs)') if r[1] not in {'description','raw_payload'})
+    excluded_cols = {'raw_payload'} if full or baselines is None else {'description', 'raw_payload'}
+    columns = ','.join('j."'+r[1].replace('"','""')+'"' for r in store.db.execute('PRAGMA table_info(jobs)') if r[1] not in excluded_cols)
     if target_job_id is not None:
         rows = [dict(row) for row in store.db.execute(
             "SELECT " + columns + ",u.state,u.notes,u.labels_json,u.overrides_json "
@@ -42,7 +43,7 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
             "LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=? "
             "ORDER BY j.first_seen_at DESC,j.id DESC",
             [*([user_id] * 6), user_id])]
-    signature = inputs.signature(settings, rows, application_records) if baselines is not None and not full else None
+    signature = inputs.signature(settings, rows, application_records) if baselines is not None and not full and target_job_id is None else None
     cached = baselines.view(user_id, signature) if signature is not None else None
     if cached is not None:
         for job in cached['items']:

@@ -2,6 +2,7 @@ import hashlib
 import os
 import re
 import secrets
+import sqlite3
 import time
 from datetime import UTC, datetime
 from functools import wraps
@@ -11,7 +12,7 @@ from urllib.parse import parse_qsl, urlencode
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import ValidationError
@@ -34,6 +35,11 @@ ROOT = Path(__file__).parent
 FONT_PATHS = frozenset({
     "/static/fonts/JetBrainsMono-Regular.f1a7a03672cd.woff2",
     "/static/fonts/JetBrainsMono-SemiBold.8f20245500c3.woff2",
+})
+BROWSER_ICON_PATHS = frozenset({
+    "/favicon.ico",
+    "/apple-touch-icon.png",
+    "/apple-touch-icon-precomposed.png",
 })
 
 
@@ -137,8 +143,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         request.state.request_id = req_id
         started = time.monotonic()
         is_static = request.url.path.startswith("/static/")
+        is_browser_icon = request.url.path in BROWSER_ICON_PATHS
         token = request.cookies.get("jr_session", "")
-        if token and not is_static and request.url.path != "/healthz":
+        if token and not is_static and not is_browser_icon and request.url.path != "/healthz":
             request.state.user = await run_in_threadpool(lookup_session, token)
         if not is_static and request.url.path != "/healthz":
             client_ip = request.client.host if request.client else "unknown"
@@ -187,6 +194,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             duration_ms = int((time.monotonic() - started) * 1000)
             route_obj = request.scope.get("route")
             route_path = getattr(route_obj, "path", None) or "<unmatched>"
+            if isinstance(exc, sqlite3.Error):
+                await run_in_threadpool(
+                    telemetry.emit,
+                    "web", "sqlite.error", level="error", db_path=db_path, request_id=req_id,
+                    route=route_path, status_code=500, duration_ms=duration_ms, exc=exc,
+                    meta={"method": request.method}, persist=False,
+                )
             await run_in_threadpool(
                 telemetry.emit,
                 "web", "http.5xx", level="error", db_path=db_path, request_id=req_id,
@@ -238,6 +252,9 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
             if response.status_code != 304:
                 response.headers["Content-Type"] = "font/woff2"
+        elif (request.method in {"GET", "HEAD"} and is_browser_icon
+                and response.status_code == 404 and "set-cookie" not in response.headers):
+            response.headers["Cache-Control"] = "public, max-age=86400"
         return response
 
     def render(request, name, **context):
@@ -454,6 +471,11 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             store.db.execute("SELECT 1").fetchone()
         return {"status": "ok"}
+
+    for icon_path in sorted(BROWSER_ICON_PATHS):
+        @app.api_route(icon_path, methods=["GET", "HEAD"], include_in_schema=False)
+        async def _missing_browser_icon():
+            return Response(status_code=404)
 
 
 

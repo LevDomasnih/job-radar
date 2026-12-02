@@ -111,6 +111,11 @@ def tick(store,clock=None,*,jitter=None):
     """Atomically enqueue at most one due run and advance its schedule. No catch-up."""
     stamp=time.time() if clock is None else clock
     use_jitter=(clock is None) if jitter is None else bool(jitter)
+    if not store.db.execute(
+        'SELECT 1 FROM pipeline_schedules WHERE enabled=1 AND mode_selected=1 AND admin_paused=0 AND first_run_pending=0 AND next_run_at<=? AND retry_after<=? LIMIT 1',
+        (stamp, stamp),
+    ).fetchone():
+        return None
     with store.transaction():
         queued_scheduled=store.db.execute("SELECT count(*) FROM app_runs WHERE status='queued' AND priority>=1").fetchone()[0]
         if queued_scheduled>=SCHEDULE_QUEUE_BACKPRESSURE_LIMIT:

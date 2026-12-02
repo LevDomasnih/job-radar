@@ -1,6 +1,7 @@
 """Sanitized, fail-open structured JSONL logging and bounded SQLite operational events."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import hashlib
 import hmac
 import json
@@ -195,6 +196,7 @@ def _persist_event(store, db_path, row_values: tuple) -> None:
         return
     conn = sqlite3.connect(str(db_path), timeout=2)
     try:
+        conn.execute("PRAGMA synchronous=NORMAL")
         conn.execute("PRAGMA busy_timeout=2000")
         conn.execute("BEGIN IMMEDIATE")
         conn.execute(sql, row_values)
@@ -340,6 +342,7 @@ def touch_heartbeat(
             return
         conn = sqlite3.connect(str(db_path), timeout=2)
         try:
+            conn.execute("PRAGMA synchronous=NORMAL")
             conn.execute("PRAGMA busy_timeout=2000")
             conn.execute("BEGIN IMMEDIATE")
             conn.execute(sql, (service, status, stamp, payload))
@@ -361,6 +364,11 @@ def prune_events(store, *, now_ts: float | None = None, retention_days: int = EV
             (max_rows,),
         ).rowcount
         store.db.execute("DELETE FROM admin_alert_sends WHERE sent_at < ?", (cutoff,))
+        cutoff_iso = datetime.fromtimestamp(cutoff, UTC).isoformat()
+        store.db.execute(
+            "DELETE FROM admin_alerts WHERE status='resolved' AND resolved_at IS NOT NULL AND resolved_at < ?",
+            (cutoff_iso,),
+        )
     return (deleted or 0) + (overflow or 0)
 
 

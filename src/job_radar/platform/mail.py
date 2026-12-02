@@ -274,6 +274,8 @@ def send(config,row):
 
 def process_one(store,config,send_mail=send):
     if not config:return False
+    if not store.db.execute("SELECT 1 FROM approval_emails WHERE status='queued' AND next_attempt_at<=? LIMIT 1",(time.time(),)).fetchone():
+        return False
     with store.transaction():
 
         row=store.db.execute("SELECT * FROM approval_emails WHERE status='queued' AND next_attempt_at<=? ORDER BY id LIMIT 1",(time.time(),)).fetchone()

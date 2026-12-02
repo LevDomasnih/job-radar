@@ -209,9 +209,14 @@ class Store(Repository):
     def claim(self, *, now_ts: float | None = None, interactive_only: bool = False):
         from job_radar.platform import rate_limits
         stamp = time.time() if now_ts is None else now_ts
+        priority_clause = "AND priority=0 " if interactive_only else ""
+        if not self.db.execute(
+            "SELECT 1 FROM app_runs WHERE status='queued' AND not_before<=? " + priority_clause + "LIMIT 1",
+            (stamp,),
+        ).fetchone():
+            return None
         with self.transaction():
             freehire_blocked = int(rate_limits.cooldown_remaining(self, rate_limits.FREEHIRE_PROVIDER, now_ts=stamp) > 0)
-            priority_clause = "AND priority=0 " if interactive_only else ""
             row = self.db.execute(
                 "SELECT * FROM app_runs WHERE status='queued' AND not_before<=? "
                 + priority_clause

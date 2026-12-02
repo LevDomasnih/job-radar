@@ -15,12 +15,12 @@ from job_radar.platform.results import record_result, save_evaluation
 from job_radar.platform.notifications import notify, send_delivery
 
 
-def estimate_work(store, user_id, settings, *, baselines=None, refresh_scope=None, inputs=None):
+def estimate_work(store, user_id, settings, *, baselines=None, refresh_scope=None, inputs=None, rows=None):
     """Offline planning estimate; the exact atomic reservation still happens before each call."""
     from job_radar.platform.workspace import Inputs
     if inputs is None and baselines is not None:
         inputs = Inputs(store, user_id)
-    plan, estimate = plan_queue(store, user_id, settings, inputs=inputs, baselines=baselines, refresh_scope=refresh_scope), 0.0
+    plan, estimate = plan_queue(store, user_id, settings, inputs=inputs, baselines=baselines, refresh_scope=refresh_scope, rows=rows), 0.0
     criteria_size = len(json.dumps(settings.evaluation_config()["criteria"]).encode())
     screen_key = key_builder(settings, screening=True)
     for item in plan.selected:
@@ -300,7 +300,14 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                 status = "partial"
                 error = (error + ' ' if error else '') + "Job limit reached; remaining evaluations are pending."
                 progress['stop_reason'] = 'job_limit'
-        progress['incomplete_details'] = sum(not j['pending'] and bool(j['assessment'].get('issues')) for j in store.run_results(user_id,run_id))
+        progress['incomplete_details'] = store.db.execute(
+            """SELECT count(*) FROM run_results x JOIN app_runs r ON r.id=x.run_id
+               WHERE x.run_id=? AND r.user_id=?
+                 AND COALESCE(json_extract(x.snapshot_json, '$.pending'), 0) = 0
+                 AND json_type(x.snapshot_json, '$.assessment.issues') = 'array'
+                 AND json_array_length(x.snapshot_json, '$.assessment.issues') > 0""",
+            (run_id, user_id),
+        ).fetchone()[0]
         progress['execution_outcome'] = 'stopped' if progress.get('stop_reason') or status == 'cancelled' else 'completed'
         store.progress(run_id, progress)
         delivery = None

@@ -136,6 +136,32 @@ def _has_chat_collision(store, vault, bot_key, sender_id, linking_user_id, *, mo
 
 def synchronize(store, accounts, clock):
     """A new/changed binding starts accepting commands now, never from its backlog."""
+    # Avoid taking a BEGIN IMMEDIATE write lock every second when nothing changed and no drafts need cleanup.
+    if not store.db.in_transaction:
+        existing_rows = store.db.execute("SELECT user_id, bot_key, controller_id, error FROM telegram_command_accounts").fetchall()
+        existing_bindings = {(r["user_id"], r["bot_key"], r["controller_id"]) for r in existing_rows}
+        desired_bindings = {(a["user_id"], a["bot_key"], a["controller_id"]) for a in accounts if a["controller_id"]}
+        if existing_bindings == desired_bindings:
+            desired_bots = {a["bot_key"] for a in accounts}
+            existing_bots = {r[0] for r in store.db.execute("SELECT bot_key FROM telegram_bot_state")} if desired_bots else set()
+            if desired_bots.issubset(existing_bots):
+                pair_counts: dict[tuple[str, str], int] = {}
+                for _, bk, cid in desired_bindings:
+                    pair_counts[(bk, cid)] = pair_counts.get((bk, cid), 0) + 1
+                errors_match = all(
+                    (r["error"] == "ambiguous_account") == (pair_counts.get((r["bot_key"], r["controller_id"]), 0) > 1)
+                    for r in existing_rows
+                )
+                if errors_match:
+                    stale_draft = store.db.execute(
+                        """SELECT 1 FROM telegram_track_drafts WHERE expires_at<=? OR NOT EXISTS (
+                            SELECT 1 FROM telegram_command_accounts a WHERE a.user_id=telegram_track_drafts.user_id
+                            AND a.bot_key=telegram_track_drafts.bot_key AND a.controller_id=telegram_track_drafts.controller_id
+                            AND a.activated_at=telegram_track_drafts.binding_at AND a.error IS NULL) LIMIT 1""",
+                        (clock,),
+                    ).fetchone()
+                    if not stale_draft:
+                        return
     with store.transaction():
 
         active_ids = {a["user_id"] for a in accounts if a['controller_id']}
