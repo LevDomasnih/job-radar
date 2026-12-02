@@ -32,7 +32,7 @@ flowchart TD
     setup --> pipeline --> act
 ```
 
-**Typical AI cost (OpenRouter defaults):** roughly $0.001–$0.002 per job ($0.04–$0.06 for a 30-job run) and about $0.004 to generate a search draft — actual spend depends on model choice and posting length, capped by your per-run and monthly USD limits.
+**Typical AI cost (OpenRouter defaults):** roughly $0.001–$0.002 per job posting ($0.03–$0.06 for a default 30-posting run) and about $0.004 to generate a search draft — actual spend depends on model choice and posting length, capped by your per-run and monthly USD limits.
 
 ## Deployment
 
