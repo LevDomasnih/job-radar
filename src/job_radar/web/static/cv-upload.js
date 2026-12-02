@@ -1,7 +1,7 @@
 export function validateCV(input) {
   const status = input.form?.querySelector('[data-cv-status]');
   const file = input.files?.[0];
-  const error = input.files?.length > 1 ? 'Choose one CV at a time.' : file && !/\.(pdf|docx)$/i.test(file.name) ? 'Choose a PDF or DOCX file.' : file && file.size > 5 * 1024 * 1024 ? 'Keep your CV below 5 MiB.' : '';
+  const error = input.files?.length > 1 ? 'Choose one CV at a time.' : file && !/\.(pdf|docx|odt|txt|md)$/i.test(file.name) ? 'Choose a PDF, DOCX, ODT, TXT, or MD file.' : file && file.size > 5 * 1024 * 1024 ? 'Keep your CV below 5 MiB.' : '';
   input.setCustomValidity(error);
   if (status) status.textContent = error;
 }

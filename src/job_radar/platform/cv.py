@@ -39,10 +39,13 @@ def text(settings, vault, owner):
     except (ValueError, UnicodeError): raise CVError('Your CV could not be unlocked. Upload it again.') from None
 
 
+WIRE_KINDS = {'pdf': b'P', 'docx': b'D', 'odt': b'O', 'txt': b'T', 'md': b'T'}
+
+
 def filename(value):
     if not isinstance(value, str) or not 1 <= len(value) <= 160 or any(unicodedata.category(c) in {'Cc','Cf','Cs'} for c in value) or any(c in value for c in '/\\:\x00'):
         raise CVError(ERRORS['format'])
-    if not re.search(r'\.(?:pdf|docx)$', value, re.I): raise CVError(ERRORS['format'])
+    if not re.search(r'\.(?:pdf|docx|odt|txt|md)$', value, re.I): raise CVError(ERRORS['format'])
     return value
 
 
@@ -60,13 +63,13 @@ def parse(kind, data):
             if not part: raise OSError
             result.extend(part)
         return bytes(result)
-    if kind not in {'pdf', 'docx'} or not 0 < len(data) <= MAX_UPLOAD: raise CVError(ERRORS['size'])
+    if kind not in WIRE_KINDS or not 0 < len(data) <= MAX_UPLOAD: raise CVError(ERRORS['size'])
     try:
         with socket.socket(socket.AF_UNIX) as connection:
             timeout(connection)
             connection.connect(os.getenv('JOB_RADAR_CV_SOCKET', SOCKET))
             timeout(connection)
-            connection.sendall((b'P' if kind == 'pdf' else b'D')+struct.pack('!I', len(data))+data)
+            connection.sendall(WIRE_KINDS[kind]+struct.pack('!I', len(data))+data)
             size = struct.unpack('!I', receive(connection, 4))[0]
             if not 0 < size <= MAX_RESPONSE: raise OSError
             value = json.loads(receive(connection, size))

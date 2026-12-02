@@ -14,6 +14,7 @@ import time
 from .cv_contract import CVError, MAX_RESPONSE, MAX_UPLOAD, SOCKET
 
 MAX_CHILDREN = 3
+WIRE_KINDS = {b'P': 'pdf', b'D': 'docx', b'O': 'odt', b'T': 'txt'}
 
 
 def receive(connection, count):
@@ -45,9 +46,9 @@ def child(connection):
         if kind == b'H' and size == 0:
             result = {'ready': True}
         else:
-            if kind not in {b'P', b'D'} or not 0 < size <= MAX_UPLOAD: raise CVError('size')
+            if kind not in WIRE_KINDS or not 0 < size <= MAX_UPLOAD: raise CVError('size')
             from .cv_extract import extract
-            text = extract('pdf' if kind == b'P' else 'docx', receive(connection, size))
+            text = extract(WIRE_KINDS[kind], receive(connection, size))
             result = {'text': text}
     except CVError as exc:
         result = {'error': str(exc) if str(exc) in {'format','size','unsafe','limits','encrypted','empty'} else 'format'}

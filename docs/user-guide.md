@@ -4,7 +4,7 @@
 
 Open **Overview** after signing in. Its setup checklist guides you through the required settings and disappears once ready.
 
-- **Your profile** (`/preferences`): Upload a PDF/DOCX CV (parsed in a networkless sandbox) and describe your target role. Optional tabs cover **Additional experience**, **Additional skills**, **Additional education**, and **Filtering notes**.
+- **Your profile** (`/preferences`): Upload a PDF, DOCX, ODT, TXT, or MD CV (parsed in a networkless sandbox) and describe your target role. Optional tabs cover **Additional experience**, **Additional skills**, **Additional education**, and **Filtering notes**.
 - **Location preferences** (`/preferences/location`): Set your residence, accepted destination countries/cities (with per-destination Remote/Hybrid/Office choices), and excluded remote countries.
 - **Search preferences** (`/preferences/search`): Employment types, working languages, and posting age limits.
 - **Compensation** (`/preferences/compensation`) & **Product preferences** (`/preferences/products`): Optional annual base-pay target, equity preference, and product anti-interests (flagging overlaps for human review without auto-rejecting).

@@ -28,13 +28,47 @@ from test_search_suggestions import enqueue, response, source_factory
 CV_TEXT = 'PRIVATE_CV_EXPERIENCE: Built distributed Python services and PostgreSQL platforms.'
 
 
-def docx_bytes(text=CV_TEXT, *, extra=None, relationships=''):
+def docx_bytes(text=CV_TEXT, *, extra=None, relationships='', document_xml=None):
     data=io.BytesIO()
     with zipfile.ZipFile(data,'w',zipfile.ZIP_DEFLATED) as archive:
         archive.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
         archive.writestr('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>')
-        archive.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'+escape(text)+'</w:t></w:r></w:p></w:body></w:document>')
+        archive.writestr('word/document.xml', document_xml if document_xml is not None else '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'+escape(text)+'</w:t></w:r></w:p></w:body></w:document>')
         if relationships:archive.writestr('word/_rels/document.xml.rels',relationships)
+        for key,value in (extra or {}).items():archive.writestr(key,value)
+    return data.getvalue()
+
+
+def odt_bytes(text=CV_TEXT, *, extra=None, body_xml=None, styles_xml=None, manifest_xml=None, mimetype='application/vnd.oasis.opendocument.text'):
+    data=io.BytesIO()
+    content=(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content'
+        ' xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+        ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"'
+        ' xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"'
+        ' xmlns:form="urn:oasis:names:tc:opendocument:xmlns:form:1.0"'
+        ' xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0"'
+        ' xmlns:xlink="http://www.w3.org/1999/xlink">'
+        '<office:scripts/>'
+        '<office:body><office:text>'
+        '<office:forms form:automatic-focus="false" form:apply-design-mode="false"/>'
+        +(body_xml if body_xml is not None else f'<text:p>{escape(text)}</text:p>')
+        +'</office:text></office:body></office:document-content>'
+    )
+    manifest=manifest_xml or (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">'
+        '<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        '</manifest:manifest>'
+    )
+    with zipfile.ZipFile(data,'w',zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('mimetype',mimetype,compress_type=zipfile.ZIP_STORED)
+        archive.writestr('META-INF/manifest.xml',manifest)
+        archive.writestr('Configurations2/accelerator/current.xml',b'')
+        archive.writestr('content.xml',content)
+        if styles_xml is not None:archive.writestr('styles.xml',styles_xml)
         for key,value in (extra or {}).items():archive.writestr(key,value)
     return data.getvalue()
 
@@ -74,6 +108,26 @@ def test_pdf_docx_text_tables_headers_and_unicode_are_bounded():
     assert 'Python services' in cv_extract.extract('pdf',pdf_bytes())
     xml='<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Distributed systems</w:t></w:r></w:p></w:hdr>'
     assert cv_extract.extract('docx',docx_bytes('Python and PostgreSQL; ﬁeld work',extra={'word/header1.xml':xml}))=='Python and PostgreSQL; field work\nDistributed systems'
+    odt_body=(
+        '<text:h>Jane Doe</text:h>'
+        '<text:p>Python<text:s text:c="2"/>and<text:tab/>PostgreSQL; ﬁeld<text:line-break/>work '
+        '<text:a xlink:href="https://github.com/example">GitHub</text:a>'
+        '<office:annotation><text:p>Hidden comment</text:p></office:annotation>'
+        '<draw:frame><draw:image xlink:href="Pictures/avatar.png"/></draw:frame></text:p>'
+    )
+    odt_styles=(
+        '<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+        ' xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"'
+        ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+        '<office:master-styles><style:master-page>'
+        '<style:header><text:p>Senior Engineer</text:p></style:header>'
+        '</style:master-page></office:master-styles></office:document-styles>'
+    )
+    extracted_odt=cv_extract.extract('odt',odt_bytes(body_xml=odt_body,styles_xml=odt_styles,extra={'Pictures/avatar.png':b'png'}))
+    assert extracted_odt=='Jane Doe\nPython and PostgreSQL; field\nwork GitHub\nSenior Engineer'
+    assert 'Hidden comment' not in extracted_odt
+    assert cv_extract.extract('txt',b'\xef\xbb\xbfBuilt Python services\r\nwith PostgreSQL.')=='Built Python services\nwith PostgreSQL.'
+    assert cv_extract.extract('md','# Engineer\n\n- Built **Python** services\n- [GitHub](https://github.com/example)'.encode())=='# Engineer\n\n- Built **Python** services\n- [GitHub](https://github.com/example)'
 
 
 @pytest.mark.parametrize('kind,data,reason',[
@@ -89,6 +143,31 @@ def test_pdf_docx_text_tables_headers_and_unicode_are_bounded():
     ('docx',docx_bytes(extra={'word/external.xml':'<!DOCTYPE foo [<!ENTITY x SYSTEM "file:///etc/passwd">]><foo>&x;</foo>'}),'format'),
     ('docx',docx_bytes('x'*40000),'limits'),
     ('docx',docx_bytes(relationships='<Relationships><Relationship Type="x/attachedTemplate" TargetMode="External" Target="https://example.test/malware"/></Relationships>'),'unsafe'),
+    ('odt',b'not-a-zip','format'),
+    ('odt',odt_bytes(mimetype='application/vnd.oasis.opendocument.spreadsheet'),'format'),
+    ('odt',odt_bytes(manifest_xml='<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="content.xml"><manifest:encryption-data/></manifest:file-entry></manifest:manifest>'),'encrypted'),
+    ('odt',odt_bytes(extra={'../evil.xml':'<x/>'}),'unsafe'),
+    ('odt',odt_bytes(extra={'Basic/Standard/Module1.xml':'<x/>'}),'unsafe'),
+    ('odt',odt_bytes(extra={'ObjectReplacements/Object 1':b'ole'}),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV</text:p><draw:object-ole/>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV</text:p><form:form/>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV <script:event-listener/></text:p>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV <text:a xlink:href="javascript:alert(1)">click</text:a></text:p>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV <text:a xlink:href="vnd.sun.star.script:Standard.Main">run</text:a></text:p>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV <draw:image xlink:href="https://example.test/track.png"/></text:p>'),'unsafe'),
+    ('odt',odt_bytes(extra={'meta.xml':'<!DOCTYPE foo [<!ENTITY x SYSTEM "file:///etc/passwd">]><foo>&x;</foo>'}),'format'),
+    ('odt',odt_bytes('x'*40000),'limits'),
+    ('txt',b'binary\x00content with text','format'),
+    ('txt',b'\x80\x81invalid utf8 bytes','format'),
+    ('txt','Engineer CV\x00hidden'.encode('utf-16'),'format'),
+    ('txt','Engineer CV\x1b[31m'.encode('utf-16'),'format'),
+    ('txt',b'Engineer CV with \x1b[31mANSI\x1b[0m escape','format'),
+    ('txt',b'   \n\n  ','empty'),
+    ('txt',b'a'*40000,'limits'),
+    ('md',b'a'*(600*1024),'limits'),
+    ('md',b'\xff'*(600*1024),'format'),
+    ('docx',docx_bytes(relationships='<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="javascript:alert(1)"/></Relationships>'),'unsafe'),
+    ('docx',docx_bytes(relationships='<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="file:///etc/passwd"/></Relationships>'),'unsafe'),
 ])
 def test_dangerous_invalid_encrypted_and_excessive_documents_are_rejected(kind,data,reason):
     with pytest.raises(CVError,match=reason):cv_extract.extract(kind,data)
@@ -121,6 +200,12 @@ def test_normal_pdf_viewer_hints_links_and_empty_acroform_are_tolerated():
             NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('linkedin.com/in/candidate')}),
         })])),
         lambda w, p: w._root_object.__setitem__(NameObject('/AcroForm'), DictionaryObject({NameObject('/Fields'): ArrayObject([])})),
+        lambda w, p: w._root_object.__setitem__(NameObject('/URI'), DictionaryObject({NameObject('/Base'): TextStringObject('https://example.test/')})),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): w._add_object(TextStringObject('https://example.test/cv'))}),
+        })])),
     ]:
         assert 'Python services' in cv_extract.extract('pdf', build(mutate))
 
@@ -131,11 +216,236 @@ def test_normal_pdf_viewer_hints_links_and_empty_acroform_are_tolerated():
             NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
             NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('javascript:alert(1)')}),
         })])),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): w._add_object(TextStringObject('javascript:alert(1)'))}),
+        })])),
+        lambda w, p: w._root_object.__setitem__(NameObject('/URI'), DictionaryObject({NameObject('/Base'): TextStringObject('javascript:alert(1)')})),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/PA'): DictionaryObject({NameObject('/S'): NameObject('/SubmitForm')}),
+        })])),
         lambda w, p: w._root_object.__setitem__(NameObject('/OpenAction'), DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('https://example.test')})),
+        lambda w, p: w._root_object.__setitem__(NameObject('/OpenAction'), DictionaryObject({
+            NameObject('/S'): NameObject('/GoTo'), NameObject('/D'): ArrayObject([p.indirect_reference, NameObject('/Fit')]),
+            NameObject('/Next'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('https://example.test')}),
+        })),
         lambda w, p: w._root_object.__setitem__(NameObject('/AcroForm'), DictionaryObject({NameObject('/Fields'): ArrayObject([DictionaryObject({NameObject('/T'): TextStringObject('field')})])})),
     ]:
         with pytest.raises(CVError, match='unsafe'):
             cv_extract.extract('pdf', build(mutate))
+
+
+def test_pdf_outlines_and_tagged_struct_trees_are_tolerated_without_weakening_action_checks():
+    from pypdf import PdfWriter
+    from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, TextStringObject
+
+    def build(mutate):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=595, height=842)
+        font = DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})
+        page[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): font})})
+        stream = DecodedStreamObject()
+        stream.set_data(b'BT /F1 12 Tf 72 720 Td (Built Python services and PostgreSQL platforms.) Tj ET')
+        page[NameObject('/Contents')] = writer._add_object(stream)
+        mutate(writer, page)
+        output = io.BytesIO()
+        writer.write(output)
+        return output.getvalue()
+
+    def add_long_outlines(writer, page, count=30, item_action=None):
+        outlines = DictionaryObject({NameObject('/Type'): NameObject('/Outlines'), NameObject('/Count'): NumberObject(count)})
+        outlines_ref = writer._add_object(outlines)
+        refs = []
+        for idx in range(count):
+            item = DictionaryObject({
+                NameObject('/Title'): TextStringObject(f'Heading {idx}'),
+                NameObject('/Parent'): outlines_ref,
+            })
+            if idx == count - 1 and item_action is not None:
+                item[NameObject('/A')] = item_action
+            else:
+                item[NameObject('/Dest')] = ArrayObject([page.indirect_reference, NameObject('/Fit')])
+            refs.append(writer._add_object(item))
+        for idx, ref in enumerate(refs):
+            obj = ref.get_object()
+            if idx > 0:
+                obj[NameObject('/Prev')] = refs[idx - 1]
+            if idx + 1 < count:
+                obj[NameObject('/Next')] = refs[idx + 1]
+        outlines[NameObject('/First')] = refs[0]
+        outlines[NameObject('/Last')] = refs[-1]
+        writer._root_object[NameObject('/Outlines')] = outlines_ref
+
+    def add_tagged_struct_tree(writer, page, depth=25, attr=None, omit_type=False):
+        root = DictionaryObject({NameObject('/Type'): NameObject('/StructTreeRoot')})
+        root_ref = writer._add_object(root)
+        parent_ref = root_ref
+        for idx in range(depth):
+            elem = DictionaryObject({
+                NameObject('/S'): NameObject('/P' if idx else '/Document'),
+                NameObject('/P'): parent_ref,
+                NameObject('/Pg'): page.indirect_reference,
+            })
+            if not omit_type:
+                elem[NameObject('/Type')] = NameObject('/StructElem')
+            if idx == depth - 1:
+                elem[NameObject('/A')] = attr if attr is not None else DictionaryObject({
+                    NameObject('/O'): NameObject('/Layout'),
+                    NameObject('/Placement'): NameObject('/Block'),
+                    NameObject('/TextAlign'): NameObject('/Center'),
+                })
+            elif idx == 1:
+                elem[NameObject('/A')] = ArrayObject([
+                    DictionaryObject({NameObject('/O'): NameObject('/List'), NameObject('/ListNumbering'): NameObject('/Disc')}),
+                    NumberObject(0),
+                ])
+            elem_ref = writer._add_object(elem)
+            parent_ref.get_object()[NameObject('/K')] = ArrayObject([elem_ref])
+            parent_ref = elem_ref
+        writer._root_object[NameObject('/StructTreeRoot')] = root_ref
+
+    # Safe LibreOffice/Ghostscript-style outlines (30 bookmarks) and deep tagged structure trees pass.
+    for mutate in [
+        lambda w, p: add_long_outlines(w, p, count=30),
+        lambda w, p: add_long_outlines(w, p, count=5, item_action=DictionaryObject({NameObject('/S'): NameObject('/GoTo'), NameObject('/D'): ArrayObject([p.indirect_reference, NameObject('/Fit')])})),
+        lambda w, p: add_tagged_struct_tree(w, p, depth=25),
+        lambda w, p: add_tagged_struct_tree(w, p, depth=10, omit_type=True),
+    ]:
+        assert 'Python services' in cv_extract.extract('pdf', build(mutate))
+
+    # Malicious actions in outlines, chained /Next action arrays, spoofed annotations, or struct attributes remain rejected.
+    for mutate in [
+        lambda w, p: add_long_outlines(w, p, count=4, item_action=DictionaryObject({NameObject('/S'): NameObject('/SubmitForm')})),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({
+                NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('https://example.test'),
+                NameObject('/Next'): ArrayObject([DictionaryObject({NameObject('/S'): NameObject('/SubmitForm')})]),
+            }),
+        })])),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/StructElem'), NameObject('/S'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({NameObject('/O'): NameObject('/Layout'), NameObject('/S'): NameObject('/Named'), NameObject('/N'): NameObject('/Print')}),
+        })])),
+        lambda w, p: add_tagged_struct_tree(w, p, depth=3, attr=DictionaryObject({NameObject('/O'): NameObject('/Layout'), NameObject('/S'): NameObject('/Named')})),
+        lambda w, p: add_tagged_struct_tree(w, p, depth=3, attr=DictionaryObject({NameObject('/Type'): NameObject('/Action'), NameObject('/O'): NameObject('/Layout')})),
+    ]:
+        with pytest.raises(CVError, match='unsafe'):
+            cv_extract.extract('pdf', build(mutate))
+
+    # Pathological inline container nesting still hits the depth limit.
+    def add_deep_inline_arrays(writer, _page):
+        nested = ArrayObject([NumberObject(1)])
+        for _ in range(45):
+            nested = ArrayObject([nested])
+        writer._root_object[NameObject('/CustomNested')] = nested
+
+    with pytest.raises(CVError, match='limits'):
+        cv_extract.extract('pdf', build(add_deep_inline_arrays))
+
+
+def test_real_world_pdf_docx_and_utf16_edge_cases():
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, IndirectObject, NameObject, TextStringObject
+
+    def build_pdf(text='Built Python services and PostgreSQL platforms.', *, owner_only=False, user_pwd=None, mutate=None):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=595, height=842)
+        font = DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})
+        page[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): font})})
+        stream = DecodedStreamObject()
+        stream.set_data(b'BT /F1 12 Tf 72 720 Td (' + text.encode('ascii') + b') Tj ET')
+        page[NameObject('/Contents')] = writer._add_object(stream)
+        if mutate:
+            mutate(writer, page)
+        if owner_only:
+            writer.encrypt(user_password='', owner_password='owner-only-secret')
+        elif user_pwd:
+            writer.encrypt(user_password=user_pwd, owner_password='owner-secret')
+        out = io.BytesIO()
+        writer.write(out)
+        return out.getvalue()
+
+    # Owner-password-only (permissions-locked, readable without password) PDFs pass; user-password PDFs fail.
+    assert 'Python services' in cv_extract.extract('pdf', build_pdf(owner_only=True))
+    with pytest.raises(CVError, match='encrypted'):
+        cv_extract.extract('pdf', build_pdf(user_pwd='secret-open-pwd'))
+
+    # Trailing space after %PDF-1.x header passes.
+    raw = build_pdf()
+    spaced_header = raw.replace(b'%PDF-1.3\n', b'%PDF-1.3 \n', 1) if b'%PDF-1.3\n' in raw else raw.replace(b'\n', b' \n', 1)
+    assert 'Python services' in cv_extract.extract('pdf', spaced_header)
+
+    # Non-strict PDF with a dangling indirect reference falls back to strict=False and passes,
+    # while a non-strict PDF carrying forbidden /JavaScript is still rejected as unsafe.
+    dangling = build_pdf(mutate=lambda w, _p: w._root_object.__setitem__(NameObject('/DanglingNote'), IndirectObject(9999, 0, w)))
+    assert 'Python services' in cv_extract.extract('pdf', dangling)
+    dangling_evil = build_pdf(mutate=lambda w, _p: (
+        w._root_object.__setitem__(NameObject('/DanglingNote'), IndirectObject(9999, 0, w)),
+        w._root_object.__setitem__(NameObject('/JavaScript'), TextStringObject('app.alert(1)')),
+    ))
+    with pytest.raises(CVError, match='unsafe'):
+        cv_extract.extract('pdf', dangling_evil)
+
+    # Duplicate dictionary key falls back to strict=False and still extracts text.
+    dup_key = build_pdf().replace(b'/Type /Catalog', b'/Type /Catalog /Lang (en) /Lang (en)', 1)
+    assert 'Python services' in cv_extract.extract('pdf', dup_key)
+
+    # Whitespace-padded PDF (>30,000 raw chars, <30,000 cleaned chars) passes.
+    padded = build_pdf('Python ' + (' ' * 35000) + 'PostgreSQL services')
+    assert cv_extract.extract('pdf', padded) == 'Python PostgreSQL services'
+
+    # DOCX schemeless and whitespace-padded hyperlinks pass.
+    rels = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="www.linkedin.com/in/candidate"/>'
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target=" https://github.com/candidate "/>'
+        '</Relationships>'
+    )
+    assert 'Built distributed Python' in cv_extract.extract('docx', docx_bytes(relationships=rels))
+
+    # Strict Open XML DOCX namespace plus <w:tab/> and <w:br/> extract cleanly without gluing words.
+    strict_doc = (
+        '<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">'
+        '<w:body><w:p><w:r><w:t>Python</w:t><w:tab/><w:t>Java</w:t><w:br/><w:t>PostgreSQL</w:t></w:r></w:p></w:body>'
+        '</w:document>'
+    )
+    assert cv_extract.extract('docx', docx_bytes(document_xml=strict_doc)) == 'Python Java\nPostgreSQL'
+
+    # High-compression repetitive DOCX XML (~150:1, well under 2 MiB actual size) passes.
+    repetitive_styles = '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' + ('<!-- ' + 'a' * 200 + ' -->') * 400 + '</w:styles>'
+    assert 'Built distributed Python' in cv_extract.extract('docx', docx_bytes(extra={'word/styles.xml': repetitive_styles}))
+
+    # UTF-16 LE and BE with BOM pass for TXT/MD.
+    sample = 'Senior QA Engineer — Kubernetes & Linux'
+    assert cv_extract.extract('txt', b'\xff\xfe' + sample.encode('utf-16-le')) == sample
+    assert cv_extract.extract('md', b'\xfe\xff' + sample.encode('utf-16-be')) == sample
+
+
+def test_odt_txt_and_md_uploads_extract_and_escape_safely(platform, parser):
+    db, key, alice, _ = platform
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        assert upload(client, csrf, odt_bytes('ODT_CV: Kubernetes QA Engineer'), name='resume.odt').status_code == 200
+        page = client.get('/preferences/cv')
+        assert 'resume.odt' in page.text and 'ODT_CV: Kubernetes QA Engineer' in page.text
+        with Store(db) as store:
+            rev = cv.metadata(store, alice)['revision']
+        assert upload(client, csrf, b'TXT_CV: Linux reliability engineer', revision=rev, name='resume.txt').status_code == 200
+        with Store(db) as store:
+            rev = cv.metadata(store, alice)['revision']
+        md_payload = b'# Engineer\n\n- Built <script>alert(1)</script> tooling in Python'
+        assert upload(client, csrf, md_payload, revision=rev, name='resume.md').status_code == 200
+        page = client.get('/preferences/cv')
+        assert 'resume.md' in page.text
+        assert '&lt;script&gt;alert(1)&lt;/script&gt;' in page.text
+        assert '<script>alert(1)</script>' not in page.text
+        assert parser == ['odt', 'txt', 'md']
 
 
 def test_private_upload_replace_validation_and_removal_are_atomic(platform,parser):
