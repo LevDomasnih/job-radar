@@ -66,8 +66,9 @@ def docx(data):
 
 
 def pdf(data):
+    from collections import deque
     from pypdf import PdfReader
-    from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject
+    from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NumberObject
     if not re.match(rb'%PDF-(?:1\.[0-9]|2\.0)[\r\n]', data) or not data.rstrip().endswith(b'%%EOF'): raise CVError('format')
     try:
         reader = PdfReader(io.BytesIO(data), strict=True)
@@ -76,24 +77,46 @@ def pdf(data):
         # Inspect resolved object names, including encoded PDF names; never
         # execute actions, follow links, render fonts or open embedded files.
         forbidden = {'/AA', '/JavaScript', '/JS', '/Launch', '/EmbeddedFiles', '/EmbeddedFile', '/RichMedia', '/XFA'}
-        seen, count = set(), 0
+        struct_keys = {'/StructTreeRoot', '/K', '/P', '/ParentTree', '/IDTree', '/Nums', '/Names', '/Kids', '/RoleMap', '/ClassMap'}
+        outline_keys = {'/First', '/Last', '/Next', '/Prev'}
         def resolve(obj):
             return obj.get_object() if isinstance(obj, IndirectObject) else obj
-        def walk(value, depth=0, action=False):
-            nonlocal count
+        def is_struct_attr(obj):
+            val = resolve(obj)
+            if isinstance(val, DictionaryObject):
+                return '/O' in val and '/S' not in val and str(val.get('/Type', '')) != '/Action'
+            if isinstance(val, ArrayObject):
+                if len(val) > 64: return False
+                for item in val:
+                    resolved = resolve(item)
+                    if isinstance(resolved, NumberObject): continue
+                    if isinstance(resolved, DictionaryObject) and '/O' in resolved and '/S' not in resolved and str(resolved.get('/Type', '')) != '/Action': continue
+                    return False
+                return True
+            return False
+
+        seen, count = set(), 0
+        # Iterative BFS over (value, inline_depth, action, in_annots, in_outlines, in_struct).
+        # Indirect hops reset inline_depth so long /Outlines linked lists and deep
+        # /StructTreeRoot trees never hit a recursion/depth cap, while total work
+        # stays bounded by `count` and direct container nesting by `inline_depth`.
+        queue = deque([(reader.trailer, 0, False, False, False, False)])
+        while queue:
+            value, depth, action, in_annots, in_outlines, in_struct = queue.popleft()
             count += 1
-            if count > 20000 or depth > 40: raise CVError('limits')
+            if count > 50000 or depth > 40: raise CVError('limits')
             if isinstance(value, IndirectObject):
-                key = value.idnum, value.generation, action
-                if key in seen: return
-                seen.add(key); walk(value.get_object(), depth+1, action)
+                key = value.idnum, value.generation, action, in_annots, in_outlines, in_struct
+                if key in seen: continue
+                seen.add(key)
+                queue.append((value.get_object(), 0, action, in_annots, in_outlines, in_struct))
             elif isinstance(value, DictionaryObject):
                 if forbidden.intersection(value.keys()) or str(value.get('/Type', '')) == '/EmbeddedFile': raise CVError('unsafe')
                 if str(value.get('/Subtype', '')) in {'/RichMedia','/Screen','/Movie','/Sound','/FileAttachment','/Widget'}: raise CVError('unsafe')
                 if '/OpenAction' in value:
                     oa = resolve(value['/OpenAction'])
                     if isinstance(oa, DictionaryObject):
-                        if str(oa.get('/S', '')) != '/GoTo': raise CVError('unsafe')
+                        if str(oa.get('/S', '')) != '/GoTo' or '/Next' in oa: raise CVError('unsafe')
                     elif not isinstance(oa, ArrayObject):
                         raise CVError('unsafe')
                 if '/AcroForm' in value:
@@ -101,16 +124,35 @@ def pdf(data):
                     if not isinstance(af, DictionaryObject) or '/CO' in af: raise CVError('unsafe')
                     fields = resolve(af.get('/Fields')) if '/Fields' in af else None
                     if fields is not None and (not isinstance(fields, ArrayObject) or len(fields) > 0): raise CVError('unsafe')
-                if (action or str(value.get('/Type', '')) == '/Action') and str(value.get('/S', '')) not in {'/URI', '/GoTo'}: raise CVError('unsafe')
+                dtype = str(value.get('/Type', ''))
+                is_action = action or dtype == '/Action'
+                if is_action and str(value.get('/S', '')) not in {'/URI', '/GoTo'}: raise CVError('unsafe')
                 if '/URI' in value:
                     uri = str(value['/URI']).strip().lower()
                     if ':' in uri and not uri.startswith(('https://', 'http://', 'mailto:', 'tel:')):
                         if re.fullmatch(r'[a-z][a-z0-9+.-]*', uri.split(':', 1)[0]):
                             raise CVError('unsafe')
-                for key, child in value.items(): walk(child, depth+1, key in {'/A','/Next','/OpenAction'} and isinstance(resolve(child), DictionaryObject))
+                is_struct_elem = (
+                    not in_annots and not in_outlines and dtype != '/Annot'
+                    and (dtype == '/StructElem' or (in_struct and dtype == '' and '/S' in value and '/P' in value and '/Subtype' not in value and '/Rect' not in value))
+                )
+                for key, child in value.items():
+                    resolved_child = resolve(child)
+                    child_action = False
+                    if key == '/OpenAction':
+                        child_action = isinstance(resolved_child, DictionaryObject)
+                    elif key == '/Next':
+                        child_action = is_action
+                    elif key == '/A':
+                        if not (is_struct_elem and is_struct_attr(child)):
+                            child_action = isinstance(resolved_child, (DictionaryObject, ArrayObject))
+                    child_annots = key == '/Annots'
+                    child_outlines = key == '/Outlines' or (in_outlines and key in outline_keys)
+                    child_struct = key == '/StructTreeRoot' or (in_struct and key in struct_keys)
+                    queue.append((child, depth + 1, child_action, child_annots, child_outlines, child_struct))
             elif isinstance(value, ArrayObject):
-                for child in value: walk(child, depth+1, action)
-        walk(reader.trailer)
+                for child in value:
+                    queue.append((child, depth + 1, action, in_annots, in_outlines, in_struct))
         text = []
         for page in reader.pages:
             content = page.get_contents()

@@ -132,10 +132,125 @@ def test_normal_pdf_viewer_hints_links_and_empty_acroform_are_tolerated():
             NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('javascript:alert(1)')}),
         })])),
         lambda w, p: w._root_object.__setitem__(NameObject('/OpenAction'), DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('https://example.test')})),
+        lambda w, p: w._root_object.__setitem__(NameObject('/OpenAction'), DictionaryObject({
+            NameObject('/S'): NameObject('/GoTo'), NameObject('/D'): ArrayObject([p.indirect_reference, NameObject('/Fit')]),
+            NameObject('/Next'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('https://example.test')}),
+        })),
         lambda w, p: w._root_object.__setitem__(NameObject('/AcroForm'), DictionaryObject({NameObject('/Fields'): ArrayObject([DictionaryObject({NameObject('/T'): TextStringObject('field')})])})),
     ]:
         with pytest.raises(CVError, match='unsafe'):
             cv_extract.extract('pdf', build(mutate))
+
+
+def test_pdf_outlines_and_tagged_struct_trees_are_tolerated_without_weakening_action_checks():
+    from pypdf import PdfWriter
+    from pypdf.generic import ArrayObject, DecodedStreamObject, DictionaryObject, NameObject, NumberObject, TextStringObject
+
+    def build(mutate):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=595, height=842)
+        font = DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})
+        page[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): font})})
+        stream = DecodedStreamObject()
+        stream.set_data(b'BT /F1 12 Tf 72 720 Td (Built Python services and PostgreSQL platforms.) Tj ET')
+        page[NameObject('/Contents')] = writer._add_object(stream)
+        mutate(writer, page)
+        output = io.BytesIO()
+        writer.write(output)
+        return output.getvalue()
+
+    def add_long_outlines(writer, page, count=30, item_action=None):
+        outlines = DictionaryObject({NameObject('/Type'): NameObject('/Outlines'), NameObject('/Count'): NumberObject(count)})
+        outlines_ref = writer._add_object(outlines)
+        refs = []
+        for idx in range(count):
+            item = DictionaryObject({
+                NameObject('/Title'): TextStringObject(f'Heading {idx}'),
+                NameObject('/Parent'): outlines_ref,
+            })
+            if idx == count - 1 and item_action is not None:
+                item[NameObject('/A')] = item_action
+            else:
+                item[NameObject('/Dest')] = ArrayObject([page.indirect_reference, NameObject('/Fit')])
+            refs.append(writer._add_object(item))
+        for idx, ref in enumerate(refs):
+            obj = ref.get_object()
+            if idx > 0:
+                obj[NameObject('/Prev')] = refs[idx - 1]
+            if idx + 1 < count:
+                obj[NameObject('/Next')] = refs[idx + 1]
+        outlines[NameObject('/First')] = refs[0]
+        outlines[NameObject('/Last')] = refs[-1]
+        writer._root_object[NameObject('/Outlines')] = outlines_ref
+
+    def add_tagged_struct_tree(writer, page, depth=25, attr=None, omit_type=False):
+        root = DictionaryObject({NameObject('/Type'): NameObject('/StructTreeRoot')})
+        root_ref = writer._add_object(root)
+        parent_ref = root_ref
+        for idx in range(depth):
+            elem = DictionaryObject({
+                NameObject('/S'): NameObject('/P' if idx else '/Document'),
+                NameObject('/P'): parent_ref,
+                NameObject('/Pg'): page.indirect_reference,
+            })
+            if not omit_type:
+                elem[NameObject('/Type')] = NameObject('/StructElem')
+            if idx == depth - 1:
+                elem[NameObject('/A')] = attr if attr is not None else DictionaryObject({
+                    NameObject('/O'): NameObject('/Layout'),
+                    NameObject('/Placement'): NameObject('/Block'),
+                    NameObject('/TextAlign'): NameObject('/Center'),
+                })
+            elif idx == 1:
+                elem[NameObject('/A')] = ArrayObject([
+                    DictionaryObject({NameObject('/O'): NameObject('/List'), NameObject('/ListNumbering'): NameObject('/Disc')}),
+                    NumberObject(0),
+                ])
+            elem_ref = writer._add_object(elem)
+            parent_ref.get_object()[NameObject('/K')] = ArrayObject([elem_ref])
+            parent_ref = elem_ref
+        writer._root_object[NameObject('/StructTreeRoot')] = root_ref
+
+    # Safe LibreOffice/Ghostscript-style outlines (30 bookmarks) and deep tagged structure trees pass.
+    for mutate in [
+        lambda w, p: add_long_outlines(w, p, count=30),
+        lambda w, p: add_long_outlines(w, p, count=5, item_action=DictionaryObject({NameObject('/S'): NameObject('/GoTo'), NameObject('/D'): ArrayObject([p.indirect_reference, NameObject('/Fit')])})),
+        lambda w, p: add_tagged_struct_tree(w, p, depth=25),
+        lambda w, p: add_tagged_struct_tree(w, p, depth=10, omit_type=True),
+    ]:
+        assert 'Python services' in cv_extract.extract('pdf', build(mutate))
+
+    # Malicious actions in outlines, chained /Next action arrays, spoofed annotations, or struct attributes remain rejected.
+    for mutate in [
+        lambda w, p: add_long_outlines(w, p, count=4, item_action=DictionaryObject({NameObject('/S'): NameObject('/SubmitForm')})),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({
+                NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('https://example.test'),
+                NameObject('/Next'): ArrayObject([DictionaryObject({NameObject('/S'): NameObject('/SubmitForm')})]),
+            }),
+        })])),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/StructElem'), NameObject('/S'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({NameObject('/O'): NameObject('/Layout'), NameObject('/S'): NameObject('/Named'), NameObject('/N'): NameObject('/Print')}),
+        })])),
+        lambda w, p: add_tagged_struct_tree(w, p, depth=3, attr=DictionaryObject({NameObject('/O'): NameObject('/Layout'), NameObject('/S'): NameObject('/Named')})),
+        lambda w, p: add_tagged_struct_tree(w, p, depth=3, attr=DictionaryObject({NameObject('/Type'): NameObject('/Action'), NameObject('/O'): NameObject('/Layout')})),
+    ]:
+        with pytest.raises(CVError, match='unsafe'):
+            cv_extract.extract('pdf', build(mutate))
+
+    # Pathological inline container nesting still hits the depth limit.
+    def add_deep_inline_arrays(writer, _page):
+        nested = ArrayObject([NumberObject(1)])
+        for _ in range(45):
+            nested = ArrayObject([nested])
+        writer._root_object[NameObject('/CustomNested')] = nested
+
+    with pytest.raises(CVError, match='limits'):
+        cv_extract.extract('pdf', build(add_deep_inline_arrays))
 
 
 def test_private_upload_replace_validation_and_removal_are_atomic(platform,parser):
