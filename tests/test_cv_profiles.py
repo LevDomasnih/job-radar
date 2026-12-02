@@ -28,12 +28,12 @@ from test_search_suggestions import enqueue, response, source_factory
 CV_TEXT = 'PRIVATE_CV_EXPERIENCE: Built distributed Python services and PostgreSQL platforms.'
 
 
-def docx_bytes(text=CV_TEXT, *, extra=None, relationships=''):
+def docx_bytes(text=CV_TEXT, *, extra=None, relationships='', document_xml=None):
     data=io.BytesIO()
     with zipfile.ZipFile(data,'w',zipfile.ZIP_DEFLATED) as archive:
         archive.writestr('[Content_Types].xml','<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
         archive.writestr('_rels/.rels','<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>')
-        archive.writestr('word/document.xml','<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'+escape(text)+'</w:t></w:r></w:p></w:body></w:document>')
+        archive.writestr('word/document.xml', document_xml if document_xml is not None else '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>'+escape(text)+'</w:t></w:r></w:p></w:body></w:document>')
         if relationships:archive.writestr('word/_rels/document.xml.rels',relationships)
         for key,value in (extra or {}).items():archive.writestr(key,value)
     return data.getvalue()
@@ -158,12 +158,16 @@ def test_pdf_docx_text_tables_headers_and_unicode_are_bounded():
     ('odt',odt_bytes(extra={'meta.xml':'<!DOCTYPE foo [<!ENTITY x SYSTEM "file:///etc/passwd">]><foo>&x;</foo>'}),'format'),
     ('odt',odt_bytes('x'*40000),'limits'),
     ('txt',b'binary\x00content with text','format'),
-    ('txt',b'\xff\xfeinvalid utf8 bytes','format'),
+    ('txt',b'\x80\x81invalid utf8 bytes','format'),
+    ('txt','Engineer CV\x00hidden'.encode('utf-16'),'format'),
+    ('txt','Engineer CV\x1b[31m'.encode('utf-16'),'format'),
     ('txt',b'Engineer CV with \x1b[31mANSI\x1b[0m escape','format'),
     ('txt',b'   \n\n  ','empty'),
     ('txt',b'a'*40000,'limits'),
     ('md',b'a'*(600*1024),'limits'),
     ('md',b'\xff'*(600*1024),'format'),
+    ('docx',docx_bytes(relationships='<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="javascript:alert(1)"/></Relationships>'),'unsafe'),
+    ('docx',docx_bytes(relationships='<Relationships><Relationship Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="file:///etc/passwd"/></Relationships>'),'unsafe'),
 ])
 def test_dangerous_invalid_encrypted_and_excessive_documents_are_rejected(kind,data,reason):
     with pytest.raises(CVError,match=reason):cv_extract.extract(kind,data)
@@ -343,6 +347,84 @@ def test_pdf_outlines_and_tagged_struct_trees_are_tolerated_without_weakening_ac
 
     with pytest.raises(CVError, match='limits'):
         cv_extract.extract('pdf', build(add_deep_inline_arrays))
+
+
+def test_real_world_pdf_docx_and_utf16_edge_cases():
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, IndirectObject, NameObject, TextStringObject
+
+    def build_pdf(text='Built Python services and PostgreSQL platforms.', *, owner_only=False, user_pwd=None, mutate=None):
+        writer = PdfWriter()
+        page = writer.add_blank_page(width=595, height=842)
+        font = DictionaryObject({NameObject('/Type'): NameObject('/Font'), NameObject('/Subtype'): NameObject('/Type1'), NameObject('/BaseFont'): NameObject('/Helvetica')})
+        page[NameObject('/Resources')] = DictionaryObject({NameObject('/Font'): DictionaryObject({NameObject('/F1'): font})})
+        stream = DecodedStreamObject()
+        stream.set_data(b'BT /F1 12 Tf 72 720 Td (' + text.encode('ascii') + b') Tj ET')
+        page[NameObject('/Contents')] = writer._add_object(stream)
+        if mutate:
+            mutate(writer, page)
+        if owner_only:
+            writer.encrypt(user_password='', owner_password='owner-only-secret')
+        elif user_pwd:
+            writer.encrypt(user_password=user_pwd, owner_password='owner-secret')
+        out = io.BytesIO()
+        writer.write(out)
+        return out.getvalue()
+
+    # Owner-password-only (permissions-locked, readable without password) PDFs pass; user-password PDFs fail.
+    assert 'Python services' in cv_extract.extract('pdf', build_pdf(owner_only=True))
+    with pytest.raises(CVError, match='encrypted'):
+        cv_extract.extract('pdf', build_pdf(user_pwd='secret-open-pwd'))
+
+    # Trailing space after %PDF-1.x header passes.
+    raw = build_pdf()
+    spaced_header = raw.replace(b'%PDF-1.3\n', b'%PDF-1.3 \n', 1) if b'%PDF-1.3\n' in raw else raw.replace(b'\n', b' \n', 1)
+    assert 'Python services' in cv_extract.extract('pdf', spaced_header)
+
+    # Non-strict PDF with a dangling indirect reference falls back to strict=False and passes,
+    # while a non-strict PDF carrying forbidden /JavaScript is still rejected as unsafe.
+    dangling = build_pdf(mutate=lambda w, _p: w._root_object.__setitem__(NameObject('/DanglingNote'), IndirectObject(9999, 0, w)))
+    assert 'Python services' in cv_extract.extract('pdf', dangling)
+    dangling_evil = build_pdf(mutate=lambda w, _p: (
+        w._root_object.__setitem__(NameObject('/DanglingNote'), IndirectObject(9999, 0, w)),
+        w._root_object.__setitem__(NameObject('/JavaScript'), TextStringObject('app.alert(1)')),
+    ))
+    with pytest.raises(CVError, match='unsafe'):
+        cv_extract.extract('pdf', dangling_evil)
+
+    # Duplicate dictionary key falls back to strict=False and still extracts text.
+    dup_key = build_pdf().replace(b'/Type /Catalog', b'/Type /Catalog /Lang (en) /Lang (en)', 1)
+    assert 'Python services' in cv_extract.extract('pdf', dup_key)
+
+    # Whitespace-padded PDF (>30,000 raw chars, <30,000 cleaned chars) passes.
+    padded = build_pdf('Python ' + (' ' * 35000) + 'PostgreSQL services')
+    assert cv_extract.extract('pdf', padded) == 'Python PostgreSQL services'
+
+    # DOCX schemeless and whitespace-padded hyperlinks pass.
+    rels = (
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target="www.linkedin.com/in/candidate"/>'
+        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" TargetMode="External" Target=" https://github.com/candidate "/>'
+        '</Relationships>'
+    )
+    assert 'Built distributed Python' in cv_extract.extract('docx', docx_bytes(relationships=rels))
+
+    # Strict Open XML DOCX namespace plus <w:tab/> and <w:br/> extract cleanly without gluing words.
+    strict_doc = (
+        '<w:document xmlns:w="http://purl.oclc.org/ooxml/wordprocessingml/main">'
+        '<w:body><w:p><w:r><w:t>Python</w:t><w:tab/><w:t>Java</w:t><w:br/><w:t>PostgreSQL</w:t></w:r></w:p></w:body>'
+        '</w:document>'
+    )
+    assert cv_extract.extract('docx', docx_bytes(document_xml=strict_doc)) == 'Python Java\nPostgreSQL'
+
+    # High-compression repetitive DOCX XML (~150:1, well under 2 MiB actual size) passes.
+    repetitive_styles = '<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' + ('<!-- ' + 'a' * 200 + ' -->') * 400 + '</w:styles>'
+    assert 'Built distributed Python' in cv_extract.extract('docx', docx_bytes(extra={'word/styles.xml': repetitive_styles}))
+
+    # UTF-16 LE and BE with BOM pass for TXT/MD.
+    sample = 'Senior QA Engineer — Kubernetes & Linux'
+    assert cv_extract.extract('txt', b'\xff\xfe' + sample.encode('utf-16-le')) == sample
+    assert cv_extract.extract('md', b'\xfe\xff' + sample.encode('utf-16-be')) == sample
 
 
 def test_odt_txt_and_md_uploads_extract_and_escape_safely(platform, parser):

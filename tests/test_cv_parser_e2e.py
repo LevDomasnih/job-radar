@@ -32,7 +32,18 @@ def test_cv_parser_service_handles_health_pdf_docx_and_malformed_input(tmp_path,
         assert "Built Python services and PostgreSQL platforms." in cv.parse("pdf", pdf_bytes())
         assert "Built distributed Python services" in cv.parse("odt", odt_bytes(CV_TEXT))
         assert "Built distributed Python services" in cv.parse("txt", CV_TEXT.encode("utf-8"))
+        assert "Built distributed Python services" in cv.parse("txt", b"\xff\xfe" + CV_TEXT.encode("utf-16-le"))
         assert "# Resume" in cv.parse("md", f"# Resume\n\n{CV_TEXT}".encode("utf-8"))
+
+        # Permissions-only (empty user password) PDF decrypts cleanly inside the seccomp sandbox.
+        import io as _io
+        from pypdf import PdfReader, PdfWriter
+        writer = PdfWriter()
+        writer.append(PdfReader(_io.BytesIO(pdf_bytes())))
+        writer.encrypt(user_password="", owner_password="owner-only")
+        owner_locked = _io.BytesIO()
+        writer.write(owner_locked)
+        assert "Built Python services and PostgreSQL platforms." in cv.parse("pdf", owner_locked.getvalue())
 
         with pytest.raises(CVError):
             cv.parse("pdf", b"not-a-valid-pdf")

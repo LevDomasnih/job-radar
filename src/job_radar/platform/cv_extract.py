@@ -33,7 +33,7 @@ def docx(data):
                 names.add(name)
                 if entry.flag_bits & 1: raise CVError('encrypted')
                 if entry.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}: raise CVError('format')
-                if entry.file_size > 4 * 1024 * 1024 or entry.file_size > max(1024, entry.compress_size * 100): raise CVError('limits')
+                if entry.file_size > 4 * 1024 * 1024 or entry.file_size > max(1024, entry.compress_size * 200): raise CVError('limits')
                 lower = name.lower()
                 if any(v in lower for v in ('vbaproject', 'activex', 'embeddings/', 'altchunk')): raise CVError('unsafe')
                 if lower.endswith(('.xml', '.rels')):
@@ -51,12 +51,30 @@ def docx(data):
                         for relationship in root:
                             if relationship.attrib.get('Type', '').rsplit('/', 1)[-1].lower() in {'afchunk','oleobject','package','attachedtemplate','control'}: raise CVError('unsafe')
                             if relationship.attrib.get('TargetMode', '').lower() == 'external':
-                                target = relationship.attrib.get('Target', '').lower()
-                                if not relationship.attrib.get('Type', '').endswith('/hyperlink') or not target.startswith(('https://', 'http://', 'mailto:', 'tel:')): raise CVError('unsafe')
+                                target = relationship.attrib.get('Target', '').strip().lower()
+                                if not relationship.attrib.get('Type', '').endswith('/hyperlink'): raise CVError('unsafe')
+                                first_sep = min((idx for idx in (target.find('/'), target.find('?'), target.find('#')) if idx != -1), default=len(target))
+                                colon = target.find(':')
+                                if colon != -1 and colon < first_sep and re.fullmatch(r'[a-z][a-z0-9+.-]*', target[:colon]):
+                                    if not target.startswith(('https://', 'http://', 'mailto:', 'tel:')): raise CVError('unsafe')
                     if re.fullmatch(r'word/(?:document|header[0-9]*|footer[0-9]*)\.xml', name):
+                        w_namespaces = (
+                            '{http://schemas.openxmlformats.org/wordprocessingml/2006/main}',
+                            '{http://purl.oclc.org/ooxml/wordprocessingml/main}',
+                        )
+                        p_tags = {f'{ns}p' for ns in w_namespaces}
+                        t_tags = {f'{ns}t' for ns in w_namespaces}
+                        tab_tags = {f'{ns}tab' for ns in w_namespaces}
+                        br_tags = {f'{ns}br' for ns in w_namespaces}
                         paragraphs = []
-                        for para in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}p'):
-                            paragraphs.append(''.join(n.text or '' for n in para.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t')))
+                        for para in root.iter():
+                            if para.tag in p_tags:
+                                chunks = []
+                                for node in para.iter():
+                                    if node.tag in t_tags and node.text: chunks.append(node.text)
+                                    elif node.tag in tab_tags: chunks.append('\t')
+                                    elif node.tag in br_tags: chunks.append('\n')
+                                paragraphs.append(''.join(chunks))
                         documents[name] = '\n'.join(paragraphs)
             if not {'[Content_Types].xml', '_rels/.rels', 'word/document.xml'} <= names: raise CVError('format')
             text = documents.pop('word/document.xml', '')
@@ -67,12 +85,19 @@ def docx(data):
 
 def pdf(data):
     from collections import deque
-    from pypdf import PdfReader
+    from pypdf import PasswordType, PdfReader
     from pypdf.generic import ArrayObject, DictionaryObject, IndirectObject, NumberObject
-    if not re.match(rb'%PDF-(?:1\.[0-9]|2\.0)[\r\n]', data) or not data.rstrip().endswith(b'%%EOF'): raise CVError('format')
-    try:
-        reader = PdfReader(io.BytesIO(data), strict=True)
-        if reader.is_encrypted: raise CVError('encrypted')
+    if not re.match(rb'%PDF-(?:1\.[0-9]|2\.0)[ \t]*[\r\n]', data) or not data.rstrip().endswith(b'%%EOF'): raise CVError('format')
+
+    def parse_pdf(*, strict):
+        reader = PdfReader(io.BytesIO(data), strict=strict)
+        if reader.is_encrypted:
+            try:
+                unlocked = reader.decrypt('') != PasswordType.NOT_DECRYPTED
+            except Exception:
+                unlocked = False
+            if not unlocked:
+                raise CVError('encrypted')
         if not 1 <= len(reader.pages) <= 20: raise CVError('limits')
         # Inspect resolved object names, including encoded PDF names; never
         # execute actions, follow links, render fonts or open embedded files.
@@ -83,8 +108,10 @@ def pdf(data):
             return obj.get_object() if isinstance(obj, IndirectObject) else obj
         def check_uri(raw):
             uri = str(resolve(raw)).strip().lower()
-            if ':' in uri and not uri.startswith(('https://', 'http://', 'mailto:', 'tel:')):
-                if re.fullmatch(r'[a-z][a-z0-9+.-]*', uri.split(':', 1)[0]):
+            first_sep = min((idx for idx in (uri.find('/'), uri.find('?'), uri.find('#')) if idx != -1), default=len(uri))
+            colon = uri.find(':')
+            if colon != -1 and colon < first_sep and re.fullmatch(r'[a-z][a-z0-9+.-]*', uri[:colon]):
+                if not uri.startswith(('https://', 'http://', 'mailto:', 'tel:')):
                     raise CVError('unsafe')
         def is_struct_attr(obj):
             val = resolve(obj)
@@ -168,10 +195,20 @@ def pdf(data):
             content = page.get_contents()
             if content is not None and len(content.get_data()) > 4 * 1024 * 1024: raise CVError('limits')
             text.append(page.extract_text() or '')
-            if sum(map(len, text)) > MAX_TEXT: raise CVError('limits')
+            if sum(map(len, text)) > MAX_TEXT * 4: raise CVError('limits')
         return clean_text('\n'.join(text))
-    except CVError: raise
-    except Exception: raise CVError('format') from None
+
+    try:
+        return parse_pdf(strict=True)
+    except CVError:
+        raise
+    except Exception:
+        try:
+            return parse_pdf(strict=False)
+        except CVError:
+            raise
+        except Exception:
+            raise CVError('format') from None
 
 
 def odt(data):
@@ -244,7 +281,7 @@ def odt(data):
                 names.add(name)
                 if entry.flag_bits & 1: raise CVError('encrypted')
                 if entry.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}: raise CVError('format')
-                if entry.file_size > 4 * 1024 * 1024 or entry.file_size > max(1024, entry.compress_size * 100): raise CVError('limits')
+                if entry.file_size > 4 * 1024 * 1024 or entry.file_size > max(1024, entry.compress_size * 200): raise CVError('limits')
                 lower = name.lower()
                 parts_lower = tuple(p.lower() for p in path.parts)
                 if (any(p in {'basic', 'scripts', 'dialogs', 'objectreplacements', 'embeddings'} or p.startswith('object ') for p in parts_lower)
@@ -298,18 +335,23 @@ def odt(data):
 
 
 def plain_text(data):
-    if b'\x00' in data: raise CVError('format')
+    is_utf16 = data.startswith((b'\xff\xfe', b'\xfe\xff'))
+    if not is_utf16 and b'\x00' in data: raise CVError('format')
     if len(data) > 512 * 1024:
-        try: data[:65536].decode('utf-8-sig')
+        encoding = 'utf-16' if is_utf16 else 'utf-8-sig'
+        try:
+            sample = data[:65536].decode(encoding)
         except UnicodeDecodeError:
-            try: data[:65533].decode('utf-8-sig')
+            try: sample = data[:65536 - (2 if is_utf16 else 3)].decode(encoding)
             except UnicodeDecodeError: raise CVError('format') from None
+        if '\x00' in sample or any(ord(c) < 32 and c not in '\t\n\r\f' for c in sample):
+            raise CVError('format')
         raise CVError('limits')
     try:
-        text = data.decode('utf-8-sig')
+        text = data.decode('utf-16' if is_utf16 else 'utf-8-sig')
     except UnicodeDecodeError:
         raise CVError('format') from None
-    if any(ord(c) < 32 and c not in '\t\n\r\f' for c in text):
+    if '\x00' in text or any(ord(c) < 32 and c not in '\t\n\r\f' for c in text):
         raise CVError('format')
     return clean_text(text)
 
