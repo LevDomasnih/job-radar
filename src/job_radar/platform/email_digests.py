@@ -29,7 +29,7 @@ def content(payload, origin, unsubscribe_url=None):
     run_url(origin, str(uuid.UUID(payload['run_id'])))
     root = origin.rstrip('/')
     overview_url = root + '/overview'
-    from job_radar.platform.run_alerts import MESSAGES, message
+    from job_radar.platform.run_alerts import MESSAGES, action, message
     failure = payload.get('failure_code')
     if failure is not None and failure not in MESSAGES:
         raise ValueError('Invalid failure alert')
@@ -47,18 +47,20 @@ def content(payload, origin, unsubscribe_url=None):
     cards = []
     if failure:
         heading = 'Your run needs attention'
+        cta = action(failure) or {'href': '/connections?section=keys', 'label': 'Connectors'}
+        cta_url = root + cta['href']
         plain = [f'JOB RADAR — {heading}', f'{status} · {stamp}', message(failure),
-                 f'Overview: {overview_url}', 'Connections: '+root+'/connections?section=keys']
+                 f'Overview: {overview_url}', f"{cta['label']}: {cta_url}"]
         cards.append('<tr><td style="padding:20px 0;border-top:1px solid #262626">'
                      f'<p style="margin:0 0 12px;color:#b8b8b8;font:400 14px/1.65 {mail.EMAIL_SANS}">'+escape(message(failure))+'</p>'
-                     f'<p style="margin:0;font:500 13px/1.5 {mail.EMAIL_MONO}"><a href="'+escape(root+'/connections?section=keys',quote=True)+'" style="color:#f5f5f5;text-decoration:underline;text-underline-offset:3px">Review Connections →</a></p></td></tr>')
+                     f'<p style="margin:0;font:500 13px/1.5 {mail.EMAIL_MONO}"><a href="'+escape(cta_url,quote=True)+'" style="color:#f5f5f5;text-decoration:underline;text-underline-offset:3px">Review '+escape(cta['label'])+' →</a></p></td></tr>')
     for job in jobs:
         identity = int(job['id'])
         if identity<=0:raise ValueError('Invalid vacancy')
         detail = f'{root}/jobs/{identity}'
         match = float(job['match'])
         if not 0<=match<=10:raise ValueError('Invalid score')
-        label = 'Needs review' if job.get('review') else 'Match'
+        label = 'Needs human review' if job.get('review') else 'AI match'
         if job.get('review'):
             score_color, score_bg = '#e79c70', '#2c1f19'
         elif match>=8:

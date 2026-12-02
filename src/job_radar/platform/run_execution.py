@@ -149,7 +149,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                     elif settings.summaries:
                         result.stage = 'brief_skipped'
                         rank = score(result.model_dump(), settings, overrides)
-                        result.summary = 'Review required: ' + ', '.join(rank['unmet']) + '. The paid brief was skipped because a requirement is unmet.'
+                        result.summary = 'Review required: ' + ', '.join(rank['unmet']) + '. The AI summary was skipped because a requirement is unmet.'
                     else:
                         result.stage = 'complete'
                     save_evaluation(store, user_id, job, key, result, settings, run_id)
@@ -233,7 +233,7 @@ def execute_run(store, vault, run, client=None, telegram_client=None):
                             item.queue['recovery_status'] = 'no_longer_required'
                             result.stage = 'brief_skipped'
                             rank = score(result.model_dump(),settings,overrides)
-                            result.summary = 'Review required: ' + ', '.join(rank['unmet']) + '. The paid brief was skipped because a requirement is unmet.'
+                            result.summary = 'Review required: ' + ', '.join(rank['unmet']) + '. The AI summary was skipped because a requirement is unmet.'
                         else:
                             result = evaluator.text(state, result if settings.screening == 'jev' else None)
                             item.queue['recovery_status'] = 'succeeded'

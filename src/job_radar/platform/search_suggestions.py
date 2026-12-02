@@ -265,11 +265,11 @@ def enqueue(store, user_id, token, expected_profile, expected_plan):
         if expected_profile != profile_hash(settings) or expected_plan != search_presets.plan_version(settings):
             raise ValueError('Your profile or searches changed. Reload before generating suggestions.')
         if not store.db.execute("SELECT 1 FROM user_secrets WHERE user_id=? AND kind='openrouter'", (user_id,)).fetchone():
-            raise ValueError('Add your OpenRouter key in Connections first.')
+            raise ValueError('Add your OpenRouter key in Connectors first.')
         if settings.run_budget <= 0 or store.spending(user_id) >= settings.monthly_budget:
             raise ValueError('Increase your run or monthly budget before generating suggestions.')
         if store.db.execute("SELECT 1 FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested')", (user_id,)).fetchone():
-            raise ValueError('Finish or cancel your active task before generating suggestions.')
+            raise ValueError('Finish or cancel your active run before generating suggestions.')
         from job_radar.storage.repository import day_bounds
         day_start, day_end = day_bounds()
         recent = store.db.execute("SELECT count(*) FROM app_runs WHERE user_id=? AND mode=? AND created_at>=? AND created_at<?", (user_id, MODE, day_start, day_end)).fetchone()[0]

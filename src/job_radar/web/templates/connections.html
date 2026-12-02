@@ -23,7 +23,7 @@
 </section>
 </div>
 <details class="panel spacing-top"><summary>Optional collection credential</summary><h2>freehire</h2><p class="muted">Public collection works without a key.</p><form action="/connections/credentials/freehire" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}"><label>Optional freehire token<input type="password" name="token" autocomplete="off" maxlength="4000"></label>{{ password_confirmation(recent_auth_needed) }}<div class="connection-actions"><button class="button">Save securely</button>{% if 'freehire' in credentials %}<button class="button danger" name="action" value="delete" data-confirm="Remove this optional credential?" formnovalidate>Remove token</button>{% endif %}</div></form></details>
-<div class="callout">Evaluation sends your profile, job text and sourced notes to OpenRouter.</div>
+<div class="callout">Evaluation sends your CV/profile, active criteria, and job posting text to OpenRouter. Private notes never enter AI prompts.</div>
 {% else %}
 {% include '_notification_settings.html' %}
 {% endif %}

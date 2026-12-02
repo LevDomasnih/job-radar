@@ -261,7 +261,7 @@ def test_suggestion_generate_preview_edit_and_apply(browser_factory, browser_art
         if not javascript: page.reload()
         expect(page.get_by_role('button', name='Use this search', exact=True)).to_be_visible(timeout=12000)
         expect(page.get_by_text('12+ source positions', exact=False).first).to_be_visible()
-        expect(page.get_by_text('1 distinct positions across the samples.', exact=False)).to_be_visible()
+        expect(page.get_by_text('1 distinct position across the samples.', exact=False)).to_be_visible()
         assert page.get_by_text('seen in earlier samples', exact=False).count()==2
         for size in ['100%', '200%']:
             page.evaluate('v=>document.documentElement.style.fontSize=v', size)

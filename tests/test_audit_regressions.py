@@ -489,7 +489,7 @@ def test_telegram_managed_lifecycle_auto_verifies_links_enables_digests_and_refr
         bad = client.post("/connections/credentials/telegram", data={"csrf": csrf, "token": fake_bot}, follow_redirects=False)
         assert bad.status_code == 303 and bad.headers["location"] == "/connections?section=notifications&saved=1"
         notif_page = client.get("/connections?section=notifications").text
-        assert "Key not accepted" in notif_page and "Connect Telegram chat" in notif_page
+        assert "Token not accepted" in notif_page and "Connect Telegram chat" in notif_page
     with Store(db) as store:
         assert not store.db.execute("SELECT 1 FROM telegram_links WHERE user_id=?", (alice,)).fetchone()
 

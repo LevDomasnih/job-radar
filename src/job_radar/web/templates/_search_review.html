@@ -14,7 +14,7 @@
   <p class="notice notice-warning" role="status">Draft · awaiting your review. Nothing changes until you use this search.</p>
   {% if review_kind=='starters' %}<p class="small muted">Title queries only. Presets are starting points and may miss other titles.</p>{% endif %}
   {% for entry in entries %}<article class="search-review-query"><div class="section-bar"><h3>{{ entry.name }}</h3>{% if not entry.enabled %}<span class="tag">Paused</span>{% endif %}</div><p class="suggestion-terms">{{ entry.query }}</p>
-    {% if review_kind=='manual' %}<p class="small muted">{{ {'title':'Job titles','title,description':'Titles and descriptions','title,company,description,location':'All searchable text'}[entry.fields] }}{% if entry.seniority %} · Career tags: {{ entry.seniority|join(', ') }}{% endif %}{% if entry.categories %} · Categories: {{ entry.categories|join(', ') }}{% endif %}</p>{% endif %}
+    {% if review_kind=='manual' %}<p class="small muted">{{ {'title':'Job titles','title,description':'Titles and descriptions','title,company,description,location':'All searchable text'}[entry.fields] }}{% if entry.seniority %} · Seniority: {{ entry.seniority|join(', ') }}{% endif %}{% if entry.categories %} · Categories: {{ entry.categories|join(', ') }}{% endif %}</p>{% endif %}
   </article>{% endfor %}
   <details class="spacing-top"><summary>Shared collection preferences</summary>
     <dl class="current-search-locations">{% for place in current_search.locations %}<div><dt>{{ place.name }}</dt><dd>{{ place.value }}</dd></div>{% endfor %}</dl>

@@ -8,7 +8,7 @@ from job_radar.platform.models import neutral_requirement
 from job_radar.web.navigation import opportunities_url
 
 INBOX_VIEWS = {
-    'match': 'Selected for you by AI',
+    'match': 'AI match',
     'review': 'Needs human review',
     'excluded': 'AI mismatch',
     'processed': 'Processed',

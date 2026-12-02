@@ -432,9 +432,9 @@ def test_overview_failure_alert_can_be_dismissed_per_run_and_reappears_on_newer_
         assert 'Review run' not in pipeline_card
         # Budget card shows percentage in header (green <75%, orange 75-89%, red >=90%).
         assert 'data-budget-percent>0%</span>' in overview.text
-        # Runs table has separate Queued and Started columns and plain-aligned task links.
+        # Runs table has separate Queued and Started columns and plain-aligned run links.
         runs_html = client.get('/runs?view=runs').text
-        assert '<th>Queued</th><th>Started</th><th>Task</th>' in runs_html
+        assert '<th>Queued</th><th>Started</th><th>Run</th>' in runs_html
         assert 'class="run-task-link"' in runs_html
     # Test Budget percentage colors at 75% (orange/review) and 92% (red/negative), plus Running + disabled Run pipeline button.
     with Store(db) as store, store.transaction():
@@ -476,3 +476,23 @@ def test_overview_failure_alert_can_be_dismissed_per_run_and_reappears_on_newer_
         assert f'href="/runs/{active_id}">View run' in html_cancelling
         assert 'Cancel run' not in html_cancelling
         assert 'Run pipeline' not in html_cancelling
+
+
+def test_failure_email_and_alert_actions_use_current_connector_routes():
+    from job_radar.platform import email_digests, run_alerts
+    assert run_alerts.action('openrouter_invalid') == {'href': '/connections?section=keys', 'label': 'Connectors'}
+    assert run_alerts.action('telegram_invalid') == {'href': '/connections?section=notifications#telegram-custom', 'label': 'Notifications'}
+    base = {
+        'run_id': '00000000-0000-0000-0000-000000000001',
+        'status': 'partial',
+        'created_at': '2026-12-02T08:00:00+00:00',
+        'progress': {},
+        'jobs': [],
+    }
+    _, tg_plain, tg_html = email_digests.content(base | {'failure_code': 'telegram_invalid'}, 'https://jobs.example.test')
+    assert 'https://jobs.example.test/connections?section=notifications#telegram-custom' in tg_plain
+    assert 'Review Notifications →' in tg_html
+    _, cv_plain, cv_html = email_digests.content(base | {'failure_code': 'cv_error'}, 'https://jobs.example.test')
+    assert 'https://jobs.example.test/preferences/cv' in cv_plain
+    assert 'Review Your CV →' in cv_html
+    assert 'Review Connections' not in tg_html and 'Review Connections' not in cv_html

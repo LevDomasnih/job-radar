@@ -39,11 +39,11 @@ uv run job-radar worker --check
 ## Configuration files
 
 - [`config/searches.yaml`](../config/searches.yaml): Search segments (`id`, `name`, `geography`, `seniority`, `category`, `queries`, optional `max_records`).
-- [`config/profile.yaml`](../config/profile.yaml): Target role, location, and minimum base-pay rules used by `src/job_radar/filtering/classifier.py`.
+- [`config/profile.yaml`](../config/profile.yaml): Location, minimum base-pay, employment, and Germany-hybrid rules used by `src/job_radar/filtering/classifier.py` (role rules are built into the classifier).
 
 ## freehire API notes
 
 - Endpoint: `GET https://freehire.me/api/v1/agent/jobs/search` ([freehire repo](https://github.com/strelov1/freehire), [API docs](https://freehire.me/docs/api)).
 - Public personal, noncommercial reads require no API key.
-- Pages are capped at 100 records (`offset + limit <= 10,000`), with client-side pacing, caching, and bounded retries honoring `Retry-After`.
+- Pages are capped at 100 records (`offset + limit <= 10,000`), with client-side pacing and bounded retries honoring `Retry-After` (the dashboard worker also enables shared query caching).
 - Geographic facets (`countries`, `regions`) combine via `OR`, not `AND`.

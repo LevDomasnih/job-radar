@@ -84,7 +84,7 @@ def test_manual_application_create_edit_and_native_fallback(browser_factory, bro
         plain.get_by_label('Application date unknown', exact=True).check()
         submit_native(plain, plain.get_by_role('button', name='Add application', exact=True))
         expect(plain.get_by_role('heading', name='Native application', exact=True)).to_be_visible()
-        expect(plain.locator('#application').get_by_text('Applied · date unknown', exact=False)).to_be_visible()
+        expect(plain.locator('#application').get_by_text('Applied (date unknown)', exact=False)).to_be_visible()
         update_application_stage(plain,'screening')
         plain.locator('summary').filter(has_text='Close application').click()
         plain.get_by_label('Reason',exact=True).select_option('withdrawn')

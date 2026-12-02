@@ -31,7 +31,7 @@
     <h2 id="overview-inbox-heading">Inbox</h2>
     <p class="small muted overview-description">Awaiting your decision.</p>
     {{ summary_link(processing_now_count, 'In processing now', 'Being evaluated in your active run.' if processing_now_count else 'No evaluations running right now.', processing_now_url) }}
-    {{ summary_link(match_count, 'Selected for you by AI', 'Matches to consider.', '/?view=match', 'match') }}
+    {{ summary_link(match_count, 'AI match', 'Matches to consider.', '/?view=match', 'match') }}
     {{ summary_link(review_count, 'Needs human review', 'Uncertain requirements to check.', '/?view=review', 'review') }}
   </section>
   <section class="overview-section" aria-labelledby="overview-shortlist-heading">
@@ -83,7 +83,7 @@
     <details class="overview-runs-disclosure"{{ ' open' if active_run else '' }}>
       <summary class="overview-runs-summary"><h3>Latest runs</h3></summary>
       <div class="overview-runs-list">
-        {% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run_status(run) }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}
+        {% for run in runs %}<div class="overview-row"><a href="/runs/{{ run.id }}">{{ 'Search suggestions' if run.mode == 'suggest_searches' else run.mode|capitalize }}<span class="small muted">{{ run.created_at[:16]|replace('T',' ') }} UTC</span></a><span class="tag {{ status_class(run.status) }}">{{ run_status(run) }}</span></div>{% else %}<p class="muted">No runs yet. <a href="/searches">Choose your searches →</a></p>{% endfor %}
       </div>
     </details>
   </div>

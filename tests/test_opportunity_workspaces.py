@@ -81,7 +81,7 @@ def test_ai_tabs_use_current_results_and_processed_includes_all_position_activit
         assert 'Back to inbox' not in processed.text
         assert 'Back to inbox' in client.get(f'/jobs/{evaluated_pool["manual-role"]}').text
         nav=re.search(r'<nav class="tabs opportunity-tabs".*?</nav>',processed.text,re.S)[0]
-        assert all('>'+label+'</a>' in nav for label in ['Selected for you by AI','Needs human review','AI mismatch','Processed','Ignored','All positions'])
+        assert all('>'+label+'</a>' in nav for label in ['AI match','Needs human review','AI mismatch','Processed','Ignored','All positions'])
         assert all('>'+label+'</a>' not in nav for label in ['Hybrid','Excluded','Applied','Ignore','Want to apply','New'])
     with Store(db) as store:
         assert not store.db.execute('SELECT 1 FROM app_runs').fetchone()

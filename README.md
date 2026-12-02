@@ -22,7 +22,7 @@ flowchart TD
     end
 
     subgraph act ["3. Your workspace"]
-        Inbox["`**Triaged inbox**<br/>Match · Needs review · Mismatch`"]
+        Inbox["`**Triaged inbox**<br/>AI match · Needs human review · AI mismatch`"]
         Track["`**Plan & track applications**`"]
         Notify["`**Match notifications**<br/>Email · Telegram bot`"]
         Inbox --> Track
@@ -32,7 +32,7 @@ flowchart TD
     setup --> pipeline --> act
 ```
 
-**Typical AI cost (OpenRouter defaults):** roughly $0.001–$0.002 per job posting ($0.03–$0.06 for a default 30-posting run) and about $0.004 to generate a search draft — actual spend depends on model choice and posting length, capped by your per-run and monthly USD limits.
+**Typical AI cost (OpenRouter defaults):** roughly $0.001–$0.002 per job posting ($0.03–$0.06 for a default 30-posting run) and about $0.01 to generate a search configuration from your profile (one-time action) — actual spend depends on model choice and posting length, capped by your per-run and monthly USD limits.
 
 ## Deployment
 
@@ -45,7 +45,7 @@ docker compose up --build -d
 docker compose exec web job-radar create-user you@example.com --admin
 ```
 
-Open `http://localhost:8805`, sign in, and add your own OpenRouter API key (and optional Telegram bot) under **Connectors**—personal keys are encrypted per account and never go in `.env`.
+Open `http://localhost:8805`, sign in, and add your own OpenRouter API key under **Connectors** (Telegram can be connected via an admin-configured shared bot or your own personal bot under **Connectors → Notifications → Advanced setup**)—personal keys are encrypted per account and never go in `.env`.
 
 ## Documentation
 
@@ -67,8 +67,8 @@ Open `http://localhost:8805`, sign in, and add your own OpenRouter API key (and 
 
 ## Screenshots
 
-### Selected for you by AI
-![Inbox — Selected for you by AI](docs/screenshots/inbox-ai-match.png)
+### AI match
+![Inbox — AI match](docs/screenshots/inbox-ai-match.png)
 
 ### Needs human review
 ![Inbox — Needs human review](docs/screenshots/inbox-needs-review.png)

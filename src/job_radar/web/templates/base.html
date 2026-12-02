@@ -75,16 +75,16 @@
       {% for group, name, sections, links in nav_groups if group in ['customization', 'execution'] and active in sections %}
       <nav class="mobile-section-nav" aria-label="{{ name }}">
         {% for path, label, symbol, section in links %}
-          {% set short_labels = {'Your profile': 'Profile', 'Location preferences': 'Locations', 'Search preferences': 'Search', 'Product preferences': 'Products', 'Ranking weights': 'Weights', 'Evaluation criteria': 'Criteria', 'Search setup': 'Queries', 'Collection & evaluation': 'Pipeline'} %}
+          {% set short_labels = {'Your profile': 'Profile', 'Location preferences': 'Locations', 'Search preferences': 'Search', 'Product preferences': 'Products', 'Ranking weights': 'Weights', 'Evaluation criteria': 'Criteria', 'Search setup': 'Queries'} %}
           <a href="{{ path }}" class="{{ 'active' if active == section else '' }}" {{ 'aria-current=page' if active == section else '' }}>{{ short_labels.get(label, label) }}</a>
         {% endfor %}
       </nav>
       {% endfor %}
     {% endif %}
     {% if user and deploy_draining %}<div class="notice" role="status" data-deploy-draining>An update is starting soon — active pipelines are finishing first. You can keep working and queuing runs safely.</div>{% endif %}
-    {% if request.query_params.get('saved') %}<div role="status" class="notice notice-success">Changes saved.{% if old_settings_count|default(0) %} New positions will use these settings; {{ old_settings_count }} undecided {{ 'position was' if old_settings_count == 1 else 'positions were' }} evaluated with old settings. <a href="/runs">Re-evaluate in Runs →</a>{% endif %}</div>{% endif %}
+    {% if request.query_params.get('saved') and not suppress_saved_banner|default(false) %}<div role="status" class="notice notice-success">Changes saved.{% if old_settings_count|default(0) %} New positions will use these settings; {{ old_settings_count }} undecided {{ 'position was' if old_settings_count == 1 else 'positions were' }} evaluated with old settings. <a href="/runs">Re-evaluate in Runs →</a>{% endif %}</div>{% endif %}
     {{ problems(errors) }}
-    {% if user and notice %}<div class="notice notice-success undo-notice" role="status"><span>Status updated: {{ job_states[notice.after] }}.</span><form method="post" action="/jobs/{{ notice.job }}/state"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="state" value="{{ notice.before }}"><input type="hidden" name="expected" value="{{ notice.after }}">{% if notice.application_revision is not none %}<input type="hidden" name="application_revision" value="{{ notice.application_revision }}">{% endif %}<input type="hidden" name="return_to" value="{{ notice.return_to }}"><button class="text-button">Undo</button></form></div>{% endif %}
+    {% if user and notice %}<div class="notice notice-success undo-notice" role="status"><span>Status updated: {{ 'Ignored' if notice.after == 'ignore' else job_states[notice.after] }}.</span><form method="post" action="/jobs/{{ notice.job }}/state"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="state" value="{{ notice.before }}"><input type="hidden" name="expected" value="{{ notice.after }}">{% if notice.application_revision is not none %}<input type="hidden" name="application_revision" value="{{ notice.application_revision }}">{% endif %}<input type="hidden" name="return_to" value="{{ notice.return_to }}"><button class="text-button">Undo</button></form></div>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>

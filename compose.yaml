@@ -62,6 +62,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       ADMIN_ALERT_EMAIL: ${ADMIN_ALERT_EMAIL:-}
       ADMIN_HEALTH_DIGEST_UTC_HOUR: ${ADMIN_HEALTH_DIGEST_UTC_HOUR:-}
+      JOB_RADAR_WORKER_CONCURRENCY: ${JOB_RADAR_WORKER_CONCURRENCY:-4}
     command: [worker]
     depends_on:
       web:
