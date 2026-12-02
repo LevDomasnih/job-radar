@@ -196,6 +196,12 @@ def test_normal_pdf_viewer_hints_links_and_empty_acroform_are_tolerated():
             NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('linkedin.com/in/candidate')}),
         })])),
         lambda w, p: w._root_object.__setitem__(NameObject('/AcroForm'), DictionaryObject({NameObject('/Fields'): ArrayObject([])})),
+        lambda w, p: w._root_object.__setitem__(NameObject('/URI'), DictionaryObject({NameObject('/Base'): TextStringObject('https://example.test/')})),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): w._add_object(TextStringObject('https://example.test/cv'))}),
+        })])),
     ]:
         assert 'Python services' in cv_extract.extract('pdf', build(mutate))
 
@@ -205,6 +211,17 @@ def test_normal_pdf_viewer_hints_links_and_empty_acroform_are_tolerated():
             NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
             NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
             NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('javascript:alert(1)')}),
+        })])),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/A'): DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): w._add_object(TextStringObject('javascript:alert(1)'))}),
+        })])),
+        lambda w, p: w._root_object.__setitem__(NameObject('/URI'), DictionaryObject({NameObject('/Base'): TextStringObject('javascript:alert(1)')})),
+        lambda w, p: p.__setitem__(NameObject('/Annots'), ArrayObject([DictionaryObject({
+            NameObject('/Type'): NameObject('/Annot'), NameObject('/Subtype'): NameObject('/Link'),
+            NameObject('/Rect'): ArrayObject([NumberObject(0), NumberObject(0), NumberObject(10), NumberObject(10)]),
+            NameObject('/PA'): DictionaryObject({NameObject('/S'): NameObject('/SubmitForm')}),
         })])),
         lambda w, p: w._root_object.__setitem__(NameObject('/OpenAction'), DictionaryObject({NameObject('/S'): NameObject('/URI'), NameObject('/URI'): TextStringObject('https://example.test')})),
         lambda w, p: w._root_object.__setitem__(NameObject('/OpenAction'), DictionaryObject({

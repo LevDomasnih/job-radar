@@ -81,6 +81,11 @@ def pdf(data):
         outline_keys = {'/First', '/Last', '/Next', '/Prev'}
         def resolve(obj):
             return obj.get_object() if isinstance(obj, IndirectObject) else obj
+        def check_uri(raw):
+            uri = str(resolve(raw)).strip().lower()
+            if ':' in uri and not uri.startswith(('https://', 'http://', 'mailto:', 'tel:')):
+                if re.fullmatch(r'[a-z][a-z0-9+.-]*', uri.split(':', 1)[0]):
+                    raise CVError('unsafe')
         def is_struct_attr(obj):
             val = resolve(obj)
             if isinstance(val, DictionaryObject):
@@ -128,10 +133,13 @@ def pdf(data):
                 is_action = action or dtype == '/Action'
                 if is_action and str(value.get('/S', '')) not in {'/URI', '/GoTo'}: raise CVError('unsafe')
                 if '/URI' in value:
-                    uri = str(value['/URI']).strip().lower()
-                    if ':' in uri and not uri.startswith(('https://', 'http://', 'mailto:', 'tel:')):
-                        if re.fullmatch(r'[a-z][a-z0-9+.-]*', uri.split(':', 1)[0]):
+                    uri_val = resolve(value['/URI'])
+                    if isinstance(uri_val, DictionaryObject):
+                        if dtype != '/Catalog' or '/Base' not in uri_val:
                             raise CVError('unsafe')
+                        check_uri(uri_val['/Base'])
+                    else:
+                        check_uri(uri_val)
                 is_struct_elem = (
                     not in_annots and not in_outlines and dtype != '/Annot'
                     and (dtype == '/StructElem' or (in_struct and dtype == '' and '/S' in value and '/P' in value and '/Subtype' not in value and '/Rect' not in value))
@@ -146,6 +154,8 @@ def pdf(data):
                     elif key == '/A':
                         if not (is_struct_elem and is_struct_attr(child)):
                             child_action = isinstance(resolved_child, (DictionaryObject, ArrayObject))
+                    elif key == '/PA' and (in_annots or dtype == '/Annot'):
+                        child_action = isinstance(resolved_child, (DictionaryObject, ArrayObject))
                     child_annots = key == '/Annots'
                     child_outlines = key == '/Outlines' or (in_outlines and key in outline_keys)
                     child_struct = key == '/StructTreeRoot' or (in_struct and key in struct_keys)
