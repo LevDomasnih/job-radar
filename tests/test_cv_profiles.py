@@ -39,6 +39,40 @@ def docx_bytes(text=CV_TEXT, *, extra=None, relationships=''):
     return data.getvalue()
 
 
+def odt_bytes(text=CV_TEXT, *, extra=None, body_xml=None, styles_xml=None, manifest_xml=None, mimetype='application/vnd.oasis.opendocument.text'):
+    data=io.BytesIO()
+    content=(
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<office:document-content'
+        ' xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+        ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"'
+        ' xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"'
+        ' xmlns:form="urn:oasis:names:tc:opendocument:xmlns:form:1.0"'
+        ' xmlns:script="urn:oasis:names:tc:opendocument:xmlns:script:1.0"'
+        ' xmlns:xlink="http://www.w3.org/1999/xlink">'
+        '<office:scripts/>'
+        '<office:body><office:text>'
+        '<office:forms form:automatic-focus="false" form:apply-design-mode="false"/>'
+        +(body_xml if body_xml is not None else f'<text:p>{escape(text)}</text:p>')
+        +'</office:text></office:body></office:document-content>'
+    )
+    manifest=manifest_xml or (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0">'
+        '<manifest:file-entry manifest:full-path="/" manifest:media-type="application/vnd.oasis.opendocument.text"/>'
+        '<manifest:file-entry manifest:full-path="content.xml" manifest:media-type="text/xml"/>'
+        '</manifest:manifest>'
+    )
+    with zipfile.ZipFile(data,'w',zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr('mimetype',mimetype,compress_type=zipfile.ZIP_STORED)
+        archive.writestr('META-INF/manifest.xml',manifest)
+        archive.writestr('Configurations2/accelerator/current.xml',b'')
+        archive.writestr('content.xml',content)
+        if styles_xml is not None:archive.writestr('styles.xml',styles_xml)
+        for key,value in (extra or {}).items():archive.writestr(key,value)
+    return data.getvalue()
+
+
 def pdf_bytes(text='Built Python services and PostgreSQL platforms.', *, active=False, encrypted=False, pages=1):
     from pypdf import PdfWriter
     from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject, TextStringObject
@@ -74,6 +108,26 @@ def test_pdf_docx_text_tables_headers_and_unicode_are_bounded():
     assert 'Python services' in cv_extract.extract('pdf',pdf_bytes())
     xml='<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Distributed systems</w:t></w:r></w:p></w:hdr>'
     assert cv_extract.extract('docx',docx_bytes('Python and PostgreSQL; ﬁeld work',extra={'word/header1.xml':xml}))=='Python and PostgreSQL; field work\nDistributed systems'
+    odt_body=(
+        '<text:h>Jane Doe</text:h>'
+        '<text:p>Python<text:s text:c="2"/>and<text:tab/>PostgreSQL; ﬁeld<text:line-break/>work '
+        '<text:a xlink:href="https://github.com/example">GitHub</text:a>'
+        '<office:annotation><text:p>Hidden comment</text:p></office:annotation>'
+        '<draw:frame><draw:image xlink:href="Pictures/avatar.png"/></draw:frame></text:p>'
+    )
+    odt_styles=(
+        '<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"'
+        ' xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"'
+        ' xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">'
+        '<office:master-styles><style:master-page>'
+        '<style:header><text:p>Senior Engineer</text:p></style:header>'
+        '</style:master-page></office:master-styles></office:document-styles>'
+    )
+    extracted_odt=cv_extract.extract('odt',odt_bytes(body_xml=odt_body,styles_xml=odt_styles,extra={'Pictures/avatar.png':b'png'}))
+    assert extracted_odt=='Jane Doe\nPython and PostgreSQL; field\nwork GitHub\nSenior Engineer'
+    assert 'Hidden comment' not in extracted_odt
+    assert cv_extract.extract('txt',b'\xef\xbb\xbfBuilt Python services\r\nwith PostgreSQL.')=='Built Python services\nwith PostgreSQL.'
+    assert cv_extract.extract('md','# Engineer\n\n- Built **Python** services\n- [GitHub](https://github.com/example)'.encode())=='# Engineer\n\n- Built **Python** services\n- [GitHub](https://github.com/example)'
 
 
 @pytest.mark.parametrize('kind,data,reason',[
@@ -89,6 +143,27 @@ def test_pdf_docx_text_tables_headers_and_unicode_are_bounded():
     ('docx',docx_bytes(extra={'word/external.xml':'<!DOCTYPE foo [<!ENTITY x SYSTEM "file:///etc/passwd">]><foo>&x;</foo>'}),'format'),
     ('docx',docx_bytes('x'*40000),'limits'),
     ('docx',docx_bytes(relationships='<Relationships><Relationship Type="x/attachedTemplate" TargetMode="External" Target="https://example.test/malware"/></Relationships>'),'unsafe'),
+    ('odt',b'not-a-zip','format'),
+    ('odt',odt_bytes(mimetype='application/vnd.oasis.opendocument.spreadsheet'),'format'),
+    ('odt',odt_bytes(manifest_xml='<manifest:manifest xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0"><manifest:file-entry manifest:full-path="content.xml"><manifest:encryption-data/></manifest:file-entry></manifest:manifest>'),'encrypted'),
+    ('odt',odt_bytes(extra={'../evil.xml':'<x/>'}),'unsafe'),
+    ('odt',odt_bytes(extra={'Basic/Standard/Module1.xml':'<x/>'}),'unsafe'),
+    ('odt',odt_bytes(extra={'ObjectReplacements/Object 1':b'ole'}),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV</text:p><draw:object-ole/>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV</text:p><form:form/>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV <script:event-listener/></text:p>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV <text:a xlink:href="javascript:alert(1)">click</text:a></text:p>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV <text:a xlink:href="vnd.sun.star.script:Standard.Main">run</text:a></text:p>'),'unsafe'),
+    ('odt',odt_bytes(body_xml='<text:p>Engineer CV <draw:image xlink:href="https://example.test/track.png"/></text:p>'),'unsafe'),
+    ('odt',odt_bytes(extra={'meta.xml':'<!DOCTYPE foo [<!ENTITY x SYSTEM "file:///etc/passwd">]><foo>&x;</foo>'}),'format'),
+    ('odt',odt_bytes('x'*40000),'limits'),
+    ('txt',b'binary\x00content with text','format'),
+    ('txt',b'\xff\xfeinvalid utf8 bytes','format'),
+    ('txt',b'Engineer CV with \x1b[31mANSI\x1b[0m escape','format'),
+    ('txt',b'   \n\n  ','empty'),
+    ('txt',b'a'*40000,'limits'),
+    ('md',b'a'*(600*1024),'limits'),
+    ('md',b'\xff'*(600*1024),'format'),
 ])
 def test_dangerous_invalid_encrypted_and_excessive_documents_are_rejected(kind,data,reason):
     with pytest.raises(CVError,match=reason):cv_extract.extract(kind,data)
@@ -251,6 +326,27 @@ def test_pdf_outlines_and_tagged_struct_trees_are_tolerated_without_weakening_ac
 
     with pytest.raises(CVError, match='limits'):
         cv_extract.extract('pdf', build(add_deep_inline_arrays))
+
+
+def test_odt_txt_and_md_uploads_extract_and_escape_safely(platform, parser):
+    db, key, alice, _ = platform
+    with TestClient(create_app(db, key)) as client:
+        csrf = sign_in(client)
+        assert upload(client, csrf, odt_bytes('ODT_CV: Kubernetes QA Engineer'), name='resume.odt').status_code == 200
+        page = client.get('/preferences/cv')
+        assert 'resume.odt' in page.text and 'ODT_CV: Kubernetes QA Engineer' in page.text
+        with Store(db) as store:
+            rev = cv.metadata(store, alice)['revision']
+        assert upload(client, csrf, b'TXT_CV: Linux reliability engineer', revision=rev, name='resume.txt').status_code == 200
+        with Store(db) as store:
+            rev = cv.metadata(store, alice)['revision']
+        md_payload = b'# Engineer\n\n- Built <script>alert(1)</script> tooling in Python'
+        assert upload(client, csrf, md_payload, revision=rev, name='resume.md').status_code == 200
+        page = client.get('/preferences/cv')
+        assert 'resume.md' in page.text
+        assert '&lt;script&gt;alert(1)&lt;/script&gt;' in page.text
+        assert '<script>alert(1)</script>' not in page.text
+        assert parser == ['odt', 'txt', 'md']
 
 
 def test_private_upload_replace_validation_and_removal_are_atomic(platform,parser):

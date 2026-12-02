@@ -19,11 +19,11 @@ class CVError(ValueError):
 
 
 ERRORS = {
-    'format': 'Choose a valid PDF or DOCX file.',
+    'format': 'Choose a valid PDF, DOCX, ODT, TXT, or MD file.',
     'size': 'Keep your CV below 5 MiB.',
-    'unsafe': 'This document contains unsupported active or embedded content. Export a plain PDF or DOCX.',
+    'unsafe': 'This document contains unsupported active or embedded content. Export a plain PDF, DOCX, ODT, TXT, or MD file.',
     'limits': 'This document is too complex. Use a simpler CV with at most 20 PDF pages and 30,000 text characters.',
     'encrypted': 'Password-protected documents are not supported. Upload an unlocked copy.',
-    'empty': 'No readable text found. Export a text-based PDF or DOCX; scanned images are not supported.',
+    'empty': 'No readable text found. Export a text-based PDF, DOCX, ODT, TXT, or MD file; scanned images are not supported.',
     'unavailable': 'CV processing is unavailable or timed out. Your previous CV is unchanged. Try again later.',
 }

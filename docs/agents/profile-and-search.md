@@ -6,7 +6,7 @@ Read this guide before changing CV uploads/parsing, profile tabs, destination/la
 
 - `src/job_radar/platform/profile.py` — single CV-backed profile contract and bounded section field/path allowlists.
 - `src/job_radar/platform/cv.py`, `cv_contract.py` — encrypted current CV storage/revisions, bounded parser IPC, encrypted frozen text snapshots.
-- `src/job_radar/platform/cv_parser.py`, `cv_extract.py`, `cv_sandbox.py` — isolated networkless, data-less Compose service with fresh-child PDF/DOCX extraction and Linux seccomp restrictions.
+- `src/job_radar/platform/cv_parser.py`, `cv_extract.py`, `cv_sandbox.py` — isolated networkless, data-less Compose service with fresh-child PDF/DOCX/ODT/TXT/MD extraction and Linux seccomp restrictions.
 - `src/job_radar/platform/locations.py`, `destination_locations.py`, `countries.json` — simple destinations/attendance model, country exclusions, offline names.
 - `src/job_radar/platform/search_preferences.py` — bounded geography/attendance, employment/language preferences and posting-age/freshness section parsing.
 - `src/job_radar/platform/discovery.py`, `search_presets.py` — personal search plans (1–10 queries), starter groups, private preset library and owner/query backfill cursors.
@@ -24,7 +24,7 @@ Read this guide before changing CV uploads/parsing, profile tabs, destination/la
 
 ## CV upload and parser isolation
 
-- Validate bounded PDF/DOCX structure, never MIME claims ([0056](../adr/0056-private-cv-and-profile-enrichment.md)). Enforce actual streamed bytes/time (streamed outside parser slots), authenticated CSRF/origin, 3-slot bounded-wait web parser admission (`cv_parser` supports up to 3 concurrent sandboxed children), bounded actual ZIP entry reads, and per-owner attempt limits (`cv_upload_attempts`). Close multipart temporary files on every path.
+- Validate bounded PDF/DOCX/ODT/TXT/MD structure, never MIME claims ([0056](../adr/0056-private-cv-and-profile-enrichment.md), [0129](../adr/0129-cv-parser-pdf-structure-and-odt-text-formats.md)). Enforce actual streamed bytes/time (streamed outside parser slots), authenticated CSRF/origin, 3-slot bounded-wait web parser admission (`cv_parser` supports up to 3 concurrent sandboxed children), bounded actual ZIP entry reads, context-aware iterative PDF inspection (tolerating `/Outlines` `/Next` and tagged `/StructElem` `/A` attributes), and per-owner attempt limits (`cv_upload_attempts`). Close multipart temporary files on every path.
 - Never parse documents inside `web` or `worker`, and never introduce an unsafe host fallback.
 - The `cv-parser` Compose service has `network_mode: none`, no account-data mount or secrets, read-only root, strict resource/PID limits and a private tmpfs Unix socket shared only with `web`. Each document enters a fresh child process with Linux seccomp restrictions blocking new sockets, processes, exec, process memory access, parent signals and alternate ABIs.
 - Keep fixed bounded IPC/errors, reject active/embedded/encrypted/archive/XML hazards and never follow links. Original files stay encrypted in `user_cvs` and are never served back.

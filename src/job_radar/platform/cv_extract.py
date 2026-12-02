@@ -164,8 +164,150 @@ def pdf(data):
     except Exception: raise CVError('format') from None
 
 
+def odt(data):
+    from defusedxml.ElementTree import fromstring
+    text_ns = '{urn:oasis:names:tc:opendocument:xmlns:text:1.0}'
+    office_ns = '{urn:oasis:names:tc:opendocument:xmlns:office:1.0}'
+    style_ns = '{urn:oasis:names:tc:opendocument:xmlns:style:1.0}'
+    xlink_href = '{http://www.w3.org/1999/xlink}href'
+    forbidden_tags = {
+        'script', 'event-listener', 'object', 'object-ole', 'applet', 'plugin',
+        'floating-frame', 'form', 'dde-source', 'dde-connection',
+        'dde-connection-decl', 'dde-link', 'section-source', 'table-source',
+    }
+    container_script_tags = {'scripts', 'event-listeners'}
+    header_footer_tags = {
+        f'{style_ns}header', f'{style_ns}header-left', f'{style_ns}header-first',
+        f'{style_ns}footer', f'{style_ns}footer-left', f'{style_ns}footer-first',
+    }
+
+    def collect_blocks(node, out, depth=0):
+        if depth > 128: raise CVError('limits')
+        tag = node.tag
+        if tag == f'{office_ns}annotation':
+            return
+        if tag in {f'{text_ns}p', f'{text_ns}h'}:
+            parts, nested = [], []
+            if node.text: parts.append(node.text)
+            def walk_inline(parent, idepth):
+                if idepth > 128: raise CVError('limits')
+                for child in parent:
+                    ctag = child.tag
+                    if ctag == f'{office_ns}annotation':
+                        pass
+                    elif ctag in {f'{text_ns}p', f'{text_ns}h'}:
+                        nested.append(child)
+                    elif ctag == f'{text_ns}s':
+                        try: count = int(child.attrib.get(f'{text_ns}c', '1'))
+                        except ValueError: count = 1
+                        parts.append(' ' * min(max(count, 1), 64))
+                    elif ctag == f'{text_ns}tab':
+                        parts.append('\t')
+                    elif ctag == f'{text_ns}line-break':
+                        parts.append('\n')
+                    else:
+                        if child.text: parts.append(child.text)
+                        walk_inline(child, idepth + 1)
+                    if child.tail: parts.append(child.tail)
+            walk_inline(node, depth + 1)
+            out.append(''.join(parts))
+            for item in nested:
+                collect_blocks(item, out, depth + 1)
+            return
+        for child in node:
+            collect_blocks(child, out, depth + 1)
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            entries = archive.infolist()
+            if len(entries) > 500 or sum(e.file_size for e in entries) > 20 * 1024 * 1024: raise CVError('limits')
+            names = set()
+            total_xml_bytes = 0
+            mimetype_ok = False
+            body_paragraphs = []
+            extra_paragraphs = []
+            has_office_text = False
+            for entry in entries:
+                name = entry.filename
+                path = PurePosixPath(name)
+                if name in names or name.startswith('/') or '\\' in name or ':' in name or '..' in path.parts or '\x00' in name: raise CVError('unsafe')
+                names.add(name)
+                if entry.flag_bits & 1: raise CVError('encrypted')
+                if entry.compress_type not in {zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED}: raise CVError('format')
+                if entry.file_size > 4 * 1024 * 1024 or entry.file_size > max(1024, entry.compress_size * 100): raise CVError('limits')
+                lower = name.lower()
+                parts_lower = tuple(p.lower() for p in path.parts)
+                if (any(p in {'basic', 'scripts', 'dialogs', 'objectreplacements', 'embeddings'} or p.startswith('object ') for p in parts_lower)
+                        or any(v in lower for v in ('vbaproject', 'activex'))):
+                    raise CVError('unsafe')
+                if name == 'mimetype':
+                    with archive.open(entry) as stream:
+                        mime_bytes = stream.read(129)
+                    if len(mime_bytes) > 128: raise CVError('format')
+                    mimetype_ok = mime_bytes.strip() == b'application/vnd.oasis.opendocument.text'
+                if lower.endswith('.xml'):
+                    if entry.file_size > 2 * 1024 * 1024: raise CVError('limits')
+                    with archive.open(entry) as stream:
+                        xml_bytes = stream.read(2 * 1024 * 1024 + 1)
+                    if len(xml_bytes) > 2 * 1024 * 1024: raise CVError('limits')
+                    total_xml_bytes += len(xml_bytes)
+                    if total_xml_bytes > 8 * 1024 * 1024: raise CVError('limits')
+                    # LibreOffice emits a 0-byte Configurations2/accelerator/current.xml.
+                    if lower.startswith('configurations2/') and not xml_bytes.strip():
+                        continue
+                    root = fromstring(xml_bytes)
+                    for node in root.iter():
+                        local = node.tag.rsplit('}', 1)[-1]
+                        if local == 'encryption-data': raise CVError('encrypted')
+                        if local in forbidden_tags: raise CVError('unsafe')
+                        if local in container_script_tags and (len(node) > 0 or (node.text and node.text.strip())): raise CVError('unsafe')
+                        if xlink_href in node.attrib:
+                            href = node.attrib[xlink_href].strip()
+                            lower_href = href.lower()
+                            first_sep = min((idx for idx in (lower_href.find('/'), lower_href.find('?'), lower_href.find('#')) if idx != -1), default=len(lower_href))
+                            colon = lower_href.find(':')
+                            if colon != -1 and colon < first_sep and re.fullmatch(r'[a-z][a-z0-9+.-]*', lower_href[:colon]):
+                                if local != 'a' or not lower_href.startswith(('https://', 'http://', 'mailto:', 'tel:')):
+                                    raise CVError('unsafe')
+                            elif '..' in PurePosixPath(href).parts:
+                                raise CVError('unsafe')
+                    if name == 'content.xml':
+                        office_text = root.find(f'.//{office_ns}text')
+                        if office_text is not None:
+                            has_office_text = True
+                            collect_blocks(office_text, body_paragraphs)
+                    elif name == 'styles.xml':
+                        for node in root.iter():
+                            if node.tag in header_footer_tags:
+                                collect_blocks(node, extra_paragraphs)
+            if not mimetype_ok or not has_office_text or not {'mimetype', 'content.xml', 'META-INF/manifest.xml'} <= names:
+                raise CVError('format')
+            return clean_text('\n'.join([*body_paragraphs, *extra_paragraphs]))
+    except CVError: raise
+    except Exception: raise CVError('format') from None
+
+
+def plain_text(data):
+    if b'\x00' in data: raise CVError('format')
+    if len(data) > 512 * 1024:
+        try: data[:65536].decode('utf-8-sig')
+        except UnicodeDecodeError:
+            try: data[:65533].decode('utf-8-sig')
+            except UnicodeDecodeError: raise CVError('format') from None
+        raise CVError('limits')
+    try:
+        text = data.decode('utf-8-sig')
+    except UnicodeDecodeError:
+        raise CVError('format') from None
+    if any(ord(c) < 32 and c not in '\t\n\r\f' for c in text):
+        raise CVError('format')
+    return clean_text(text)
+
+
 def extract(kind, data):
     if not 0 < len(data) <= MAX_UPLOAD: raise CVError('size')
     if kind == 'pdf': return pdf(data)
     if kind == 'docx' and data.startswith(b'PK\x03\x04'): return docx(data)
+    if kind == 'odt' and data.startswith(b'PK\x03\x04'): return odt(data)
+    if kind in {'txt', 'md'}: return plain_text(data)
     raise CVError('format')

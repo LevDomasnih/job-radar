@@ -89,7 +89,7 @@ def test_cv_setup_enrichment_private_replace_and_reflow(browser_factory, browser
             assert not store.db.execute('SELECT 1 FROM usage_ledger').fetchone()
         if javascript:
             page.locator('[name="cv_file"]').set_input_files({'name':'unsafe.exe','mimeType':'application/octet-stream','buffer':b'invalid'})
-            expect(page.locator('[data-cv-status]')).to_have_text('Choose a PDF or DOCX file.')
+            expect(page.locator('[data-cv-status]')).to_have_text('Choose a PDF, DOCX, ODT, TXT, or MD file.')
             page.locator('[name="cv_file"]').set_input_files([])
             expect(page.locator('[data-cv-status]')).to_be_empty()
         page.locator('[name="cv_file"]').set_input_files({'name':'broken.pdf','mimeType':'application/pdf','buffer':b'not a valid PDF'})
@@ -97,9 +97,9 @@ def test_cv_setup_enrichment_private_replace_and_reflow(browser_factory, browser
         expect(page.get_by_role('alert')).to_be_visible();expect(page.get_by_text('resume.docx',exact=True)).to_be_visible()
         with Store(db) as store:assert cv.metadata(store,alice)==before
         page.wait_for_load_state('load')
-        page.locator('[name="cv_file"]').set_input_files({'name':'updated.docx','mimeType':'application/octet-stream','buffer':docx_bytes(CV_TEXT+' Added synthetic experience.')})
+        page.locator('[name="cv_file"]').set_input_files({'name':'updated.md','mimeType':'text/markdown','buffer':(CV_TEXT+' Added synthetic experience.').encode()})
         if not javascript:page.get_by_role('button',name='Replace CV',exact=True).click()
-        expect(page.get_by_text('updated.docx',exact=True)).to_be_visible()
+        expect(page.get_by_text('updated.md',exact=True)).to_be_visible()
         with Store(db) as store:
             assert cv.metadata(store,alice)['revision']!=before['revision']
             assert 'Added synthetic experience.' in cv.text(store.settings(alice),Vault(key),alice)
