@@ -20,7 +20,8 @@ x-common: &common
     JOB_RADAR_SECURE_COOKIES: ${JOB_RADAR_SECURE_COOKIES:-false}
     JOB_RADAR_TRUSTED_PROXIES: ${JOB_RADAR_TRUSTED_PROXIES:-}
     JOB_RADAR_REQUIRE_ADMIN_APPROVAL: ${JOB_RADAR_REQUIRE_ADMIN_APPROVAL:-true}
-  mem_limit: 512m
+    MALLOC_ARENA_MAX: "2"
+  mem_limit: 2g
   cpus: 1
   pids_limit: 128
   logging:

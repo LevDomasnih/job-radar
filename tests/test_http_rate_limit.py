@@ -151,3 +151,97 @@ def test_http_rate_limit_middleware_abuse_alert_and_admin_operations(platform):
         assert 'Rate-limited / blocked (24h)' in ops_html
         health_html = admin_client.get('/admin?view=health').text
         assert 'Abuse or rate-limit spike detected' in health_html
+
+
+def test_abuse_spike_alert_ignores_single_ip_scanner_and_catches_distributed_or_auth_abuse(platform):
+    db, key, alice, bob = platform
+    vault = Vault(key)
+
+    # 1. Single-IP anonymous scanner hitting the 25-row persistence cap must not page the admin.
+    for _ in range(25):
+        telemetry.emit(
+            'web', 'http.rate_limit', level='warning', code='anon_ip',
+            db_path=db, vault=vault, route='/wordpress/.env', status_code=429,
+            meta={'method': 'GET', 'bucket': 'anon_ip', 'ip_hash': 'ip_scanner_1'},
+        )
+    with Store(db) as store:
+        firing = diagnostics.detect_alerts(store.db)
+        assert 'security_abuse_spike' not in firing
+
+    # 2. Two anonymous scanner IPs totaling 50 blocks still stay below the distributed threshold.
+    for _ in range(25):
+        telemetry.emit(
+            'web', 'http.rate_limit', level='warning', code='anon_ip',
+            db_path=db, vault=vault, route='/.env', status_code=429,
+            meta={'method': 'GET', 'bucket': 'anon_ip', 'ip_hash': 'ip_scanner_2'},
+        )
+    with Store(db) as store:
+        firing = diagnostics.detect_alerts(store.db)
+        assert 'security_abuse_spike' not in firing
+
+    # 3. Third distinct IP pushes total to 60+ across >= 3 IPs -> distributed abuse alert fires.
+    for _ in range(10):
+        telemetry.emit(
+            'web', 'http.rate_limit', level='warning', code='anon_ip',
+            db_path=db, vault=vault, route='/login', status_code=429,
+            meta={'method': 'GET', 'bucket': 'anon_ip', 'ip_hash': 'ip_scanner_3'},
+        )
+    with Store(db) as store:
+        firing = diagnostics.detect_alerts(store.db)
+        assert 'security_abuse_spike' in firing
+        meta = firing['security_abuse_spike']['meta']
+        assert meta['distinct_ips'] == 3
+        assert meta['total_blocked'] == 60
+        assert '3 distinct IP(s)' in firing['security_abuse_spike']['summary']
+
+    # 4. Authenticated multi-account abuse (2 accounts totaling 25 blocks, each < 15) fires too.
+    with Store(db) as store:
+        with store.transaction():
+            store.db.execute("DELETE FROM system_events")
+    for uid, count in ((alice, 13), (bob, 12)):
+        for _ in range(count):
+            telemetry.emit(
+                'web', 'http.rate_limit', level='warning', code='user_post',
+                db_path=db, user_id=uid, vault=vault, route='/runs', status_code=429,
+                meta={'method': 'POST', 'bucket': 'user_post', 'ip_hash': 'ip_shared'},
+            )
+    with Store(db) as store:
+        firing = diagnostics.detect_alerts(store.db)
+        assert 'security_abuse_spike' in firing
+        meta = firing['security_abuse_spike']['meta']
+        assert meta['auth_blocked'] == 25
+        assert meta['top_user_count'] == 13
+        assert meta['distinct_users'] == 2
+
+
+def test_browser_icon_routes_cache_404_and_skip_session_writes(platform):
+    db, key, _, _ = platform
+    app = create_app(db, key)
+    with TestClient(app) as client:
+        for path in ('/favicon.ico', '/apple-touch-icon.png', '/apple-touch-icon-precomposed.png'):
+            resp = client.get(path)
+            assert resp.status_code == 404
+            assert resp.headers.get('cache-control') == 'public, max-age=86400'
+            assert resp.headers.get('x-content-type-options') == 'nosniff'
+            head = client.head(path)
+            assert head.status_code == 404
+            assert head.headers.get('cache-control') == 'public, max-age=86400'
+
+
+def test_runtime_memory_headroom_glibc_arenas_and_sqlite_cache(platform):
+    from pathlib import Path
+    import yaml
+
+    db, _, _, _ = platform
+    with Store(db) as store:
+        assert store.db.execute('PRAGMA cache_size').fetchone()[0] == -4000
+
+    dockerfile = Path('Dockerfile').read_text()
+    assert 'MALLOC_ARENA_MAX=2' in dockerfile
+
+    compose = yaml.safe_load(Path('compose.yaml').read_text())
+    services = compose['services']
+    for svc in ('web', 'worker'):
+        assert services[svc]['mem_limit'] == '2g'
+        assert str(services[svc]['environment']['MALLOC_ARENA_MAX']) == '2'
+    assert services['cv-parser']['mem_limit'] == '512m'

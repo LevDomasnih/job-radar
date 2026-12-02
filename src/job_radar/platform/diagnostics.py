@@ -556,11 +556,16 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                 "meta": {"count": sq_row["c"]},
             }
 
-        # 4b. Security / rate-limit abuse spike (>= 25 blocked overall or >= 15 from one account in 15m)
+        # 4b. Security / rate-limit abuse spike: alert on authenticated abuse (>= 15 from one account
+        # or >= 25 across signed-in accounts in 15m) or distributed anonymous bursts (>= 3 distinct IPs
+        # and >= 60 persisted blocks in 15m). Single-IP anonymous scanner bursts stay visible in health
+        # telemetry without paging the admin on every drive-by probe.
         abuse_row = db.execute(
             """SELECT count(*) AS total,
                       SUM(CASE WHEN event='http.rate_limit' OR status_code=429 THEN 1 ELSE 0 END) AS rate_limited,
-                      COUNT(DISTINCT user_hash) AS users
+                      SUM(CASE WHEN user_hash IS NOT NULL THEN 1 ELSE 0 END) AS auth_blocked,
+                      COUNT(DISTINCT user_hash) AS users,
+                      COUNT(DISTINCT json_extract(meta_json, '$.ip_hash')) AS ips
                FROM system_events
                WHERE ts >= ? AND (event='http.rate_limit' OR (event='http.4xx' AND status_code IN (403, 413, 429)))""",
             (stamp - 900,),
@@ -575,10 +580,14 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
         ).fetchone()
         total_blocked = int(abuse_row["total"] or 0) if abuse_row else 0
         rate_limited_count = int(abuse_row["rate_limited"] or 0) if abuse_row else 0
+        auth_blocked = int(abuse_row["auth_blocked"] or 0) if abuse_row else 0
         distinct_users = int(abuse_row["users"] or 0) if abuse_row else 0
+        distinct_ips = int(abuse_row["ips"] or 0) if abuse_row else 0
         top_user_count = int(top_user_row["c"] or 0) if top_user_row else 0
-        if total_blocked >= 25 or top_user_count >= 15:
+        if top_user_count >= 15 or auth_blocked >= 25 or (distinct_ips >= 3 and total_blocked >= 60):
             detail = f"{rate_limited_count} rate-limited, {distinct_users} distinct account(s)"
+            if distinct_ips:
+                detail += f", {distinct_ips} distinct IP(s)"
             if top_user_count:
                 detail += f", top account: {top_user_count}"
             firing["security_abuse_spike"] = {
@@ -588,7 +597,9 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                 "meta": {
                     "total_blocked": total_blocked,
                     "rate_limited": rate_limited_count,
+                    "auth_blocked": auth_blocked,
                     "distinct_users": distinct_users,
+                    "distinct_ips": distinct_ips,
                     "top_user_count": top_user_count,
                 },
             }
