@@ -12,7 +12,7 @@ def collection_preferences_detail(settings):
                 if prefs.contract_duration != 'any' else '')
     languages = (', '.join(search_preferences.LANGUAGES[v] for v in prefs.languages)
                  if prefs.languages else 'All posting languages (default · no filter)')
-    return f'{employment}{duration} · {languages} · {settings.queue_max_age_days} days max ({settings.queue_fresh_days}d fresh).'
+    return f"{employment}{duration} · {languages} · {settings.queue_max_age_days} day{'' if settings.queue_max_age_days == 1 else 's'} max ({settings.queue_fresh_days}d fresh)."
 
 
 def configuration_checklist(store, user_id, settings):
@@ -32,7 +32,7 @@ def configuration_checklist(store, user_id, settings):
             missing='Save your target role' if len(settings.target_roles.strip()) >= 3 else 'Missing'),
         row('location', 'Location & attendance', '/preferences/location',
             detail='; '.join(p['name'] + ': ' + p['value'] for p in current_search(settings)['locations'])),
-        row('search-preferences', 'Collection preferences', '/preferences/search',
+        row('search-preferences', 'Search preferences', '/preferences/search',
             state='Saved preferences', detail=collection_preferences_detail(settings)),
         row('search-plan', 'Choose your search', '/searches#search-start', search_chosen,
             state='Active' if active_search else 'Saved · paused', missing='Choose a search',
@@ -75,18 +75,18 @@ def configuration_checklist(store, user_id, settings):
             complete['notifications'], state=notif_state, missing=notif_missing, detail=notif_detail),
     ]
     execution = [
-        row('execution', 'Pipeline evaluation & limits', '/evaluation?section=ai',
+        row('execution', 'AI evaluation', '/evaluation?section=ai',
             state={'rules': 'Rules screening', 'jev': 'Jev screening', 'llm': 'Text model review'}[settings.screening] +
-                (' · AI briefs' if settings.summaries or settings.screening == 'llm' else ' · no AI briefs'),
-            detail=f'{settings.max_jobs} evaluations per run.'),
+                (' · AI summaries' if settings.summaries or settings.screening == 'llm' else ' · no AI summaries'),
+            detail=f"{settings.max_jobs} evaluation{'' if settings.max_jobs == 1 else 's'} per run (configured in Collection)."),
         row('schedule', 'Choose how to run', '/schedule', complete['schedule'],
             state=schedule['interval_label'] if schedule['enabled'] else 'Manual runs only',
             missing='Choose manual or automatic',
-            detail='Automatic starts when setup is ready. Manual-only runs start from Overview.'),
+            detail='Automatic waits for your confirmation on Overview to start the first run. Manual-only runs start from Overview.'),
     ]
     groups = [{'id': ident, 'title': title, 'rows': rows} for ident, title, rows in [
         ('search', 'Profile & search', search), ('matching', 'Filtering & ranking', matching),
-        ('connections', 'Connections & budget', connections), ('notifications', 'Notifications', notifications_group),
+        ('connections', 'Connectors & budget', connections), ('notifications', 'Notifications', notifications_group),
         ('execution', 'Pipeline execution', execution)]]
     rows = [r for group in groups for r in group['rows']]
     complete = sum(r['complete'] for r in rows)

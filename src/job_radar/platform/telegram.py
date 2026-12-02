@@ -97,7 +97,7 @@ def digest_messages(jobs, *, url, status, progress, mode, created_at):
 
     for index, job in enumerate(jobs, 1):
         rank = job["ranking"]
-        state = "Needs review" if job.get("review") else "Match"
+        state = "Needs human review" if job.get("review") else "AI match"
         marker = "🟡" if job.get("review") else "🟢"
         assessment = job.get('assessment') or {}
         scope = [caption(job["company"], 200)]

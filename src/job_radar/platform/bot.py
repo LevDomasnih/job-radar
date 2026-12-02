@@ -217,13 +217,13 @@ def command_reply(store, user_id, command, origin, clock, sender):
     root = run_url(origin, "placeholder").rsplit("/runs/", 1)[0]
     links = [[button("Overview →", root + "/overview"), button("Inbox →", root + "/")],
              [button("Tracking →", root + "/tracking"), button("Company notes →", root + "/companies")],
-             [button("Runs →", root + "/runs"), button("Settings →", root + "/connections")]]
+             [button("Runs →", root + "/runs"), button("Connectors →", root + "/connections")]]
     run_id = None
     if command == "run":
         setup=store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?',(user_id,)).fetchone()
         from .profile import needs_cv
         if setup and not setup[0] or needs_cv(store.settings(user_id)):
-            return '<b>Finish your profile first.</b> Confirm your experience and target roles before starting a run.',[[button('Finish setup on Overview →',root+'/overview')]],None
+            return '<b>Finish your profile first.</b> Upload your CV and describe your target role before starting a run.',[[button('Finish setup on Overview →',root+'/overview')]],None
         if not store.search_initialized(user_id):
             return '<b>Choose your search first.</b> Select starter presets or generate a search from your profile.',[[button('Choose a search →',root+'/searches')]],None
         active = store.db.execute("SELECT id FROM app_runs WHERE user_id=? AND status IN ('queued','running','cancel_requested') ORDER BY created_at DESC LIMIT 1", (user_id,)).fetchone()
@@ -245,13 +245,16 @@ def command_reply(store, user_id, command, origin, clock, sender):
         rows = store.db.execute("""SELECT r.id,r.mode,r.status,r.created_at,r.progress_json,
             COALESCE((SELECT SUM(COALESCE(charged_usd,reserved_usd)) FROM usage_ledger l WHERE l.run_id=r.id AND l.user_id=r.user_id),0) AS cost
             FROM app_runs r WHERE r.user_id=? ORDER BY r.created_at DESC,r.id DESC LIMIT 5""", (user_id,)).fetchall()
+        from .run_alerts import status_label
         lines = ["<b>Last five runs</b>"]
         for row in rows:
             stamp = datetime.fromisoformat(row["created_at"]).astimezone(UTC).strftime("%d %b · %H:%M UTC")
             progress = json.loads(row["progress_json"])
             evaluated = progress.get("evaluated", 0)
             detail = f" · {evaluated} evaluated" if evaluated else ""
-            lines.append(f'<a href="{escape(run_url(origin, row["id"]), quote=True)}">{escape(stamp)} · {escape(row["mode"])}</a>\n<b>{escape(row["status"].capitalize())}</b> · ${row["cost"]:.2f}{detail}')
+            mode_label = "Search suggestions" if row["mode"] == "suggest_searches" else row["mode"].capitalize()
+            status_text = status_label(row["status"], progress)
+            lines.append(f'<a href="{escape(run_url(origin, row["id"]), quote=True)}">{escape(stamp)} · {escape(mode_label)}</a>\n<b>{escape(status_text)}</b> · ${row["cost"]:.2f}{detail}')
         if not rows:
             lines.append("No runs yet. Send /run to start your first pipeline.")
         return "\n\n".join(lines), [[button("Open Overview →", root + "/overview")]], None
@@ -397,7 +400,7 @@ def accept_update(store, vault, bot_key, update, origin, clock):
             store.db.execute('DELETE FROM telegram_links WHERE user_id=? AND code_hash=?',(link['user_id'],link['code_hash']))
             root=run_url(origin,'placeholder').rsplit('/runs/',1)[0]
             payload={'chat_id':str(sender['id']),'text':'<b>Telegram connected.</b>\nYour private chat is linked. Commands (/run, /track, /links, /history, /settings, /help) and pipeline run notifications are now active. Adjust notification filters anytime in Job Radar.','parse_mode':'HTML','link_preview_options':{'is_disabled':True}}
-            safe=_safe_keyboard([[button('Open dashboard →',root+'/'),button('Notifications →',root+'/connections?section=notifications')]])
+            safe=_safe_keyboard([[button('Open Inbox →',root+'/'),button('Notifications →',root+'/connections?section=notifications')]])
             if safe:
                 payload['reply_markup']={'inline_keyboard':safe}
             store.db.execute('INSERT INTO telegram_command_updates (bot_key,update_id,user_id,command,received_at,reply_json) VALUES (?,?,?,?,?,?)',(bot_key,update_id,link['user_id'],'link',clock,json.dumps(payload)))

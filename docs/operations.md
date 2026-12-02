@@ -12,7 +12,7 @@ Administrators manage accounts under **Administration** (`/admin`):
 ## Service health, logs & alerting
 
 - **System health UI**: Open **Administration → System health** (`/admin?view=health`) for service heartbeats, outbox queues, active alerts, and recent sanitized events.
-- **Rotating logs**: `web` and `worker` write sanitized JSONL logs (`5 × 10 MB`, `0600`) to `data/logs/{web,worker}.jsonl`.
+- **Rotating logs**: `web` and `worker` write sanitized JSONL logs (10 MiB active + 5 rotated backups, up to 60 MiB per service, `0600`) to `data/logs/{web,worker}.jsonl`.
 - **Admin email alerts**: Set `ADMIN_ALERT_EMAIL` (and optional `ADMIN_HEALTH_DIGEST_UTC_HOUR=0..23`) alongside `SMTP_*` in `.env`. `worker` evaluates health every 60s with deduplication, 4/hour and 12/24h caps, and a 5-minute hold-down on transient warnings (`telegram_bot_poll_error`, `telegram_listener_stale`, `freehire_rate_limited`).
 - **Single-command diagnostics**:
   ```bash
@@ -33,7 +33,7 @@ uv run job-radar backup data/backup-$(date -u +%Y%m%dT%H%M%SZ).sqlite3
 
 - Uses SQLite's online backup API and refuses to overwrite existing files.
 - Never regenerate `data/master.key` for an existing database—encrypted credentials and CVs require the matching key.
-- To restore: stop `web` and `worker`, preserve current files/WAL sidecars, verify the backup copy with `--db` (`PRAGMA integrity_check; PRAGMA foreign_key_check;`), then swap cleanly.
+- To restore: stop `web` and `worker`, preserve current files/WAL sidecars, verify the backup copy with `sqlite3 <backup> 'PRAGMA integrity_check; PRAGMA foreign_key_check;'` (or read-only `uv run job-radar --db <backup> stats`), then swap cleanly.
 
 ## Schema migrations
 

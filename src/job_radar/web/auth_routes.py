@@ -276,7 +276,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
                 'short_description':shared_telegram.DEFAULT_SHORT_DESCRIPTION,
                 'description':shared_telegram.DEFAULT_DESCRIPTION,
             }
-            return render(request,'admin_telegram.html',active='admin',selected='telegram',bot=bot_summary,defaults=defaults)
+            return render(request,'admin_telegram.html',active='admin',selected='telegram',bot=bot_summary,defaults=defaults,suppress_saved_banner=True)
         if selected=='health':
             window=request.query_params.get('window','24h')
             if window not in {'1h','24h','7d','30d'}:window='24h'

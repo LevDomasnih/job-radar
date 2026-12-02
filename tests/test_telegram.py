@@ -66,7 +66,7 @@ def test_digest_has_full_summary_escaped_formatting_and_specific_run_links():
     assert "https://jobs.example.test/jobs/1" in message["text"]
     assert "/runs/" not in message["text"]
     assert message["reply_markup"]["inline_keyboard"][0][0]["url"] == "https://jobs.example.test/overview"
-    assert message["parse_mode"] == "HTML" and "Match" in plain and "Provisional" not in plain and "evidence coverage" not in plain
+    assert message["parse_mode"] == "HTML" and "AI match" in plain and "Provisional" not in plain and "evidence coverage" not in plain
     assert "0 evaluated" not in plain and "Digest complete" in plain
     assert "Based on unverified posting claims." not in plain
 
@@ -228,7 +228,7 @@ def test_delivery_errors_stop_without_retry_and_are_visible_on_the_run(platform,
     with TestClient(create_app(db, key)) as web:
         sign_in(web)
         page = web.get(f"/runs/{run}")
-        assert page.status_code == 200 and "0 of 1 messages accepted" in page.text
+        assert page.status_code == 200 and "0 of 1 message accepted" in page.text
 
 
 def test_run_job_deep_link_selects_the_page_containing_that_job(platform, row):

@@ -32,7 +32,7 @@
       </details>
     </div>
   </div>
-  {% if app_record.outcome %}<div class="application-tags">{{ outcome_tag(app_record.outcome) }}<span class="small muted">Closed {{ app_record.closed_on or '· date unknown' }}</span></div>{% endif %}
+  {% if app_record.outcome %}<div class="application-tags">{{ outcome_tag(app_record.outcome) }}<span class="small muted">Closed {{ app_record.closed_on or '(date unknown)' }}</span></div>{% endif %}
   {% if app_record.closure_reason %}<p class="run-summary">{{ app_record.closure_reason }}</p>{% endif %}
 </section>
 <section class="application-notes" aria-label="Application, position, and company notes">

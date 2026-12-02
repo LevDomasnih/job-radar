@@ -8,7 +8,7 @@
   <header class="application-identity">
     <p class="eyebrow">{{ application.company }}</p>
     <h1>{{ application.title }}</h1>
-    <p class="small muted">{% if application.location %}{{ application.location }} · {% endif %}Applied {{ application.applied_on or '· date unknown' }}{% if application.job_id is none %} · <span>Manually added</span>{% endif %}</p>
+    <p class="small muted">{% if application.location %}{{ application.location }} · {% endif %}Applied {{ application.applied_on or '(date unknown)' }}{% if application.job_id is none %} · <span>Manually added</span>{% endif %}</p>
     <div class="application-reference-links">
       {% if evaluation_url %}<a class="text-button" href="{{ evaluation_url }}">Evaluation at application{% if application.match_at_apply is not none %} · {{ application.match_at_apply }}/10{% endif %} →</a>
       {% elif application.job_id is not none %}<span class="small muted">No evaluation captured at application{% if application.match_at_apply is not none %} · Match when applied {{ application.match_at_apply }}/10{% endif %}</span>{% endif %}

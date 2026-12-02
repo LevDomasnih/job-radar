@@ -123,7 +123,7 @@ def test_progress_resumes_after_hidden_without_reloading_or_losing_expanded_evid
         submit_native(page, page.get_by_role('button',name='Sign in',exact=True))
         page.clock.install()
         page.goto(origin+'/runs/'+run)
-        page.get_by_text('Ratings and evidence',exact=True).click()
+        page.get_by_text('Ratings & supporting evidence',exact=True).click()
         page.evaluate("window.reviewMarker=1; window.reviewHidden=true; Object.defineProperty(document,'hidden',{get:()=>window.reviewHidden}); document.dispatchEvent(new Event('visibilitychange'))")
         scroll=page.evaluate('scrollY')
         with Store(platform[0]) as store,store.db:

@@ -278,7 +278,7 @@ def test_admission_budget_cancellation_and_stale_queue(platform):
         with pytest.raises(ValueError, match='OpenRouter key'): enqueue(store, alice)
         prepare(store, key, alice)
         ident = enqueue(store, alice)
-        with pytest.raises(ValueError, match='active task'): enqueue(store, alice)
+        with pytest.raises(ValueError, match='active run'): enqueue(store, alice)
         run = store.claim()
         with store.db: store.db.execute("UPDATE app_runs SET status='cancel_requested' WHERE id=?", (ident,))
         assert suggestions.execute(store, Vault(key), run, client=client) == 'cancelled'

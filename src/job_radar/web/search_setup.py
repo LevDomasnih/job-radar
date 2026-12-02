@@ -26,7 +26,7 @@ def current_search(settings, usefulness=None):
         if duration != 'any':details.append(search_preferences.CONTRACT_DURATION_LABELS[duration])
         if languages:details.append(names(languages,search_preferences.LANGUAGES))
         if entry.seniority:
-            details.append('Career tags: '+', '.join(s.replace('_',' ').capitalize() for s in entry.seniority)+(' + unspecified' if entry.include_unspecified else ''))
+            details.append('Seniority: '+', '.join(s.replace('_',' ').capitalize() for s in entry.seniority)+(' + unspecified' if entry.include_unspecified else ''))
         if entry.categories:details.append('Categories: '+', '.join(c.replace('_',' ').capitalize() for c in entry.categories))
         stats = usefulness.get(discovery.role_identity(entry)) if usefulness is not None else None
         result['roles' if entry.enabled else 'paused'].append({'name':entry.name,'details':' · '.join(details),'usefulness':stats})

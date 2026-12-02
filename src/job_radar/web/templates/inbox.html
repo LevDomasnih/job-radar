@@ -8,14 +8,14 @@
   {% if not shortlist and not configuration_ready %}<a class="button" href="/overview">Finish setup →</a>{% endif %}
 </div>
 {% if not shortlist %}{% include "_posting_notice.html" %}
-<details class="pool-summary"><summary>Pool summary · {{ counts.total }} positions · {{ counts.matches }} assessed matches{% if counts.old_settings %} · {{ counts.old_settings }} evaluated with old settings{% endif %}{% if counts.posting_updated %} · {{ counts.posting_updated }} with posting updates{% endif %}</summary><section class="metrics" aria-label="Pool summary">
+<details class="pool-summary"><summary>Pool summary · {{ counts.total }} position{{ '' if counts.total == 1 else 's' }} · {{ counts.matches }} assessed match{{ '' if counts.matches == 1 else 'es' }}{% if counts.old_settings %} · {{ counts.old_settings }} evaluated with old settings{% endif %}{% if counts.posting_updated %} · {{ counts.posting_updated }} with posting updates{% endif %}</summary><section class="metrics" aria-label="Pool summary">
   <div class="metric"><span>Shared pool</span><strong>{{ counts.total }}</strong></div>
   <div class="metric"><span>Assessed matches</span><strong class="signal-text tone-positive">{{ counts.matches }}</strong></div>
   <div class="metric"><span>Needs human review</span><strong class="signal-text tone-review">{{ counts.review }}</strong></div>
   <div class="metric"><span>Pending evaluation</span><strong>{{ counts.pending }}</strong></div>
 </section>{% if counts.old_settings or counts.posting_updated %}<p class="small muted">{% if counts.old_settings %}{{ counts.old_settings }} evaluated with old settings{% endif %}{% if counts.old_settings and counts.posting_updated %} · {% endif %}{% if counts.posting_updated %}{{ counts.posting_updated }} with posting updates{% endif %} · <a href="/runs">Re-evaluate in Runs →</a></p>{% endif %}</details>{% endif %}
-<div class="section-bar inbox-view-bar"><div>{% if not shortlist %}<h2 class="desktop-view-heading">{{ views.get(view,'Positions') }}</h2>{% endif %}<span class="small muted" data-filter-sync="count" aria-live="polite">{{ filtered }} positions</span></div></div>
-{% if not shortlist %}<div data-filter-sync="views"><label class="mobile-view-picker"><span class="sr-only">Opportunity view</span><select aria-label="Opportunity view" data-destination-select>{% for value,name in views.items() %}<option value="{{ view_links[value] }}" {{ 'selected' if view==value else '' }}>{{ name }}</option>{% endfor %}</select></label>
+<div class="section-bar inbox-view-bar"><div>{% if not shortlist %}<h2 class="desktop-view-heading">{{ views.get(view, 'Pending AI' if view == 'pending' else 'Positions') }}</h2>{% endif %}<span class="small muted" data-filter-sync="count" aria-live="polite">{{ filtered }} position{{ '' if filtered == 1 else 's' }}</span></div></div>
+{% if not shortlist %}<div data-filter-sync="views"><label class="mobile-view-picker"><span class="sr-only">Opportunity view</span><select aria-label="Opportunity view" data-destination-select>{% if view == 'pending' and 'pending' not in views %}<option value="/?view=pending" selected>Pending AI</option>{% endif %}{% for value,name in views.items() %}<option value="{{ view_links[value] }}" {{ 'selected' if view==value else '' }}>{{ name }}</option>{% endfor %}</select></label>
 <nav class="tabs opportunity-tabs" aria-label="Inbox views">
 {% for value,name in views.items() %}
   <a class="{{ 'active' if view == value else '' }}" {{ 'aria-current=page' if view == value else '' }} href="{{ view_links[value] }}">{{ name }}</a>
@@ -38,7 +38,7 @@
       <div class="card-top" data-effective-state="{{ job.effective_state.code }}"><span class="company-avatar" aria-hidden="true">{{ job.company[:1]|upper }}</span><span class="company-name">{{ job.company }}</span><span class="tag {{ outcome_class(job.effective_state.code) if job.effective_state.is_outcome else status_class(job.effective_state.code, job.effective_state.context) }}">{{ job.effective_state.label }}</span></div>
       <a class="job-title" href="{{ job_url(job.id,return_to) }}">{{ job.title }}</a>
       {% if job.location %}<div class="job-location">{{ job.location }}</div>{% endif %}
-      <p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} days {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since discovery · posting date unknown' }}{% endif %}{% if job.queue.deferred and job.queue.deferred not in ('ignore', 'applied', 'want_to_apply') %} · {{ queue_reasons[job.queue.deferred] }}{% endif %}</p>
+      <p class="small muted">{% if job.queue.age_days is not none %}{{ job.queue.age_days }} day{{ '' if job.queue.age_days == 1 else 's' }} {{ 'since posting' if job.queue.age_basis == 'posted_at' else 'since discovery · posting date unknown' }}{% endif %}{% if job.queue.deferred and job.queue.deferred not in ('ignore', 'applied', 'want_to_apply') %} · {{ queue_reasons[job.queue.deferred] }}{% endif %}</p>
       {% set card_summary = job.assessment.get('position_summary') or job.assessment.summary %}
       <p class="job-excerpt">{{ card_summary if job.assessment.get('position_summary') else card_summary[:190] ~ ('…' if card_summary|length > 190 else '') }}</p>
     </div>
