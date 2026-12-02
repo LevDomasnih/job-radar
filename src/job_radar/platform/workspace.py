@@ -119,29 +119,55 @@ def resolve_evaluation(rows, content_hash, final_key, config_fp):
 
 class Inputs:
     """One owner's current inputs, discarded at the end of the read operation."""
-    def __init__(self, store, owner):
+    def __init__(self, store, owner, *, target_job_id=None):
         from job_radar.platform.discovery import owned_jobs_cte
         self.owner = owner
-        self.companies = {
-            r['id']: dict(r)
-            for r in store.db.execute(
-                owned_jobs_cte() + 'SELECT DISTINCT c.* FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id JOIN companies c ON c.source_name=j.company',
-                (owner,) * 6,
+        if target_job_id is not None:
+            self.companies = {
+                r['id']: dict(r)
+                for r in store.db.execute(
+                    'SELECT DISTINCT c.* FROM jobs j JOIN companies c ON c.source_name=j.company WHERE j.id=?',
+                    (target_job_id,),
+                )
+            }
+            attempt_rows = store.db.execute(
+                '''SELECT a.job_id,a.stage,a.semantic_key,a.created_at,l.charged_usd,l.diagnostics_json
+                FROM ai_attempts a JOIN usage_ledger l ON l.id=a.ledger_id AND l.user_id=a.user_id
+                WHERE a.user_id=? AND a.job_id=? ORDER BY a.ledger_id DESC''',
+                (owner, target_job_id),
             )
-        }
-        self.names = {r['source_name']: r['id'] for r in self.companies.values()}
-        self.attempts = defaultdict(list)
-        for r in store.db.execute('''SELECT a.job_id,a.stage,a.semantic_key,a.created_at,l.charged_usd,l.diagnostics_json
-            FROM ai_attempts a JOIN usage_ledger l ON l.id=a.ledger_id AND l.user_id=a.user_id
-            WHERE a.user_id=? ORDER BY a.ledger_id DESC''', (owner,)):
-            self.attempts[(r['job_id'], r['stage'], r['semantic_key'])].append(dict(r))
-        evaluations = [
-            dict(r)
-            for r in store.db.execute(
-                'SELECT id,job_id,evaluation_key,input_hash,result_json,config_json,created_at FROM evaluations WHERE user_id=? ORDER BY created_at DESC,id DESC',
+            evaluations = [
+                dict(r)
+                for r in store.db.execute(
+                    'SELECT id,job_id,evaluation_key,input_hash,result_json,config_json,created_at FROM evaluations WHERE user_id=? AND job_id=? ORDER BY created_at DESC,id DESC',
+                    (owner, target_job_id),
+                )
+            ]
+        else:
+            self.companies = {
+                r['id']: dict(r)
+                for r in store.db.execute(
+                    owned_jobs_cte() + 'SELECT DISTINCT c.* FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id JOIN companies c ON c.source_name=j.company',
+                    (owner,) * 6,
+                )
+            }
+            attempt_rows = store.db.execute(
+                '''SELECT a.job_id,a.stage,a.semantic_key,a.created_at,l.charged_usd,l.diagnostics_json
+                FROM ai_attempts a JOIN usage_ledger l ON l.id=a.ledger_id AND l.user_id=a.user_id
+                WHERE a.user_id=? ORDER BY a.ledger_id DESC''',
                 (owner,),
             )
-        ]
+            evaluations = [
+                dict(r)
+                for r in store.db.execute(
+                    'SELECT id,job_id,evaluation_key,input_hash,result_json,config_json,created_at FROM evaluations WHERE user_id=? ORDER BY created_at DESC,id DESC',
+                    (owner,),
+                )
+            ]
+        self.names = {r['source_name']: r['id'] for r in self.companies.values()}
+        self.attempts = defaultdict(list)
+        for r in attempt_rows:
+            self.attempts[(r['job_id'], r['stage'], r['semantic_key'])].append(dict(r))
         self.results = {(r['job_id'],r['evaluation_key']):r['result_json'] for r in evaluations}
         self.evaluated_at = {(r['job_id'],r['evaluation_key']):r['created_at'] for r in evaluations}
         self.cached = set(self.results)

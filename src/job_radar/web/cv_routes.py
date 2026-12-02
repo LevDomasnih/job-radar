@@ -59,17 +59,26 @@ def install(app, db_path, vault, form, auth, preference_page, public_origin=''):
                     if count > MAX_UPLOAD+16000: raise HTTPException(413, ERRORS['size'])
                     chunks.append(part)
             request._body = b''.join(chunks)
+            chunks.clear()
             parsed = await form(request, uploads=True)
             uploaded = parsed.get('cv_file')
             if not isinstance(uploaded, UploadFile): raise CVError(ERRORS['format'])
+            revision = str(parsed.get('revision', ''))
+            filename = uploaded.filename
             data = await uploaded.read(MAX_UPLOAD+1)
+            # Release spooled /tmp multipart file and raw body bytes immediately before waiting on parser slots.
+            await parsed.close()
+            parsed = None
+            request._body = b''
+            if hasattr(request, '_form'):
+                request._form = None
             if not 0 < len(data) <= MAX_UPLOAD: raise HTTPException(413, ERRORS['size'])
             try:
                 await asyncio.wait_for(slots.acquire(), timeout=8.0)
             except TimeoutError:
                 raise HTTPException(429, 'CV processing is busy. Try again shortly.') from None
             try:
-                await run_in_threadpool(process, user['id'], str(parsed.get('revision', '')), uploaded.filename, data)
+                await run_in_threadpool(process, user['id'], revision, filename, data)
             finally:
                 slots.release()
         except TimeoutError:

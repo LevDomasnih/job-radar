@@ -204,20 +204,26 @@ def install(app, db_path, render, form, auth, read_page):
     async def application_action(request: Request, job_id: int):
         user = auth(request)
         data = await form(request)
-        with Store(db_path) as store:
-            record=applications.get(store,user['id'],job_id)
-        if not record:raise HTTPException(404,'Application not found.')
         request.state.tracking_back_to=parse_qs(urlsplit(destination(data.get('return_to'))).query).get('from',[None])[0]
         def update():
             with Store(db_path) as store, store.transaction():
-
+                record=applications.get(store,user['id'],job_id)
+                if not record:
+                    raise applications.TrackerError('Application not found.', 404)
                 applications.update(store, user['id'], job_id, data.get('revision'), str(data.get('action', '')), data)
+                return record
         try:
-            await run_in_threadpool(update)
+            record = await run_in_threadpool(update)
         except applications.TrackerError as exc:
             if exc.status not in {400, 409}:
                 raise HTTPException(exc.status, str(exc)) from None
             request.state.errors = {'form': str(exc)}
+            def lookup():
+                with Store(db_path) as store:
+                    return applications.get(store, user['id'], job_id)
+            record = await run_in_threadpool(lookup)
+            if not record:
+                raise HTTPException(404, 'Application not found.')
             response = await run_in_threadpool(application_detail, request, record['id'])
             response.status_code = exc.status
             return response

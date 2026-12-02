@@ -2,6 +2,7 @@ import hashlib
 import os
 import re
 import secrets
+import sqlite3
 import time
 from datetime import UTC, datetime
 from functools import wraps
@@ -193,6 +194,13 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             duration_ms = int((time.monotonic() - started) * 1000)
             route_obj = request.scope.get("route")
             route_path = getattr(route_obj, "path", None) or "<unmatched>"
+            if isinstance(exc, sqlite3.Error):
+                await run_in_threadpool(
+                    telemetry.emit,
+                    "web", "sqlite.error", level="error", db_path=db_path, request_id=req_id,
+                    route=route_path, status_code=500, duration_ms=duration_ms, exc=exc,
+                    meta={"method": request.method}, persist=False,
+                )
             await run_in_threadpool(
                 telemetry.emit,
                 "web", "http.5xx", level="error", db_path=db_path, request_id=req_id,

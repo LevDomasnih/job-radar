@@ -41,7 +41,11 @@ def browse(store,user_id,kind,selection,page=1):
         where.append('x.mode=?');args.append(selection['mode'])
     if kind=='runs':
         source='app_runs x'
-        projection='x.*,(SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger l WHERE l.run_id=x.id AND l.user_id=x.user_id) AS cost'
+        projection=(
+            'x.id,x.user_id,x.mode,x.status,x.target_job_id,x.created_at,x.started_at,x.ended_at,'
+            'x.heartbeat,x.progress_json,x.error,x.retry_delivery_id,x.retry_ai,'
+            '(SELECT COALESCE(SUM(COALESCE(charged_usd,reserved_usd)),0) FROM usage_ledger l WHERE l.run_id=x.id AND l.user_id=x.user_id) AS cost'
+        )
     elif kind in {'email','telegram'}:
         source=('email_deliveries' if kind=='email' else 'deliveries')+' x JOIN app_runs r ON r.id=x.run_id AND r.user_id=x.user_id'
         projection='x.id,x.run_id,x.status,x.created_at,r.status AS run_status'+(',x.error_code' if kind=='email' else ',x.message_id')

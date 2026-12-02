@@ -7,7 +7,7 @@ x-common: &common
   init: true
   read_only: true
   tmpfs:
-    - /tmp:size=32m,mode=1777,noexec,nosuid,nodev
+    - /tmp:size=64m,mode=1777,noexec,nosuid,nodev
   cap_drop: [ALL]
   security_opt: [no-new-privileges:true]
   volumes:

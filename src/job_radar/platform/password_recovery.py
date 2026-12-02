@@ -74,6 +74,15 @@ def process_one(store,vault,config,send_mail=None):
     if send_mail is None:
         from job_radar.platform.mail import send
         send_mail=send
+    stamp = time.time()
+    has_expired = store.db.execute(
+        "SELECT 1 FROM password_resets WHERE expires_at<=? AND invalidated_at IS NULL LIMIT 1", (stamp,)
+    ).fetchone()
+    has_due = bool(config) and store.db.execute(
+        "SELECT 1 FROM password_resets WHERE status='queued' AND next_attempt_at<=? LIMIT 1", (stamp,)
+    ).fetchone()
+    if not has_expired and not has_due:
+        return False
     with store.transaction():
 
         store.db.execute("""UPDATE password_resets SET token_ciphertext=NULL,invalidated_at=COALESCE(invalidated_at,?),

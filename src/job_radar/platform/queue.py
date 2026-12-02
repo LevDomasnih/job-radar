@@ -70,7 +70,39 @@ class QueuePlan:
         return sum(not item.complete and bool(item.queue["deferred"]) for item in self.items)
 
 
-def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=None, *, inputs=None, baselines=None, refresh_scope=None):
+def load_queue_rows(store, user_id, target_job_id=None):
+    """Fetch job columns needed for planning without loading unused raw_payload blobs."""
+    job_cols = ','.join(
+        'j."' + r[1].replace('"', '""') + '"'
+        for r in store.db.execute('PRAGMA table_info(jobs)')
+        if r[1] != 'raw_payload'
+    )
+    if target_job_id is None:
+        return [
+            dict(r)
+            for r in store.db.execute(
+                discovery.owned_jobs_cte()
+                + f"""SELECT {job_cols},u.state,u.overrides_json,a.tracked AS application_tracked
+                FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id
+                LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
+                LEFT JOIN applications a ON a.job_id=j.id AND a.user_id=?
+                ORDER BY j.first_seen_at DESC,j.id DESC""",
+                (*(user_id,) * 6, user_id, user_id),
+            )
+        ]
+    return [
+        dict(r)
+        for r in store.db.execute(
+            f"""SELECT {job_cols},u.state,u.overrides_json,a.tracked AS application_tracked FROM jobs j
+            LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
+            LEFT JOIN applications a ON a.job_id=j.id AND a.user_id=?
+            WHERE j.id=? ORDER BY j.first_seen_at DESC,j.id DESC""",
+            (user_id, user_id, target_job_id),
+        )
+    ]
+
+
+def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=None, *, inputs=None, baselines=None, refresh_scope=None, rows=None):
     """Use only current owned caches, rules and user corrections; make no paid calls."""
     if refresh_scope not in {None, 'old_settings', 'posting_updated'}:
         raise ValueError('Unknown refresh scope')
@@ -81,7 +113,6 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
     baseline = baselines.bind(user_id, settings) if baselines is not None else lambda job: rule_assessment(job, settings)
     final_key, screen_key = key_builder(settings), key_builder(settings, screening=True)
     config_fp = fingerprint(settings.evaluation_config())
-    personal = target_job_id is None
     if inputs is not None:
         evals_by_job = inputs.evaluations_by_job
     else:
@@ -94,24 +125,8 @@ def plan_queue(store, user_id, settings, target_job_id=None, run_id=None, at=Non
         eval_query += ' ORDER BY created_at DESC,id DESC'
         for r in store.db.execute(eval_query, eval_args):
             evals_by_job[r['job_id']].append(dict(r))
-    if personal:
-        rows = store.db.execute(
-            discovery.owned_jobs_cte() +
-            """SELECT j.*,u.state,u.overrides_json,a.tracked AS application_tracked
-            FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id
-            LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
-            LEFT JOIN applications a ON a.job_id=j.id AND a.user_id=?
-            ORDER BY j.first_seen_at DESC,j.id DESC""",
-            (*(user_id,) * 6, user_id, user_id),
-        )
-    else:
-        rows = store.db.execute(
-            """SELECT j.*,u.state,u.overrides_json,a.tracked AS application_tracked FROM jobs j
-            LEFT JOIN user_jobs u ON u.job_id=j.id AND u.user_id=?
-            LEFT JOIN applications a ON a.job_id=j.id AND a.user_id=?
-            WHERE j.id=? ORDER BY j.first_seen_at DESC,j.id DESC""",
-            (user_id, user_id, target_job_id),
-        )
+    if rows is None:
+        rows = load_queue_rows(store, user_id, target_job_id=target_job_id)
     for row in rows:
         job = dict(row)
         key = final_key(job)

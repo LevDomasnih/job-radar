@@ -75,6 +75,11 @@ def _message_payload(chat_id: str, emails: list[str], total: int) -> dict:
 def process_one(store, vault, client=None) -> bool:
     """Claim and send at most one due pending-approval admin Telegram notification."""
     stamp = time.time()
+    if not store.db.execute(
+        "SELECT 1 FROM admin_pending_notifications WHERE status='queued' AND next_attempt_at<=? LIMIT 1",
+        (stamp,),
+    ).fetchone():
+        return False
     token = None
     chat_id = ''
     payload = None

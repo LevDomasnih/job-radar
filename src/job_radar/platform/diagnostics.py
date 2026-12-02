@@ -494,8 +494,13 @@ TELEGRAM_POLL_ERROR_THRESHOLD = 3
 TELEGRAM_PERSISTENT_ERRORS = frozenset({"webhook_active", "polling_conflict"})
 
 
-def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dict[str, dict]:
-    """Compute currently firing application-level alerts from SQLite state."""
+def detect_alerts(
+    db: sqlite3.Connection,
+    *,
+    db_path: str | Path | None = None,
+    now_ts: float | None = None,
+) -> dict[str, dict]:
+    """Compute currently firing application-level alerts from SQLite state and sanitized logs."""
     stamp = time.time() if now_ts is None else now_ts
     firing: dict[str, dict] = {}
     has_events = _table_exists(db, "system_events")
@@ -543,17 +548,23 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                 "meta": {"count": cv_row["c"]},
             }
 
-        # 4. SQLite lock/contention errors (>= 5 in 15m)
+        # 4. SQLite lock/contention errors (>= 5 in 15m across SQLite telemetry and JSONL logs)
         sq_row = db.execute(
             "SELECT count(*) AS c FROM system_events WHERE ts >= ? AND event='sqlite.error'",
             (stamp - 900,),
         ).fetchone()
-        if sq_row and sq_row["c"] >= 5:
+        sq_db_count = int(sq_row["c"] or 0) if sq_row else 0
+        sq_jsonl_count = 0
+        if db_path:
+            jsonl_errors = telemetry.read_jsonl_logs(db_path, since_ts=stamp - 900, min_level="error", limit=50)
+            sq_jsonl_count = sum(1 for item in jsonl_errors if item.get("event") == "sqlite.error")
+        sq_count = max(sq_db_count, sq_jsonl_count)
+        if sq_count >= 5:
             firing["sqlite_contention"] = {
                 "severity": "warning",
                 "title": "SQLite errors / lock contention",
-                "summary": f"{sq_row['c']} SQLite operational error(s) in the last 15m.",
-                "meta": {"count": sq_row["c"]},
+                "summary": f"{sq_count} SQLite operational error(s) in the last 15m.",
+                "meta": {"count": sq_count},
             }
 
         # 4b. Security / rate-limit abuse spike: alert on authenticated abuse (>= 15 from one account
@@ -605,22 +616,33 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
             }
 
     # 5. Auth/system email failures or stuck queued > 5m
+    # Suppress stuck-queue checks while maintenance drain intentionally pauses mail_cycle,
+    # and require >= 2 distinct accounts for smtp_rejected (single recipient typo).
+    draining = maintenance.is_draining(db)
     auth_issues = []
+    cutoff_1h_iso = datetime.fromtimestamp(stamp - 3600, UTC).isoformat()
     for table, time_col in (("email_verifications", "requested_at"), ("password_resets", "requested_at"), ("approval_emails", "created_at")):
         if not _table_exists(db, table):
             continue
-        bad = db.execute(
-            f"SELECT count(*) FROM {table} WHERE status IN ('failed','uncertain') AND updated_at >= ?",
-            (datetime.fromtimestamp(stamp - 3600, UTC).isoformat(),),
+        systemic_bad = db.execute(
+            f"SELECT count(*) FROM {table} WHERE status IN ('failed','uncertain') AND updated_at >= ? "
+            "AND (status='uncertain' OR COALESCE(error_code,'') != 'smtp_rejected')",
+            (cutoff_1h_iso,),
         ).fetchone()[0]
+        rejected_users = db.execute(
+            f"SELECT count(DISTINCT user_id) FROM {table} WHERE status='failed' AND error_code='smtp_rejected' AND updated_at >= ?",
+            (cutoff_1h_iso,),
+        ).fetchone()[0]
+        bad = systemic_bad + (rejected_users if rejected_users >= 2 else 0)
         stuck = 0
-        if time_col == "requested_at":
-            stuck = db.execute(f"SELECT count(*) FROM {table} WHERE status='queued' AND {time_col} <= ?", (stamp - 300,)).fetchone()[0]
-        else:
-            stuck = db.execute(
-                f"SELECT count(*) FROM {table} WHERE status='queued' AND {time_col} <= ?",
-                (datetime.fromtimestamp(stamp - 300, UTC).isoformat(),),
-            ).fetchone()[0]
+        if not draining:
+            if time_col == "requested_at":
+                stuck = db.execute(f"SELECT count(*) FROM {table} WHERE status='queued' AND {time_col} <= ?", (stamp - 300,)).fetchone()[0]
+            else:
+                stuck = db.execute(
+                    f"SELECT count(*) FROM {table} WHERE status='queued' AND {time_col} <= ?",
+                    (datetime.fromtimestamp(stamp - 300, UTC).isoformat(),),
+                ).fetchone()[0]
         if bad or stuck:
             auth_issues.append(f"{table}: failed/uncertain={bad}, stuck_queued={stuck}")
     if auth_issues:
@@ -631,7 +653,7 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
             "meta": {"queues": auth_issues},
         }
 
-    # 6. Systemic upstream outage (>= 2 distinct users hitting collection_error or provider_error in 30m)
+    # 6. Systemic upstream outage (>= 2 distinct users hitting collection_error, provider_error, or openrouter_rate in 30m)
     if _table_exists(db, "app_runs"):
         cutoff_30m = datetime.fromtimestamp(stamp - 1800, UTC).isoformat()
         per_code_users: dict[str, set[str]] = {}
@@ -640,7 +662,7 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                 fcode = json.loads(row["progress_json"] or "{}").get("failure_code")
             except json.JSONDecodeError:
                 fcode = None
-            if fcode in {"collection_error", "provider_error"}:
+            if fcode in {"collection_error", "provider_error", "openrouter_rate"}:
                 per_code_users.setdefault(fcode, set()).add(row["user_id"])
         for fcode, users in per_code_users.items():
             if len(users) >= 2:
@@ -651,12 +673,20 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                     "meta": {"failure_code": fcode, "distinct_users": len(users)},
                 }
 
-        # 7. Stuck queued runs (> 15m); suppressed intentionally during maintenance/release drain.
-        if not maintenance.is_draining(db):
-            stuck_runs = db.execute(
-                "SELECT count(*) FROM app_runs WHERE status='queued' AND created_at <= ?",
-                (datetime.fromtimestamp(stamp - 900, UTC).isoformat(),),
-            ).fetchone()[0]
+        # 7. Stuck queued runs (> 15m past eligibility); ignores cooldown-deferred runs and maintenance drain.
+        if not draining:
+            app_run_cols = {r[1] for r in db.execute("PRAGMA table_info(app_runs)")}
+            cutoff_15m = datetime.fromtimestamp(stamp - 900, UTC).isoformat()
+            if "not_before" in app_run_cols:
+                stuck_runs = db.execute(
+                    "SELECT count(*) FROM app_runs WHERE status='queued' AND created_at <= ? AND COALESCE(not_before, 0) <= ?",
+                    (cutoff_15m, stamp - 900),
+                ).fetchone()[0]
+            else:
+                stuck_runs = db.execute(
+                    "SELECT count(*) FROM app_runs WHERE status='queued' AND created_at <= ?",
+                    (cutoff_15m,),
+                ).fetchone()[0]
             if stuck_runs >= 1:
                 firing["runs_queue_stuck"] = {
                     "severity": "warning",
@@ -747,6 +777,19 @@ def detect_alerts(db: sqlite3.Connection, *, now_ts: float | None = None) -> dic
                 "hold_seconds": WARNING_HOLD_SECONDS,
             }
 
+    # 12. Web service heartbeat stale (only after web has checked in at least once)
+    if _table_exists(db, "service_heartbeats"):
+        web_hb = db.execute("SELECT heartbeat FROM service_heartbeats WHERE service='web'").fetchone()
+        if web_hb and stamp - float(web_hb["heartbeat"]) > HEARTBEAT_STALE_SECONDS:
+            age = int(stamp - float(web_hb["heartbeat"]))
+            firing["web_heartbeat_stale"] = {
+                "severity": "warning",
+                "title": "Web service heartbeat stale",
+                "summary": f"No web heartbeat for {age}s (threshold {HEARTBEAT_STALE_SECONDS}s).",
+                "meta": {"age_seconds": age},
+                "hold_seconds": WARNING_HOLD_SECONDS,
+            }
+
     return firing
 
 
@@ -754,7 +797,7 @@ def evaluate_health(store, *, now_ts: float | None = None) -> dict[str, dict]:
     """Reconcile live health checks into deduplicated admin_alerts rows."""
     stamp = time.time() if now_ts is None else now_ts
     created = now() if now_ts is None else datetime.fromtimestamp(stamp, UTC).isoformat()
-    firing = detect_alerts(store.db, now_ts=stamp)
+    firing = detect_alerts(store.db, db_path=getattr(store, "path", None), now_ts=stamp)
     with store.transaction():
         existing = {
             row["fingerprint"]: dict(row)
@@ -785,7 +828,17 @@ def evaluate_health(store, *, now_ts: float | None = None) -> dict[str, dict]:
                     if first_ts is None or (stamp - first_ts) >= hold_seconds:
                         next_email_status = "pending"
                         next_email_kind = "firing"
-                elif prev["email_status"] in {"sent", "suppressed"} and prev["last_notified_at"] > 0 and (stamp - prev["last_notified_at"]) >= reminder_wait:
+                elif prev["email_status"] == "failed" and prev["last_notified_at"] == 0 and _table_exists(store.db, "admin_alert_sends"):
+                    # Bounded retry with 5-minute backoff so transient SMTP outages do not permanently silence an incident.
+                    recent_fail = store.db.execute(
+                        "SELECT count(*) AS c, MAX(sent_at) AS last_at FROM admin_alert_sends "
+                        "WHERE fingerprint=? AND status='failed' AND sent_at >= ?",
+                        (fp, stamp - 3600),
+                    ).fetchone()
+                    if recent_fail and int(recent_fail["c"] or 0) < 3 and (recent_fail["last_at"] is None or stamp - float(recent_fail["last_at"]) >= 300):
+                        next_email_status = "pending"
+                        next_email_kind = "firing"
+                elif prev["email_status"] in {"sent", "suppressed", "failed"} and prev["last_notified_at"] > 0 and (stamp - prev["last_notified_at"]) >= reminder_wait:
                     next_email_status = "pending"
                     next_email_kind = "reminder"
                 store.db.execute(
@@ -821,11 +874,20 @@ def recover_alerts(store) -> None:
 
 
 def _alert_rate_limited(db: sqlite3.Connection, stamp: float) -> bool:
-    hour_count = db.execute("SELECT count(*) FROM admin_alert_sends WHERE sent_at >= ?", (stamp - 3600,)).fetchone()[0]
-    if hour_count >= MAX_ALERTS_PER_HOUR:
+    hour_sent = db.execute(
+        "SELECT count(*) FROM admin_alert_sends WHERE sent_at >= ? AND status IN ('sent','sending','uncertain')",
+        (stamp - 3600,),
+    ).fetchone()[0]
+    if hour_sent >= MAX_ALERTS_PER_HOUR:
         return True
-    day_count = db.execute("SELECT count(*) FROM admin_alert_sends WHERE sent_at >= ?", (stamp - 86400,)).fetchone()[0]
-    return day_count >= MAX_ALERTS_PER_DAY
+    hour_all = db.execute("SELECT count(*) FROM admin_alert_sends WHERE sent_at >= ?", (stamp - 3600,)).fetchone()[0]
+    if hour_all >= MAX_ALERTS_PER_HOUR * 3:
+        return True
+    day_sent = db.execute(
+        "SELECT count(*) FROM admin_alert_sends WHERE sent_at >= ? AND status IN ('sent','sending','uncertain')",
+        (stamp - 86400,),
+    ).fetchone()[0]
+    return day_sent >= MAX_ALERTS_PER_DAY
 
 
 def process_alert_email(store, mail_config, send_mail=mail.send, *, now_ts: float | None = None) -> bool:
@@ -837,21 +899,22 @@ def process_alert_email(store, mail_config, send_mail=mail.send, *, now_ts: floa
         return False
     stamp = time.time() if now_ts is None else now_ts
 
-    # 1. Check pending firing/reminder/resolved alert
+    # 1. Check pending firing/reminder/resolved alert (read-only pre-check avoids idle BEGIN IMMEDIATE locks)
     row = None
-    with store.transaction():
-        if _alert_rate_limited(store.db, stamp):
-            return False
-        candidate = store.db.execute(
-            "SELECT * FROM admin_alerts WHERE email_status='pending' "
-            "ORDER BY CASE severity WHEN 'critical' THEN 0 ELSE 1 END, last_seen_at ASC LIMIT 1"
-        ).fetchone()
-        if candidate is not None:
-            row = dict(candidate)
-            store.db.execute(
-                "UPDATE admin_alerts SET email_status='sending',email_error_code=NULL WHERE fingerprint=?",
-                (row["fingerprint"],),
-            )
+    if store.db.execute("SELECT 1 FROM admin_alerts WHERE email_status='pending' LIMIT 1").fetchone():
+        with store.transaction():
+            if _alert_rate_limited(store.db, stamp):
+                return False
+            candidate = store.db.execute(
+                "SELECT * FROM admin_alerts WHERE email_status='pending' "
+                "ORDER BY CASE severity WHEN 'critical' THEN 0 ELSE 1 END, last_seen_at ASC LIMIT 1"
+            ).fetchone()
+            if candidate is not None:
+                row = dict(candidate)
+                store.db.execute(
+                    "UPDATE admin_alerts SET email_status='sending',email_error_code=NULL WHERE fingerprint=?",
+                    (row["fingerprint"],),
+                )
     if row is not None:
         kind = row["email_kind"]
         prefix = "RESOLVED" if kind == "resolved" else row["severity"].upper()
@@ -907,10 +970,21 @@ def process_alert_email(store, mail_config, send_mail=mail.send, *, now_ts: floa
     day_start = datetime(dt.year, dt.month, dt.day, tzinfo=UTC).timestamp()
     with store.transaction():
         already = store.db.execute(
-            "SELECT 1 FROM admin_alert_sends WHERE fingerprint='daily_health_digest' AND sent_at >= ? LIMIT 1",
+            "SELECT 1 FROM admin_alert_sends WHERE fingerprint='daily_health_digest' AND sent_at >= ? "
+            "AND status IN ('sent','sending','uncertain') LIMIT 1",
             (day_start,),
         ).fetchone()
-        if already or _alert_rate_limited(store.db, stamp):
+        failed_today = store.db.execute(
+            "SELECT count(*) AS c, MAX(sent_at) AS last_at FROM admin_alert_sends "
+            "WHERE fingerprint='daily_health_digest' AND sent_at >= ? AND status='failed'",
+            (day_start,),
+        ).fetchone()
+        if (
+            already
+            or _alert_rate_limited(store.db, stamp)
+            or (failed_today and int(failed_today["c"] or 0) >= 3)
+            or (failed_today and failed_today["last_at"] is not None and stamp - float(failed_today["last_at"]) < 300)
+        ):
             return False
         store.db.execute(
             "INSERT INTO admin_alert_sends (fingerprint,kind,sent_at,status,error_code) VALUES ('daily_health_digest','digest',?,'sending',NULL)",

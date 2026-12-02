@@ -186,6 +186,8 @@ def recover(store):
 def process_one(store,config,send_mail=None):
     if not config:return False
     send_mail = send_mail or mail.send
+    if not store.db.execute("SELECT 1 FROM email_deliveries WHERE status='queued' AND next_attempt_at<=? LIMIT 1",(time.time(),)).fetchone():
+        return False
     with store.transaction():
 
         row = store.db.execute("""SELECT d.* FROM email_deliveries d JOIN app_runs r ON r.id=d.run_id AND r.user_id=d.user_id

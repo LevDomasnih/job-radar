@@ -30,6 +30,8 @@ def request(store,user_id):
 
 def purge_one(store):
     """Called only by the exclusive worker between runs. Foreign keys check the purge."""
+    if not store.db.execute('SELECT 1 FROM account_deletions LIMIT 1').fetchone():
+        return None
     with store.transaction():
 
         rows=store.db.execute('SELECT user_id FROM account_deletions ORDER BY requested_at').fetchall()

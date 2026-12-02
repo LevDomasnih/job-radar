@@ -36,9 +36,13 @@ def _recover_mail_senders(store) -> None:
     admin_notifications.recover(store)
 
 
-def mail_cycle(store,vault,config,stopping):
-    with store.transaction():
-        store.db.execute('UPDATE mail_state SET heartbeat=? WHERE id=1',(time.time(),))
+HEARTBEAT_INTERVAL_SECONDS = 15.0
+
+
+def mail_cycle(store,vault,config,stopping,*,touch_heartbeat: bool = True):
+    if touch_heartbeat:
+        with store.transaction():
+            store.db.execute('UPDATE mail_state SET heartbeat=? WHERE id=1',(time.time(),))
     if maintenance.is_draining(store):
         return False
     def deliver(config,row):
@@ -71,10 +75,15 @@ def mail_loop(db_path,key_path,config,stopping,send_lock):
     """One mail sender, independent of long paid job runs; owns its connection."""
     with Store(db_path) as store:
         vault=Vault(key_path)
+        last_heartbeat=0.0
         while not stopping.is_set():
             try:
+                now_ts=time.time()
+                need_hb=(now_ts-last_heartbeat)>=HEARTBEAT_INTERVAL_SECONDS
                 with send_lock:
-                    processed=mail_cycle(store,vault,config,stopping)
+                    processed=mail_cycle(store,vault,config,stopping,touch_heartbeat=need_hb)
+                if need_hb:
+                    last_heartbeat=now_ts
             except sqlite3.Error as exc:
                 telemetry.emit('worker','sqlite.error',level='error',db_path=db_path,exc=exc,meta={'loop':'mail'},persist=False)
                 # A failed checkpoint after SMTP may have sent the message.
@@ -139,6 +148,8 @@ def worker(db_path, key_path, once=False):
                 if concurrency > 1:
                     pool=ThreadPoolExecutor(max_workers=concurrency, thread_name_prefix='job-radar-run')
             last_health_check=0.0
+            last_worker_hb=0.0
+            last_worker_status=None
             try:
                 while not stopping:
                     if sender and not sender.is_alive():
@@ -151,8 +162,19 @@ def worker(db_path, key_path, once=False):
                         except Exception as exc:
                             telemetry.emit('worker','worker.run_thread_error',level='error',db_path=db_path,store=store,exc=exc)
                     stamp=time.time()
-                    with store.transaction():
-                        store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (stamp,))
+                    draining_now = maintenance.is_draining(store)
+                    desired_status = (('drained' if not active_futures else 'draining') if draining_now else 'ok', len(active_futures))
+                    if once or (stamp - last_worker_hb >= HEARTBEAT_INTERVAL_SECONDS) or desired_status != last_worker_status:
+                        with store.transaction():
+                            store.db.execute("INSERT INTO worker_state VALUES (1,?) ON CONFLICT(id) DO UPDATE SET heartbeat=excluded.heartbeat", (stamp,))
+                            telemetry.touch_heartbeat(
+                                'worker',
+                                store=store,
+                                status=desired_status[0],
+                                meta={'active_runs': len(active_futures), 'concurrency': concurrency} if not draining_now else None,
+                            )
+                        last_worker_hb = stamp
+                        last_worker_status = desired_status
                     if once or stamp-last_health_check>=60:
                         last_health_check=stamp
                         telemetry.touch_heartbeat('admin_alerts', store=store, status=diagnostics.alert_email_status()[0])
@@ -167,14 +189,11 @@ def worker(db_path, key_path, once=False):
                                 pass
                     if once:mail_cycle(store,vault,mail_config,mail_stopping)
                     if stopping:break
-                    if maintenance.is_draining(store):
-                        status_label = 'drained' if not active_futures else 'draining'
-                        telemetry.touch_heartbeat('worker', store=store, status=status_label)
+                    if draining_now:
                         if once:
                             return
                         mail_stopping.wait(1 if active_futures else 2)
                         continue
-                    telemetry.touch_heartbeat('worker', store=store, status='ok', meta={'active_runs': len(active_futures), 'concurrency': concurrency})
                     # Cancellation can invalidate a claimed proof during SMTP.
                     # Never erase its owner until the sender has returned too.
                     if not active_futures and send_lock.acquire(blocking=False):

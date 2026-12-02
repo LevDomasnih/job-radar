@@ -1,6 +1,7 @@
 """Shared public source query cache and cross-process provider rate-limit coordination."""
 from __future__ import annotations
 
+from datetime import UTC, datetime
 import hashlib
 import json
 import sqlite3
@@ -220,8 +221,17 @@ def prune(store, *, now_ts: float | None = None, max_cache_rows: int = FREEHIRE_
             store.db.execute("DELETE FROM provider_rate_events WHERE ts < ?", (stamp - 86400,))
         if _has_table(store.db, "sessions"):
             store.db.execute("DELETE FROM sessions WHERE expires_at <= ?", (stamp,))
+        if _has_table(store.db, "session_devices"):
+            store.db.execute(
+                "DELETE FROM session_devices WHERE (absolute_expires_at <= ? OR last_seen_at + idle_seconds <= ?) "
+                "AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.device_id = session_devices.id)",
+                (stamp, stamp),
+            )
         if _has_table(store.db, "login_attempts"):
             store.db.execute("DELETE FROM login_attempts WHERE reset_at <= ?", (stamp,))
+        if _has_table(store.db, "ingestion_pages"):
+            cutoff_30d = datetime.fromtimestamp(stamp - 30 * 86400, UTC).isoformat()
+            store.db.execute("DELETE FROM ingestion_pages WHERE fetched_at < ?", (cutoff_30d,))
     return deleted + overflow
 
 
