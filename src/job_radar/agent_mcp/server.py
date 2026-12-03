@@ -13,9 +13,11 @@ from job_radar.agent_mcp import tools
 
 PROTOCOL_VERSIONS = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
 MAX_MESSAGE_BYTES = 1024 * 1024
-INSTRUCTIONS = ('Read-only access to one Job Radar account: AI-triaged Inbox positions, briefs with cited evidence, '
-                'Tracking, notes and AI budget usage. Nothing here changes the workspace, starts runs or spends AI '
-                'credit. ' + tools.UNTRUSTED)
+INSTRUCTIONS = ('Access to one Job Radar account: AI-triaged Inbox positions, briefs with cited evidence, Tracking, '
+                'notes and AI budget usage. Read tools never change anything. Write tools use the dashboard\'s guards: '
+                'pass the decision, revision or note hash you last read, and on a conflict read again instead of '
+                'retrying blindly. start_run spends AI credit within the user\'s budgets; ask before calling it. '
+                'Nothing here applies to jobs or contacts employers. ' + tools.UNTRUSTED)
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 log = logging.getLogger(__name__)
 

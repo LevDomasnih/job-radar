@@ -55,7 +55,7 @@ Open `http://localhost:8805`, sign in, and add your own OpenRouter API key under
 - [Notifications & Telegram](docs/notifications.md) — Email digests, Telegram linking, and private bot commands
 - [Operations & administration](docs/operations.md) — Approval policy, backups, health alerts, and `job-radar diagnose`
 - [Standalone CLI & freehire API](docs/cli.md) — Direct CLI ingestion and deterministic rules
-- [MCP for AI assistants](docs/mcp.md) — Read-only access to your triage, briefs and tracking from Claude Code, Codex and other clients
+- [MCP for AI assistants](docs/mcp.md) — Review and update your triage, notes and tracking from Claude Code, Codex and other clients
 - [Security & privacy](SECURITY.md) — Encryption, data boundaries, and reporting vulnerabilities
 - [Contributing & CI/CD](CONTRIBUTING.md) — Scope, local tests, PR workflow, and releases
 

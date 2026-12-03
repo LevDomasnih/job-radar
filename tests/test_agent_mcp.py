@@ -64,8 +64,12 @@ def test_initialize_negotiates_version_and_lists_read_only_tools(workspace):
     assert init['result']['capabilities'] == {'tools': {'listChanged': False}}
     assert 'third-party' in init['result']['instructions']
     names = [tool['name'] for tool in listed['result']['tools']]
-    assert names == ['list_positions', 'get_position', 'list_applications', 'get_application', 'list_notes', 'get_usage']
-    assert all(tool['annotations']['readOnlyHint'] and not tool['annotations']['openWorldHint'] for tool in listed['result']['tools'])
+    assert names == ['list_positions', 'get_position', 'list_applications', 'get_application', 'list_notes', 'get_usage',
+                     'set_decision', 'save_note', 'record_application', 'update_application', 'start_run']
+    hints = {tool['name']: tool['annotations'] for tool in listed['result']['tools']}
+    assert {name for name, hint in hints.items() if hint['readOnlyHint']} == set(names[:6])
+    assert {name for name, hint in hints.items() if hint['openWorldHint']} == {'start_run'}
+    assert {name for name, hint in hints.items() if hint['destructiveHint']} == {'save_note'}
     assert pong == {'jsonrpc': '2.0', 'id': 'p', 'result': {}}
     [unknown] = exchange(db, ALICE, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '1999-01-01'}})
     assert unknown['result']['protocolVersion'] == server.PROTOCOL_VERSIONS[0]

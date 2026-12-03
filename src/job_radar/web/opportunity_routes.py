@@ -4,7 +4,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from starlette.datastructures import QueryParams
 from job_radar.platform.security import digest
-from job_radar.platform.job_states import JOB_STATES, LEGACY_VIEWS
+from job_radar.platform.job_states import JOB_STATES, LEGACY_VIEWS, StateChangeError, change_state
 from job_radar.platform.models import neutral_requirement
 from job_radar.platform import discovery, notes
 from job_radar.platform.store import Store
@@ -136,23 +136,12 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         user=auth(request)
         state=str(data.get('state',''))
         expected=str(data.get('expected',''))
-        if state not in JOB_STATES or expected not in JOB_STATES:
-            raise HTTPException(400,'Choose a valid application status.')
         with Store(db_path) as store,store.transaction():
-
-            if not discovery.in_scope(store, user['id'], job_id):
-                raise HTTPException(404,'Vacancy not found')
-            previous=store.db.execute('SELECT state FROM user_jobs WHERE user_id=? AND job_id=?',(user['id'],job_id)).fetchone()
-            before=previous[0] if previous else 'new'
-            if before!=expected:
-                raise HTTPException(409,'This status changed in another tab. Reload the vacancy before changing it again.')
-            current_application=applications.get(store,user['id'],job_id)
-            if 'application_revision' in data and str(data['application_revision'])!=str(current_application['revision'] if current_application else 0):
-                raise HTTPException(409,'This application changed in another tab. Reload it before changing its status.')
-            store.db.execute('INSERT INTO user_jobs (user_id,job_id,state,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at',(user['id'],job_id,state,now()))
-            applications.sync_state(store,user['id'],job_id,state)
-            current_application=applications.get(store,user['id'],job_id)
-            application_revision=current_application['revision'] if current_application else 0
+            try:
+                before,application_revision=change_state(store,user['id'],job_id,state,expected,
+                    application_revision=data['application_revision'] if 'application_revision' in data else None)
+            except StateChangeError as exc:
+                raise HTTPException(exc.status,str(exc)) from None
         target,marker,fragment=destination(data.get('return_to')).partition('#')
         separator='&' if '?' in target else '?'
         return RedirectResponse(target+separator+urlencode({'notice':'status','job':job_id,'before_state':before,'application_revision':application_revision,'after_state':state})+('#'+fragment if marker else ''),303)

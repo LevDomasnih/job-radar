@@ -7,7 +7,7 @@
 - [Notifications & Telegram](notifications.md): Email digests, Telegram setup, private bot commands and admin pending-approval alerts.
 - [Operations & administration](operations.md): Account approval policy, backups/restore, health alerts, `job-radar diagnose` and tests.
 - [Standalone CLI & freehire API](cli.md): Direct CLI commands, YAML config and freehire API notes.
-- [MCP for AI assistants](mcp.md): Read-only stdio MCP server for Claude Code, Codex and other clients.
+- [MCP for AI assistants](mcp.md): Stdio MCP server to review and update your workspace from Claude Code, Codex and other clients.
 - [Security & privacy](../SECURITY.md): Data boundaries, encryption and vulnerability reporting.
 
 ## For AI agents & contributors
@@ -22,6 +22,7 @@
 
 ## Architecture Decision Records (`docs/adr/`)
 
+- [0132: MCP write tools through the dashboard's guards](adr/0132-mcp-write-tools-through-dashboard-guards.md): `set_decision`, `save_note`, `record_application`, `update_application` and `start_run` run in one write transaction through the dashboard's guarded platform functions (decision change moved into `job_states.change_state()`), require last-read state/revision/note hashes, and gate AI-spending runs on explicit `confirm_ai_spend`; extends [0131](adr/0131-read-only-local-mcp-server.md), [0088](adr/0088-all-personal-decisions-stop-review.md) and [0115](adr/0115-dedicated-tracking-workspace-and-shared-notes.md).
 - [0131: Read-only local MCP server for one account](adr/0131-read-only-local-mcp-server.md): `job-radar mcp --user` serves six read-only, owner-scoped tools (Inbox triage, briefs with evidence, Tracking, notes, usage) over dependency-free stdio JSON-RPC, with `query_only` read snapshots, allowlisted fields, untrusted-content labelling and no new network surface; extends [0078](adr/0078-settings-exports-without-top-bar.md) and [0106](adr/0106-three-way-ai-triage-mismatch-tab-and-explanations.md).
 - [0130: Web memory headroom, glibc arena bounding, and operational hardening](adr/0130-web-memory-headroom-and-abuse-alert-tuning.md): set `MALLOC_ARENA_MAX=2`, lower per-connection SQLite `PRAGMA cache_size` to `-4000` (4 MiB), raise `web`/`worker` `mem_limit` to `2g` and `/tmp` to `64m`, immediately release CV upload spool files, fix `sqlite_contention`/SMTP retry/`runs_queue_stuck`/`auth_mail_degraded`/`security_abuse_spike` alerts and add `web_heartbeat_stale`/`systemic_openrouter_rate`, eliminate event-loop SQLite blocking and idle write-lock churn, omit unused `raw_payload`/`settings_json` blobs, prune resolved alerts/expired devices/old `ingestion_pages`, and cache `404` responses for legacy browser icon probes; extends [0118](adr/0118-system-health-telemetry-and-admin-alerts.md) and [0123](adr/0123-prepublication-hardening-and-sqlite-scaling.md).
 - [0129: Spec-accurate PDF validation and ODT, TXT, and MD CV formats](adr/0129-cv-parser-pdf-structure-and-odt-text-formats.md): context-aware iterative BFS PDF validation (supporting `/Outlines` `/Next` sibling chains and tagged `/StructElem` `/A` attributes while closing `/Next` action-array chaining) plus sandboxed `.odt`, `.txt`, and `.md` CV parsing and upload UI support; extends [0056](adr/0056-private-cv-and-profile-enrichment.md) and [0064](adr/0064-direct-cv-upload-and-in-place-switches.md).

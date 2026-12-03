@@ -1,13 +1,17 @@
-"""Read-only, owner-scoped MCP tools over the same readers as the dashboard and exports.
+"""Owner-scoped MCP tools over the same readers and guarded mutations as the dashboard.
 
-Every call opens its own `query_only` read snapshot, re-checks that the account is
+Read tools open their own `query_only` snapshot; write tools run in one write
+transaction and call the dashboard's guarded platform functions (expected state,
+revisions, note hashes, run admission). Every call re-checks that the account is
 still active and returns explicit fields. Settings, CV text, credentials, prompts,
 delivery payloads and other accounts' data are never read into a result.
 """
 from contextlib import contextmanager
 
-from job_radar.platform import applications, exports, notes
+from job_radar.platform import applications, discovery, exports, notes
 from job_radar.platform.inbox import inbox
+from job_radar.platform.job_states import JOB_STATES, StateChangeError, change_state
+from job_radar.platform.security import digest
 from job_radar.platform.store import Store
 from job_radar.web.opportunities import RESULT_LABELS, awaiting_decision, effective_state, processing_result, triage_reasons
 
@@ -20,7 +24,7 @@ POSTING_FIELDS = ('work_mode', 'seniority', 'employment_type', 'salary_min', 'sa
                   'salary_period', 'salary_kind', 'posted_at', 'first_seen_at', 'closed_at')
 APPLICATION_FIELDS = ('id', 'job_id', 'title', 'company', 'location', 'url', 'tracked', 'stage', 'outcome',
                       'applied_on', 'closed_on', 'closure_reason', 'next_action', 'follow_up_on', 'match_at_apply',
-                      'milestones', 'created_at', 'updated_at')
+                      'milestones', 'revision', 'created_at', 'updated_at')
 EVENT_FIELDS = ('id', 'action', 'stage', 'outcome', 'occurred_on', 'note', 'recorded_at')
 RUN_FIELDS = ('id', 'mode', 'status', 'created_at', 'started_at', 'ended_at', 'error', 'progress',
               'reported_usd', 'held_usd')
@@ -49,6 +53,13 @@ def read_snapshot(db_path, email):
             yield store, resolve_owner(store, email)
         finally:
             store.db.rollback()
+
+
+@contextmanager
+def write_session(db_path, email):
+    """Yield `(store, owner)` inside one write transaction; any failure rolls everything back."""
+    with Store(db_path) as store, store.transaction():
+        yield store, resolve_owner(store, email)
 
 
 def _pick(record, fields):
@@ -120,6 +131,7 @@ def get_position(store, owner, args):
         brief_fields.append('product_caution')
     description = job.get('description') or ''
     company = job.get('company_record')
+    company_note = notes.company_note_text(store, owner, company['id'])['text'] if company else ''
     application = applications.get(store, owner, job['id'])
     return {
         **_position_card(job, settings),
@@ -132,7 +144,9 @@ def get_position(store, owner, args):
         'criteria': criteria,
         'triage_reasons': triage_reasons(job, settings, brief=False),
         'position_note': job['notes'],
-        'company_note': notes.company_note_text(store, owner, company['id'])['text'] if company else '',
+        'position_note_hash': digest(job['notes']),
+        'company_note': company_note,
+        'company_note_hash': digest(company_note),
         'application': _pick(application, APPLICATION_FIELDS) if application else None,
         'description': description[:DESCRIPTION_LIMIT],
         'description_truncated': len(description) > DESCRIPTION_LIMIT,
@@ -155,10 +169,12 @@ def get_application(store, owner, args):
     record = applications.get_by_id(store, owner, args['application_id'], history=True, history_limit=50)
     if not record:
         raise ToolError('Application not found.')
+    application_note = notes.application_note_text(store, owner, record['id'])
     return {**_pick(record, APPLICATION_FIELDS),
             'events': [_pick(event, EVENT_FIELDS) for event in record['events']],
             'event_count': record['event_count'],
-            'application_note': notes.application_note_text(store, owner, record['id'])}
+            'application_note': application_note,
+            'application_note_hash': digest(application_note)}
 
 
 def list_notes(store, owner, args):
@@ -182,9 +198,114 @@ def get_usage(store, owner, args):
             'recent_runs': [_pick(run, RUN_FIELDS) for run in runs]}
 
 
+NOTE_LIMITS = {'position': 6000, 'company': 20000, 'application': 10000}
+UPDATE_FIELDS = ('stage', 'stage_on', 'outcome', 'reason', 'closed_on', 'next_action', 'follow_up_on', 'note', 'occurred_on')
+RUN_MESSAGES = {
+    'An active run is already queued for your account': 'A run is already active; check get_usage for its progress.',
+}
+
+
+def _guarded(function, *args, **kwargs):
+    """Map the platform's user-facing validation errors to tool errors."""
+    try:
+        return function(*args, **kwargs)
+    except (StateChangeError, applications.TrackerError, notes.NoteError) as exc:
+        raise ToolError(str(exc)) from None
+
+
+def set_decision(store, owner, args):
+    before, revision = _guarded(change_state, store, owner, args['job_id'], args['decision'], args['expected'])
+    application = applications.get(store, owner, args['job_id'])
+    return {'job_id': args['job_id'], 'decision': args['decision'], 'previous': before,
+            'application': _pick(application, APPLICATION_FIELDS) if application else None}
+
+
+def _combined(current, text, mode):
+    if mode == 'replace':
+        return text
+    addition = text.strip()
+    if not addition:
+        raise ToolError('Enter a note to append.')
+    return current.rstrip() + '\n\n' + addition if current.strip() else addition
+
+
+def save_note(store, owner, args):
+    target, mode = args['target'], args.get('mode', 'append')
+    if mode == 'replace' and 'expected_hash' not in args:
+        raise ToolError('Replacing a note requires expected_hash from the last read; use mode append to add text.')
+    key = 'application_id' if target == 'application' else 'job_id'
+    if key not in args:
+        raise ToolError('Missing argument: ' + key)
+    if target == 'application':
+        record = applications.get_by_id(store, owner, args['application_id'])
+        if not record or not record['tracked']:
+            raise ToolError('Application not found.')
+        current = notes.application_note_text(store, owner, record['id'])
+    else:
+        if not discovery.in_scope(store, owner, args['job_id']):
+            raise ToolError('Position not found.')
+        if target == 'position':
+            row = store.db.execute('SELECT notes FROM user_jobs WHERE user_id=? AND job_id=?', (owner, args['job_id'])).fetchone()
+            current = row['notes'] if row else ''
+        else:
+            company = store.db.execute('SELECT c.id FROM jobs j JOIN companies c ON c.source_name=j.company WHERE j.id=?',
+                                       (args['job_id'],)).fetchone()
+            if not company:
+                raise ToolError('This position has no company record for notes.')
+            current = notes.company_note_text(store, owner, company['id'])['text']
+    text = _combined(current, args['text'], mode)
+    if len(text) > NOTE_LIMITS[target]:
+        raise ToolError(f'Keep {target} notes within {NOTE_LIMITS[target]:,} characters.')
+    expected = args['expected_hash'] if mode == 'replace' else digest(current)
+    if target == 'application':
+        note_target = f"application:{record['id']}:{record.get('creation_key') or record['created_at']}"
+        result = _guarded(notes.save_application_scope_note, store, owner, record, text, expected, note_target)
+    elif target == 'position':
+        result = _guarded(notes.save_position_note_text, store, owner, args['job_id'], text, expected)
+    else:
+        result = _guarded(notes.save_company_note_text, store, owner, company['id'], text, expected)
+    return {'target': target, key: args[key], 'text': result['text'], 'notes_hash': result['notes_hash']}
+
+
+def record_application(store, owner, args):
+    data = {key: args[key] for key in ('title', 'company', 'url', 'stage', 'applied_on', 'note') if key in args}
+    record, created = _guarded(applications.create_manual, store, owner, data)
+    return {'created': created, 'application': _pick(record, APPLICATION_FIELDS)}
+
+
+def update_application(store, owner, args):
+    data = {key: args[key] for key in UPDATE_FIELDS if key in args}
+    _guarded(applications.update_by_id, store, owner, args['application_id'], args['revision'], args['action'], data)
+    return _pick(applications.get_by_id(store, owner, args['application_id']), APPLICATION_FIELDS)
+
+
+def start_run(store, owner, args):
+    mode, target = args['mode'], args.get('job_id')
+    if target is not None and mode != 'evaluate':
+        raise ToolError('job_id is only valid with mode evaluate.')
+    if mode in {'pipeline', 'evaluate'} and args.get('confirm_ai_spend') is not True:
+        raise ToolError('This run can spend OpenRouter credit within your budgets; repeat with confirm_ai_spend true after the user agrees.')
+    setup = store.db.execute('SELECT setup_complete FROM workspace_state WHERE user_id=?', (owner,)).fetchone()
+    if setup and not setup[0]:
+        raise ToolError('Finish setup on Overview before starting runs.')
+    if target is not None and not discovery.in_scope(store, owner, target):
+        raise ToolError('Position not found.')
+    try:
+        run_id = store.enqueue(owner, mode, target)
+    except ValueError as exc:  # enqueue raises only fixed, user-facing admission messages.
+        raise ToolError(RUN_MESSAGES.get(str(exc), str(exc))) from None
+    settings = store.settings(owner)
+    return {'run_id': run_id, 'mode': mode, 'job_id': target, 'status': 'queued',
+            'run_budget_usd': settings.run_budget, 'monthly_budget_usd': settings.monthly_budget,
+            'spent_this_month_usd': round(store.spending(owner), 6)}
+
+
 READ_ONLY = {'readOnlyHint': True, 'destructiveHint': False, 'idempotentHint': True, 'openWorldHint': False}
+WRITE = {'readOnlyHint': False, 'destructiveHint': False, 'idempotentHint': False, 'openWorldHint': False}
+OVERWRITE = dict(WRITE, destructiveHint=True)
+PAID = dict(WRITE, openWorldHint=True)
 TOOLS = {
-    'list_positions': (list_positions, {
+    'list_positions': (list_positions, READ_ONLY, {
         'description': ('List positions from your Job Radar Inbox, sorted by Match (0-10). Views: match (AI match), '
                         'review (Needs human review), excluded (AI mismatch), pending (awaiting AI), want_to_apply, '
                         'applied, ignore, all. AI triage views show only positions still awaiting your decision '
@@ -197,41 +318,102 @@ TOOLS = {
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50, 'default': 20},
             'offset': {'type': 'integer', 'minimum': 0, 'maximum': 10000, 'default': 0}}},
     }),
-    'get_position': (get_position, {
+    'get_position': (get_position, READ_ONLY, {
         'description': ('Full detail for one position: AI brief, criterion findings with cited evidence and your '
                         'overrides, triage reasons, Match components, your notes, tracking summary and the stored '
                         'posting description.'),
         'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['job_id'], 'properties': {
             'job_id': {'type': 'integer', 'minimum': 1}}},
     }),
-    'list_applications': (list_applications, {
+    'list_applications': (list_applications, READ_ONLY, {
         'description': 'List your tracked applications (source-linked and external) with stage, outcome and dates.',
         'inputSchema': {'type': 'object', 'additionalProperties': False, 'properties': {
             'status': {'type': 'string', 'enum': ['open', 'closed', 'all'], 'default': 'all'},
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 50}}},
     }),
-    'get_application': (get_application, {
+    'get_application': (get_application, READ_ONLY, {
         'description': 'One tracked application with its milestones, recent timeline events and application note.',
         'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['application_id'], 'properties': {
             'application_id': {'type': 'integer', 'minimum': 1}}},
     }),
-    'list_notes': (list_notes, {
+    'list_notes': (list_notes, READ_ONLY, {
         'description': 'Your company, position, application and manual notes, newest first.',
         'inputSchema': {'type': 'object', 'additionalProperties': False, 'properties': {
             'query': {'type': 'string', 'maxLength': 200},
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 100, 'default': 50}}},
     }),
-    'get_usage': (get_usage, {
+    'get_usage': (get_usage, READ_ONLY, {
         'description': ('AI budget limits, estimated spend this month and recent runs with reported cost and '
                         'unresolved holds. Figures are application estimates, not provider billing.'),
         'inputSchema': {'type': 'object', 'additionalProperties': False, 'properties': {
             'limit': {'type': 'integer', 'minimum': 1, 'maximum': 50, 'default': 10}}},
     }),
+    'set_decision': (set_decision, WRITE, {
+        'description': ('Set your decision on a position: want_to_apply, ignore, applied (adds it to Tracking) or new '
+                        '(back to the Inbox). Pass the current decision from get_position as expected; if it changed '
+                        'meanwhile the call fails and nothing is saved. Decisions stop further AI review of the position.'),
+        'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['job_id', 'decision', 'expected'], 'properties': {
+            'job_id': {'type': 'integer', 'minimum': 1},
+            'decision': {'type': 'string', 'enum': list(JOB_STATES)},
+            'expected': {'type': 'string', 'enum': list(JOB_STATES)}}},
+    }),
+    'save_note': (save_note, OVERWRITE, {
+        'description': ('Save your position or company note (by job_id) or an application note (by application_id). '
+                        'mode append adds a paragraph safely; mode replace overwrites the note and requires the '
+                        'expected_hash returned by the last read. Earlier versions stay in the note history.'),
+        'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['target', 'text'], 'properties': {
+            'target': {'type': 'string', 'enum': ['position', 'company', 'application']},
+            'job_id': {'type': 'integer', 'minimum': 1},
+            'application_id': {'type': 'integer', 'minimum': 1},
+            'text': {'type': 'string', 'maxLength': 20000},
+            'mode': {'type': 'string', 'enum': ['append', 'replace'], 'default': 'append'},
+            'expected_hash': {'type': 'string', 'maxLength': 64}}},
+    }),
+    'record_application': (record_application, WRITE, {
+        'description': ('Record an application made outside Job Radar in Tracking. Repeating with the same job link '
+                        'returns the existing record instead of creating a duplicate. Nothing is submitted anywhere.'),
+        'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['title', 'company'], 'properties': {
+            'title': {'type': 'string', 'maxLength': 300},
+            'company': {'type': 'string', 'maxLength': 300},
+            'url': {'type': 'string', 'maxLength': 2048},
+            'stage': {'type': 'string', 'enum': list(applications.STAGES), 'default': 'applied'},
+            'applied_on': {'type': 'string', 'maxLength': 10, 'description': 'YYYY-MM-DD, not in the future.'},
+            'note': {'type': 'string', 'maxLength': 2000}}},
+    }),
+    'update_application': (update_application, WRITE, {
+        'description': ('Update a tracked application. Pass the revision from get_application. Actions: advance (to the '
+                        'next stage; pass that stage), progress (any stage with stage_on date), close (stage plus '
+                        'outcome and optional reason), reopen, followup (next_action and follow_up_on), note (timeline '
+                        'note with optional occurred_on). Dates are YYYY-MM-DD.'),
+        'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['application_id', 'revision', 'action'], 'properties': {
+            'application_id': {'type': 'integer', 'minimum': 1},
+            'revision': {'type': 'integer', 'minimum': 1},
+            'action': {'type': 'string', 'enum': ['advance', 'progress', 'close', 'reopen', 'followup', 'note']},
+            'stage': {'type': 'string', 'enum': list(applications.STAGES)},
+            'stage_on': {'type': 'string', 'maxLength': 10},
+            'outcome': {'type': 'string', 'enum': list(applications.OUTCOMES)},
+            'reason': {'type': 'string', 'maxLength': 500},
+            'closed_on': {'type': 'string', 'maxLength': 10},
+            'next_action': {'type': 'string', 'maxLength': 500},
+            'follow_up_on': {'type': 'string', 'maxLength': 10},
+            'note': {'type': 'string', 'maxLength': 2000},
+            'occurred_on': {'type': 'string', 'maxLength': 10}}},
+    }),
+    'start_run': (start_run, PAID, {
+        'description': ('Queue a run: pipeline (collect new postings and evaluate them), collect (postings only, no AI) '
+                        'or evaluate (pending positions, or one job_id). pipeline and evaluate spend OpenRouter credit '
+                        'within your run and monthly budgets, so ask the user first and pass confirm_ai_spend true. '
+                        'Only one run can be active; follow it with get_usage.'),
+        'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['mode'], 'properties': {
+            'mode': {'type': 'string', 'enum': ['pipeline', 'collect', 'evaluate']},
+            'job_id': {'type': 'integer', 'minimum': 1},
+            'confirm_ai_spend': {'type': 'boolean'}}},
+    }),
 }
 
 
 def definitions():
-    return [{'name': name, 'annotations': READ_ONLY, **spec} for name, (_, spec) in TOOLS.items()]
+    return [{'name': name, 'annotations': annotations, **spec} for name, (_, annotations, spec) in TOOLS.items()]
 
 
 def validate(schema, args):
@@ -265,7 +447,8 @@ def validate(schema, args):
 def call(db_path, email, name, args):
     if name not in TOOLS:
         raise ToolError('Unknown tool: ' + str(name)[:80])
-    handler, spec = TOOLS[name]
+    handler, annotations, spec = TOOLS[name]
     args = validate(spec['inputSchema'], {} if args is None else args)
-    with read_snapshot(db_path, email) as (store, owner):
+    session = read_snapshot if annotations['readOnlyHint'] else write_session
+    with session(db_path, email) as (store, owner):
         return handler(store, owner, args)
