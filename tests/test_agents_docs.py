@@ -47,6 +47,19 @@ def test_subdir_agents_pointers_stay_small() -> None:
         )
 
 
+def test_claude_md_files_only_import_their_agents_md() -> None:
+    for agents in (ROOT_AGENTS, *SUBDIR_AGENTS):
+        claude = agents.with_name("CLAUDE.md")
+        assert claude.is_file(), f"Missing {claude.relative_to(ROOT)} next to {agents.relative_to(ROOT)}"
+        size = len(claude.read_bytes())
+        assert size <= MAX_SUBDIR_AGENTS_BYTES, (
+            f"{claude.relative_to(ROOT)} is {size} bytes (limit {MAX_SUBDIR_AGENTS_BYTES}); "
+            "keep instructions in AGENTS.md and only import it from CLAUDE.md."
+        )
+        lines = [line.strip() for line in claude.read_text(encoding="utf-8").splitlines() if line.strip()]
+        assert "@AGENTS.md" in lines, f"{claude.relative_to(ROOT)} must import its sibling AGENTS.md"
+
+
 def test_all_agent_guides_are_routed_from_root_agents() -> None:
     guides = sorted(AGENT_GUIDES_DIR.glob("*.md"))
     assert guides, "Expected subsystem guides under docs/agents/"
