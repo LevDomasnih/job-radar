@@ -76,7 +76,7 @@ Before modifying a subsystem, read its current-state invariant guide:
 | Templates, CSS/palette/fonts, controls, copy, Overview/Inbox/Tracking layout, progressive navigation, CV/switch JS | [docs/agents/web-and-ui.md](docs/agents/web-and-ui.md) |
 | Legacy Germany engineering CLI, freehire `/api/v1/agent/jobs/search` client, normalization, deterministic classifier | [docs/agents/legacy-cli.md](docs/agents/legacy-cli.md) |
 
-Tiny pointer files in [src/job_radar/web/AGENTS.md](src/job_radar/web/AGENTS.md) and [src/job_radar/platform/AGENTS.md](src/job_radar/platform/AGENTS.md) mirror this routing for hierarchical agent discovery.
+Tiny pointer files in [src/job_radar/web/AGENTS.md](src/job_radar/web/AGENTS.md) and [src/job_radar/platform/AGENTS.md](src/job_radar/platform/AGENTS.md) mirror this routing for hierarchical agent discovery. Sibling `CLAUDE.md` files only import their `AGENTS.md` (`@AGENTS.md`) because Claude Code does not load `AGENTS.md`; keep instructions in `AGENTS.md`.
 
 ## Documentation & maintenance conventions
 

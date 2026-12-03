@@ -63,6 +63,8 @@ def test_production_argon2_defaults_remain_hardened():
     ("event", "paths", "expected"),
     [
         ("pull_request", ["README.md", "AGENTS.md", "docs/0093-ci.md", "reports/run.md", "src/job_radar/web/AGENTS.md", "src/job_radar/platform/AGENTS.md"], True),
+        ("pull_request", ["CLAUDE.md", "src/job_radar/web/CLAUDE.md", "src/job_radar/platform/CLAUDE.md"], True),
+        ("pull_request", ["src/job_radar/CLAUDE.md"], False),
         ("push", ["README.md", "docs/index.md"], False),
         ("pull_request", [], False),
         ("pull_request", ["docs/index.md", "src/job_radar/cli.py"], False),
