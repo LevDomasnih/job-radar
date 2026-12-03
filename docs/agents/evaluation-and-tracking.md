@@ -11,6 +11,7 @@ Read this guide before changing OpenRouter providers/protocols, Jev → Luna eva
 - `src/job_radar/platform/queue.py`, `attempts.py`, `run_execution.py`, `results.py`, `inbox.py` — recency queue, persistent retry barriers, cached run execution, run snapshots, inbox reads.
 - `src/job_radar/platform/job_states.py`, `applications.py`, `telegram_tracking.py` — personal statuses, source-linked & external applications, milestones/outcomes/funnel, `/track` drafts.
 - `src/job_radar/platform/notes.py`, `exports.py` — plain company notes, position notes, owner-only JSON exports.
+- `src/job_radar/agent_mcp/` — read-only stdio MCP tools reusing `inbox()`, `exports` and `applications` readers ([0131](../adr/0131-read-only-local-mcp-server.md)); every call is a `query_only` snapshot with allowlisted fields. New write tools must reuse the dashboard's mutation guards and never start paid work implicitly.
 
 ## OpenRouter-only evaluation and protocol bounds
 
