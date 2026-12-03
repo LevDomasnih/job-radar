@@ -136,6 +136,8 @@ def install(app, auth, db_path, forms, read_page, render, workspace_inbox):
         user=auth(request)
         state=str(data.get('state',''))
         expected=str(data.get('expected',''))
+        if state not in JOB_STATES or expected not in JOB_STATES:
+            raise HTTPException(400,'Choose a valid application status.')
         with Store(db_path) as store,store.transaction():
             try:
                 before,application_revision=change_state(store,user['id'],job_id,state,expected,

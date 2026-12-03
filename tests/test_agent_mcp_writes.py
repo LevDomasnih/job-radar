@@ -8,7 +8,7 @@ from test_dashboard import platform  # noqa: F401  (fixture)
 
 def ok(db, email, name, arguments):
     result = call(db, email, name, arguments)
-    assert 'isError' not in result, result
+    assert not result.get('isError'), result
     return result['structuredContent']
 
 
@@ -34,9 +34,16 @@ def test_decisions_check_expected_state_scope_and_sync_tracking(workspace):  # n
     applied = ok(db, ALICE, 'set_decision', {'job_id': 1, 'decision': 'applied', 'expected': 'ignore'})
     assert applied['application']['tracked'] == 1 and applied['application']['stage'] == 'applied'
     assert 'Senior Backend Engineer' in [a['title'] for a in ok(db, ALICE, 'list_applications', {})['items']]
-    back = ok(db, ALICE, 'set_decision', {'job_id': 1, 'decision': 'new', 'expected': 'applied'})
+    assert 'requires application_revision' in error(db, ALICE, 'set_decision', {'job_id': 1, 'decision': 'new', 'expected': 'applied'})
+    assert 'changed in another tab' in error(db, ALICE, 'set_decision', {
+        'job_id': 1, 'decision': 'new', 'expected': 'applied', 'application_revision': applied['application']['revision'] + 1,
+    })
+    back = ok(db, ALICE, 'set_decision', {
+        'job_id': 1, 'decision': 'new', 'expected': 'applied', 'application_revision': applied['application']['revision'],
+    })
     assert back['application']['tracked'] == 0  # Untracking keeps the history, as in the dashboard.
     assert error(db, ALICE, 'set_decision', {'job_id': hidden_id, 'decision': 'ignore', 'expected': 'new'}) == 'Vacancy not found'
+    assert error(db, ALICE, 'set_decision', {'job_id': 10**30, 'decision': 'ignore', 'expected': 'new'}) == 'Argument job_id is out of range.'
     assert decision(db, alice, hidden_id) == 'new' and decision(db, bob, hidden_id) == 'new'
 
 
@@ -69,6 +76,9 @@ def test_notes_append_safely_and_replace_only_with_current_hash(workspace):  # n
     assert error(db, ALICE, 'save_note', {'target': 'application', 'application_id': bob_application, 'text': 'x'}) == 'Application not found.'
     assert error(db, ALICE, 'save_note', {'target': 'position', 'job_id': hidden_id, 'text': 'x'}) == 'Position not found.'
     assert error(db, ALICE, 'save_note', {'target': 'application', 'text': 'x'}) == 'Missing argument: application_id'
+    assert error(db, ALICE, 'save_note', {'target': 'application', 'application_id': own_application, 'job_id': 1, 'text': 'x'}) == 'Argument job_id is not valid when target is application.'
+    assert error(db, ALICE, 'save_note', {'target': 'position', 'job_id': 1, 'application_id': own_application, 'text': 'x'}) == 'Argument application_id is not valid when target is position.'
+    assert 'changed in another tab' in error(db, ALICE, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'Extra', 'mode': 'append', 'expected_hash': stale})
     assert 'within 6,000 characters' in error(db, ALICE, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'x' * 6001, 'mode': 'replace', 'expected_hash': replaced['notes_hash']})
 
 

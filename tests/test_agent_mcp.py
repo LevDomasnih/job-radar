@@ -223,9 +223,9 @@ def test_tool_arguments_are_validated(workspace, arguments, message):
     assert call(workspace[0], ALICE, 'get_position', {'job_id': 10**30})['content'][0]['text'] == 'Argument job_id is out of range.'
     assert call(workspace[0], ALICE, 'get_application', {'application_id': 10**30})['content'][0]['text'] == 'Argument application_id is out of range.'
     with pytest.raises(tools.ToolError, match='Argument min_match must be a number.'):
-        tools.validate(tools.TOOLS['list_positions'][1]['inputSchema'], {'min_match': float('nan')})
+        tools.validate(tools.TOOLS['list_positions'][2]['inputSchema'], {'min_match': float('nan')})
     with pytest.raises(tools.ToolError, match='Arguments must be an object.'):
-        tools.validate(tools.TOOLS['list_positions'][1]['inputSchema'], 'list')
+        tools.validate(tools.TOOLS['list_positions'][2]['inputSchema'], 'list')
 
 
 def test_snapshot_is_truly_readonly_and_inactive_accounts_are_refused(workspace, tmp_path):

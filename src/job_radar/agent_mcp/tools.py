@@ -214,7 +214,12 @@ def _guarded(function, *args, **kwargs):
 
 
 def set_decision(store, owner, args):
-    before, revision = _guarded(change_state, store, owner, args['job_id'], args['decision'], args['expected'])
+    if args['expected'] == 'applied' and args['decision'] != 'applied' and 'application_revision' not in args:
+        raise ToolError('Moving an applied position requires application_revision from the last read so concurrent Tracking edits are not overwritten.')
+    before, revision = _guarded(
+        change_state, store, owner, args['job_id'], args['decision'], args['expected'],
+        application_revision=args.get('application_revision'),
+    )
     application = applications.get(store, owner, args['job_id'])
     return {'job_id': args['job_id'], 'decision': args['decision'], 'previous': before,
             'application': _pick(application, APPLICATION_FIELDS) if application else None}
@@ -233,9 +238,11 @@ def save_note(store, owner, args):
     target, mode = args['target'], args.get('mode', 'append')
     if mode == 'replace' and 'expected_hash' not in args:
         raise ToolError('Replacing a note requires expected_hash from the last read; use mode append to add text.')
-    key = 'application_id' if target == 'application' else 'job_id'
+    key, other_key = ('application_id', 'job_id') if target == 'application' else ('job_id', 'application_id')
     if key not in args:
         raise ToolError('Missing argument: ' + key)
+    if other_key in args:
+        raise ToolError(f'Argument {other_key} is not valid when target is {target}.')
     if target == 'application':
         record = applications.get_by_id(store, owner, args['application_id'])
         if not record or not record['tracked']:
@@ -256,7 +263,7 @@ def save_note(store, owner, args):
     text = _combined(current, args['text'], mode)
     if len(text) > NOTE_LIMITS[target]:
         raise ToolError(f'Keep {target} notes within {NOTE_LIMITS[target]:,} characters.')
-    expected = args['expected_hash'] if mode == 'replace' else digest(current)
+    expected = args['expected_hash'] if 'expected_hash' in args else digest(current)
     if target == 'application':
         note_target = f"application:{record['id']}:{record.get('creation_key') or record['created_at']}"
         result = _guarded(notes.save_application_scope_note, store, owner, record, text, expected, note_target)
@@ -350,21 +357,24 @@ TOOLS = {
     }),
     'set_decision': (set_decision, WRITE, {
         'description': ('Set your decision on a position: want_to_apply, ignore, applied (adds it to Tracking) or new '
-                        '(back to the Inbox). Pass the current decision from get_position as expected; if it changed '
-                        'meanwhile the call fails and nothing is saved. Decisions stop further AI review of the position.'),
+                        '(back to the Inbox). Pass the current decision from get_position as expected (and '
+                        'application.revision as application_revision when moving an applied position out of applied); '
+                        'if it changed meanwhile the call fails and nothing is saved. Decisions stop further AI review of the position.'),
         'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['job_id', 'decision', 'expected'], 'properties': {
-            'job_id': {'type': 'integer', 'minimum': 1},
+            'job_id': {'type': 'integer', 'minimum': 1, 'maximum': MAX_SQLITE_INT},
             'decision': {'type': 'string', 'enum': list(JOB_STATES)},
-            'expected': {'type': 'string', 'enum': list(JOB_STATES)}}},
+            'expected': {'type': 'string', 'enum': list(JOB_STATES)},
+            'application_revision': {'type': 'integer', 'minimum': 0, 'maximum': MAX_SQLITE_INT}}},
     }),
     'save_note': (save_note, OVERWRITE, {
-        'description': ('Save your position or company note (by job_id) or an application note (by application_id). '
-                        'mode append adds a paragraph safely; mode replace overwrites the note and requires the '
-                        'expected_hash returned by the last read. Earlier versions stay in the note history.'),
+        'description': ('Save your position or company note (by job_id) or an application-scoped note (by application_id; '
+                        'does not edit manual position/company notes). mode append adds a paragraph safely (and checks '
+                        'expected_hash if provided); mode replace overwrites the note and requires the expected_hash '
+                        'returned by the last read. Earlier versions stay in the note history.'),
         'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['target', 'text'], 'properties': {
             'target': {'type': 'string', 'enum': ['position', 'company', 'application']},
-            'job_id': {'type': 'integer', 'minimum': 1},
-            'application_id': {'type': 'integer', 'minimum': 1},
+            'job_id': {'type': 'integer', 'minimum': 1, 'maximum': MAX_SQLITE_INT},
+            'application_id': {'type': 'integer', 'minimum': 1, 'maximum': MAX_SQLITE_INT},
             'text': {'type': 'string', 'maxLength': 20000},
             'mode': {'type': 'string', 'enum': ['append', 'replace'], 'default': 'append'},
             'expected_hash': {'type': 'string', 'maxLength': 64}}},
@@ -386,8 +396,8 @@ TOOLS = {
                         'outcome and optional reason), reopen, followup (next_action and follow_up_on), note (timeline '
                         'note with optional occurred_on). Dates are YYYY-MM-DD.'),
         'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['application_id', 'revision', 'action'], 'properties': {
-            'application_id': {'type': 'integer', 'minimum': 1},
-            'revision': {'type': 'integer', 'minimum': 1},
+            'application_id': {'type': 'integer', 'minimum': 1, 'maximum': MAX_SQLITE_INT},
+            'revision': {'type': 'integer', 'minimum': 1, 'maximum': MAX_SQLITE_INT},
             'action': {'type': 'string', 'enum': ['advance', 'progress', 'close', 'reopen', 'followup', 'note']},
             'stage': {'type': 'string', 'enum': list(applications.STAGES)},
             'stage_on': {'type': 'string', 'maxLength': 10},
@@ -406,7 +416,7 @@ TOOLS = {
                         'Only one run can be active; follow it with get_usage.'),
         'inputSchema': {'type': 'object', 'additionalProperties': False, 'required': ['mode'], 'properties': {
             'mode': {'type': 'string', 'enum': ['pipeline', 'collect', 'evaluate']},
-            'job_id': {'type': 'integer', 'minimum': 1},
+            'job_id': {'type': 'integer', 'minimum': 1, 'maximum': MAX_SQLITE_INT},
             'confirm_ai_spend': {'type': 'boolean'}}},
     }),
 }

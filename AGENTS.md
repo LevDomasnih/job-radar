@@ -4,7 +4,7 @@
 
 - Single CV-backed dashboard contract ([0068](docs/adr/0068-prelaunch-current-contract-and-schema.md)): one CV-backed profile/settings representation (`snapshot_version: 1`), one `simple_destinations` model, shared working/posting languages, known-evidence Match ranking and clean pre-launch SQLite baseline (`001_prelaunch.sql` + forward-only migrations).
 - Historical pre-baseline or unversioned populated databases fail closed on open — never reset them automatically. The legacy Germany engineering CLI (`config.Profile`, deterministic classifier) remains independent.
-- Scope: vacancy discovery/persistence through freehire, multi-user authenticated FastAPI/Jinja2/SQLite dashboard, configurable criteria/weights, account-owned encrypted OpenRouter/Telegram credentials, budgeted Jev → Luna evaluation, plain company/position notes, manual/external application tracking, optional email/Telegram digests & bot commands, and a local read-only stdio MCP server.
+- Scope: vacancy discovery/persistence through freehire, multi-user authenticated FastAPI/Jinja2/SQLite dashboard, configurable criteria/weights, account-owned encrypted OpenRouter/Telegram credentials, budgeted Jev → Luna evaluation, plain company/position notes, manual/external application tracking, optional email/Telegram digests & bot commands, and a local stdio MCP server.
 - Out of scope (never add): automatic job applications, company web research/OpenRouter web tools, web crawlers, company-level AI scoring, CDNs or a frontend build pipeline.
 - Live SQLite tables, ownership and erasure boundaries are documented in [docs/schema-inventory.md](docs/schema-inventory.md) (checked in CI via `scripts/schema_inventory.py --check`).
 
