@@ -16,6 +16,9 @@ DOCS_EXACT_FILES = frozenset({
     "AGENTS.md",
     "src/job_radar/web/AGENTS.md",
     "src/job_radar/platform/AGENTS.md",
+    "CLAUDE.md",
+    "src/job_radar/web/CLAUDE.md",
+    "src/job_radar/platform/CLAUDE.md",
 })
 DOCS_PREFIXES = ("docs/", "reports/")
 

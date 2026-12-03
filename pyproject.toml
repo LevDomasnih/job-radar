@@ -13,6 +13,7 @@ dependencies = [
     "fastapi>=0.115,<1",
     "httpx>=0.28,<1",
     "jinja2>=3.1,<4",
+    "mcp>=2.3,<3",
     "pydantic>=2.10,<3",
     "pyjwt[crypto]>=2.10,<3",
     "pypdf>=7.1,<8",
@@ -42,11 +43,11 @@ include = [
     "/LICENSE",
     "/pyproject.toml",
 ]
-exclude = ["**/AGENTS.md"]
+exclude = ["**/AGENTS.md", "**/CLAUDE.md"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/job_radar"]
-exclude = ["**/AGENTS.md"]
+exclude = ["**/AGENTS.md", "**/CLAUDE.md"]
 
 [dependency-groups]
 dev = [

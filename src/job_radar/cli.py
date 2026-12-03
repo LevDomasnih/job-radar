@@ -135,7 +135,7 @@ def main(argv=None):
             return 0
         if args.command == "mcp":
             from job_radar.agent_mcp.server import run
-            run(args.db, args.user, sys.stdin.buffer, sys.stdout.buffer)
+            run(args.db, args.user)
             return 0
         if args.command == "bootstrap-test-user":
             from job_radar.platform.development import bootstrap_test_user

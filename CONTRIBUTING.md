@@ -23,13 +23,14 @@ RUN_BROWSER=1 uv run --frozen pytest -q -n 3 --dist worksteal -m 'browser and no
 
 ## Pull requests
 
-1. Branch off `main` with a descriptive name.
-2. Include tests for new behavior or bug fixes and verify locally before pushing.
-3. Update relevant guides in `docs/` (and add an ADR in `docs/adr/` for architectural changes).
+1. For larger features or architectural changes, open an issue first to align on scope and dependencies.
+2. Branch off `main` with a descriptive name and leave **Allow edits by maintainers** enabled on fork PRs so small follow-up fixes (such as packaging, versioning, or Linux/Playwright adjustments) can be added on top of your commits.
+3. Include tests for new behavior or bug fixes and verify locally before pushing.
+4. Update relevant guides in `docs/` (and add an ADR in `docs/adr/` for architectural changes).
 
 ## CI/CD & releases
 
-- **PR checks (`.github/workflows/checks.yml`)**: Runs offline tests, schema inventory verification, two balanced Playwright browser shards, an isolated rendering benchmark, `uv build`, and Docker Compose validation. Docs-only PRs take a fast path.
+- **PR checks (`.github/workflows/checks.yml`)**: Runs offline tests, schema inventory verification, two balanced Playwright browser shards, an isolated rendering benchmark, `uv build`, and Docker Compose validation. Docs-only PRs take a fast path. First-time contributor PRs require maintainer approval before CI runs, and PRs are merged with merge commits to preserve commit authorship.
 - **Releases**: Job Radar follows [Semantic Versioning](https://semver.org/) (`MAJOR.MINOR.PATCH` in `pyproject.toml`) with Git tags (`vX.Y.Z`) and GitHub Releases. `.github/workflows/deploy.yml` is the maintainer's automated production release hook; self-hosters update by pulling `main` (or a release tag) and running `docker compose up --build -d`.
 
 For detailed engineering invariants and subsystem contracts, see [AGENTS.md](AGENTS.md).
