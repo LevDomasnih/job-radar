@@ -42,11 +42,11 @@ include = [
     "/LICENSE",
     "/pyproject.toml",
 ]
-exclude = ["**/AGENTS.md"]
+exclude = ["**/AGENTS.md", "**/CLAUDE.md"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/job_radar"]
-exclude = ["**/AGENTS.md"]
+exclude = ["**/AGENTS.md", "**/CLAUDE.md"]
 
 [dependency-groups]
 dev = [
