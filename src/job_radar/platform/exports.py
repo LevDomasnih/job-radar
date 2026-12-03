@@ -73,18 +73,33 @@ def note_records(store, owner):
             'manual_position_notes':manual_positions,'manual_company_notes':manual_companies}
 
 
-def executions(store, owner):
+def executions(store, owner, *, limit=None):
     # Aggregate by this owner before joining, and keep reported cost separate
     # from unresolved holds. Never select settings_json or delivery payloads.
-    rows = store.db.execute('''
-        SELECT r.id,r.mode,r.refresh_scope,r.status,r.target_job_id,r.created_at,r.started_at,r.ended_at,r.error,r.progress_json,
-            COALESCE(l.reported_usd,0) AS reported_usd,COALESCE(l.held_usd,0) AS held_usd
-        FROM app_runs r LEFT JOIN (
-            SELECT run_id,SUM(COALESCE(charged_usd,0)) AS reported_usd,
-                SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END) AS held_usd
-            FROM usage_ledger WHERE user_id=? GROUP BY run_id
-        ) l ON l.run_id=r.id
-        WHERE r.user_id=? ORDER BY r.created_at DESC,r.id DESC''', (owner, owner))
+    if limit is not None:
+        rows = store.db.execute('''
+            WITH recent AS (
+                SELECT id,mode,refresh_scope,status,target_job_id,created_at,started_at,ended_at,error,progress_json
+                FROM app_runs WHERE user_id=? ORDER BY created_at DESC,id DESC LIMIT ?
+            )
+            SELECT r.id,r.mode,r.refresh_scope,r.status,r.target_job_id,r.created_at,r.started_at,r.ended_at,r.error,r.progress_json,
+                COALESCE(l.reported_usd,0) AS reported_usd,COALESCE(l.held_usd,0) AS held_usd
+            FROM recent r LEFT JOIN (
+                SELECT run_id,SUM(COALESCE(charged_usd,0)) AS reported_usd,
+                    SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END) AS held_usd
+                FROM usage_ledger WHERE user_id=? AND run_id IN (SELECT id FROM recent) GROUP BY run_id
+            ) l ON l.run_id=r.id
+            ORDER BY r.created_at DESC,r.id DESC''', (owner, int(limit), owner))
+    else:
+        rows = store.db.execute('''
+            SELECT r.id,r.mode,r.refresh_scope,r.status,r.target_job_id,r.created_at,r.started_at,r.ended_at,r.error,r.progress_json,
+                COALESCE(l.reported_usd,0) AS reported_usd,COALESCE(l.held_usd,0) AS held_usd
+            FROM app_runs r LEFT JOIN (
+                SELECT run_id,SUM(COALESCE(charged_usd,0)) AS reported_usd,
+                    SUM(CASE WHEN charged_usd IS NULL THEN reserved_usd ELSE 0 END) AS held_usd
+                FROM usage_ledger WHERE user_id=? GROUP BY run_id
+            ) l ON l.run_id=r.id
+            WHERE r.user_id=? ORDER BY r.created_at DESC,r.id DESC''', (owner, owner))
     result = []
     for raw in rows:
         row = dict(raw)

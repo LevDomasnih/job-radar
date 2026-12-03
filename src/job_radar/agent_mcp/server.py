@@ -1,22 +1,29 @@
-"""Minimal MCP stdio server: newline-delimited JSON-RPC 2.0 on stdin/stdout.
+"""Official MCP Python SDK stdio server for one Job Radar account.
 
-Implements only lifecycle (`initialize`, `ping`) and tools (`tools/list`,
-`tools/call`). stdout carries protocol messages only; diagnostics go to the
-standard logger (stderr) without arguments, results or exception text.
+Uses `mcp.server.lowlevel.Server` and `mcp.server.stdio.stdio_server` so stdout
+carries protocol messages only (with fd 0/1 diverted while serving) while
+diagnostics go to stderr without arguments, results or exception text.
 """
+from contextlib import suppress
+from importlib.metadata import PackageNotFoundError, version
+import io
 import json
 import logging
-from importlib.metadata import PackageNotFoundError, version
-from pathlib import Path
+
+import anyio
+from mcp import types
+from mcp.server.lowlevel import Server
+from mcp.server.stdio import stdio_server
+from mcp.shared.exceptions import MCPError
 
 from job_radar.agent_mcp import tools
+from job_radar.platform.workspace import Baselines
 
-PROTOCOL_VERSIONS = ('2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05')
-MAX_MESSAGE_BYTES = 1024 * 1024
+BASELINE_MAX_ENTRIES = 512
+BASELINE_MAX_BYTES = 8 * 1024 * 1024
 INSTRUCTIONS = ('Read-only access to one Job Radar account: AI-triaged Inbox positions, briefs with cited evidence, '
                 'Tracking, notes and AI budget usage. Nothing here changes the workspace, starts runs or spends AI '
                 'credit. ' + tools.UNTRUSTED)
-PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS, INTERNAL_ERROR = -32700, -32600, -32601, -32602, -32603
 log = logging.getLogger(__name__)
 
 
@@ -27,90 +34,77 @@ def _server_version():
         return '0'
 
 
-class Server:
-    def __init__(self, db_path, email):
-        self.db_path, self.email = db_path, email
+class _UnownedTextWrapper(io.TextIOWrapper):
+    """Wrap a caller-owned binary stream without closing it on exit."""
 
-    def handle(self, message):
-        """Return a response object for a request, or None for a notification."""
-        if not isinstance(message, dict) or message.get('jsonrpc') != '2.0' or not isinstance(message.get('method'), str):
-            return _error(None, INVALID_REQUEST, 'Invalid request')
-        if 'id' not in message:
-            return None  # Notifications (initialized, cancelled) need no reply.
-        ident = message['id']
-        if type(ident) not in {str, int}:
-            return _error(None, INVALID_REQUEST, 'Invalid request id')
-        params = message.get('params', {})
-        if not isinstance(params, dict):
-            return _error(ident, INVALID_PARAMS, 'Params must be an object')
-        method = message['method']
-        if method == 'initialize':
-            requested = params.get('protocolVersion')
-            return _result(ident, {
-                'protocolVersion': requested if requested in PROTOCOL_VERSIONS else PROTOCOL_VERSIONS[0],
-                'capabilities': {'tools': {'listChanged': False}},
-                'serverInfo': {'name': 'job-radar', 'version': _server_version()},
-                'instructions': INSTRUCTIONS,
-            })
-        if method == 'ping':
-            return _result(ident, {})
-        if method == 'tools/list':
-            return _result(ident, {'tools': tools.definitions()})
-        if method == 'tools/call':
-            name = params.get('name')
-            if not isinstance(name, str) or name not in tools.TOOLS:
-                return _error(ident, INVALID_PARAMS, 'Unknown tool')
-            try:
-                data = tools.call(self.db_path, self.email, name, params.get('arguments'))
-            except tools.ToolError as exc:
-                return _result(ident, {'content': [{'type': 'text', 'text': str(exc)}], 'isError': True})
-            except Exception as exc:  # Never leak database paths, SQL or private values to the client.
-                log.warning('mcp tool %s failed: %s', name, type(exc).__name__)
-                return _result(ident, {'content': [{'type': 'text', 'text': 'Tool failed; see server logs.'}], 'isError': True})
-            return _result(ident, {'content': [{'type': 'text', 'text': json.dumps(data, ensure_ascii=False)}],
-                                   'structuredContent': data})
-        return _error(ident, METHOD_NOT_FOUND, 'Method not found')
-
-    def serve(self, reader, writer):
-        """Process messages until EOF. `reader`/`writer` are binary streams."""
-        while True:
-            line = reader.readline(MAX_MESSAGE_BYTES + 1)
-            if not line:
-                return
-            if len(line) > MAX_MESSAGE_BYTES and not line.endswith(b'\n'):
-                while line and not line.endswith(b'\n'):
-                    line = reader.readline(MAX_MESSAGE_BYTES)
-                _write(writer, _error(None, INVALID_REQUEST, 'Message too large'))
-                continue
-            if not line.strip():
-                continue
-            try:
-                message = json.loads(line)
-            except (UnicodeDecodeError, ValueError):
-                _write(writer, _error(None, PARSE_ERROR, 'Parse error'))
-                continue
-            response = self.handle(message)
-            if response is not None:
-                _write(writer, response)
+    def close(self):
+        with suppress(ValueError):
+            self.detach()
 
 
-def _result(ident, result):
-    return {'jsonrpc': '2.0', 'id': ident, 'result': result}
+def create_server(db_path, email, *, baselines=None):
+    cache = baselines if baselines is not None else Baselines(
+        max_entries=BASELINE_MAX_ENTRIES,
+        max_bytes=BASELINE_MAX_BYTES,
+    )
+    tool_list = [types.Tool.model_validate(spec) for spec in tools.definitions()]
+
+    async def handle_list_tools(ctx, params):
+        return types.ListToolsResult(tools=tool_list)
+
+    async def handle_call_tool(ctx, params):
+        name = params.name
+        if name not in tools.TOOLS:
+            raise MCPError(types.INVALID_PARAMS, 'Unknown tool')
+        try:
+            data = await anyio.to_thread.run_sync(
+                lambda: tools.call(db_path, email, name, params.arguments, baselines=cache),
+            )
+        except tools.ToolError as exc:
+            return types.CallToolResult(
+                content=[types.TextContent(type='text', text=str(exc))],
+                is_error=True,
+            )
+        except Exception as exc:  # Never leak database paths, SQL or private values to the client.
+            log.warning('mcp tool %s failed: %s', name, type(exc).__name__)
+            return types.CallToolResult(
+                content=[types.TextContent(type='text', text='Tool failed; see server logs.')],
+                is_error=True,
+            )
+        return types.CallToolResult(
+            content=[types.TextContent(type='text', text=json.dumps(data, ensure_ascii=False))],
+            structured_content=data,
+        )
+
+    return Server(
+        name='job-radar',
+        version=_server_version(),
+        instructions=INSTRUCTIONS,
+        on_list_tools=handle_list_tools,
+        on_call_tool=handle_call_tool,
+    )
 
 
-def _error(ident, code, message):
-    return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': code, 'message': message}}
+async def _serve(db_path, email, reader=None, writer=None, baselines=None):
+    server = create_server(db_path, email, baselines=baselines)
+    stdin_wrapper = _UnownedTextWrapper(reader, encoding='utf-8', errors='replace') if reader is not None else None
+    stdout_wrapper = _UnownedTextWrapper(writer, encoding='utf-8') if writer is not None else None
+    try:
+        stdin = anyio.wrap_file(stdin_wrapper) if stdin_wrapper is not None else None
+        stdout = anyio.wrap_file(stdout_wrapper) if stdout_wrapper is not None else None
+        async with stdio_server(stdin=stdin, stdout=stdout) as (read_stream, write_stream):
+            await server.run(read_stream, write_stream, server.create_initialization_options())
+    finally:
+        if stdout_wrapper is not None:
+            with suppress(ValueError, OSError):
+                stdout_wrapper.flush()
+            stdout_wrapper.close()
+        if stdin_wrapper is not None:
+            stdin_wrapper.close()
 
 
-def _write(writer, message):
-    writer.write(json.dumps(message, ensure_ascii=False, separators=(',', ':')).encode() + b'\n')
-    writer.flush()
-
-
-def run(db_path, email, reader, writer):
-    if str(db_path) != ':memory:' and not Path(db_path).is_file():
-        raise FileNotFoundError('Database not found; pass --db or set JOB_RADAR_DB.')  # Never create a new database.
-    # Fail fast on a wrong or inactive account before the client starts calling tools.
+def run(db_path, email, reader=None, writer=None, *, baselines=None):
+    # Fail fast on a missing/unmigrated DB or wrong/inactive account before serving stdio.
     with tools.read_snapshot(db_path, email):
         pass
-    Server(db_path, email).serve(reader, writer)
+    anyio.run(_serve, db_path, email, reader, writer, baselines)

@@ -47,8 +47,29 @@ def _db_identity(path: str | Path, known: frozenset[str]) -> tuple[str, int, int
 
 
 class Repository:
-    def __init__(self, path: str | Path):
+    def __init__(self, path: str | Path, *, readonly: bool = False):
         self.path = str(path)
+        self.readonly = bool(readonly)
+        if self.readonly:
+            if str(path) == ":memory:":
+                self.db = sqlite3.connect(":memory:", timeout=30)
+            else:
+                resolved = Path(path).resolve()
+                if not resolved.is_file():
+                    raise FileNotFoundError("Database not found; pass --db or set JOB_RADAR_DB.")
+                self.db = sqlite3.connect(resolved.as_uri() + "?mode=ro", uri=True, timeout=30)
+            self.db.row_factory = sqlite3.Row
+            try:
+                self.db.execute("PRAGMA query_only=ON")
+                self.db.execute("PRAGMA busy_timeout=5000")
+                self.db.execute("PRAGMA temp_store=MEMORY")
+                self.db.execute("PRAGMA cache_size=-4000")
+                if str(path) != ":memory:":
+                    self._verify_schema_readonly()
+            except BaseException:
+                self.db.close()
+                raise
+            return
         if str(path) != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.db = sqlite3.connect(path, timeout=30)
@@ -133,6 +154,17 @@ class Repository:
             raise
         else:
             self.db.commit()
+
+    def _verify_schema_readonly(self):
+        known = {p.name for p in Path(__file__).with_name('migrations').glob('*.sql')}
+        has_table = self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_migrations'"
+        ).fetchone()
+        if not has_table:
+            raise ValueError('Unsupported database schema. Run migrations before opening read-only.')
+        applied = {r[0] for r in self.db.execute('SELECT version FROM schema_migrations')}
+        if applied != known:
+            raise ValueError('Database schema does not match this release. Run migrations before opening read-only.')
 
     def migrate(self):
         migrations = sorted(Path(__file__).with_name('migrations').glob('*.sql'))
