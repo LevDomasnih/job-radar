@@ -70,8 +70,9 @@ def parser():
     diag.add_argument("--trace")
     diag.add_argument("--format", choices=["json", "md"], default="json")
     diag.add_argument("--limit", type=int, default=50)
-    mcp = commands.add_parser("mcp", help="Serve MCP tools for one account over stdio")
+    mcp = commands.add_parser("mcp", help="Serve MCP tools for one account over stdio (read-only by default)")
     mcp.add_argument("--user", required=True, help="Email of the account whose workspace the tools access")
+    mcp.add_argument("--allow-writes", action="store_true", help="Enable guarded write tools (decisions, notes, tracking, runs)")
     commands.add_parser("migrate", help="Apply forward-only SQLite migrations before starting services")
     drain = commands.add_parser("drain", help="Manage cooperative maintenance/deployment worker drain")
     drain_mode = drain.add_mutually_exclusive_group()
@@ -135,7 +136,7 @@ def main(argv=None):
             return 0
         if args.command == "mcp":
             from job_radar.agent_mcp.server import run
-            run(args.db, args.user)
+            run(args.db, args.user, allow_writes=args.allow_writes)
             return 0
         if args.command == "bootstrap-test-user":
             from job_radar.platform.development import bootstrap_test_user

@@ -1,19 +1,22 @@
 """MCP write tools reuse the dashboard's guarded mutations and never spend AI credit implicitly."""
+import pytest
+
+from job_radar.agent_mcp import tools
 from job_radar.platform.job_states import DECIDED_JOB_MESSAGE
 from job_radar.platform.security import digest
 from job_radar.platform.store import Store
-from test_agent_mcp import ALICE, BOB, call, workspace  # noqa: F401  (fixture)
+from test_agent_mcp import ALICE, BOB, call, exchange, workspace  # noqa: F401  (fixture)
 from test_dashboard import platform  # noqa: F401  (fixture)
 
 
 def ok(db, email, name, arguments):
-    result = call(db, email, name, arguments)
+    result = call(db, email, name, arguments, allow_writes=True)
     assert not result.get('isError'), result
     return result['structuredContent']
 
 
 def error(db, email, name, arguments):
-    result = call(db, email, name, arguments)
+    result = call(db, email, name, arguments, allow_writes=True)
     assert result['isError'] is True, result
     return result['content'][0]['text']
 
@@ -22,6 +25,25 @@ def decision(db, owner, job_id=1):
     with Store(db) as store:
         row = store.db.execute('SELECT state FROM user_jobs WHERE user_id=? AND job_id=?', (owner, job_id)).fetchone()
     return row[0] if row else 'new'
+
+
+def test_write_tools_are_blocked_by_default_without_allow_writes(workspace):  # noqa: F811
+    db, alice, *_ = workspace
+    [resp_decision, resp_run] = exchange(
+        db, ALICE,
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
+         'params': {'name': 'set_decision', 'arguments': {'job_id': 1, 'decision': 'ignore', 'expected': 'want_to_apply'}}},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call',
+         'params': {'name': 'start_run', 'arguments': {'mode': 'collect'}}},
+        initialize=True,
+    )
+    assert resp_decision['error']['code'] == -32602
+    assert resp_run['error']['code'] == -32602
+    with pytest.raises(tools.ToolError, match='--allow-writes'):
+        tools.call(db, ALICE, 'set_decision', {'job_id': 1, 'decision': 'ignore', 'expected': 'want_to_apply'})
+    assert decision(db, alice) == 'want_to_apply'
+    with Store(db) as store:
+        assert store.db.execute('SELECT count(*) FROM app_runs WHERE user_id=?', (alice,)).fetchone()[0] == 0
 
 
 def test_decisions_check_expected_state_scope_and_sync_tracking(workspace):  # noqa: F811

@@ -422,8 +422,12 @@ TOOLS = {
 }
 
 
-def definitions():
-    return [{'name': name, 'annotations': annotations, **spec} for name, (_, annotations, spec) in TOOLS.items()]
+def definitions(*, allow_writes=False):
+    return [
+        {'name': name, 'annotations': annotations, **spec}
+        for name, (_, annotations, spec) in TOOLS.items()
+        if allow_writes or annotations['readOnlyHint']
+    ]
 
 
 def validate(schema, args):
@@ -454,10 +458,12 @@ def validate(schema, args):
     return args
 
 
-def call(db_path, email, name, args, *, baselines=None):
+def call(db_path, email, name, args, *, baselines=None, allow_writes=False):
     if name not in TOOLS:
         raise ToolError('Unknown tool: ' + str(name)[:80])
     handler, annotations, spec = TOOLS[name]
+    if not allow_writes and not annotations['readOnlyHint']:
+        raise ToolError('Write tools are disabled; start job-radar mcp with --allow-writes to enable them.')
     args = validate(spec['inputSchema'], {} if args is None else args)
     session = read_snapshot if annotations['readOnlyHint'] else write_session
     with session(db_path, email) as (store, owner):

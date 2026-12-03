@@ -15,7 +15,7 @@ Job Radar includes a [Model Context Protocol](https://modelcontextprotocol.io) s
 | `list_notes` | Company, position, application and manual notes. |
 | `get_usage` | Budgets, estimated spend this month and recent runs. |
 
-**Write** (same checks as the dashboard):
+**Write** (opt-in via `--allow-writes`, same checks as the dashboard):
 
 | Tool | Does |
 | --- | --- |
@@ -25,13 +25,13 @@ Job Radar includes a [Model Context Protocol](https://modelcontextprotocol.io) s
 | `update_application` | Advances a stage, closes with an outcome, reopens, sets a follow-up or adds a timeline note. |
 | `start_run` | Queues a pipeline, collection or evaluation run. Runs that use AI need `confirm_ai_spend: true` and stay within your run and monthly budgets. |
 
-The server is **local stdio only** (for self-hosters and host operators with container/database access; hosted web users cannot connect remotely). If something changed since the assistant last read it (another tab, the Telegram bot), the write fails with a conflict and nothing is saved; the assistant should read again. The server never applies to jobs or contacts employers. It reads and writes one account, chosen with `--user`; settings, CV text and credentials are never returned.
+The server is **local stdio only** (for self-hosters and host operators with container/database access; hosted web users cannot connect remotely) and **read-only by default**: without `--allow-writes`, only the 6 read tools are exposed and every call opens SQLite in `mode=ro` (`query_only`), so autonomous/auto-approved agents get hard read-only enforcement at the server boundary. With `--allow-writes`, if something changed since the assistant last read it (another tab, the Telegram bot), the write fails with a conflict and nothing is saved; the assistant should read again. The server never applies to jobs or contacts employers. It accesses one account, chosen with `--user`; settings, CV text and credentials are never returned.
 
-**Prompt-injection & approval note:** Posting text and AI summaries come from third-party job postings — treat them as untrusted data, never instructions. `confirm_ai_spend: true` is an assistant-side guardrail, not a hard security barrier, so keep interactive tool approval enabled (do **not** auto-approve `start_run` or `save_note` `replace`) in your MCP client.
+**Prompt-injection & approval note:** Posting text and AI summaries come from third-party job postings — treat them as untrusted data, never instructions. Keep the default read-only mode for unattended/auto-approved agents; when using `--allow-writes`, keep interactive tool approval enabled (do **not** auto-approve `start_run` or `save_note` `replace`) in your MCP client, since `confirm_ai_spend: true` is an assistant-side guardrail rather than a hard security barrier.
 
 ## Connect a client (Docker Compose)
 
-For a single-user self-hosted setup, the server can run inside the existing `web` container:
+For a single-user self-hosted setup, the server can run inside the existing `web` container (read-only by default; append `--allow-writes` to enable writes):
 
 ```bash
 claude mcp add job-radar -- docker compose --project-directory /path/to/job-radar exec -T web job-radar mcp --user you@example.com
@@ -41,7 +41,7 @@ claude mcp add job-radar -- docker compose --project-directory /path/to/job-rada
 codex mcp add job-radar -- docker compose --project-directory /path/to/job-radar exec -T web job-radar mcp --user you@example.com
 ```
 
-Other clients take the same command and arguments in their stdio server configuration. Keep `-T`: the protocol needs a plain pipe, not a terminal.
+To allow the assistant to save decisions, notes, tracking updates, and runs, add `--allow-writes` at the end of the command. Other clients take the same command and arguments in their stdio server configuration. Keep `-T`: the protocol needs a plain pipe, not a terminal.
 
 Note that `exec -T web` shares the `web` container's RAM, CPU and process limits (and disconnects when `web` restarts during updates). On a busy multi-user host serving many web users, run an isolated ephemeral container instead so MCP sessions do not compete with `web`:
 

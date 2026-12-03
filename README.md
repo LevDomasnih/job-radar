@@ -47,6 +47,16 @@ docker compose exec web job-radar create-user you@example.com --admin
 
 Open `http://localhost:8805`, sign in, and add your own OpenRouter API key under **Connectors** (Telegram can be connected via an admin-configured shared bot or your own personal bot under **Connectors → Notifications → Advanced setup**)—personal keys are encrypted per account and never go in `.env`.
 
+## MCP for AI assistants
+
+Self-hosted deployments include a local stdio MCP server so Claude Code, Codex, or other MCP clients can inspect your triaged inbox, Luna briefs, notes, tracking, and budget usage (**read-only by default**; add `--allow-writes` to opt into guarded decisions, notes, tracking updates, and runs):
+
+```bash
+claude mcp add job-radar -- docker compose --project-directory /path/to/job-radar exec -T web job-radar mcp --user you@example.com
+```
+
+See [docs/mcp.md](docs/mcp.md) for Codex setup, `--allow-writes`, multi-user isolation, and prompt-injection guidance.
+
 ## Documentation
 
 ### For humans
