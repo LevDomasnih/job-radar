@@ -25,7 +25,7 @@ INIT_REQUEST = {
 INITIALIZED_NOTIFICATION = {'jsonrpc': '2.0', 'method': 'notifications/initialized'}
 
 
-def exchange(db, email, *steps, initialize=False, baselines=None):
+def exchange(db, email, *steps, initialize=False, baselines=None, allow_writes=False):
     """Drive `server.run()` over real OS pipes, reading each response before closing stdin.
 
     Each step is a dict (JSON-RPC request or notification) or raw bytes (e.g. malformed input).
@@ -41,7 +41,7 @@ def exchange(db, email, *steps, initialize=False, baselines=None):
 
     def target():
         try:
-            server.run(db, email, reader, writer, baselines=baselines)
+            server.run(db, email, reader, writer, baselines=baselines, allow_writes=allow_writes)
         except BaseException as exc:
             errors.append(exc)
         finally:
@@ -80,11 +80,11 @@ def exchange(db, email, *steps, initialize=False, baselines=None):
     return responses
 
 
-def call(db, email, name, arguments=None, *, baselines=None):
+def call(db, email, name, arguments=None, *, baselines=None, allow_writes=False):
     message = {'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': name}}
     if arguments is not None:
         message['params']['arguments'] = arguments
-    [response] = exchange(db, email, message, initialize=True, baselines=baselines)
+    [response] = exchange(db, email, message, initialize=True, baselines=baselines, allow_writes=allow_writes)
     return response['result']
 
 
@@ -119,11 +119,28 @@ def test_initialize_negotiates_version_and_lists_read_only_tools(workspace):
     assert init['result']['protocolVersion'] == '2025-06-18'
     assert init['result']['capabilities']['tools'] == {'listChanged': False}
     assert init['result']['serverInfo']['name'] == 'job-radar'
+    assert 'Read-only access' in init['result']['instructions']
     assert 'third-party' in init['result']['instructions']
-    names = [tool['name'] for tool in listed['result']['tools']]
-    assert names == ['list_positions', 'get_position', 'list_applications', 'get_application', 'list_notes', 'get_usage']
+    readonly_names = [tool['name'] for tool in listed['result']['tools']]
+    assert readonly_names == ['list_positions', 'get_position', 'list_applications', 'get_application', 'list_notes', 'get_usage']
     assert all(tool['annotations']['readOnlyHint'] and not tool['annotations']['openWorldHint'] for tool in listed['result']['tools'])
     assert pong == {'jsonrpc': '2.0', 'id': 'p', 'result': {}}
+
+    init_w, listed_w = exchange(
+        db, ALICE,
+        {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}},
+        {'jsonrpc': '2.0', 'method': 'notifications/initialized'},
+        {'jsonrpc': '2.0', 'id': 2, 'method': 'tools/list'},
+        allow_writes=True,
+    )
+    assert 'Write tools use the dashboard' in init_w['result']['instructions']
+    names = [tool['name'] for tool in listed_w['result']['tools']]
+    assert names == ['list_positions', 'get_position', 'list_applications', 'get_application', 'list_notes', 'get_usage',
+                     'set_decision', 'save_note', 'record_application', 'update_application', 'start_run']
+    hints = {tool['name']: tool['annotations'] for tool in listed_w['result']['tools']}
+    assert {name for name, hint in hints.items() if hint['readOnlyHint']} == set(names[:6])
+    assert {name for name, hint in hints.items() if hint['openWorldHint']} == {'start_run'}
+    assert {name for name, hint in hints.items() if hint['destructiveHint']} == {'save_note'}
     [unknown] = exchange(db, ALICE, {'jsonrpc': '2.0', 'id': 1, 'method': 'initialize', 'params': {'protocolVersion': '1999-01-01', 'capabilities': {}, 'clientInfo': {'name': 't', 'version': '1'}}})
     assert unknown['result']['protocolVersion'] != '1999-01-01'
 
@@ -219,9 +236,9 @@ def test_tool_arguments_are_validated(workspace, arguments, message):
     assert call(workspace[0], ALICE, 'get_position', {'job_id': 10**30})['content'][0]['text'] == 'Argument job_id is out of range.'
     assert call(workspace[0], ALICE, 'get_application', {'application_id': 10**30})['content'][0]['text'] == 'Argument application_id is out of range.'
     with pytest.raises(tools.ToolError, match='Argument min_match must be a number.'):
-        tools.validate(tools.TOOLS['list_positions'][1]['inputSchema'], {'min_match': float('nan')})
+        tools.validate(tools.TOOLS['list_positions'][2]['inputSchema'], {'min_match': float('nan')})
     with pytest.raises(tools.ToolError, match='Arguments must be an object.'):
-        tools.validate(tools.TOOLS['list_positions'][1]['inputSchema'], 'list')
+        tools.validate(tools.TOOLS['list_positions'][2]['inputSchema'], 'list')
 
 
 def test_snapshot_is_truly_readonly_and_inactive_accounts_are_refused(workspace, tmp_path):
@@ -318,39 +335,46 @@ def test_unexpected_tool_exception_is_sanitized(workspace, monkeypatch):
 
 def test_cli_serves_stdio_and_reports_unknown_accounts(workspace, monkeypatch, capsys):
     db = str(workspace[0])
-    c2s_r, c2s_w = os.pipe()
-    s2c_r, s2c_w = os.pipe()
-    stdin_buf = os.fdopen(c2s_r, 'rb')
-    stdout_buf = os.fdopen(s2c_w, 'wb')
-    client_in = os.fdopen(c2s_w, 'wb')
-    client_out = os.fdopen(s2c_r, 'rb')
-    monkeypatch.setattr('sys.stdin', io.TextIOWrapper(stdin_buf, encoding='utf-8'))
-    monkeypatch.setattr('sys.stdout', io.TextIOWrapper(stdout_buf, encoding='utf-8'))
-    result = []
 
-    def target():
+    def run_cli_list(extra_args=()):
+        c2s_r, c2s_w = os.pipe()
+        s2c_r, s2c_w = os.pipe()
+        stdin_buf = os.fdopen(c2s_r, 'rb')
+        stdout_buf = os.fdopen(s2c_w, 'wb')
+        client_in = os.fdopen(c2s_w, 'wb')
+        client_out = os.fdopen(s2c_r, 'rb')
+        monkeypatch.setattr('sys.stdin', io.TextIOWrapper(stdin_buf, encoding='utf-8'))
+        monkeypatch.setattr('sys.stdout', io.TextIOWrapper(stdout_buf, encoding='utf-8'))
+        result = []
+
+        def target():
+            try:
+                result.append(main(['--db', db, 'mcp', '--user', ALICE, *extra_args]))
+            finally:
+                stdin_buf.close()
+                stdout_buf.close()
+
+        thread = threading.Thread(target=target, daemon=True)
+        thread.start()
         try:
-            result.append(main(['--db', db, 'mcp', '--user', ALICE]))
+            client_in.write(json.dumps(INIT_REQUEST).encode() + b'\n')
+            client_in.flush()
+            assert json.loads(client_out.readline())['result']['serverInfo']['name'] == 'job-radar'
+            client_in.write(json.dumps(INITIALIZED_NOTIFICATION).encode() + b'\n')
+            client_in.write(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}).encode() + b'\n')
+            client_in.flush()
+            listed = json.loads(client_out.readline())
         finally:
-            stdin_buf.close()
-            stdout_buf.close()
+            client_in.close()
+            thread.join(timeout=5)
+            client_out.close()
+        assert result == [0]
+        return [tool['name'] for tool in listed['result']['tools']]
 
-    thread = threading.Thread(target=target, daemon=True)
-    thread.start()
-    try:
-        client_in.write(json.dumps(INIT_REQUEST).encode() + b'\n')
-        client_in.flush()
-        assert json.loads(client_out.readline())['result']['serverInfo']['name'] == 'job-radar'
-        client_in.write(json.dumps(INITIALIZED_NOTIFICATION).encode() + b'\n')
-        client_in.write(json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/list'}).encode() + b'\n')
-        client_in.flush()
-        listed = json.loads(client_out.readline())
-        assert listed['result']['tools'][0]['name'] == 'list_positions'
-    finally:
-        client_in.close()
-        thread.join(timeout=5)
-        client_out.close()
-    assert result == [0]
+    default_tools = run_cli_list()
+    assert default_tools == ['list_positions', 'get_position', 'list_applications', 'get_application', 'list_notes', 'get_usage']
+    write_tools = run_cli_list(('--allow-writes',))
+    assert len(write_tools) == 11 and 'set_decision' in write_tools and 'start_run' in write_tools
     monkeypatch.undo()
     assert main(['--db', db, 'mcp', '--user', 'nobody@example.test']) == 1
     assert 'Account not found or not active.' in capsys.readouterr().err

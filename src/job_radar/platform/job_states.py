@@ -22,3 +22,33 @@ class ReviewStopped(Exception):
 # values are not accepted when saving current application status.
 LEGACY_VIEWS = {'saved': 'want_to_apply', 'dismissed': 'ignore', 'snoozed': 'new'}
 QUEUE_LANES = {'fresh': 'Fresh', 'backlog': 'Backlog', 'want_to_apply': 'Want to apply', 'saved': 'Saved'}
+
+
+class StateChangeError(ValueError):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def change_state(store, owner, job_id, state, expected, *, application_revision=None):
+    """One guarded personal-decision change shared by the dashboard and MCP tools.
+
+    The caller holds the write transaction. Returns (previous_state, application_revision).
+    """
+    from job_radar.platform import applications, discovery
+    from job_radar.storage.repository import now
+    if state not in JOB_STATES or expected not in JOB_STATES:
+        raise StateChangeError('Choose a valid application status.')
+    if not discovery.in_scope(store, owner, job_id):
+        raise StateChangeError('Vacancy not found', 404)
+    previous = store.db.execute('SELECT state FROM user_jobs WHERE user_id=? AND job_id=?', (owner, job_id)).fetchone()
+    before = previous[0] if previous else 'new'
+    if before != expected:
+        raise StateChangeError('This status changed in another tab. Reload the vacancy before changing it again.', 409)
+    current = applications.get(store, owner, job_id)
+    if application_revision is not None and str(application_revision) != str(current['revision'] if current else 0):
+        raise StateChangeError('This application changed in another tab. Reload it before changing its status.', 409)
+    store.db.execute('INSERT INTO user_jobs (user_id,job_id,state,updated_at) VALUES (?,?,?,?) ON CONFLICT(user_id,job_id) DO UPDATE SET state=excluded.state,updated_at=excluded.updated_at', (owner, job_id, state, now()))
+    applications.sync_state(store, owner, job_id, state)
+    current = applications.get(store, owner, job_id)
+    return before, current['revision'] if current else 0
