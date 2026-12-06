@@ -55,7 +55,7 @@ Self-hosted deployments include a local stdio MCP server so Claude Code, Codex, 
 claude mcp add job-radar -- docker compose --project-directory /path/to/job-radar exec -T web job-radar mcp --user you@example.com
 ```
 
-See [docs/mcp.md](docs/mcp.md) for Codex setup, `--allow-writes`, multi-user isolation, and prompt-injection guidance.
+Hosted instances can also enable remote MCP over HTTPS with OAuth (`JOB_RADAR_REMOTE_MCP=true`): users add `https://<your-host>/mcp` to their assistant and approve read, write and run access separately. See [docs/mcp.md](docs/mcp.md) for Codex setup, `--allow-writes`, remote access, multi-user isolation, and prompt-injection guidance.
 
 ## Documentation
 

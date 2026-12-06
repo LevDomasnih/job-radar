@@ -1,7 +1,15 @@
-"""Remote MCP authorization server routes under /oauth, consent and Connected apps (ADR 0133)."""
+"""Remote MCP: /oauth authorization server, consent, Connected apps and the /mcp endpoint (ADR 0133)."""
+from contextlib import asynccontextmanager
+
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from mcp.server.auth.routes import create_auth_routes
+from mcp.server.auth.middleware.auth_context import AuthContextMiddleware
+from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
+from mcp.server.auth.provider import ProviderTokenVerifier
+from mcp.server.auth.routes import build_resource_metadata_url, create_auth_routes, create_protected_resource_routes
+from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
+from mcp.server.transport_security import TransportSecuritySettings
+from starlette.middleware.authentication import AuthenticationMiddleware
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from pydantic import AnyHttpUrl
 from starlette.routing import Route
@@ -10,6 +18,8 @@ from job_radar.platform import mcp_oauth
 from job_radar.platform.store import Store
 
 ISSUER_PATH = '/oauth'
+MCP_PATH = '/mcp'
+MAX_MCP_BODY = 256 * 1024
 METADATA_PATH = '/.well-known/oauth-authorization-server' + ISSUER_PATH
 
 
@@ -29,10 +39,35 @@ def authorization_routes(provider, origin):
     return rerooted
 
 
+def mount_mcp(app, provider, origin, db_path, vault):
+    """Stateless JSON Streamable HTTP at /mcp behind bearer auth bound to this resource."""
+    from job_radar.agent_mcp.remote import create_remote_server
+    resource = AnyHttpUrl(origin + MCP_PATH)
+    server = create_remote_server(db_path, vault=vault, baselines=app.state.baselines)
+    manager = StreamableHTTPSessionManager(
+        app=server, stateless=True, json_response=True, max_request_body_size=MAX_MCP_BODY,
+        # TrustedHostMiddleware already validates Host for the whole app.
+        security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False))
+    endpoint = AuthenticationMiddleware(
+        AuthContextMiddleware(RequireAuthMiddleware(StreamableHTTPASGIApp(manager), ['read'], build_resource_metadata_url(resource))),
+        backend=BearerAuthBackend(ProviderTokenVerifier(provider), resource_server_url=resource))
+    app.router.routes.append(Route(MCP_PATH, endpoint=endpoint))
+    app.router.routes.extend(create_protected_resource_routes(
+        resource_url=resource, authorization_servers=[AnyHttpUrl(origin + ISSUER_PATH)], scopes_supported=list(mcp_oauth.SCOPES)))
+    previous = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(application):
+        async with manager.run(), previous(application) as state:
+            yield state
+    app.router.lifespan_context = lifespan
+
+
 def install(app, auth, db_path, forms, read_page, recent_auth, render, vault, origin):
     """Install only when remote MCP is enabled; create_app has already checked HTTPS and Secure cookies."""
     provider = mcp_oauth.Provider(db_path, vault, origin)
     app.router.routes.extend(authorization_routes(provider, origin))
+    mount_mcp(app, provider, origin, db_path, vault)
 
     def consent_page(request, token, *, errors=None, status=200):
         with Store(db_path) as store:

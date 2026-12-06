@@ -158,7 +158,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if not is_static and request.url.path != "/healthz":
             client_ip = request.client.host if request.client else "unknown"
             uid = request.state.user["id"] if request.state.user else None
-            decision = app.state.rate_limiter.check(request.method, request.url.path, client_ip=client_ip, user_id=uid)
+            decision = app.state.rate_limiter.check(request.method, request.url.path, client_ip=client_ip, user_id=uid,
+                                                    bearer=request.headers.get('authorization', '') if request.url.path == '/mcp' else '')
             if not decision.allowed:
                 safe_route = request.url.path if len(request.url.path) <= 80 and request.url.path.count("/") <= 4 else "<rate_limited>"
                 ip_tag = telemetry.user_hash(f"ip:{client_ip}", vault=vault) if client_ip else None
@@ -182,6 +183,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         body_limit = (
             5 * 1024 * 1024 + 16000 if request.url.path == '/preferences/cv/upload'
             else 2 * 1024 * 1024 + 16000 if request.url.path == '/admin/telegram-bot/icon'
+            else 256 * 1024 if request.url.path == '/mcp'
             else 128000
         )
         if request.method == "POST" and (not length.isascii() or not length.isdigit() or len(length)>10 or int(length) > body_limit):

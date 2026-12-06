@@ -63,6 +63,7 @@ def inventory():
         'mcp_oauth_grants': 'Owner consent per client; revoked in Connected apps, on password change/reset, disabling and account deletion; owner purge.',
         'mcp_oauth_codes': 'Hashed single-use 5-minute code; deleted with its grant (cascade); expired rows pruned.',
         'mcp_oauth_tokens': 'Hashed access/refresh tokens; deleted with their grant (cascade) or on revocation; expired rows pruned.',
+        'mcp_oauth_grant_events': 'Content-free remote MCP write audit (tool, target ids, outcome) backing per-grant limits; deleted with its grant; pruned after 30 days.',
     }
     shared = {'jobs','companies','job_classifications','job_search_matches','ingestion_runs','ingestion_pages','searches'}
     with Store(':memory:') as store:

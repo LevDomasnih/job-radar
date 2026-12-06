@@ -35,6 +35,8 @@ MAX_REDIRECT_URIS = 5
 MAX_REDIRECT_URI = 2048
 MAX_CLIENT_NAME = 100
 TOUCH_INTERVAL = 300
+EVENT_RETENTION = 30 * 86400
+RECENT_EVENTS = 5
 REGISTRATION_SETTING = 'mcp_oauth_registration'
 LOOPBACK_HOSTS = frozenset({'127.0.0.1', '::1', 'localhost'})
 AUTH_METHODS = frozenset({'none', 'client_secret_post', 'client_secret_basic'})
@@ -317,8 +319,27 @@ def grants(store, user_id):
     rows = store.db.execute('SELECT g.id,g.scopes,g.created_at,g.last_used_at,c.metadata_json FROM mcp_oauth_grants g '
                             'JOIN mcp_oauth_clients c ON c.client_id=g.client_id WHERE g.user_id=? '
                             'ORDER BY COALESCE(g.last_used_at,g.created_at) DESC,g.id DESC', (user_id,))
-    return [{'id': row['id'], 'scopes': row['scopes'].split(), 'created_at': row['created_at'], 'last_used_at': row['last_used_at'],
-             'client_name': json.loads(row['metadata_json']).get('client_name') or ''} for row in rows]
+    result = []
+    for row in rows:
+        events = [dict(event) for event in store.db.execute(
+            'SELECT tool,target,outcome,created_at FROM mcp_oauth_grant_events WHERE grant_id=? ORDER BY created_at DESC,id DESC LIMIT ?',
+            (row['id'], RECENT_EVENTS))]
+        result.append({'id': row['id'], 'scopes': row['scopes'].split(), 'created_at': row['created_at'], 'last_used_at': row['last_used_at'],
+                       'client_name': json.loads(row['metadata_json']).get('client_name') or '', 'events': events})
+    return result
+
+
+def record_event(store, grant_id, tool, target, outcome, stamp=None):
+    """Caller holds the write transaction. Content-free: tool name, target ids and outcome only."""
+    store.db.execute('INSERT INTO mcp_oauth_grant_events (grant_id,tool,target,outcome,created_at) '
+                     'SELECT ?,?,?,?,? WHERE EXISTS (SELECT 1 FROM mcp_oauth_grants WHERE id=?)',
+                     (grant_id, tool, target[:80], outcome, time.time() if stamp is None else stamp, grant_id))
+
+
+def recent_count(store, grant_id, tools, since):
+    marks = ','.join('?' * len(tools))
+    return store.db.execute(f"SELECT count(*) FROM mcp_oauth_grant_events WHERE grant_id=? AND outcome='ok' AND tool IN ({marks}) AND created_at>=?",
+                            (grant_id, *tools, since)).fetchone()[0]
 
 
 def revoke_grant(store, user_id, grant_id):
@@ -337,6 +358,7 @@ def prune(store, stamp=None):
         store.db.execute('DELETE FROM mcp_oauth_requests WHERE expires_at<?', (stamp,))
         store.db.execute('DELETE FROM mcp_oauth_codes WHERE expires_at<?', (stamp,))
         store.db.execute('DELETE FROM mcp_oauth_tokens WHERE expires_at<?', (stamp,))
+        store.db.execute('DELETE FROM mcp_oauth_grant_events WHERE created_at<?', (stamp - EVENT_RETENTION,))
         prune_clients(store, stamp)
 
 

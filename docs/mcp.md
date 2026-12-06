@@ -51,15 +51,21 @@ docker compose --project-directory /path/to/job-radar run --rm -i --no-deps --en
 
 Then ask, for example: *"Go through my new AI matches, summarise each in two lines and mark the ones without on-call as Want to Apply"*, *"I applied to the Nimbus platform lead role today — track it and remind me to follow up on Friday"* or *"Which tracked applications have no update in two weeks?"*
 
-## Remote access (preview)
+## Remote access
 
-Hosted users cannot run stdio, so remote MCP is being added over Streamable HTTP with OAuth ([ADR 0133](adr/0133-remote-mcp-oauth-and-prompt-injection-containment.md)). The first part is available behind `JOB_RADAR_REMOTE_MCP=true` (HTTPS public origin and Secure cookies required):
+Hosted users connect over Streamable HTTP with OAuth instead of stdio ([ADR 0133](adr/0133-remote-mcp-oauth-and-prompt-injection-containment.md)). An operator enables it with `JOB_RADAR_REMOTE_MCP=true` (HTTPS public origin and Secure cookies required). Then add the server URL in your assistant and approve access in the browser:
 
-- Job Radar acts as its own OAuth 2.1 authorization server under `/oauth` (metadata at `/.well-known/oauth-authorization-server/oauth`), with dynamic client registration, PKCE, hashed single-use codes and rotating refresh tokens bound to `<origin>/mcp`.
-- Assistants send users to a consent page that shows the self-declared client name as unverified and asks separately for **read**, **write** (decisions, notes, Tracking) and **run** (AI spend) access; write and run need a recent sign-in.
-- **Account → Connected apps** lists connections with their access and last use and revokes them; changing or resetting the password, disabling or deleting the account revokes every connection. Administrators can stop new assistant registrations under **Administration → Assistant registration**.
+```bash
+claude mcp add --transport http job-radar https://jobs.example.com/mcp
+```
 
-The `/mcp` endpoint itself, with server-side scope enforcement and prompt-injection containment, follows in the next release.
+In Claude or ChatGPT, add `https://jobs.example.com/mcp` as a custom connector. Codex and other clients take the same URL in their remote/HTTP server settings.
+
+- **Consent.** The assistant registers itself and sends you to a Job Radar consent page. Its name is self-declared and marked unverified. **Read** is always granted; **write** (decisions, notes, Tracking) and **run** (start runs that spend AI credit) are separate checkboxes and require a recent sign-in.
+- **Scopes are enforced on the server.** A connection only sees and can call the tools it was granted; read-only connections open the database read-only.
+- **Untrusted content stays labelled.** Every posting-derived field (titles, companies, locations, AI briefs, evidence, reasons and, on request, the posting text) is returned under an `untrusted` key, with control, zero-width and bidirectional characters removed. `get_position` omits the stored posting text unless `include_description` is true and then caps it at 12,000 characters.
+- **Limits per connection.** At most 30 changes per 10 minutes and 120 per day, and one `start_run` per 10 minutes and six per day, on top of your run and monthly budgets. Hitting a limit is reported to administrators as abuse telemetry.
+- **Visible and revocable.** **Account → Connected apps** lists each connection's access, last use and recent changes (tool and target only, never content) and revokes it. Changing or resetting your password, disabling or deleting the account revokes every connection. Administrators can stop new assistant registrations under **Administration → Assistant registration**.
 
 ## Without Docker
 
