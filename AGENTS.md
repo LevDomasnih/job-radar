@@ -60,7 +60,7 @@ RUN_LIVE_API=1 uv run pytest -q -m live
 | CLI & legacy pipeline | `src/job_radar/cli.py`, `config.py`, `models.py`, `api/`, `ingestion/`, `filtering/`, `reporting/` | Entry point, Germany engineering CLI, freehire client, normalization, deterministic classifier, reports. |
 | Persistence | `src/job_radar/storage/repository.py`, `storage/migrations/`, `platform/store.py` | SQLite lifecycle, forward-only migrations (`001_prelaunch.sql`+), transactional store, queues, cost reservations. |
 | Domain services | `src/job_radar/platform/` | Auth/sessions/OAuth, CV sandbox IPC, profile/locations/search setup, OpenRouter evaluation/queue, tracking, notes, worker, schedules, email, Telegram. |
-| MCP server | `src/job_radar/agent_mcp/` | `job-radar mcp --user` stdio server: owner-scoped `query_only` read tools and write tools through the dashboard's guarded platform functions ([0131](docs/adr/0131-read-only-local-mcp-server.md), [0132](docs/adr/0132-mcp-write-tools-through-dashboard-guards.md)). |
+| MCP server | `src/job_radar/agent_mcp/`, `platform/mcp_oauth.py`, `web/mcp_oauth_routes.py` | `job-radar mcp --user` stdio server and opt-in remote OAuth authorization server under `/oauth` ([0133](docs/adr/0133-remote-mcp-oauth-and-prompt-injection-containment.md)): owner-scoped `query_only` read tools and write tools through the dashboard's guarded platform functions ([0131](docs/adr/0131-read-only-local-mcp-server.md), [0132](docs/adr/0132-mcp-write-tools-through-dashboard-guards.md)). |
 | Web dashboard | `src/job_radar/web/` (`app.py`, `*_routes.py`, `templates/`, `static/`), `visuals/` | Server-rendered FastAPI/Jinja2 dashboard, local CSS/fonts/icons, progressive-enhancement JS, visual guide. |
 | Containers & CI | `compose.yaml`, `compose.public.yaml`, `compose.development.yaml`, `Dockerfile`, `scripts/`, `.github/workflows/` | Unprivileged `web`/`worker`/networkless `cv-parser` services, dev stacks, CI checks, production deploy trigger. |
 | Docs, tests & config | `docs/`, `tests/`, `config/`, `reports/` | User guides, ADRs (`0001`+), schema inventory, offline/browser/benchmark tests, legacy YAML defaults, dated evidence. |
@@ -71,7 +71,7 @@ Before modifying a subsystem, read its current-state invariant guide:
 
 | When working on… | Read first |
 | --- | --- |
-| Auth, registration, Google OAuth, sessions, recovery, erasure, secrets, admin ops, `.env` bootstrap | [docs/agents/auth-and-security.md](docs/agents/auth-and-security.md) |
+| Auth, registration, Google OAuth, remote-MCP OAuth, sessions, recovery, erasure, secrets, admin ops, `.env` bootstrap | [docs/agents/auth-and-security.md](docs/agents/auth-and-security.md) |
 | CV upload/sandbox, profile tabs, destinations/languages, search setup, presets, Sol generation, discovery | [docs/agents/profile-and-search.md](docs/agents/profile-and-search.md) |
 | OpenRouter/Jev→Luna evaluation, semantic caches, criteria/weights/Match, queue, retries, tracking, `/track`, notes, exports, MCP tools | [docs/agents/evaluation-and-tracking.md](docs/agents/evaluation-and-tracking.md) |
 | Single durable worker, schedules/execution choice, SMTP/email digests, unsubscribe, Telegram digests/bot, failure alerts | [docs/agents/notifications-and-worker.md](docs/agents/notifications-and-worker.md) |

@@ -105,6 +105,16 @@ class Vault:
                 info=b"job-radar:unsubscribe-v1",
             ).derive(master_raw)
             self.unsubscribe_fernet = Fernet(base64.urlsafe_b64encode(unsub_raw))
+            self._oauth_client_key = HKDF(
+                algorithm=hashes.SHA256(),
+                length=32,
+                salt=None,
+                info=b"job-radar:mcp-oauth-client-secret-v1",
+            ).derive(master_raw)
+
+    def oauth_client_secret(self, client_id: str) -> str:
+        """Derive a confidential MCP OAuth client's secret; it is never stored (ADR 0133)."""
+        return hmac.new(self._oauth_client_key, b"client:" + client_id.encode(), hashlib.sha256).hexdigest()
 
     def telemetry_hmac_digest(self, data: bytes) -> str:
         """Compute keyed HMAC-SHA256 hex digest using the HKDF-derived telemetry subkey."""

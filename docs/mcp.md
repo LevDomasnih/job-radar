@@ -51,6 +51,16 @@ docker compose --project-directory /path/to/job-radar run --rm -i --no-deps --en
 
 Then ask, for example: *"Go through my new AI matches, summarise each in two lines and mark the ones without on-call as Want to Apply"*, *"I applied to the Nimbus platform lead role today — track it and remind me to follow up on Friday"* or *"Which tracked applications have no update in two weeks?"*
 
+## Remote access (preview)
+
+Hosted users cannot run stdio, so remote MCP is being added over Streamable HTTP with OAuth ([ADR 0133](adr/0133-remote-mcp-oauth-and-prompt-injection-containment.md)). The first part is available behind `JOB_RADAR_REMOTE_MCP=true` (HTTPS public origin and Secure cookies required):
+
+- Job Radar acts as its own OAuth 2.1 authorization server under `/oauth` (metadata at `/.well-known/oauth-authorization-server/oauth`), with dynamic client registration, PKCE, hashed single-use codes and rotating refresh tokens bound to `<origin>/mcp`.
+- Assistants send users to a consent page that shows the self-declared client name as unverified and asks separately for **read**, **write** (decisions, notes, Tracking) and **run** (AI spend) access; write and run need a recent sign-in.
+- **Account → Connected apps** lists connections with their access and last use and revokes them; changing or resetting the password, disabling or deleting the account revokes every connection. Administrators can stop new assistant registrations under **Administration → Assistant registration**.
+
+The `/mcp` endpoint itself, with server-side scope enforcement and prompt-injection containment, follows in the next release.
+
 ## Without Docker
 
 From a source checkout, point `--db` at your database (global options go before the subcommand):

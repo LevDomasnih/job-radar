@@ -9,6 +9,7 @@ import time
 from typing import Callable
 
 EXPORT_PATHS = frozenset({'/exports/jobs', '/exports/notes', '/exports/executions'})
+OAUTH_CLIENT_PATHS = frozenset({'/oauth/token', '/oauth/revoke'})
 
 
 @dataclass(frozen=True)
@@ -39,6 +40,10 @@ class RequestRateLimiter:
         run_window: int = 600,
         cv_upload_limit: int = 25,
         cv_upload_window: int = 600,
+        oauth_register_limit: int = 20,
+        oauth_register_window: int = 3600,
+        oauth_token_limit: int = 120,
+        oauth_token_window: int = 600,
         max_keys: int = 8192,
         persist_cap_per_window: int = 25,
         persist_window: int = 900,
@@ -58,6 +63,10 @@ class RequestRateLimiter:
         self.run_window = run_window
         self.cv_upload_limit = cv_upload_limit
         self.cv_upload_window = cv_upload_window
+        self.oauth_register_limit = oauth_register_limit
+        self.oauth_register_window = oauth_register_window
+        self.oauth_token_limit = oauth_token_limit
+        self.oauth_token_window = oauth_token_window
         self.max_keys = max(64, max_keys)
         self.persist_cap_per_window = max(1, persist_cap_per_window)
         self.persist_window = max(60, persist_window)
@@ -112,6 +121,12 @@ class RequestRateLimiter:
 
     def _rules(self, method: str, path: str, *, client_ip: str, user_id: str | None) -> list[tuple[str, str, int, int]]:
         ip = client_ip or 'unknown'
+        # OAuth client endpoints are called server-to-server: strict per-IP limits, no session.
+        if method == 'POST' and path == '/oauth/register':
+            return [('oauth_register', f'oreg:{ip}', self.oauth_register_limit, self.oauth_register_window),
+                    ('anon_ip', f'anon:{ip}', self.anon_ip_limit, self.anon_ip_window)]
+        if method == 'POST' and path in OAUTH_CLIENT_PATHS:
+            return [('oauth_token', f'otok:{ip}', self.oauth_token_limit, self.oauth_token_window)]
         if not user_id:
             return [('anon_ip', f'anon:{ip}', self.anon_ip_limit, self.anon_ip_window)]
         rules: list[tuple[str, str, int, int]] = []

@@ -61,6 +61,7 @@ def complete(store,token,encoded):
         store.db.execute('DELETE FROM sessions WHERE user_id=?',(uid,))
         store.db.execute('DELETE FROM session_devices WHERE user_id=?',(uid,))
         store.db.execute('DELETE FROM oauth_transactions WHERE user_id=?',(uid,))
+        store.db.execute('DELETE FROM mcp_oauth_grants WHERE user_id=?',(uid,))
         store.db.execute('UPDATE password_resets SET used_at=? WHERE id=?',(now(),row['id']))
         cancel(store,uid)
 

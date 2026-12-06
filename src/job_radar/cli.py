@@ -224,6 +224,7 @@ def main(argv=None):
                         store.db.execute("UPDATE users SET password_hash=?,password_enabled=1 WHERE id=?", (encoded, row[0]))
                         store.db.execute("DELETE FROM sessions WHERE user_id=?", (row[0],))
                         store.db.execute('DELETE FROM session_devices WHERE user_id=?',(row[0],))
+                        store.db.execute('DELETE FROM mcp_oauth_grants WHERE user_id=?',(row[0],))
             print("Account updated. Sign in through the dashboard.")
             return 0
         if args.command == "ingest":

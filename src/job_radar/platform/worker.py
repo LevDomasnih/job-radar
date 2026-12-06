@@ -9,7 +9,7 @@ from pathlib import Path
 
 from job_radar.platform.security import Vault
 from job_radar.platform import mail, email_verification, email_digests, scheduling, unsubscribe
-from job_radar.platform import password_recovery, account_deletion, admin_notifications, cv, diagnostics, maintenance, rate_limits, telemetry
+from job_radar.platform import password_recovery, account_deletion, admin_notifications, cv, diagnostics, maintenance, mcp_oauth, rate_limits, telemetry
 from job_radar.platform.run_execution import execute_run
 from job_radar.platform.store import Store
 from job_radar.storage.repository import now
@@ -185,6 +185,7 @@ def worker(db_path, key_path, once=False):
                         if telemetry.maybe_prune(store,key=str(db_path),now_ts=stamp):
                             try:
                                 rate_limits.prune(store,now_ts=stamp)
+                                mcp_oauth.prune(store,stamp)
                             except sqlite3.Error:
                                 pass
                     if once:mail_cycle(store,vault,mail_config,mail_stopping)

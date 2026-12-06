@@ -42,6 +42,14 @@ Read this guide before changing authentication, sessions, Google OAuth, password
 - Password change (`POST /account/password`, rate-limited at 5 failures/15m per user), reset or disabling revokes affected tokens/devices and pending `oauth_transactions`.
 - High-impact security changes (saving/removing credentials, account deletion, adding a password on Google-only accounts, linking/unlinking Google, and admin actions) require authentication within 15 minutes (`RECENT_AUTH`), presented via an on-demand `<dialog id="reauth-dialog">` popup (password confirmation or Google round trip, with HTTP `428` inline fallback when JS is off — [0096](../adr/0096-modal-reauth-for-sensitive-actions.md)). Scope `password_slot()` narrowly around Argon2id/re-auth (never across external HTTP calls). Routine Connections settings, key checks, Telegram linking (throttled per user) and device sign-out do not require step-up re-auth.
 
+## Remote MCP authorization server
+
+- `platform/mcp_oauth.py`, `web/mcp_oauth_routes.py` ([0133](../adr/0133-remote-mcp-oauth-and-prompt-injection-containment.md)): installed only with `JOB_RADAR_REMOTE_MCP=true`, which requires an `https://` public origin and Secure cookies. SDK authorization-server routes are re-rooted under `/oauth` (signup keeps `/register`); metadata lives at `/.well-known/oauth-authorization-server/oauth`.
+- Open DCR with exact public `https://` or loopback `http://` redirect URIs (no fragments, userinfo or non-public IP literals), a cap on clients without a grant, 24-hour pruning and an admin kill switch (`app_settings.mcp_oauth_registration`, `POST /admin/mcp-registration` with recent auth). Confidential client secrets are an HMAC of the client id under a master-key HKDF subkey and are never stored.
+- Pending requests (10 minutes), codes (5 minutes, single use, PKCE S256) and access/refresh tokens (1 hour / 30 days, rotating; reuse revokes the grant) are stored as digests and bound to `<origin>/mcp`. Every token use re-checks the grant, `active=1` and `approval_status='approved'`; `last_used_at` writes are throttled to 300 s.
+- Consent (`/oauth/consent`) reuses dashboard sessions with CSRF/origin checks, shows the client name as unverified, and requires `RECENT_AUTH` for `write`/`run`. Only that page widens CSP `form-action` to the request's validated redirect origin; all `/oauth/*` responses use `Referrer-Policy: no-referrer`.
+- Grants are deleted with sessions on password change/reset, admin disabling/approval resets, CLI reset, invitation reclaim and erasure; Connected apps revokes one grant. The worker prunes expired requests/codes/tokens and unused clients. `/oauth/register` and `/oauth/token`/`/oauth/revoke` have strict per-IP limits.
+
 ## Password recovery
 
 - Only for active, approved, verified password accounts ([user-guide.md](../user-guide.md)).

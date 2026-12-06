@@ -28,4 +28,4 @@ Open **Overview** after signing in. Its setup checklist guides you through the r
 - **Want to Apply** (`/matches`): Your personal shortlist of positions you plan to apply to.
 - **Tracking** (`/tracking`): Record manual or external applications through `Applied → Screening → Interviewing → Offer` and outcomes (`Rejected`, `Ghosted`, `Withdrawn`, `Offer accepted`, `Offer declined`) with a conversion funnel. Job Radar never applies automatically.
 - **Notes** (`/companies`, `/position-notes`): Private plain-text notes per application, position, and company with version history. Notes never enter AI prompts.
-- **Account & Export** (`/account`, `/exports`): Manage password, Google linking, timezone, active sessions, account deletion, and JSON exports.
+- **Account & Export** (`/account`, `/exports`): Manage password, Google linking, timezone, active sessions, connected AI assistants (when remote MCP is enabled), account deletion, and JSON exports.
