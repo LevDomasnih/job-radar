@@ -70,6 +70,18 @@ def test_freehire_apply_url_and_slug_fallback_preserve_content_hash(payload):
     assert posting_url({"source": "freehire", "public_slug": "senior-backend-berlin", "original_url": ""}) == (
         "https://freehire.me/api/v1/go/senior-backend-berlin?src=web"
     )
+    # Direct-apply Freehire jobs have no url/apply_url and must point to /jobs/<slug>.
+    direct_payload = payload | {"url": "", "direct_apply": True}
+    normalized_direct = normalize(WireJob.model_validate(direct_payload), direct_payload)
+    assert normalized_direct["original_url"] == f"https://freehire.me/jobs/{payload['public_slug']}"
+    assert normalized_direct["content_hash"] == normalized["content_hash"]
+    assert posting_url({
+        "source": "freehire",
+        "public_slug": "direct-role-abc",
+        "original_url": "",
+        "raw_payload": json.dumps({"direct_apply": True}),
+    }) == "https://freehire.me/jobs/direct-role-abc"
+
     # Unsafe explicit URLs remain rejected instead of silently falling back.
     assert posting_url({"source": "freehire", "public_slug": "senior-backend-berlin", "original_url": "javascript:alert(1)"}) is None
 

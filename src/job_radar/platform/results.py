@@ -1,5 +1,5 @@
 import json
-from job_radar.ingestion.normalize import freehire_apply_url
+from job_radar.ingestion.normalize import freehire_apply_url, freehire_job_url
 from job_radar.platform.locations import display_location
 from job_radar.platform.models import score
 from job_radar.platform.telegram import http_url
@@ -17,16 +17,22 @@ def posting_url(job):
     raw_apply = job.get("apply_url")
     if isinstance(raw_apply, str) and raw_apply.strip():
         return safe_url(raw_apply.strip())
+    direct_apply = bool(job.get("direct_apply"))
     raw_payload = job.get("raw_payload")
-    if isinstance(raw_payload, str) and '"apply_url"' in raw_payload:
+    if isinstance(raw_payload, str) and ('"apply_url"' in raw_payload or '"direct_apply"' in raw_payload):
         try:
-            payload_apply = json.loads(raw_payload).get("apply_url")
-        except (ValueError, AttributeError):
-            payload_apply = None
-        if isinstance(payload_apply, str) and payload_apply.strip():
-            return safe_url(payload_apply.strip())
+            parsed_payload = json.loads(raw_payload)
+        except ValueError:
+            parsed_payload = None
+        if isinstance(parsed_payload, dict):
+            payload_apply = parsed_payload.get("apply_url")
+            if isinstance(payload_apply, str) and payload_apply.strip():
+                return safe_url(payload_apply.strip())
+            if parsed_payload.get("direct_apply") is True:
+                direct_apply = True
     if job.get("source") == "freehire":
-        return safe_url(freehire_apply_url(job.get("public_slug")))
+        fallback = freehire_job_url(job.get("public_slug")) if direct_apply else freehire_apply_url(job.get("public_slug"))
+        return safe_url(fallback)
     return None
 
 

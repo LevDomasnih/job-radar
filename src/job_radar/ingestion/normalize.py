@@ -9,11 +9,21 @@ from job_radar.models import Enrichment, WireJob
 from job_radar.platform.locations import clean_location
 
 
-def freehire_apply_url(public_slug: str | None) -> str | None:
+def _safe_freehire_slug(public_slug: str | None) -> str | None:
     slug = (public_slug or "").strip()
     if not slug or any(ord(ch) < 32 or ch in "/?#" or ch.isspace() for ch in slug):
         return None
-    return f"https://freehire.me/api/v1/go/{quote(slug, safe='-_.~')}?src=web"
+    return quote(slug, safe="-_.~")
+
+
+def freehire_apply_url(public_slug: str | None) -> str | None:
+    slug = _safe_freehire_slug(public_slug)
+    return f"https://freehire.me/api/v1/go/{slug}?src=web" if slug else None
+
+
+def freehire_job_url(public_slug: str | None) -> str | None:
+    slug = _safe_freehire_slug(public_slug)
+    return f"https://freehire.me/jobs/{slug}" if slug else None
 
 
 def wire_posting_url(job: WireJob) -> str | None:
@@ -21,6 +31,8 @@ def wire_posting_url(job: WireJob) -> str | None:
         return job.url.strip()
     if job.apply_url and job.apply_url.strip():
         return job.apply_url.strip()
+    if job.direct_apply:
+        return freehire_job_url(job.public_slug)
     return freehire_apply_url(job.public_slug)
 
 

@@ -70,7 +70,11 @@ class FreehireClient:
             app_version = version("job-radar")
         except PackageNotFoundError:
             app_version = "0.2.0"
-        headers = {"Accept-Encoding": "identity", "Accept": "application/json", "User-Agent": f"JobRadar/{app_version}"}
+        headers = {
+            "Accept-Encoding": "identity",
+            "Accept": "application/json",
+            "User-Agent": f"ValeriiZhyla/job-radar/{app_version} (+https://github.com/ValeriiZhyla/job-radar)",
+        }
         if token:
             headers["Authorization"] = f"Bearer {token}"
         self.http = httpx.Client(base_url="https://freehire.me/api/v1/", headers=headers,
@@ -129,7 +133,9 @@ class FreehireClient:
         except (ValueError, ValidationError) as exc:
             raise APIError("schema_error", "invalid JSON or vacancy schema") from exc
         ignored = [v if isinstance(v, str) else v.get("param", "?") for v in envelope.meta.ignored_params]
-        if ignored or envelope.meta.ignored_values:
+        ignored_values = envelope.meta.ignored_values
+        has_ignored_values = any(ignored_values.values()) if isinstance(ignored_values, dict) else bool(ignored_values)
+        if ignored or has_ignored_values:
             raise APIError("ignored_filter", "source ignored a requested filter or value")
         if envelope.meta.offset != params["offset"] or envelope.meta.limit != params["limit"]:
             raise APIError("pagination_mismatch", "response limit/offset differs from request")
@@ -255,6 +261,6 @@ class FreehireClient:
             request = dict(params, limit=limit, offset=offset)
             page, raw = self.page(request)
             yield page, raw, request
-            offset += page.source_count
-            if not page.source_count or page.source_count < limit or offset >= page.meta.total:
+            offset += limit
+            if not page.source_count or offset >= page.meta.total:
                 break
