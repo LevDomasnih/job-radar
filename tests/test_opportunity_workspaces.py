@@ -6,7 +6,7 @@ from urllib.parse import urlencode, urlsplit
 from fastapi.testclient import TestClient
 import pytest
 
-from job_radar.platform import applications as tracker
+from job_radar.platform import applications as tracker, exports
 from job_radar.platform.evaluation import evaluation_key
 from job_radar.platform.models import Assessment, Finding
 from job_radar.platform.results import save_evaluation
@@ -534,6 +534,38 @@ def test_detail_labels_panel_shows_all_labels_and_inline_overrides_work_independ
         after_reset = client.get('/jobs/1').text
         assert 'data-manual-override-badge' not in after_reset
         assert 'team-lead, follow-up' in after_reset
+
+
+def test_detail_and_tracking_recover_freehire_posting_link_and_show_link_in_original_description(platform):
+    db, key, alice, _ = platform
+    long_description = '\n\n'.join(f'Paragraph {i}: detailed engineering scope and requirements.' for i in range(45))
+    with Store(db) as store:
+        slug = store.db.execute('SELECT public_slug FROM jobs WHERE id=1').fetchone()[0]
+        with store.transaction():
+            store.db.execute("UPDATE jobs SET original_url='', description=? WHERE id=1", (long_description,))
+            store.db.execute(
+                "INSERT INTO user_jobs (user_id,job_id,state,notes,labels_json,overrides_json,updated_at) VALUES (?,1,'applied','Keep note','[]','{}','2026-11-01T00:00:00+00:00') "
+                "ON CONFLICT(user_id,job_id) DO UPDATE SET state='applied', notes='Keep note'",
+                (alice,),
+            )
+            tracker.sync_state(store, alice, 1, 'applied')
+        app_record = tracker.get(store, alice, 1)
+        note_exports = exports.note_records(store, alice)['position_notes']
+        expected_url = f'https://freehire.me/api/v1/go/{slug}?src=web'
+        assert note_exports[0]['url'] == expected_url
+
+    with TestClient(create_app(db, key)) as client:
+        sign_in(client)
+        detail_html = client.get('/jobs/1').text
+        assert f'<div class="detail-actions"><a class="button primary" href="{expected_url}" target="_blank" rel="noopener noreferrer">Original posting ↗</a></div>' in detail_html
+        desc_block = re.search(r'id="original-description".*?</details>', detail_html, re.S)[0]
+        assert f'href="{expected_url}"' in desc_block
+        assert 'Open original posting ↗' in desc_block
+        assert 'Paragraph 44: detailed engineering scope and requirements.' in desc_block
+
+        tracking_html = client.get(f"/tracking/{app_record['id']}").text
+        assert f'href="{expected_url}"' in tracking_html
+        assert 'Original posting ↗' in tracking_html
 
 
 

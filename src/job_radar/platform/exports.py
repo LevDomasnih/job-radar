@@ -3,6 +3,7 @@ import json
 from collections import defaultdict
 
 from job_radar.platform import applications, notes
+from job_radar.platform.results import posting_url
 
 
 JOB_FIELDS = ('id', 'public_slug', 'title', 'company', 'url', 'state', 'labels',
@@ -56,8 +57,14 @@ def note_records(store, owner):
         SELECT n.id,n.company_id,c.source_name AS company,n.text,n.revision,n.created_at,n.updated_at
         FROM company_notes n JOIN companies c ON c.id=n.company_id
         WHERE n.user_id=? ORDER BY n.updated_at DESC,n.id DESC''', (owner,))]
-    position = [dict(row) for row in store.db.execute('''
-        SELECT u.job_id,j.public_slug,j.title,j.company,j.original_url AS url,u.notes AS text,u.updated_at
+    position = [
+        {
+            'job_id': row['job_id'], 'public_slug': row['public_slug'], 'title': row['title'],
+            'company': row['company'], 'url': posting_url(dict(row)),
+            'text': row['text'], 'updated_at': row['updated_at'],
+        }
+        for row in store.db.execute('''
+        SELECT u.job_id,j.source,j.public_slug,j.title,j.company,j.original_url,u.notes AS text,u.updated_at
         FROM user_jobs u JOIN jobs j ON j.id=u.job_id
         WHERE u.user_id=? AND trim(u.notes)!='' ORDER BY u.updated_at DESC,u.job_id DESC''', (owner,))]
     manual_positions=[dict(row) for row in store.db.execute('''SELECT n.application_id,a.manual_title AS title,a.manual_company AS company,n.text,n.updated_at

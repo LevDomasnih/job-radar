@@ -74,15 +74,16 @@ def _check_source_url(store, user_id, key, *, allow_existing_tracked=False):
     if not key:
         return None
     from .discovery import owned_jobs_cte
-    from .telegram import http_url
+    from .results import posting_url
     path_part = urlsplit(key).path
-    sql = owned_jobs_cte() + 'SELECT j.id,j.original_url FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id WHERE j.original_url IS NOT NULL'
+    sql = owned_jobs_cte() + 'SELECT j.id,j.original_url,j.source,j.public_slug FROM owned_jobs oj JOIN jobs j ON j.id=oj.job_id'
     params = (user_id,) * 6
     if path_part and path_part != '/':
-        sql += ' AND instr(j.original_url, ?) > 0'
-        params += (path_part,)
+        sql += " WHERE (j.original_url IS NOT NULL AND trim(j.original_url) != '' AND instr(j.original_url, ?) > 0) OR (j.source='freehire' AND instr(?, j.public_slug) > 0)"
+        params += (path_part, path_part)
     for source in store.db.execute(sql, params):
-        if http_url(source['original_url']) and url_key(source['original_url']) == key:
+        resolved = posting_url(dict(source))
+        if resolved and url_key(resolved) == key:
             existing = get(store, user_id, source['id'])
             if allow_existing_tracked and existing and existing['tracked']:
                 return get_by_id(store, user_id, existing['id'])
@@ -242,10 +243,22 @@ def delete_record(store, user_id, application_id, revision, target_state=None, e
     return {'job_id': job_id, 'target_state': target_state}
 
 
+def _resolve_position_url(record):
+    if '_original_url' not in record:
+        return
+    original_url = record.pop('_original_url', None)
+    source = record.pop('_source', None)
+    public_slug = record.pop('_public_slug', None)
+    if record.get('job_id') is not None:
+        from .results import posting_url
+        record['url'] = posting_url({'original_url': original_url, 'source': source, 'public_slug': public_slug})
+
+
 def _read_record(store, user_id, raw, *, history=False, history_limit=100):
     if not raw:
         return None
     record = dict(raw)
+    _resolve_position_url(record)
     if 'location' in record:
         record['location'] = display_location({
             'location': record.get('location'),
@@ -274,7 +287,7 @@ def get(store, user_id, job_id, *, history=False, history_limit=100):
     return _read_record(store, user_id, raw, history=history, history_limit=history_limit)
 
 
-POSITION_COLUMNS = "a.*,COALESCE(j.title,a.manual_title) AS title,COALESCE(j.company,a.manual_company) AS company,j.location,j.countries AS _countries,j.regions AS _regions,j.work_mode AS _work_mode,COALESCE(j.original_url,a.manual_url) AS url"
+POSITION_COLUMNS = "a.*,COALESCE(j.title,a.manual_title) AS title,COALESCE(j.company,a.manual_company) AS company,j.location,j.countries AS _countries,j.regions AS _regions,j.work_mode AS _work_mode,j.source AS _source,j.public_slug AS _public_slug,j.original_url AS _original_url,COALESCE(j.original_url,a.manual_url) AS url"
 
 
 def get_by_id(store, user_id, application_id, *, history=False, history_limit=100):
@@ -297,6 +310,7 @@ def records(store, user_id, *, include_untracked=False, tz=None):
     pref_countries = preferred_countries(store.settings(user_id))
     for raw in store.db.execute('SELECT '+POSITION_COLUMNS+' FROM applications a LEFT JOIN jobs j ON j.id=a.job_id WHERE a.user_id=?'+('' if include_untracked else ' AND a.tracked=1')+' ORDER BY a.updated_at DESC,a.id DESC', (user_id,)):
         record = dict(raw)
+        _resolve_position_url(record)
         record['location'] = display_location({
             'location': record.get('location'),
             'countries': record.pop('_countries', None),

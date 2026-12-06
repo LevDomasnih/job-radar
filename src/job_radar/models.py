@@ -26,6 +26,7 @@ class WireJob(BaseModel):
     source: str | None = None
     external_id: str | None = None
     url: str | None = None
+    apply_url: str | None = None
     location: str | None = None
     description: str | None = None
     countries: list[str] = Field(default_factory=list)

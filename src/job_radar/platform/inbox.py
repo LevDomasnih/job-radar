@@ -5,7 +5,7 @@ from job_radar.platform.models import assessment_complete, fingerprint, score
 from job_radar.platform.queue import queue_metadata
 from job_radar.platform.job_states import review_stop_reason
 from job_radar.platform import applications, discovery, attempts
-from job_radar.platform.results import safe_url
+from job_radar.platform.results import posting_url
 
 
 def inbox(store, user_id, settings=None, *, baselines=None, full=True, target_job_id=None):
@@ -95,7 +95,7 @@ def _read_inbox(store, user_id, settings=None, *, baselines=None, full=True, tar
             if not job['queue']['deferred']:job['queue']['deferred']=job['retry_reason']
         job["company_record"] = company
         job["location"], job["location_full"] = location_details(job, preferred=pref_countries)
-        job["url"] = safe_url(job["original_url"])
+        job["url"] = posting_url(job)
         job["criterion_values"] = {f["criterion_id"]: f.get("value") for f in job["assessment"]["findings"]}
         items.append(job)
     if signature is not None: baselines.remember(user_id, signature, items, retry_keys)

@@ -46,6 +46,34 @@ def test_counters_do_not_trigger_content_update(payload):
     assert before["content_hash"] == after["content_hash"]
 
 
+def test_freehire_apply_url_and_slug_fallback_preserve_content_hash(payload):
+    from job_radar.platform.results import posting_url
+
+    empty_url = payload | {"url": "", "apply_url": "https://freehire.me/api/v1/go/senior-backend-berlin?src=web"}
+    normalized = normalize(WireJob.model_validate(empty_url), empty_url)
+    assert normalized["original_url"] == "https://freehire.me/api/v1/go/senior-backend-berlin?src=web"
+
+    # Legacy hash computed before apply_url support (when original_url was "") must match.
+    without_apply = payload | {"url": ""}
+    normalized_fallback = normalize(WireJob.model_validate(without_apply), without_apply)
+    assert normalized_fallback["original_url"] == f"https://freehire.me/api/v1/go/{payload['public_slug']}?src=web"
+    assert normalized["content_hash"] == normalized_fallback["content_hash"]
+
+    # Existing DB rows with empty original_url still resolve via Freehire slug or raw_payload.
+    legacy_row = {
+        "source": "freehire",
+        "public_slug": "senior-backend-berlin",
+        "original_url": "",
+        "raw_payload": json.dumps({"apply_url": "https://freehire.me/api/v1/go/custom-slug?src=web"}),
+    }
+    assert posting_url(legacy_row) == "https://freehire.me/api/v1/go/custom-slug?src=web"
+    assert posting_url({"source": "freehire", "public_slug": "senior-backend-berlin", "original_url": ""}) == (
+        "https://freehire.me/api/v1/go/senior-backend-berlin?src=web"
+    )
+    # Unsafe explicit URLs remain rejected instead of silently falling back.
+    assert posting_url({"source": "freehire", "public_slug": "senior-backend-berlin", "original_url": "javascript:alert(1)"}) is None
+
+
 def test_distinct_vacancies_not_merged(repo, row):
     repo.upsert(row, "S01")
     repo.upsert(dict(row, public_slug="another-posting"), "S01")
