@@ -503,12 +503,20 @@ def execute(store, vault, run, *, client=None, source_factory=None):
                     params = discovery.params(search, SimpleNamespace(open_within_days=settings.queue_max_age_days)) | {'limit': 3, 'offset': 0}
                     page, raw = source.page(params)
                     sample_keys = {fingerprint(j.public_slug) for j in page.data}
+                    sample_items = []
+                    from job_radar.ingestion.normalize import wire_posting_url
+                    for j in page.data:
+                        candidate_url = wire_posting_url(j)
+                        sample_items.append({
+                            'title': j.title[:250], 'company': j.company[:200],
+                            'location': (locations.display_location({'location': j.location, 'countries': j.countries, 'regions': j.regions, 'work_mode': j.work_mode}) or '')[:250],
+                            'url': (http_url(candidate_url) or '') if candidate_url and len(candidate_url) <= 2048 else '',
+                        })
                     preview = {'status': 'ready', 'total': page.meta.total,
                         'lower_bound': getattr(page.meta, 'total_is_lower_bound', False) is True,
                         'sample_keys': sorted(sample_keys), 'additional_sample_count': len(sample_keys-seen),
                         'overlapping_sample_count': len(sample_keys & seen),
-                        'samples': [{'title': j.title[:250], 'company': j.company[:200], 'location': (locations.display_location({'location': j.location, 'countries': j.countries, 'regions': j.regions, 'work_mode': j.work_mode}) or '')[:250],
-                            'url': http_url(j.url) if j.url and len(j.url) <= 2048 else ''} for j in page.data]}
+                        'samples': sample_items}
                     if page.rejected_records:
                         preview['rejected_count'] = len(page.rejected_records)
                         status = 'partial'
