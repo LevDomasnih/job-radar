@@ -8,6 +8,7 @@ use re-checks that the grant still exists and the account is active and approved
 import ipaddress
 import json
 import os
+import re
 import secrets
 import time
 from urllib.parse import urlsplit
@@ -37,6 +38,7 @@ MAX_CLIENT_NAME = 100
 TOUCH_INTERVAL = 300
 REGISTRATION_SETTING = 'mcp_oauth_registration'
 LOOPBACK_HOSTS = frozenset({'127.0.0.1', '::1', 'localhost'})
+DNS_HOST = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$')
 AUTH_METHODS = frozenset({'none', 'client_secret_post', 'client_secret_basic'})
 REDIRECT_RULE = ('Redirect URIs must be exact public https:// URIs or loopback http://127.0.0.1, http://[::1] '
                  'or http://localhost URIs, without fragments or credentials.')
@@ -78,11 +80,11 @@ def redirect_uri_allowed(uri):
         return False
     try:
         parts = urlsplit(uri)
-        parts.port  # noqa: B018  (raises on an invalid port)
+        port = parts.port
     except ValueError:
         return False
     host = (parts.hostname or '').lower()
-    if '#' in uri or parts.username is not None or parts.password is not None or '@' in parts.netloc or not host:
+    if (port is not None and port == 0) or '#' in uri or parts.username is not None or parts.password is not None or '@' in parts.netloc or not host:
         return False
     if parts.scheme == 'http':
         return host in LOOPBACK_HOSTS
@@ -91,12 +93,16 @@ def redirect_uri_allowed(uri):
     try:
         return ipaddress.ip_address(host).is_global
     except ValueError:
-        return host != 'localhost' and not host.endswith('.localhost') and '.' in host
+        return len(host) <= 253 and host != 'localhost' and not host.endswith('.localhost') and bool(DNS_HOST.fullmatch(host))
 
 
 def redirect_origin(uri):
     parts = urlsplit(uri)
-    return f'{parts.scheme}://{parts.netloc}'
+    host = (parts.hostname or '').lower()
+    if ':' in host:
+        host = f'[{host}]'
+    port = f':{parts.port}' if parts.port is not None else ''
+    return f'{parts.scheme}://{host}{port}'
 
 
 def _clean_name(value):
@@ -119,19 +125,23 @@ def register_client(store, vault, client_info, stamp=None):
     if client_info.token_endpoint_auth_method not in AUTH_METHODS:
         raise RegistrationError('invalid_client_metadata', 'Unsupported token_endpoint_auth_method.')
     client_info.client_name = _clean_name(client_info.client_name) or None
+    full = False
     with store.transaction():
         prune_clients(store, stamp)
         pending = store.db.execute('SELECT count(*) FROM mcp_oauth_clients c WHERE NOT EXISTS '
                                    '(SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id=c.client_id)').fetchone()[0]
         if pending >= MAX_UNGRANTED_CLIENTS:
-            raise RegistrationError('invalid_client_metadata', 'Client registration is temporarily unavailable.')
-        confidential = client_info.token_endpoint_auth_method != 'none'
-        # The SDK echoes this object to the client after registration; the secret is derivable, so nothing secret is stored.
-        client_info.client_secret = vault.oauth_client_secret(client_info.client_id) if confidential else None
-        client_info.client_secret_expires_at = 0 if confidential else None
-        metadata = client_info.model_dump(mode='json', exclude={'client_secret'})
-        store.db.execute('INSERT INTO mcp_oauth_clients (client_id,metadata_json,confidential,created_at) VALUES (?,?,?,?)',
-                         (client_info.client_id, json.dumps(metadata), int(confidential), stamp))
+            full = True
+        else:
+            confidential = client_info.token_endpoint_auth_method != 'none'
+            # The SDK echoes this object to the client after registration; the secret is derivable, so nothing secret is stored.
+            client_info.client_secret = vault.oauth_client_secret(client_info.client_id) if confidential else None
+            client_info.client_secret_expires_at = 0 if confidential else None
+            metadata = client_info.model_dump(mode='json', exclude={'client_secret'})
+            store.db.execute('INSERT INTO mcp_oauth_clients (client_id,metadata_json,confidential,created_at) VALUES (?,?,?,?)',
+                             (client_info.client_id, json.dumps(metadata), int(confidential), stamp))
+    if full:
+        raise RegistrationError('invalid_client_metadata', 'Client registration is temporarily unavailable.')
 
 
 def get_client(store, vault, client_id):
@@ -250,14 +260,18 @@ def _issue(store, grant_id, scopes, resource, stamp):
 
 def exchange_code(store, client, code, stamp=None):
     stamp = time.time() if stamp is None else stamp
+    issued = None
     with store.transaction():
-        used = store.db.execute('DELETE FROM mcp_oauth_codes WHERE code_hash=? AND client_id=? AND expires_at>=?',
-                                (digest(code.code), client.client_id, stamp)).rowcount
         grant = _active_grant(store, code.grant_id)
-        if used != 1 or not grant:
-            raise TokenError('invalid_grant', 'Authorization code is invalid or already used.')
-        scopes = [scope for scope in code.scopes if scope in grant['scopes'].split()]
-        return _issue(store, grant['id'], scopes, code.resource, stamp)
+        if grant:
+            used = store.db.execute('DELETE FROM mcp_oauth_codes WHERE code_hash=? AND client_id=? AND expires_at>=?',
+                                    (digest(code.code), client.client_id, stamp)).rowcount
+            if used == 1:
+                scopes = [scope for scope in code.scopes if scope in grant['scopes'].split()]
+                issued = _issue(store, grant['id'], scopes, code.resource, stamp)
+    if issued is None:
+        raise TokenError('invalid_grant', 'Authorization code is invalid or already used.')
+    return issued
 
 
 def load_refresh(store, client, token, stamp=None):
@@ -278,14 +292,20 @@ def load_refresh(store, client, token, stamp=None):
 
 def exchange_refresh(store, client, refresh, scopes, stamp=None):
     stamp = time.time() if stamp is None else stamp
+    issued = None
     with store.transaction():
-        rotated = store.db.execute("UPDATE mcp_oauth_tokens SET rotated_at=? WHERE token_hash=? AND kind='refresh' AND rotated_at IS NULL",
-                                   (stamp, digest(refresh.token))).rowcount
         grant = _active_grant(store, refresh.grant_id)
-        if rotated != 1 or not grant or grant['client_id'] != client.client_id:
-            raise TokenError('invalid_grant', 'Refresh token is invalid or already used.')
-        allowed = set(grant['scopes'].split()) & set(refresh.scopes)
-        return _issue(store, grant['id'], [scope for scope in SCOPES if scope in allowed and scope in set(scopes)], refresh.resource, stamp)
+        if grant and grant['client_id'] == client.client_id:
+            rotated = store.db.execute(
+                "UPDATE mcp_oauth_tokens SET rotated_at=? WHERE token_hash=? AND kind='refresh' AND rotated_at IS NULL AND expires_at>=?",
+                (stamp, digest(refresh.token), stamp),
+            ).rowcount
+            if rotated == 1:
+                allowed = set(grant['scopes'].split()) & set(refresh.scopes)
+                issued = _issue(store, grant['id'], [scope for scope in SCOPES if scope in allowed and scope in set(scopes)], refresh.resource, stamp)
+    if issued is None:
+        raise TokenError('invalid_grant', 'Refresh token is invalid or already used.')
+    return issued
 
 
 def load_access(store, token, stamp=None):

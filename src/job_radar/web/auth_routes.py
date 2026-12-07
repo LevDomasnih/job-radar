@@ -257,6 +257,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
         with Store(db_path) as store,store.transaction():
             store.db.execute('DELETE FROM google_identities WHERE user_id=?',(user['id'],))
             sessions.revoke(store,user['id'])
+            store.db.execute('DELETE FROM mcp_oauth_grants WHERE user_id=?',(user['id'],))
         response=RedirectResponse('/login',303)
         response.delete_cookie('jr_session')
         return response
