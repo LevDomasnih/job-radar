@@ -10,6 +10,7 @@ from contextlib import asynccontextmanager
 import copy
 import json
 import logging
+import sqlite3
 import time
 import unicodedata
 
@@ -154,27 +155,44 @@ def _target(name, args):
     return args.get('mode', '') if name == 'start_run' else ''
 
 
-def _over_limit(store, grant_id, owner, scope, stamp):
+def _limits_from_config(config):
+    if config is None:
+        return LIMITS, USER_LIMITS, GLOBAL_LIMITS
+    return (
+        {'write': ((600, config.writes_per_10m), (86400, config.writes_per_24h)),
+         'run': ((600, config.runs_per_10m), (86400, config.runs_per_24h))},
+        {'write': ((600, config.user_writes_per_10m), (86400, config.user_writes_per_24h)),
+         'run': ((600, config.user_runs_per_10m), (86400, config.user_runs_per_24h))},
+        {'write': ((600, config.global_writes_per_10m),)},
+    )
+
+
+def _over_limit(store, grant_id, owner, scope, stamp, config=None):
+    grant_limits, user_limits, global_limits = _limits_from_config(config)
     names = WRITE_TOOLS if scope == 'write' else RUN_TOOLS
     noun = 'changes' if scope == 'write' else 'runs'
-    for window, maximum in LIMITS[scope]:
+    for window, maximum in grant_limits[scope]:
         if mcp_oauth.recent_count(store, grant_id, names, stamp - window) >= maximum:
             return f'This connection reached its limit of {maximum} {noun} per {WINDOWS[window]}. Try again later.', 'mcp_grant_' + scope
-    for window, maximum in USER_LIMITS[scope]:
+    for window, maximum in user_limits[scope]:
         if mcp_oauth.recent_user_count(store, owner, names, stamp - window) >= maximum:
             return f'Your account reached its remote MCP limit of {maximum} {noun} per {WINDOWS[window]}. Try again later.', 'mcp_user_' + scope
-    for window, maximum in GLOBAL_LIMITS.get(scope, ()):
+    for window, maximum in global_limits.get(scope, ()):
         if mcp_oauth.recent_global_count(store, names, stamp - window) >= maximum:
             return 'Remote MCP write capacity is temporarily busy. Try again shortly.', 'mcp_global_' + scope
     return None, None
 
 
-def call(db_path, token, name, args, *, baselines=None, vault=None, stamp=None):
+def call(db_path, token, name, args, *, baselines=None, vault=None, stamp=None, config=None):
     if name not in tools.TOOLS:
         raise tools.ToolError('Unknown tool: ' + str(name)[:80])
     scope = TOOL_SCOPES[name]
     if scope not in token.scopes:
         raise tools.ToolError(f'This connection was not granted {scope} access. Reconnect and approve it to use {name}.')
+    if config is not None and config.endpoint_mode == 'paused':
+        raise tools.ToolError('Remote MCP is temporarily paused by an administrator.')
+    if config is not None and config.endpoint_mode == 'read_only' and scope != 'read':
+        raise tools.ToolError('Remote MCP is currently in read-only mode. Only read tools are available.')
     handler, _, spec = tools.TOOLS[name]
     args = tools.validate(_schema(name, spec), {} if args is None else args)
     if scope == 'read':
@@ -197,7 +215,7 @@ def call(db_path, token, name, args, *, baselines=None, vault=None, stamp=None):
         try:
             with store.transaction():
                 owner = _owner(store, token, scope)
-                limited, limit_bucket = _over_limit(store, token.grant_id, owner, scope, stamp)
+                limited, limit_bucket = _over_limit(store, token.grant_id, owner, scope, stamp, config=config)
                 if limited:
                     persist_limit = mcp_oauth.recent_outcome_count(store, token.grant_id, 'limited', stamp - NON_OK_EVENT_WINDOW) < NON_OK_EVENT_CAP
                     if persist_limit:
@@ -207,9 +225,12 @@ def call(db_path, token, name, args, *, baselines=None, vault=None, stamp=None):
                     mcp_oauth.record_event(store, token.grant_id, name, target, 'ok', stamp)
         except tools.ToolError:
             if owner is not None:
-                with store.transaction():
-                    if mcp_oauth.recent_outcome_count(store, token.grant_id, 'rejected', stamp - NON_OK_EVENT_WINDOW) < NON_OK_EVENT_CAP:
-                        mcp_oauth.record_event(store, token.grant_id, name, target, 'rejected', stamp)
+                try:
+                    with store.transaction():
+                        if mcp_oauth.recent_outcome_count(store, token.grant_id, 'rejected', stamp - NON_OK_EVENT_WINDOW) < NON_OK_EVENT_CAP:
+                            mcp_oauth.record_event(store, token.grant_id, name, target, 'rejected', stamp)
+                except sqlite3.Error:
+                    pass  # Never mask a user-facing ToolError with a best-effort audit write failure.
             raise
         if limited:
             telemetry.emit('web', 'http.rate_limit', level='warning', code=limit_bucket, db_path=db_path,
@@ -253,6 +274,23 @@ class FairQueue:
         self._active_by_user: dict[str, int] = {}
         self._queues: OrderedDict[str, deque[_Waiter]] = OrderedDict()
         self._queued_total = 0
+
+    def configure(self, *, max_concurrent, max_per_user, max_queued_per_user, max_queued_total):
+        """Update concurrency and queue caps live from admin config without dropping active work."""
+        self.max_concurrent = max(1, int(max_concurrent))
+        self.max_per_user = max(1, min(int(max_per_user), self.max_concurrent))
+        self.max_queued_per_user = max(0, int(max_queued_per_user))
+        self.max_queued_total = max(0, int(max_queued_total))
+        self._dispatch()
+
+    def stats(self):
+        return {
+            'active': self._active_total,
+            'max_concurrent': self.max_concurrent,
+            'queued': self._queued_total,
+            'max_queued_total': self.max_queued_total,
+            'active_users': len(self._active_by_user),
+        }
 
     def _can_start_now(self, user_id: str) -> bool:
         if self._active_total >= self.max_concurrent:
@@ -360,27 +398,41 @@ def _token(ctx):
     return token
 
 
-def create_remote_server(db_path, *, vault=None, baselines=None, fair_queue=None):
+def create_remote_server(db_path, *, vault=None, baselines=None, fair_queue=None, get_config=None):
     cache = baselines if baselines is not None else Baselines(max_entries=BASELINE_MAX_ENTRIES, max_bytes=BASELINE_MAX_BYTES)
     queue = fair_queue if fair_queue is not None else FairQueue()
 
     async def handle_list_tools(ctx, params):
         token = _token(ctx)
-        return types.ListToolsResult(tools=[types.Tool.model_validate(spec) for spec in definitions(token.scopes)])
+        cfg = get_config() if get_config is not None else None
+        effective_scopes = ['read'] if (cfg is not None and cfg.endpoint_mode == 'read_only' and 'read' in token.scopes) else token.scopes
+        return types.ListToolsResult(tools=[types.Tool.model_validate(spec) for spec in definitions(effective_scopes)])
 
     async def handle_call_tool(ctx, params):
         token = _token(ctx)
         name = params.name
         if name not in tools.TOOLS or TOOL_SCOPES[name] not in token.scopes:
             raise MCPError(types.INVALID_PARAMS, 'Unknown tool')
+        cfg = get_config() if get_config is not None else None
+        if cfg is not None and cfg.endpoint_mode == 'read_only' and TOOL_SCOPES[name] != 'read':
+            return types.CallToolResult(
+                content=[types.TextContent(type='text', text='Remote MCP is currently in read-only mode. Only read tools are available.')],
+                is_error=True,
+            )
         try:
             async with queue.slot(token.subject):
                 data = await anyio.to_thread.run_sync(
-                    lambda: call(db_path, token, name, params.arguments, baselines=cache, vault=vault))
+                    lambda: call(db_path, token, name, params.arguments, baselines=cache, vault=vault, config=cfg))
         except tools.ToolError as exc:
             return types.CallToolResult(content=[types.TextContent(type='text', text=str(exc))], is_error=True)
         except Exception as exc:  # Never leak database paths, SQL or private values to the client.
             log.warning('remote mcp tool %s failed: %s', name, type(exc).__name__)
+            event_name = 'sqlite.error' if isinstance(exc, sqlite3.Error) else 'mcp.error'
+            await anyio.to_thread.run_sync(
+                lambda: telemetry.emit('web', event_name, level='error', code=name, db_path=db_path,
+                                       user_id=token.subject, vault=vault, route='/mcp', status_code=500,
+                                       exc=exc, meta={'tool': name}, persist=not isinstance(exc, sqlite3.Error))
+            )
             return types.CallToolResult(content=[types.TextContent(type='text', text='Tool failed; see server logs.')], is_error=True)
         return types.CallToolResult(content=[types.TextContent(type='text', text=json.dumps(data, ensure_ascii=False))],
                                     structured_content=data)

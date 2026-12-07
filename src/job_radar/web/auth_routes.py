@@ -1,4 +1,5 @@
 """Registration, optional Google identity and administrator admission controls."""
+import os
 import re
 import secrets
 import sqlite3
@@ -268,7 +269,17 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
         selected=request.query_params.get('view','pending')
         if request.url.path.startswith('/admin/operations/') or getattr(request.state,'safe_form',{}).get('return_operations')=='on':selected='operations'
         if request.url.path.startswith('/admin/telegram-bot'):selected='telegram'
+        if request.url.path.startswith('/admin/mcp'):selected='mcp'
         if request.url.path.startswith('/admin/maintenance/'):selected='health'
+        if selected=='mcp':
+            from job_radar.platform import mcp_oauth
+            if not mcp_oauth.enabled():
+                raise HTTPException(404,'Remote MCP is disabled on this server')
+            with Store(db_path) as store:
+                mcp_config=mcp_oauth.load_config(store)
+                mcp_defaults=mcp_oauth.env_defaults()
+                mcp_summary=mcp_oauth.admin_summary(store,queue=getattr(app.state,'mcp_queue',None))
+            return render(request,'admin_mcp.html',active='admin',selected='mcp',mcp_config=mcp_config,mcp_defaults=mcp_defaults,mcp_summary=mcp_summary,mcp_url=(os.getenv('JOB_RADAR_PUBLIC_ORIGIN','').rstrip('/')+'/mcp'),suppress_saved_banner=True)
         if selected=='telegram':
             with Store(db_path) as store:
                 bot_summary=shared_telegram.summary(store,vault)
@@ -317,11 +328,9 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
                 item=store.db.execute('SELECT status,error_code,expires_at,attempts FROM email_verifications WHERE user_id=? ORDER BY requested_at DESC LIMIT 1',(account['id'],)).fetchone()
                 account['verification']=dict(item) if item else None
             policy=accounts.registration_policy(store)
-            from job_radar.platform import mcp_oauth
-            mcp_registration=mcp_oauth.registration_open(store) if mcp_oauth.enabled() else None
             admin_settings=store.settings(request.state.user['id'])
             admin_telegram_ready=bool(shared_telegram.is_usable(store,request.state.user['id'],admin_settings) and (admin_settings.telegram_chat or admin_settings.telegram_command_user))
-        return render(request,'admin.html',users=users,counts=counts,mail_status=mail_status,selected=selected,q=query,page=page,pages=pages,policy=policy,mcp_registration=mcp_registration,admin_notify_telegram=admin_settings.admin_pending_approval_telegram,admin_telegram_ready=admin_telegram_ready)
+        return render(request,'admin.html',users=users,counts=counts,mail_status=mail_status,selected=selected,q=query,page=page,pages=pages,policy=policy,admin_notify_telegram=admin_settings.admin_pending_approval_telegram,admin_telegram_ready=admin_telegram_ready)
 
     @app.post('/admin/notifications')
     def update_admin_notifications(request:Request, data=Depends(forms.authenticated)):

@@ -289,7 +289,8 @@ def test_consent_page_escapes_client_and_scopes_csp_to_redirect_origin(remote):
     assert 'assistant.example.com' in page.text and 'Name not verified' in page.text
     assert 'data-oauth-scope="write"' in page.text and 'data-oauth-scope="run"' not in page.text
     assert "form-action 'self' https://assistant.example.com" in page.headers['content-security-policy']
-    assert page.headers['referrer-policy'] == 'no-referrer'
+    assert page.headers['referrer-policy'] == 'same-origin'
+    assert pending.headers['referrer-policy'] == 'no-referrer'
     assert "form-action 'self';" in client.get('/account').headers['content-security-policy'] + ';'
     assert client.get('/oauth/consent?request=' + 'x' * 30).status_code == 400
 
@@ -321,11 +322,14 @@ def test_connected_apps_list_admin_switch_and_password_change(remote):
     tokens = connect(client, grant=('write',))[3]
     listed = client.get('/account').text
     assert 'Test Assistant' in listed and 'Write' in listed and 'Revoke access' in listed and ORIGIN + '/mcp' in listed
-    admin = client.get('/admin')
-    assert 'id="mcp-registration"' in admin.text and 'data-mcp-registration>Open' in admin.text
+    admin = client.get('/admin?view=mcp')
+    assert admin.status_code == 200 and 'id="mcp-registration"' in admin.text and 'data-mcp-registration>Open' in admin.text
     assert client.post('/admin/mcp-registration', data={'csrf': csrf(client), 'open': '0'}, follow_redirects=False).status_code == 303
-    assert 'data-mcp-registration>Closed' in client.get('/admin').text and register(client).status_code == 400
+    assert 'data-mcp-registration>Closed' in client.get('/admin?view=mcp').text and register(client).status_code == 400
     assert access(db, tokens['access_token']) is not None  # Closing registration keeps existing connections.
+    with Store(db) as store:
+        actions = [r[0] for r in store.db.execute('SELECT action FROM admin_operation_events ORDER BY id')]
+        assert 'mcp_registration_closed' in actions
     changed = client.post('/account/password', data={'csrf': csrf(client), 'current': 'a-long-test-password-only',
                                                      'password': 'another-long-test-password'}, follow_redirects=False)
     assert changed.status_code == 303
@@ -340,7 +344,8 @@ def test_account_and_admin_hide_remote_mcp_when_disabled(platform, monkeypatch):
     with TestClient(create_app(db, key)) as client:
         sign_in(client)
         assert 'connected-apps' not in client.get('/account').text
-        assert 'mcp-registration' not in client.get('/admin').text
+        assert 'view=mcp' not in client.get('/admin').text
+        assert client.get('/admin?view=mcp').status_code == 404
 
 
 def test_google_only_consent_reauth_preserves_request_token(platform, monkeypatch):  # noqa: F811
@@ -411,3 +416,54 @@ def test_dcr_evicts_stale_ungranted_clients_and_caps_grants_and_requests(remote,
     tok = consent_token(authorize(client, c3, challenge))
     blocked = client.post('/oauth/consent', data={'csrf': csrf(client), 'request': tok, 'decision': 'approve'}, follow_redirects=False)
     assert blocked.status_code == 400 and 'at most 1' in blocked.text
+
+
+def test_env_defaults_and_admin_mcp_config_save_reset_and_audit(platform, monkeypatch):  # noqa: F811
+    monkeypatch.setenv('JOB_RADAR_REMOTE_MCP', 'true')
+    monkeypatch.setenv('JOB_RADAR_PUBLIC_ORIGIN', ORIGIN)
+    monkeypatch.setenv('JOB_RADAR_MCP_REGISTRATION_OPEN', 'false')
+    monkeypatch.setenv('JOB_RADAR_MCP_MAX_CONCURRENT', '999')  # Clamped to 32.
+    monkeypatch.setenv('JOB_RADAR_MCP_MAX_PER_USER', '5')
+    monkeypatch.setenv('JOB_RADAR_MCP_GRANT_RPM', '80')
+    monkeypatch.setenv('JOB_RADAR_MCP_WRITES_PER_10M', 'bad')  # Falls back to 30.
+    db, key, alice, bob = platform
+    with TestClient(create_app(db, key, secure_cookies=True), base_url=ORIGIN) as client:
+        assert client.app.state.mcp_config.registration_open is False
+        assert client.app.state.mcp_config.max_concurrent == 32
+        assert client.app.state.mcp_config.max_per_user == 5
+        assert client.app.state.mcp_config.grant_rpm == 80
+        assert client.app.state.mcp_config.writes_per_10m == 30
+        assert client.app.state.rate_limiter.mcp_token_limit == 80
+        assert client.app.state.mcp_queue.max_concurrent == 32
+        # Non-admin cannot view or edit /admin?view=mcp.
+        sign_in(client, 'bob@example.test')
+        assert client.get('/admin?view=mcp').status_code == 403
+        assert client.post('/admin/mcp/config', data={'csrf': csrf(client), 'endpoint_mode': 'paused'}).status_code == 403
+        sign_in(client, 'alice@example.test')
+        # Invalid config rejected cleanly with 400.
+        bad = client.post('/admin/mcp/config', data={'csrf': csrf(client), 'max_concurrent': '2', 'max_per_user': '4'})
+        assert bad.status_code == 400
+        # Stale sign-in requires recent auth (428).
+        stale_sign_in(db, alice)
+        assert client.post('/admin/mcp/config', data={'csrf': csrf(client), 'endpoint_mode': 'read_only'}).status_code == 428
+        # Valid override applies live and writes audit entry.
+        saved = client.post('/admin/mcp/config', data={
+            'csrf': csrf(client), 'current_password': 'a-long-test-password-only',
+            'endpoint_mode': 'read_only', 'open': '1',
+            'max_concurrent': '6', 'max_per_user': '2', 'grant_rpm': '50', 'user_rpm': '90',
+            'ip_rpm': '1000', 'global_rpm': '1500', 'writes_per_10m': '15', 'max_grants_per_user': '10',
+        }, follow_redirects=False)
+        assert saved.status_code == 303 and saved.headers['location'] == '/admin?view=mcp&saved=1'
+        assert client.app.state.mcp_config.endpoint_mode == 'read_only'
+        assert client.app.state.mcp_config.registration_open is True
+        assert client.app.state.mcp_queue.max_concurrent == 6 and client.app.state.mcp_queue.max_per_user == 2
+        assert client.app.state.rate_limiter.mcp_token_limit == 50 and client.app.state.rate_limiter.mcp_global_limit == 1500
+        # Reset restores .env defaults cleanly.
+        reset = client.post('/admin/mcp/config', data={'csrf': csrf(client), 'action': 'reset'}, follow_redirects=False)
+        assert reset.status_code == 303 and reset.headers['location'] == '/admin?view=mcp&reset=1'
+        assert client.app.state.mcp_config.endpoint_mode == 'active'
+        assert client.app.state.mcp_config.registration_open is False
+        assert client.app.state.mcp_config.max_concurrent == 32 and client.app.state.rate_limiter.mcp_token_limit == 80
+        with Store(db) as store:
+            actions = [r[0] for r in store.db.execute('SELECT action FROM admin_operation_events ORDER BY id')]
+            assert 'mcp_config_updated' in actions and 'mcp_config_reset' in actions

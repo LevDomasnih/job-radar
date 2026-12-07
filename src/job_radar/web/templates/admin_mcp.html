@@ -1,0 +1,67 @@
+{% extends 'base.html' %}{% from '_forms.html' import password_confirmation with context %}
+{% block title %}Remote MCP · Administration · Job Radar{% endblock %}
+{% block content %}
+<div class="page-heading"><div><h1>Remote MCP.</h1><p class="muted"><code>{{ mcp_url }}</code></p></div><span class="tag {{ 'tone-positive' if mcp_config.endpoint_mode == 'active' else 'tone-notice' if mcp_config.endpoint_mode == 'read_only' else 'tone-negative' }}" data-mcp-mode>{{ {'active':'Active','read_only':'Read-only','paused':'Paused'}[mcp_config.endpoint_mode] }}</span></div>
+{% include '_admin_navigation.html' %}
+
+{% if request.query_params.get('saved') == '1' %}<div class="notice notice-positive spacing-top" role="status">Remote MCP settings saved and applied live.</div>{% endif %}
+{% if request.query_params.get('reset') == '1' %}<div class="notice spacing-top" role="status">Remote MCP settings reset to server defaults.</div>{% endif %}
+
+<section class="panel spacing-top" aria-labelledby="mcp-status-heading">
+  <h2 id="mcp-status-heading">Live aggregates</h2>
+  <dl class="operations-metrics spacing-top">
+    <div><dt>Active grants</dt><dd><strong>{{ mcp_summary.active_grants }}</strong> across {{ mcp_summary.connected_users }} account{{ '' if mcp_summary.connected_users == 1 else 's' }}</dd></div>
+    <div><dt>Registered clients</dt><dd>{{ mcp_summary.granted_clients }} active · {{ mcp_summary.ungranted_clients }} pending</dd></div>
+    <div><dt>FairQueue</dt><dd>{{ mcp_summary.queue.active }}/{{ mcp_summary.queue.max_concurrent }} active · {{ mcp_summary.queue.queued }}/{{ mcp_summary.queue.max_queued_total }} queued</dd></div>
+    <div><dt>Writes (24h)</dt><dd>{{ mcp_summary.events_24h_ok }} ok · {{ mcp_summary.events_24h_rejected }} rejected · {{ mcp_summary.events_24h_limited }} limited</dd></div>
+  </dl>
+</section>
+
+<section class="panel spacing-top" id="mcp-registration" aria-labelledby="mcp-access-heading">
+  <div class="section-bar"><h2 id="mcp-access-heading">Endpoint &amp; assistant registration</h2><span class="tag {{ 'tone-positive' if mcp_config.registration_open else 'tone-notice' }}" data-mcp-registration>{{ 'Open' if mcp_config.registration_open else 'Closed' }}</span></div>
+  <form action="/admin/mcp/config" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}
+    <fieldset class="execution-choice"><legend>Endpoint mode</legend>
+      <label class="checkbox"><input type="radio" name="endpoint_mode" value="active" {{ 'checked' if mcp_config.endpoint_mode == 'active' else '' }}><span>Active — allow read, write and run scopes as approved per grant</span></label>
+      <label class="checkbox"><input type="radio" name="endpoint_mode" value="read_only" {{ 'checked' if mcp_config.endpoint_mode == 'read_only' else '' }}><span>Read-only — pause write and run tools globally while keeping reads working</span></label>
+      <label class="checkbox"><input type="radio" name="endpoint_mode" value="paused" {{ 'checked' if mcp_config.endpoint_mode == 'paused' else '' }}><span>Paused — return HTTP 503 for all /mcp calls immediately</span></label>
+    </fieldset>
+    <fieldset class="execution-choice spacing-top"><legend>May new AI assistants register for remote MCP?</legend>
+      <label class="checkbox"><input type="radio" name="open" value="1" {{ 'checked' if mcp_config.registration_open else '' }}><span>Allow new assistants to register</span></label>
+      <label class="checkbox"><input type="radio" name="open" value="0" {{ 'checked' if not mcp_config.registration_open else '' }}><span>Stop new registrations</span></label>
+    </fieldset>
+    <p class="small muted">Server defaults: mode {{ mcp_defaults.endpoint_mode }}, registration {{ 'open' if mcp_defaults.registration_open else 'closed' }}{{ ' · overridden in dashboard' if mcp_config.overridden else '' }}. Stopping registration keeps existing connections working; revoke individual access from each account.</p>
+    <button class="button primary">Save access controls</button>
+  </form>
+</section>
+
+<section class="panel spacing-top" id="mcp-limits" aria-labelledby="mcp-limits-heading">
+  <h2 id="mcp-limits-heading">Concurrency, rate limits &amp; quotas</h2>
+  <form action="/admin/mcp/config" method="post"{{ ' data-recent-auth' if recent_auth_needed else '' }}><input type="hidden" name="csrf" value="{{ csrf }}">{{ password_confirmation(recent_auth_needed) }}
+    <div class="form-grid">
+      <label>Global max concurrent calls (1–32)<input type="number" name="max_concurrent" min="1" max="32" value="{{ mcp_config.max_concurrent }}" required></label>
+      <label>Per-user burst concurrency (1–8)<input type="number" name="max_per_user" min="1" max="8" value="{{ mcp_config.max_per_user }}" required></label>
+      <label>Max queued calls per user (0–32)<input type="number" name="max_queued_per_user" min="0" max="32" value="{{ mcp_config.max_queued_per_user }}" required></label>
+      <label>Global max queued calls (0–512)<input type="number" name="max_queued_total" min="0" max="512" value="{{ mcp_config.max_queued_total }}" required></label>
+      <label>HTTP req/min per grant (10–600)<input type="number" name="grant_rpm" min="10" max="600" value="{{ mcp_config.grant_rpm }}" required></label>
+      <label>HTTP req/min per user (10–1000)<input type="number" name="user_rpm" min="10" max="1000" value="{{ mcp_config.user_rpm }}" required></label>
+      <label>HTTP req/min per shared IP (60–20000)<input type="number" name="ip_rpm" min="60" max="20000" value="{{ mcp_config.ip_rpm }}" required></label>
+      <label>Global HTTP req/min (100–20000)<input type="number" name="global_rpm" min="100" max="20000" value="{{ mcp_config.global_rpm }}" required></label>
+      <label>Writes / 10m per grant (1–120)<input type="number" name="writes_per_10m" min="1" max="120" value="{{ mcp_config.writes_per_10m }}" required></label>
+      <label>Writes / 24h per grant (1–1000)<input type="number" name="writes_per_24h" min="1" max="1000" value="{{ mcp_config.writes_per_24h }}" required></label>
+      <label>Writes / 10m per user (1–240)<input type="number" name="user_writes_per_10m" min="1" max="240" value="{{ mcp_config.user_writes_per_10m }}" required></label>
+      <label>Writes / 24h per user (1–2000)<input type="number" name="user_writes_per_24h" min="1" max="2000" value="{{ mcp_config.user_writes_per_24h }}" required></label>
+      <label>Global writes / 10m (10–5000)<input type="number" name="global_writes_per_10m" min="10" max="5000" value="{{ mcp_config.global_writes_per_10m }}" required></label>
+      <label>Runs / 10m per grant (1–10)<input type="number" name="runs_per_10m" min="1" max="10" value="{{ mcp_config.runs_per_10m }}" required></label>
+      <label>Runs / 24h per grant (1–24)<input type="number" name="runs_per_24h" min="1" max="24" value="{{ mcp_config.runs_per_24h }}" required></label>
+      <label>Runs / 10m per user (1–20)<input type="number" name="user_runs_per_10m" min="1" max="20" value="{{ mcp_config.user_runs_per_10m }}" required></label>
+      <label>Runs / 24h per user (1–48)<input type="number" name="user_runs_per_24h" min="1" max="48" value="{{ mcp_config.user_runs_per_24h }}" required></label>
+      <label>Max connected assistants per user (1–50)<input type="number" name="max_grants_per_user" min="1" max="50" value="{{ mcp_config.max_grants_per_user }}" required></label>
+    </div>
+    <p class="small muted spacing-top">Server defaults from environment: concurrency {{ mcp_defaults.max_concurrent }} ({{ mcp_defaults.max_per_user }}/user), HTTP {{ mcp_defaults.grant_rpm }}/{{ mcp_defaults.user_rpm }}/{{ mcp_defaults.global_rpm }} rpm, writes {{ mcp_defaults.writes_per_10m }}/10m, runs {{ mcp_defaults.runs_per_24h }}/24h. Changes take effect immediately without restarting.</p>
+    <div class="connection-actions">
+      <button class="button primary" name="action" value="save">Save limits</button>
+      {% if mcp_config.overridden %}<button class="button" name="action" value="reset" formnovalidate data-confirm="Reset all Remote MCP settings to server .env defaults?">Reset to server defaults</button>{% endif %}
+    </div>
+  </form>
+</section>
+{% endblock %}

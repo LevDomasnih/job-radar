@@ -139,6 +139,14 @@ class RequestRateLimiter:
         dq.append(now_ts)
         return True
 
+    def configure_mcp(self, *, token_limit: int, user_limit: int, ip_limit: int, global_limit: int) -> None:
+        """Update live /mcp rate limits safely from server defaults or admin overrides."""
+        with self._lock:
+            self.mcp_token_limit = max(1, int(token_limit))
+            self.mcp_user_limit = max(1, int(user_limit))
+            self.mcp_ip_limit = max(1, int(ip_limit))
+            self.mcp_global_limit = max(1, int(global_limit))
+
     def is_anon_limited(self, client_ip: str) -> bool:
         """Read-only check whether an IP has already exhausted its anonymous bucket."""
         ip = client_ip or 'unknown'

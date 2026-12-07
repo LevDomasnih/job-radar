@@ -140,7 +140,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if request is not None and (
             request.url.path in {google_auth.CALLBACK, '/verify-email', '/reset-password'}
-            or request.url.path.startswith(('/join/', '/oauth/', '/.well-known/oauth-'))
+            or (request.url.path.startswith(('/join/', '/oauth/', '/.well-known/oauth-')) and request.url.path != '/oauth/consent')
             or (request.url.path == '/email/unsubscribe' and 'token' in request.query_params)
         ):
             response.headers['Referrer-Policy'] = 'no-referrer'
@@ -291,7 +291,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         path=request.url.path
         confirm_return='/connections?section='+('telegram' if '/telegram' in path else 'schedule' if path.endswith('/schedule') else 'ai' if path.endswith('/ai') else 'keys') if path.startswith('/connections') else '/account' if path.startswith('/account') else '/companies/'+path.split('/')[2] if re.match(r'/companies/[0-9]+',path) else destination(path)
         if path.startswith('/admin'):
-            default_view = 'telegram' if path.startswith('/admin/telegram-bot') else 'health' if path.startswith('/admin/maintenance/') else 'operations' if path.startswith('/admin/operations/') else 'pending'
+            default_view = 'telegram' if path.startswith('/admin/telegram-bot') else 'mcp' if path.startswith('/admin/mcp') else 'health' if path.startswith('/admin/maintenance/') else 'operations' if path.startswith('/admin/operations/') else 'pending'
             confirm_return='/admin?view='+request.query_params.get('view',default_view)
             confirm_return=destination(confirm_return,'/admin')
         active='evaluation_ai' if name=='evaluation.html' and context.get('section')=='ai' else 'runs' if name=='run_detail.html' else 'detail' if name=='assessment.html' else name.split('.')[0]
@@ -306,7 +306,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if query.get('notice')=='status' and query.get('job','').isdigit() and query.get('before_state') in JOB_STATES and query.get('after_state') in JOB_STATES:
             notice={'job':int(query['job']),'before':query['before_state'],'after':query['after_state'],'return_to':destination(request.url.path) if request.url.path!='/' else inbox_url(request.url.query),
                     'application_revision':query.get('application_revision') if query.get('application_revision','').isdigit() else None}
-        return templates.TemplateResponse(request=request, name=name, context={"user": user, "csrf": user["csrf"] if user else request.cookies.get("jr_login_csrf", ""), "active": active, "public_origin": public_origin or str(request.base_url).rstrip("/"),
+        return templates.TemplateResponse(request=request, name=name, context={"user": user, "csrf": user["csrf"] if user else request.cookies.get("jr_login_csrf", ""), "active": active, "public_origin": public_origin or str(request.base_url).rstrip("/"), "remote_mcp": remote_mcp,
             'recent_auth_needed':bool(user and time.time()-(user.get('authenticated_at') or 0)>sessions.RECENT_AUTH),'reauth_prompt':bool(getattr(request.state,'reauth_prompt',False)),'workspace_state':workspace,'active_run':active_run,'active_run_status':active_run_status,'deploy_draining':deploy_draining,
             'google_enabled':bool(google_config),'google_reauth':bool(user and not user.get('password_enabled',1)),'google_confirm_available':bool(google_config and user and user.get('google_linked')),'confirm_return':confirm_return,
             'notice':notice,'errors':getattr(request.state,'errors',{}),'draft':getattr(request.state,'safe_form',{}),**context})

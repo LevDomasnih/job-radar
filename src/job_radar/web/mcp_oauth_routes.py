@@ -4,7 +4,7 @@ import time
 from urllib.parse import urlencode
 
 from fastapi import Depends, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from mcp.server.auth.middleware.auth_context import AuthContextMiddleware
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser, BearerAuthBackend, RequireAuthMiddleware
 from mcp.server.auth.provider import ProviderTokenVerifier
@@ -17,7 +17,7 @@ from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOption
 from pydantic import AnyHttpUrl
 from starlette.routing import Route
 
-from job_radar.platform import mcp_oauth
+from job_radar.platform import mcp_oauth, operations
 from job_radar.platform.store import Store
 
 ISSUER_PATH = '/oauth'
@@ -60,20 +60,68 @@ class _ScopedBearerAuthBackend(BearerAuthBackend):
         return await super().authenticate(conn)
 
 
+class _EndpointModeGuard:
+    """ASGI wrapper enforcing paused mode with HTTP 503 before token verification or queuing."""
+
+    def __init__(self, inner, get_config):
+        self.inner = inner
+        self.get_config = get_config
+
+    async def __call__(self, scope, receive, send):
+        if self.get_config().endpoint_mode == 'paused':
+            response = JSONResponse(
+                {'error': 'service_unavailable', 'error_description': 'Remote MCP is temporarily paused by an administrator.'},
+                status_code=503,
+                headers={'Retry-After': '60'},
+            )
+            await response(scope, receive, send)
+            return
+        await self.inner(scope, receive, send)
+
+
+def apply_runtime_config(app, config):
+    """Apply server defaults or admin overrides live to rate limits, FairQueue, and endpoint mode."""
+    app.state.mcp_config = config
+    app.state.rate_limiter.configure_mcp(
+        token_limit=config.grant_rpm,
+        user_limit=config.user_rpm,
+        ip_limit=config.ip_rpm,
+        global_limit=config.global_rpm,
+    )
+    if getattr(app.state, 'mcp_queue', None) is not None:
+        app.state.mcp_queue.configure(
+            max_concurrent=config.max_concurrent,
+            max_per_user=config.max_per_user,
+            max_queued_per_user=config.max_queued_per_user,
+            max_queued_total=config.max_queued_total,
+        )
+
+
 def mount_mcp(app, provider, origin, db_path, vault):
     """Stateless JSON Streamable HTTP at /mcp behind bearer auth bound to this resource."""
     from job_radar.agent_mcp.remote import FairQueue, create_remote_server
     resource = AnyHttpUrl(origin + MCP_PATH)
-    app.state.mcp_queue = FairQueue()
-    server = create_remote_server(db_path, vault=vault, baselines=app.state.baselines, fair_queue=app.state.mcp_queue)
+    with Store(db_path) as store:
+        initial_config = mcp_oauth.load_config(store)
+    app.state.mcp_queue = FairQueue(
+        max_concurrent=initial_config.max_concurrent,
+        max_per_user=initial_config.max_per_user,
+        max_queued_per_user=initial_config.max_queued_per_user,
+        max_queued_total=initial_config.max_queued_total,
+    )
+    apply_runtime_config(app, initial_config)
+    server = create_remote_server(
+        db_path, vault=vault, baselines=app.state.baselines,
+        fair_queue=app.state.mcp_queue, get_config=lambda: app.state.mcp_config,
+    )
     manager = StreamableHTTPSessionManager(
         app=server, stateless=True, json_response=True, max_request_body_size=MAX_MCP_BODY,
         # TrustedHostMiddleware already validates Host for the whole app.
         security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False))
-    endpoint = AuthenticationMiddleware(
+    inner = AuthenticationMiddleware(
         AuthContextMiddleware(RequireAuthMiddleware(StreamableHTTPASGIApp(manager), ['read'], build_resource_metadata_url(resource))),
         backend=_ScopedBearerAuthBackend(ProviderTokenVerifier(provider), resource_server_url=resource))
-    app.router.routes.append(Route(MCP_PATH, endpoint=endpoint))
+    app.router.routes.append(Route(MCP_PATH, endpoint=_EndpointModeGuard(inner, lambda: app.state.mcp_config)))
     app.router.routes.extend(create_protected_resource_routes(
         resource_url=resource, authorization_servers=[AnyHttpUrl(origin + ISSUER_PATH)], scopes_supported=list(mcp_oauth.SCOPES)))
     previous = app.router.lifespan_context
@@ -147,10 +195,40 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault, or
 
     @app.post('/admin/mcp-registration')
     def registration_switch(request: Request, data=Depends(forms.authenticated_password)):
-        auth(request, admin=True)
+        actor = auth(request, admin=True)
         recent_auth(request, data)
         if data.get('open') not in {'1', '0'}:
             raise HTTPException(400, 'Choose whether assistants may register.')
+        is_open = data.get('open') == '1'
         with Store(db_path) as store, store.transaction():
-            mcp_oauth.set_registration_open(store, data.get('open') == '1')
-        return RedirectResponse('/admin#mcp-registration', 303)
+            mcp_oauth.set_registration_open(store, is_open)
+            operations.event(store, actor['id'], actor['id'], 'mcp_registration_open' if is_open else 'mcp_registration_closed')
+            updated = mcp_oauth.load_config(store)
+        apply_runtime_config(app, updated)
+        return RedirectResponse('/admin?view=mcp&saved=1', 303)
+
+    @app.post('/admin/mcp/config')
+    def update_config(request: Request, data=Depends(forms.authenticated_password)):
+        actor = auth(request, admin=True)
+        recent_auth(request, data)
+        action = str(data.get('action', 'save')).strip()
+        if action == 'reset':
+            with Store(db_path) as store, store.transaction():
+                updated = mcp_oauth.reset_config(store)
+                operations.event(store, actor['id'], actor['id'], 'mcp_config_reset')
+            apply_runtime_config(app, updated)
+            return RedirectResponse('/admin?view=mcp&reset=1', 303)
+        try:
+            updates = mcp_oauth.validate_config_updates(data)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from None
+        if 'open' in data:
+            if data.get('open') not in {'1', '0'}:
+                raise HTTPException(400, 'Choose whether assistants may register.')
+            updates['registration_open'] = data.get('open') == '1'
+        with Store(db_path) as store, store.transaction():
+            updated = mcp_oauth.save_config(store, updates)
+            audit_action = f"mcp_mode_{updates['endpoint_mode']}" if 'endpoint_mode' in updates and len(updates) <= 2 else 'mcp_config_updated'
+            operations.event(store, actor['id'], actor['id'], audit_action)
+        apply_runtime_config(app, updated)
+        return RedirectResponse('/admin?view=mcp&saved=1', 303)

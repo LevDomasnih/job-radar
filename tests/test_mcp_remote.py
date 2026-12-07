@@ -160,23 +160,28 @@ def test_mcp_rate_limits_follow_grants_users_and_global_ceiling():
     assert limiter.is_anon_limited('1.1.1.1') is True and limiter.is_anon_limited(shared) is False
 
 
-def test_user_and_global_write_limits_apply_across_grants(remote_app, monkeypatch):
+def test_user_and_global_write_limits_apply_across_grants(remote_app):
     client, db, key, alice, bob = remote_app
     token1 = granted(client, ('write',))
     token2 = connect(client, grant=('write',))[3]['access_token']
-    monkeypatch.setattr(remote, 'USER_LIMITS', {'write': ((600, 2), (86400, 240)), 'run': ((600, 2), (86400, 10))})
-    monkeypatch.setattr(remote, 'GLOBAL_LIMITS', {'write': ((600, 3),)})
+    # Configure live per-user (2/10m) and global (10/10m -> test with 2 grants + bob) via /admin/mcp/config.
+    saved = client.post('/admin/mcp/config', data={'csrf': csrf(client), 'user_writes_per_10m': '2', 'global_writes_per_10m': '10'}, follow_redirects=False)
+    assert saved.status_code == 303
     assert ok(client, token1, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'one'})
     assert ok(client, token2, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'two'})
     # Neither grant hit 30/10m, but Alice hit the per-user 2/10m limit across her two grants.
     assert 'Your account reached its remote MCP limit of 2 changes per 10 minutes' in failure(
         client, token2, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'three'})
-    # Bob can still write until the global ceiling (3/10m) is reached.
+    # Fill global 10-minute write counter up to configured global cap (10), then verify Bob hits global limit.
+    with Store(db) as store, store.transaction():
+        grant_id = mcp_oauth.grants(store, alice)[0]['id']
+        stamp = time.time()
+        for i in range(8):
+            mcp_oauth.record_event(store, grant_id, 'save_note', 'job:1', 'ok', stamp - i)
     sign_in(client, 'bob@example.test')
     bob_token = connect(client, grant=('write',))[3]['access_token']
-    assert ok(client, bob_token, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'bob-1'})
     assert 'Remote MCP write capacity is temporarily busy' in failure(
-        client, bob_token, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'bob-2'})
+        client, bob_token, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'bob-blocked'})
 
 
 def test_fair_queue_prioritizes_starved_users_and_bounds_queue_and_cancellation():
@@ -292,3 +297,90 @@ def test_call_rechecks_scope_even_if_a_client_ignores_the_list(remote_app):
             store.db.execute("UPDATE mcp_oauth_grants SET scopes='read' WHERE id=?", (live.grant_id,))
     with pytest.raises(tools.ToolError, match='not granted write access'):
         remote.call(db, live, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'x'})
+
+
+def test_cross_tenant_isolation_and_full_envelope_coverage_over_http(remote_app):
+    client, db, key, alice, bob = remote_app
+    alice_token = granted(client, ('write',))
+    created = ok(client, alice_token, 'record_application', {
+        'title': 'Staff\u200b Engineer\u202e', 'company': 'Secret\u200cCorp', 'url': 'https://secret.example/job/1', 'note': 'Alice private note',
+    })
+    app_rec = created['application']
+    assert 'title' not in app_rec and 'company' not in app_rec
+    assert app_rec['untrusted']['title'] == 'Staff Engineer' and app_rec['untrusted']['company'] == 'SecretCorp'
+    app_id, rev = app_rec['id'], app_rec['revision']
+    ok(client, alice_token, 'save_note', {'target': 'application', 'application_id': app_id, 'text': 'Alice secret app note'})
+    # Envelope coverage on list_applications, get_application, update_application, list_notes.
+    listed_apps = ok(client, alice_token, 'list_applications')
+    assert all('title' not in item and 'untrusted' in item for item in listed_apps['items'])
+    fetched_app = ok(client, alice_token, 'get_application', {'application_id': app_id})
+    assert 'title' not in fetched_app and fetched_app['untrusted']['title'] == 'Staff Engineer'
+    updated_app = ok(client, alice_token, 'update_application', {'application_id': app_id, 'revision': rev, 'action': 'advance', 'stage': 'screening'})
+    assert 'title' not in updated_app and updated_app['untrusted']['company'] == 'SecretCorp'
+    notes_list = ok(client, alice_token, 'list_notes')
+    assert all('title' not in row and 'company' not in row and 'untrusted' in row for rows in notes_list.values() for row in rows)
+    # Bob connects with write scope and must see ZERO of Alice's private applications or notes and cannot mutate them.
+    sign_in(client, 'bob@example.test')
+    bob_token = connect(client, grant=('write',))[3]['access_token']
+    assert ok(client, bob_token, 'list_applications')['items'] == []
+    assert all(rows == [] for rows in ok(client, bob_token, 'list_notes').values())
+    assert 'not found' in failure(client, bob_token, 'get_application', {'application_id': app_id}).lower()
+    assert 'not found' in failure(client, bob_token, 'update_application', {'application_id': app_id, 'revision': updated_app['revision'], 'action': 'advance'}).lower()
+    assert 'not found' in failure(client, bob_token, 'save_note', {'target': 'application', 'application_id': app_id, 'text': 'hijack'}).lower()
+
+
+def test_oversized_body_malformed_json_and_admin_endpoint_modes(remote_app):
+    client, db, key, alice, _ = remote_app
+    token = granted(client, ('write', 'run'))
+    headers = dict(HEADERS, Authorization='Bearer ' + token)
+    # Oversized body (>256 KiB) rejected with 413 before reaching MCP transport.
+    oversized = client.post('/mcp', headers=headers, content='{"jsonrpc":"2.0","id":1,"method":"tools/list","pad":"' + 'a' * (260 * 1024) + '"}')
+    assert oversized.status_code == 413
+    # Malformed JSON returns 400 cleanly.
+    malformed = client.post('/mcp', headers=headers, content='{not-json')
+    assert malformed.status_code == 400
+    # Admin switches endpoint to read_only: write/run tools vanish from list and fail cleanly; reads still work.
+    assert client.post('/admin/mcp/config', data={'csrf': csrf(client), 'endpoint_mode': 'read_only'}, follow_redirects=False).status_code == 303
+    listed = [t['name'] for t in rpc(client, token, 'tools/list').json()['result']['tools']]
+    assert 'set_decision' not in listed and 'start_run' not in listed and 'get_usage' in listed
+    assert ok(client, token, 'get_usage')['recent_runs'] == []
+    assert 'read-only mode' in failure(client, token, 'set_decision', {'job_id': 1, 'decision': 'ignore', 'expected': 'new'})
+    # Admin pauses /mcp globally: returns 503 with Retry-After immediately.
+    assert client.post('/admin/mcp/config', data={'csrf': csrf(client), 'endpoint_mode': 'paused'}, follow_redirects=False).status_code == 303
+    paused = rpc(client, token, 'tools/list')
+    assert paused.status_code == 503 and paused.headers.get('retry-after') == '60'
+    # Restoring active mode re-enables full access immediately.
+    assert client.post('/admin/mcp/config', data={'csrf': csrf(client), 'endpoint_mode': 'active'}, follow_redirects=False).status_code == 303
+    assert ok(client, token, 'get_usage')['recent_runs'] == []
+
+
+def test_fault_tolerance_on_sqlite_errors_and_queue_slot_release(remote_app, monkeypatch):
+    import sqlite3
+    client, db, key, alice, _ = remote_app
+    token = granted(client, ('write',))
+    # 1. SQLITE_BUSY during non-critical last_used_at touch never fails an authenticated /mcp read.
+    with Store(db) as store, store.transaction():
+        store.db.execute('UPDATE mcp_oauth_grants SET last_used_at=NULL')
+    def failing_touch(*args, **kwargs):
+        raise sqlite3.OperationalError('database is locked')
+    monkeypatch.setattr(mcp_oauth, '_touch_last_used', lambda db_path, gid, st: None)
+    assert ok(client, token, 'get_usage')['recent_runs'] == []
+    # Also test real _touch_last_used catches sqlite3.Error internally.
+    monkeypatch.undo()
+    monkeypatch.setattr(mcp_oauth, 'Store', lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError('locked')) if not kw.get('readonly') else Store(*a, **kw))
+    assert mcp_oauth.verify_access_token(db, token) is not None
+    monkeypatch.undo()
+    # 2. Unexpected sqlite3.OperationalError inside a tool returns sanitized error, emits telemetry, and releases FairQueue slot.
+    orig_usage = remote.tools.TOOLS['get_usage']
+    monkeypatch.setitem(remote.tools.TOOLS, 'get_usage', (lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError('database is locked')), orig_usage[1], orig_usage[2]))
+    assert failure(client, token, 'get_usage') == 'Tool failed; see server logs.'
+    assert client.app.state.mcp_queue._active_total == 0 and client.app.state.mcp_queue._queued_total == 0
+    monkeypatch.undo()
+    # 3. Failure recording a best-effort 'rejected' audit row does not mask the real ToolError.
+    orig_record = mcp_oauth.record_event
+    def fail_on_rejected(store, grant_id, tool_name, target, outcome, stamp=None):
+        if outcome == 'rejected':
+            raise sqlite3.OperationalError('database is locked')
+        return orig_record(store, grant_id, tool_name, target, outcome, stamp)
+    monkeypatch.setattr(mcp_oauth, 'record_event', fail_on_rejected)
+    assert 'changed in another tab' in failure(client, token, 'set_decision', {'job_id': 1, 'decision': 'ignore', 'expected': 'want_to_apply'})

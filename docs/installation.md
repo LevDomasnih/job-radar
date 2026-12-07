@@ -74,6 +74,7 @@ ADMIN_ALERT_EMAIL=admin@example.com
 | `JOB_RADAR_TRUSTED_PROXIES` | *(blank)* | Reverse-proxy CIDR(s) trusted for forwarded headers. |
 | `JOB_RADAR_REQUIRE_ADMIN_APPROVAL` | `true` | Default signup policy (`true` = wait for admin approval; `false` = auto-approve after email verification). Overridable live in `/admin`. |
 | `JOB_RADAR_REMOTE_MCP` | `false` | Enables remote MCP at `/mcp` with Job Radar's OAuth authorization server under `/oauth` (passed to `web` only; requires an `https://` `JOB_RADAR_PUBLIC_ORIGIN` and Secure cookies, otherwise `web` refuses to start). See [MCP](mcp.md#remote-access). |
+| `JOB_RADAR_MCP_*` | *(safe defaults)* | Optional Remote MCP server defaults (`REGISTRATION_OPEN`, `MAX_CONCURRENT`, `MAX_PER_USER`, `GRANT_RPM`, `USER_RPM`, `GLOBAL_RPM`, `WRITES_PER_10M`, `RUNS_PER_24H`; passed to `web` only, overridable live under **Administration → Remote MCP**). |
 | `JOB_RADAR_WORKER_CONCURRENCY` | `4` | Concurrent runs inside the single durable worker (`1`–`8`, reserving 1 fast-lane interactive slot when `>= 2`). |
 | `COMPOSE_FILE` | `compose.yaml` | Compose overlay list (e.g. `compose.yaml:compose.public.yaml` behind HTTPS). |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | *(blank)* | Optional Google sign-in (`openid email`). Blank hides the button. |

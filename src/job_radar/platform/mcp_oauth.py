@@ -5,11 +5,13 @@ Codes and tokens are stored only as SHA-256 digests; confidential client secrets
 derived from the master key and never stored. Grants are owner-scoped and every token
 use re-checks that the grant still exists and the account is active and approved.
 """
+from dataclasses import asdict, dataclass
 import ipaddress
 import json
 import os
 import re
 import secrets
+import sqlite3
 import time
 from urllib.parse import urlsplit
 
@@ -44,6 +46,30 @@ TOUCH_INTERVAL = 300
 EVENT_RETENTION = 30 * 86400
 RECENT_EVENTS = 5
 REGISTRATION_SETTING = 'mcp_oauth_registration'
+CONFIG_SETTING = 'mcp_oauth_config'
+ENDPOINT_MODES = ('active', 'read_only', 'paused')
+# (field_name, env_var, default, min_value, max_value)
+INT_CONFIG_SPECS = (
+    ('max_concurrent', 'JOB_RADAR_MCP_MAX_CONCURRENT', 12, 1, 32),
+    ('max_per_user', 'JOB_RADAR_MCP_MAX_PER_USER', 3, 1, 8),
+    ('max_queued_per_user', 'JOB_RADAR_MCP_MAX_QUEUED_PER_USER', 8, 0, 32),
+    ('max_queued_total', 'JOB_RADAR_MCP_MAX_QUEUED_TOTAL', 128, 0, 512),
+    ('grant_rpm', 'JOB_RADAR_MCP_GRANT_RPM', 120, 10, 600),
+    ('user_rpm', 'JOB_RADAR_MCP_USER_RPM', 180, 10, 1000),
+    ('ip_rpm', 'JOB_RADAR_MCP_IP_RPM', 3600, 60, 20000),
+    ('global_rpm', 'JOB_RADAR_MCP_GLOBAL_RPM', 4000, 100, 20000),
+    ('writes_per_10m', 'JOB_RADAR_MCP_WRITES_PER_10M', 30, 1, 120),
+    ('writes_per_24h', 'JOB_RADAR_MCP_WRITES_PER_24H', 120, 1, 1000),
+    ('user_writes_per_10m', 'JOB_RADAR_MCP_USER_WRITES_PER_10M', 60, 1, 240),
+    ('user_writes_per_24h', 'JOB_RADAR_MCP_USER_WRITES_PER_24H', 240, 1, 2000),
+    ('global_writes_per_10m', 'JOB_RADAR_MCP_GLOBAL_WRITES_PER_10M', 600, 10, 5000),
+    ('runs_per_10m', 'JOB_RADAR_MCP_RUNS_PER_10M', 1, 1, 10),
+    ('runs_per_24h', 'JOB_RADAR_MCP_RUNS_PER_24H', 6, 1, 24),
+    ('user_runs_per_10m', 'JOB_RADAR_MCP_USER_RUNS_PER_10M', 2, 1, 20),
+    ('user_runs_per_24h', 'JOB_RADAR_MCP_USER_RUNS_PER_24H', 10, 1, 48),
+    ('max_grants_per_user', 'JOB_RADAR_MCP_MAX_GRANTS_PER_USER', MAX_GRANTS_PER_USER, 1, 50),
+)
+INT_CONFIG_MAP = {name: (env_var, default, low, high) for name, env_var, default, low, high in INT_CONFIG_SPECS}
 LOOPBACK_HOSTS = frozenset({'127.0.0.1', '::1', 'localhost'})
 DNS_HOST = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$')
 CODE_CHALLENGE_RE = re.compile(r'^[A-Za-z0-9_-]{43,128}$')
@@ -68,19 +94,189 @@ class ConsentError(ValueError):
     """The pending authorization request is unknown, expired or already used."""
 
 
+@dataclass(frozen=True)
+class MCPConfig:
+    endpoint_mode: str = 'active'
+    registration_open: bool = True
+    max_concurrent: int = 12
+    max_per_user: int = 3
+    max_queued_per_user: int = 8
+    max_queued_total: int = 128
+    grant_rpm: int = 120
+    user_rpm: int = 180
+    ip_rpm: int = 3600
+    global_rpm: int = 4000
+    writes_per_10m: int = 30
+    writes_per_24h: int = 120
+    user_writes_per_10m: int = 60
+    user_writes_per_24h: int = 240
+    global_writes_per_10m: int = 600
+    runs_per_10m: int = 1
+    runs_per_24h: int = 6
+    user_runs_per_10m: int = 2
+    user_runs_per_24h: int = 10
+    max_grants_per_user: int = MAX_GRANTS_PER_USER
+    overridden: bool = False
+
+
 def enabled():
     return os.getenv('JOB_RADAR_REMOTE_MCP', 'false').strip().lower() == 'true'
 
 
+def _parse_bool_env(name, default):
+    raw = os.getenv(name)
+    if raw is None or not raw.strip():
+        return default
+    low = raw.strip().lower()
+    if low in {'true', '1', 'yes'}:
+        return True
+    if low in {'false', '0', 'no'}:
+        return False
+    return default
+
+
+def _parse_int(raw, default, low, high):
+    try:
+        value = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return default
+    return max(low, min(high, value))
+
+
+def env_defaults():
+    """Server defaults parsed from JOB_RADAR_MCP_* environment variables (clamped to safe bounds)."""
+    mode_raw = os.getenv('JOB_RADAR_MCP_ENDPOINT_MODE', 'active').strip().lower()
+    mode = mode_raw if mode_raw in ENDPOINT_MODES else 'active'
+    reg_open = _parse_bool_env('JOB_RADAR_MCP_REGISTRATION_OPEN', True)
+    values = {}
+    for name, env_var, default, low, high in INT_CONFIG_SPECS:
+        fallback = MAX_GRANTS_PER_USER if name == 'max_grants_per_user' else default
+        raw = os.getenv(env_var)
+        values[name] = _parse_int(raw, fallback, low, high) if raw is not None and raw.strip() else max(low, min(high, fallback))
+    values['max_per_user'] = min(values['max_per_user'], values['max_concurrent'])
+    return MCPConfig(endpoint_mode=mode, registration_open=reg_open, overridden=False, **values)
+
+
 def registration_open(store):
     row = store.db.execute('SELECT value FROM app_settings WHERE key=?', (REGISTRATION_SETTING,)).fetchone()
-    return row is None or row['value'] != '0'
+    if row is None:
+        return _parse_bool_env('JOB_RADAR_MCP_REGISTRATION_OPEN', True)
+    return row['value'] != '0'
 
 
 def set_registration_open(store, value):
     store.db.execute('INSERT INTO app_settings (key,value,updated_at) VALUES (?,?,?) '
                      'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
                      (REGISTRATION_SETTING, '1' if value else '0', now()))
+
+
+def load_config(store):
+    """Effective Remote MCP config: .env server defaults overlaid with any admin app_settings overrides."""
+    base = asdict(env_defaults())
+    base.pop('overridden', None)
+    overridden = False
+    reg_row = store.db.execute('SELECT value FROM app_settings WHERE key=?', (REGISTRATION_SETTING,)).fetchone()
+    if reg_row is not None:
+        base['registration_open'] = reg_row['value'] != '0'
+        overridden = True
+    cfg_row = store.db.execute('SELECT value FROM app_settings WHERE key=?', (CONFIG_SETTING,)).fetchone()
+    if cfg_row is not None:
+        try:
+            saved = json.loads(cfg_row['value'])
+        except (TypeError, ValueError):
+            saved = {}
+        if isinstance(saved, dict):
+            if saved.get('endpoint_mode') in ENDPOINT_MODES:
+                base['endpoint_mode'] = saved['endpoint_mode']
+                overridden = True
+            for name, (_, default, low, high) in INT_CONFIG_MAP.items():
+                if name in saved:
+                    base[name] = _parse_int(saved[name], base[name], low, high)
+                    overridden = True
+    base['max_per_user'] = min(base['max_per_user'], base['max_concurrent'])
+    return MCPConfig(overridden=overridden, **base)
+
+
+def validate_config_updates(data):
+    """Parse and validate admin form fields for Remote MCP config; raises ValueError on invalid input."""
+    updates = {}
+    if 'endpoint_mode' in data:
+        mode = str(data.get('endpoint_mode', '')).strip()
+        if mode not in ENDPOINT_MODES:
+            raise ValueError('Choose a valid Remote MCP endpoint mode.')
+        updates['endpoint_mode'] = mode
+    for name, (_, _, low, high) in INT_CONFIG_MAP.items():
+        if name not in data:
+            continue
+        raw = str(data.get(name, '')).strip()
+        if not raw.isascii() or not raw.isdigit():
+            raise ValueError(f'{name.replace("_", " ").capitalize()} must be a whole number between {low} and {high}.')
+        val = int(raw)
+        if not (low <= val <= high):
+            raise ValueError(f'{name.replace("_", " ").capitalize()} must be between {low} and {high}.')
+        updates[name] = val
+    if 'max_per_user' in updates and 'max_concurrent' in updates and updates['max_per_user'] > updates['max_concurrent']:
+        raise ValueError('Per-user concurrency burst cannot exceed global max concurrent calls.')
+    return updates
+
+
+def save_config(store, updates):
+    """Caller holds the write transaction. Persists validated overrides into app_settings."""
+    current = {}
+    row = store.db.execute('SELECT value FROM app_settings WHERE key=?', (CONFIG_SETTING,)).fetchone()
+    if row is not None:
+        try:
+            parsed = json.loads(row['value'])
+            if isinstance(parsed, dict):
+                current = parsed
+        except (TypeError, ValueError):
+            current = {}
+    if 'registration_open' in updates:
+        set_registration_open(store, bool(updates['registration_open']))
+    for key, val in updates.items():
+        if key == 'endpoint_mode' and val in ENDPOINT_MODES:
+            current['endpoint_mode'] = val
+        elif key in INT_CONFIG_MAP:
+            _, _, low, high = INT_CONFIG_MAP[key]
+            current[key] = _parse_int(val, low, low, high)
+    store.db.execute(
+        'INSERT INTO app_settings (key,value,updated_at) VALUES (?,?,?) '
+        'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
+        (CONFIG_SETTING, json.dumps(current, sort_keys=True), now()),
+    )
+    return load_config(store)
+
+
+def reset_config(store):
+    """Caller holds the write transaction. Clears dashboard overrides so server .env defaults apply."""
+    store.db.execute('DELETE FROM app_settings WHERE key IN (?,?)', (CONFIG_SETTING, REGISTRATION_SETTING))
+    return load_config(store)
+
+
+def admin_summary(store, queue=None, stamp=None):
+    """Aggregate-only operational metrics for /admin?view=mcp (zero private user data)."""
+    stamp = time.time() if stamp is None else stamp
+    active_grants = store.db.execute('SELECT count(*) FROM mcp_oauth_grants').fetchone()[0]
+    connected_users = store.db.execute('SELECT count(DISTINCT user_id) FROM mcp_oauth_grants').fetchone()[0]
+    granted_clients = store.db.execute(
+        'SELECT count(*) FROM mcp_oauth_clients c WHERE EXISTS (SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id=c.client_id)'
+    ).fetchone()[0]
+    ungranted_clients = store.db.execute(
+        'SELECT count(*) FROM mcp_oauth_clients c WHERE NOT EXISTS (SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id=c.client_id)'
+    ).fetchone()[0]
+    outcomes = {r['outcome']: r['c'] for r in store.db.execute(
+        'SELECT outcome,count(*) AS c FROM mcp_oauth_grant_events WHERE created_at>=? GROUP BY outcome', (stamp - 86400,)
+    )}
+    return {
+        'active_grants': active_grants,
+        'connected_users': connected_users,
+        'granted_clients': granted_clients,
+        'ungranted_clients': ungranted_clients,
+        'events_24h_ok': outcomes.get('ok', 0),
+        'events_24h_rejected': outcomes.get('rejected', 0),
+        'events_24h_limited': outcomes.get('limited', 0),
+        'queue': queue.stats() if queue is not None else {'active': 0, 'max_concurrent': 0, 'queued': 0, 'max_queued_total': 0, 'active_users': 0},
+    }
 
 
 def redirect_uri_allowed(uri):
@@ -242,8 +438,9 @@ def approve(store, user_id, token, granted, stamp=None):
                 store.db.execute('DELETE FROM mcp_oauth_tokens WHERE grant_id=?', (grant_id,))  # Changed consent invalidates old tokens.
             store.db.execute('UPDATE mcp_oauth_grants SET scopes=?,updated_at=? WHERE id=?', (' '.join(scopes), stamp, grant_id))
         else:
-            if store.db.execute('SELECT count(*) FROM mcp_oauth_grants WHERE user_id=?', (user_id,)).fetchone()[0] >= MAX_GRANTS_PER_USER:
-                raise ConsentError(f'You can connect at most {MAX_GRANTS_PER_USER} assistants. Revoke an unused connection under Account → Connected apps first.')
+            max_grants = load_config(store).max_grants_per_user
+            if store.db.execute('SELECT count(*) FROM mcp_oauth_grants WHERE user_id=?', (user_id,)).fetchone()[0] >= max_grants:
+                raise ConsentError(f'You can connect at most {max_grants} assistants. Revoke an unused connection under Account → Connected apps first.')
             grant_id = store.db.execute('INSERT INTO mcp_oauth_grants (user_id,client_id,scopes,created_at,updated_at) VALUES (?,?,?,?,?)',
                                         (user_id, client_id, ' '.join(scopes), stamp, stamp)).lastrowid
         code = secrets.token_urlsafe(32)
@@ -362,8 +559,19 @@ def lookup_access_grant(store, token, stamp=None):
     return (row['id'], row['user_id']) if row else None
 
 
+def _touch_last_used(db_path, grant_id, stamp):
+    """Best-effort short-timeout update of last_used_at; never fails an authenticated request."""
+    try:
+        with Store(db_path) as store:
+            store.db.execute('PRAGMA busy_timeout=500')
+            with store.transaction():
+                store.db.execute('UPDATE mcp_oauth_grants SET last_used_at=? WHERE id=?', (stamp, grant_id))
+    except sqlite3.Error:
+        pass
+
+
 def verify_access_token(db_path, token, stamp=None):
-    """Verify an access token read-only; only open a write connection when last_used_at needs touching."""
+    """Verify an access token read-only; best-effort write touch when last_used_at is stale."""
     stamp = time.time() if stamp is None else stamp
     with Store(db_path, readonly=True) as store:
         row = store.db.execute("SELECT t.*,g.user_id,g.client_id,g.last_used_at FROM mcp_oauth_tokens t "
@@ -373,8 +581,7 @@ def verify_access_token(db_path, token, stamp=None):
     if not row:
         return None
     if row['last_used_at'] is None or stamp - row['last_used_at'] >= TOUCH_INTERVAL:
-        with Store(db_path) as store, store.transaction():
-            store.db.execute('UPDATE mcp_oauth_grants SET last_used_at=? WHERE id=?', (stamp, row['grant_id']))
+        _touch_last_used(db_path, row['grant_id'], stamp)
     return GrantAccessToken(token=token, client_id=row['client_id'], scopes=row['scopes'].split(), expires_at=int(row['expires_at']),
                             resource=row['resource'], subject=row['user_id'], grant_id=row['grant_id'])
 
