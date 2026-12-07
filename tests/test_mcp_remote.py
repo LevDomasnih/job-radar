@@ -144,12 +144,40 @@ def test_revoked_or_disabled_grants_stop_working_immediately(remote_app):
     assert rpc(client, token, 'tools/list').status_code == 401
 
 
-def test_mcp_rate_limits_follow_tokens_not_shared_ips():
+def test_mcp_rate_limits_follow_grants_not_shared_ips():
     limiter = RequestRateLimiter(mcp_token_limit=2, mcp_ip_limit=5, anon_ip_limit=1)
     shared = '9.9.9.9'
-    assert [limiter.check('POST', '/mcp', client_ip=shared, user_id=None, bearer='Bearer a').allowed for _ in range(3)] == [True, True, False]
-    assert limiter.check('POST', '/mcp', client_ip=shared, user_id=None, bearer='Bearer b').allowed  # Another user behind the same egress IP.
+    assert [limiter.check('POST', '/mcp', client_ip=shared, user_id=None, mcp_grant_id=1).allowed for _ in range(3)] == [True, True, False]
+    assert limiter.check('POST', '/mcp', client_ip=shared, user_id=None, mcp_grant_id=2).allowed  # Another user behind the same egress IP.
     assert [limiter.check('POST', '/mcp', client_ip='1.1.1.1', user_id=None).allowed for _ in range(2)] == [True, False]
+    assert limiter.is_anon_limited('1.1.1.1') is True and limiter.is_anon_limited(shared) is False
+
+
+def test_spoofed_bearer_tokens_cannot_bypass_anon_limit_or_spray_buckets(remote_app):
+    client, db, *_ = remote_app
+    client.app.state.rate_limiter = RequestRateLimiter(anon_ip_limit=3, mcp_token_limit=2, mcp_ip_limit=20)
+    statuses = [rpc(client, f'fake-token-{i}', 'tools/list').status_code for i in range(5)]
+    assert statuses == [401, 401, 401, 429, 429]
+    assert not any(key.startswith('mcpg:') for key in client.app.state.rate_limiter._buckets)
+
+
+def test_limited_and_rejected_grant_events_and_telemetry_are_capped(remote_app):
+    client, db, key, alice, _ = remote_app
+    token = granted(client, ('write',))
+    for _ in range(remote.NON_OK_EVENT_CAP + 5):
+        assert 'changed in another tab' in failure(client, token, 'set_decision', {'job_id': 1, 'decision': 'ignore', 'expected': 'want_to_apply'})
+    with Store(db) as store:
+        grant_id = mcp_oauth.grants(store, alice)[0]['id']
+        assert store.db.execute("SELECT count(*) FROM mcp_oauth_grant_events WHERE grant_id=? AND outcome='rejected'", (grant_id,)).fetchone()[0] == remote.NON_OK_EVENT_CAP
+        stamp = time.time()
+        with store.transaction():
+            for i in range(30):
+                mcp_oauth.record_event(store, grant_id, 'save_note', 'job:1', 'ok', stamp - i)
+    for _ in range(remote.NON_OK_EVENT_CAP + 5):
+        assert 'limit of 30 changes per 10 minutes' in failure(client, token, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'x'})
+    with Store(db) as store:
+        assert store.db.execute("SELECT count(*) FROM mcp_oauth_grant_events WHERE grant_id=? AND outcome='limited'", (grant_id,)).fetchone()[0] == remote.NON_OK_EVENT_CAP
+        assert store.db.execute("SELECT count(*) FROM system_events WHERE event='http.rate_limit' AND code='mcp_grant_write'").fetchone()[0] == remote.NON_OK_EVENT_CAP
 
 
 def test_clean_removes_format_and_control_characters():
@@ -160,10 +188,17 @@ def test_clean_removes_format_and_control_characters():
 def test_call_rechecks_scope_even_if_a_client_ignores_the_list(remote_app):
     import pytest
     from job_radar.agent_mcp import tools
-    db = remote_app[1]
+    client, db, _, alice, _ = remote_app
     token = mcp_oauth.GrantAccessToken(token='t', client_id='c', scopes=['read'], expires_at=int(time.time()) + 60,
                                        resource=ORIGIN + '/mcp', subject='nobody', grant_id=10**6)
     with pytest.raises(tools.ToolError, match='not granted write access'):
         remote.call(db, token, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'x'})
     with pytest.raises(tools.ToolError, match='revoked'):
         remote.call(db, token, 'get_usage', {})
+    raw = granted(client, ('write',))
+    with Store(db) as store:
+        live = mcp_oauth.load_access(store, raw)
+        with store.transaction():
+            store.db.execute("UPDATE mcp_oauth_grants SET scopes='read' WHERE id=?", (live.grant_id,))
+    with pytest.raises(tools.ToolError, match='not granted write access'):
+        remote.call(db, live, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'x'})

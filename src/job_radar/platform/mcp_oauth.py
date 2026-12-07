@@ -325,6 +325,16 @@ def load_access(store, token, stamp=None):
                             resource=row['resource'], subject=row['user_id'], grant_id=row['grant_id'])
 
 
+def lookup_access_grant(store, token, stamp=None):
+    """Read-only lookup for HTTP rate limiting: returns (grant_id, user_id) for a live access token, or None."""
+    stamp = time.time() if stamp is None else stamp
+    row = store.db.execute("SELECT g.id,g.user_id FROM mcp_oauth_tokens t "
+                           "JOIN mcp_oauth_grants g ON g.id=t.grant_id JOIN users u ON u.id=g.user_id "
+                           "WHERE t.token_hash=? AND t.kind='access' AND t.expires_at>=? AND u.active=1 AND u.approval_status='approved'",
+                           (digest(str(token)), stamp)).fetchone()
+    return (row['id'], row['user_id']) if row else None
+
+
 def revoke(store, token):
     with store.transaction():
         if isinstance(token, GrantRefreshToken):
@@ -360,6 +370,11 @@ def recent_count(store, grant_id, tools, since):
     marks = ','.join('?' * len(tools))
     return store.db.execute(f"SELECT count(*) FROM mcp_oauth_grant_events WHERE grant_id=? AND outcome='ok' AND tool IN ({marks}) AND created_at>=?",
                             (grant_id, *tools, since)).fetchone()[0]
+
+
+def recent_outcome_count(store, grant_id, outcome, since):
+    return store.db.execute('SELECT count(*) FROM mcp_oauth_grant_events WHERE grant_id=? AND outcome=? AND created_at>=?',
+                            (grant_id, outcome, since)).fetchone()[0]
 
 
 def revoke_grant(store, user_id, grant_id):

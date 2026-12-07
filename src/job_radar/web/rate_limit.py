@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from collections import deque
 from dataclasses import dataclass
-import hashlib
 import math
 import threading
 import time
@@ -128,14 +127,29 @@ class RequestRateLimiter:
         dq.append(now_ts)
         return True
 
-    def _rules(self, method: str, path: str, *, client_ip: str, user_id: str | None, bearer: str = '') -> list[tuple[str, str, int, int]]:
+    def is_anon_limited(self, client_ip: str) -> bool:
+        """Read-only check whether an IP has already exhausted its anonymous bucket."""
         ip = client_ip or 'unknown'
-        # Hosted connectors share egress IPs across users: authenticated /mcp is limited per bearer
-        # token with a generous per-IP ceiling; unauthenticated /mcp keeps the strict anonymous limit.
-        if path == '/mcp' and bearer.lower().startswith('bearer ') and len(bearer) <= 512:
-            token_key = hashlib.sha256(bearer[7:].encode()).hexdigest()[:32]
-            return [('mcp_token', f'mcpt:{token_key}', self.mcp_token_limit, self.mcp_token_window),
-                    ('mcp_ip', f'mcpip:{ip}', self.mcp_ip_limit, self.mcp_ip_window)]
+        now_ts = self._clock()
+        with self._lock:
+            entry = self._buckets.get(f'anon:{ip}')
+            if entry is None:
+                return False
+            dq, window = entry
+            cutoff = now_ts - window
+            while dq and dq[0] <= cutoff:
+                dq.popleft()
+            return len(dq) >= self.anon_ip_limit
+
+    def _rules(self, method: str, path: str, *, client_ip: str, user_id: str | None, mcp_grant_id: int | None = None) -> list[tuple[str, str, int, int]]:
+        ip = client_ip or 'unknown'
+        # Hosted connectors share egress IPs across users: verified /mcp grants are limited per grant
+        # with a generous per-IP ceiling; unauthenticated or invalid-bearer /mcp keeps the strict anonymous limit.
+        if path == '/mcp':
+            if mcp_grant_id is not None:
+                return [('mcp_grant', f'mcpg:{mcp_grant_id}', self.mcp_token_limit, self.mcp_token_window),
+                        ('mcp_ip', f'mcpip:{ip}', self.mcp_ip_limit, self.mcp_ip_window)]
+            return [('anon_ip', f'anon:{ip}', self.anon_ip_limit, self.anon_ip_window)]
         # OAuth client endpoints are called server-to-server: strict per-IP limits, no session.
         if method == 'POST' and path == '/oauth/register':
             return [('oauth_register', f'oreg:{ip}', self.oauth_register_limit, self.oauth_register_window),
@@ -158,10 +172,10 @@ class RequestRateLimiter:
         rules.append(('ip_all', f'ip:{ip}', self.ip_all_limit, self.ip_all_window))
         return rules
 
-    def check(self, method: str, path: str, *, client_ip: str, user_id: str | None, bearer: str = '') -> RateLimitDecision:
+    def check(self, method: str, path: str, *, client_ip: str, user_id: str | None, mcp_grant_id: int | None = None) -> RateLimitDecision:
         if path.startswith('/static/') or path == '/healthz':
             return RateLimitDecision(allowed=True)
-        rules = self._rules(method.upper(), path, client_ip=client_ip, user_id=user_id, bearer=bearer)
+        rules = self._rules(method.upper(), path, client_ip=client_ip, user_id=user_id, mcp_grant_id=mcp_grant_id)
         now_ts = self._clock()
         with self._lock:
             self._prune_locked(now_ts)

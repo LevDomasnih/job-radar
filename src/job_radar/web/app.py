@@ -89,6 +89,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             return store.session(token)
 
+    def lookup_mcp_grant(raw_token):
+        with Store(db_path, readonly=True) as store:
+            return mcp_oauth.lookup_access_grant(store, raw_token)
+
     def renew_session(token, force):
         with Store(db_path) as store:
             return sessions.renew(store, token, force=force)
@@ -158,8 +162,15 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         if not is_static and request.url.path != "/healthz":
             client_ip = request.client.host if request.client else "unknown"
             uid = request.state.user["id"] if request.state.user else None
+            mcp_grant_id = None
+            if remote_mcp and request.url.path == '/mcp':
+                auth_header = request.headers.get('authorization', '')
+                if auth_header.lower().startswith('bearer ') and 8 <= len(auth_header) <= 512 and not app.state.rate_limiter.is_anon_limited(client_ip):
+                    found = await run_in_threadpool(lookup_mcp_grant, auth_header[7:])
+                    if found:
+                        mcp_grant_id, uid = found
             decision = app.state.rate_limiter.check(request.method, request.url.path, client_ip=client_ip, user_id=uid,
-                                                    bearer=request.headers.get('authorization', '') if request.url.path == '/mcp' else '')
+                                                    mcp_grant_id=mcp_grant_id)
             if not decision.allowed:
                 safe_route = request.url.path if len(request.url.path) <= 80 and request.url.path.count("/") <= 4 else "<rate_limited>"
                 ip_tag = telemetry.user_hash(f"ip:{client_ip}", vault=vault) if client_ip else None
