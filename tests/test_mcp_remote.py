@@ -112,7 +112,7 @@ def test_writes_are_recorded_limited_and_visible_in_connected_apps(remote_app):
                 mcp_oauth.record_event(store, grant['id'], 'save_note', 'job:1', 'ok', stamp - 7200 - i)
     assert 'limit of 120 changes per 24 hours' in failure(client, token, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'x'})
     page = client.get('/account').text
-    assert 'set_decision' in page and 'job:1' in page
+    assert 'Decision' in page and '/jobs/1' in page and 'job #1' in page and ORIGIN + '/mcp' in page
 
 
 def test_runs_need_run_scope_and_have_their_own_limits(remote_app):

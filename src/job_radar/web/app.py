@@ -89,9 +89,8 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         with Store(db_path) as store:
             return store.session(token)
 
-    def lookup_mcp_grant(raw_token):
-        with Store(db_path, readonly=True) as store:
-            return mcp_oauth.lookup_access_grant(store, raw_token)
+    def lookup_mcp_token(raw_token):
+        return mcp_oauth.verify_access_token(db_path, raw_token)
 
     def renew_session(token, force):
         with Store(db_path) as store:
@@ -166,9 +165,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             if remote_mcp and request.url.path == '/mcp':
                 auth_header = request.headers.get('authorization', '')
                 if auth_header.lower().startswith('bearer ') and 8 <= len(auth_header) <= 512 and not app.state.rate_limiter.is_anon_limited(client_ip):
-                    found = await run_in_threadpool(lookup_mcp_grant, auth_header[7:])
-                    if found:
-                        mcp_grant_id, uid = found
+                    access_token = await run_in_threadpool(lookup_mcp_token, auth_header[7:])
+                    if access_token is not None:
+                        request.scope['_mcp_access_token'] = access_token
+                        mcp_grant_id, uid = access_token.grant_id, access_token.subject
             decision = app.state.rate_limiter.check(request.method, request.url.path, client_ip=client_ip, user_id=uid,
                                                     mcp_grant_id=mcp_grant_id)
             if not decision.allowed:

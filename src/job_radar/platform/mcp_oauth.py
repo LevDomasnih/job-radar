@@ -30,8 +30,13 @@ REQUEST_TTL = 600
 CODE_TTL = 300
 ACCESS_TTL = 3600
 REFRESH_TTL = 30 * 86400
-UNGRANTED_CLIENT_TTL = 86400
-MAX_UNGRANTED_CLIENTS = 500
+ROTATED_REFRESH_RETENTION = 7 * 86400
+UNGRANTED_CLIENT_TTL = 3600
+UNGRANTED_EVICT_AGE = 900
+MAX_UNGRANTED_CLIENTS = 1000
+MAX_PENDING_REQUESTS = 2000
+MAX_GRANTS_PER_USER = 25
+MAX_STATE_LENGTH = 512
 MAX_REDIRECT_URIS = 5
 MAX_REDIRECT_URI = 2048
 MAX_CLIENT_NAME = 100
@@ -41,6 +46,7 @@ RECENT_EVENTS = 5
 REGISTRATION_SETTING = 'mcp_oauth_registration'
 LOOPBACK_HOSTS = frozenset({'127.0.0.1', '::1', 'localhost'})
 DNS_HOST = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$')
+CODE_CHALLENGE_RE = re.compile(r'^[A-Za-z0-9_-]{43,128}$')
 AUTH_METHODS = frozenset({'none', 'client_secret_post', 'client_secret_basic'})
 REDIRECT_RULE = ('Redirect URIs must be exact public https:// URIs or loopback http://127.0.0.1, http://[::1] '
                  'or http://localhost URIs, without fragments or credentials.')
@@ -133,6 +139,14 @@ def register_client(store, vault, client_info, stamp=None):
         pending = store.db.execute('SELECT count(*) FROM mcp_oauth_clients c WHERE NOT EXISTS '
                                    '(SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id=c.client_id)').fetchone()[0]
         if pending >= MAX_UNGRANTED_CLIENTS:
+            overflow = pending - MAX_UNGRANTED_CLIENTS + 1
+            store.db.execute('DELETE FROM mcp_oauth_clients WHERE client_id IN ('
+                             'SELECT c.client_id FROM mcp_oauth_clients c WHERE c.created_at<? AND NOT EXISTS '
+                             '(SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id=c.client_id) '
+                             'ORDER BY c.created_at ASC LIMIT ?)', (stamp - UNGRANTED_EVICT_AGE, overflow))
+            pending = store.db.execute('SELECT count(*) FROM mcp_oauth_clients c WHERE NOT EXISTS '
+                                       '(SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id=c.client_id)').fetchone()[0]
+        if pending >= MAX_UNGRANTED_CLIENTS:
             full = True
         else:
             confidential = client_info.token_endpoint_auth_method != 'none'
@@ -168,15 +182,25 @@ def create_request(store, client, params, resource, stamp=None):
     stamp = time.time() if stamp is None else stamp
     if params.resource is not None and params.resource.rstrip('/') != resource:
         raise AuthorizeError('invalid_target', 'This server only issues tokens for its own MCP endpoint.')
+    if params.state is not None and len(params.state) > MAX_STATE_LENGTH:
+        raise AuthorizeError('invalid_request', f'state must be at most {MAX_STATE_LENGTH} characters.')
+    if not CODE_CHALLENGE_RE.fullmatch(str(params.code_challenge or '')):
+        raise AuthorizeError('invalid_request', 'Invalid PKCE code_challenge.')
     requested = [scope for scope in SCOPES if scope in set(params.scopes or SCOPES)]
     token = secrets.token_urlsafe(32)
     payload = {'state': params.state, 'scopes': requested, 'code_challenge': params.code_challenge,
                'redirect_uri': str(params.redirect_uri),
                'redirect_uri_provided_explicitly': params.redirect_uri_provided_explicitly, 'resource': resource}
+    full = False
     with store.transaction():
         store.db.execute('DELETE FROM mcp_oauth_requests WHERE expires_at<?', (stamp,))
-        store.db.execute('INSERT INTO mcp_oauth_requests (id_hash,client_id,params_json,created_at,expires_at) VALUES (?,?,?,?,?)',
-                         (digest(token), client.client_id, json.dumps(payload), stamp, stamp + REQUEST_TTL))
+        if store.db.execute('SELECT count(*) FROM mcp_oauth_requests').fetchone()[0] >= MAX_PENDING_REQUESTS:
+            full = True
+        else:
+            store.db.execute('INSERT INTO mcp_oauth_requests (id_hash,client_id,params_json,created_at,expires_at) VALUES (?,?,?,?,?)',
+                             (digest(token), client.client_id, json.dumps(payload), stamp, stamp + REQUEST_TTL))
+    if full:
+        raise AuthorizeError('temporarily_unavailable', 'Authorization is temporarily unavailable; try again shortly.')
     return token
 
 
@@ -218,6 +242,8 @@ def approve(store, user_id, token, granted, stamp=None):
                 store.db.execute('DELETE FROM mcp_oauth_tokens WHERE grant_id=?', (grant_id,))  # Changed consent invalidates old tokens.
             store.db.execute('UPDATE mcp_oauth_grants SET scopes=?,updated_at=? WHERE id=?', (' '.join(scopes), stamp, grant_id))
         else:
+            if store.db.execute('SELECT count(*) FROM mcp_oauth_grants WHERE user_id=?', (user_id,)).fetchone()[0] >= MAX_GRANTS_PER_USER:
+                raise ConsentError(f'You can connect at most {MAX_GRANTS_PER_USER} assistants. Revoke an unused connection under Account → Connected apps first.')
             grant_id = store.db.execute('INSERT INTO mcp_oauth_grants (user_id,client_id,scopes,created_at,updated_at) VALUES (?,?,?,?,?)',
                                         (user_id, client_id, ' '.join(scopes), stamp, stamp)).lastrowid
         code = secrets.token_urlsafe(32)
@@ -303,6 +329,7 @@ def exchange_refresh(store, client, refresh, scopes, stamp=None):
                 (stamp, digest(refresh.token), stamp),
             ).rowcount
             if rotated == 1:
+                store.db.execute("DELETE FROM mcp_oauth_tokens WHERE grant_id=? AND kind='access' AND expires_at<?", (grant['id'], stamp))
                 allowed = set(grant['scopes'].split()) & set(refresh.scopes)
                 issued = _issue(store, grant['id'], [scope for scope in SCOPES if scope in allowed and scope in set(scopes)], refresh.resource, stamp)
     if issued is None:
@@ -335,6 +362,23 @@ def lookup_access_grant(store, token, stamp=None):
     return (row['id'], row['user_id']) if row else None
 
 
+def verify_access_token(db_path, token, stamp=None):
+    """Verify an access token read-only; only open a write connection when last_used_at needs touching."""
+    stamp = time.time() if stamp is None else stamp
+    with Store(db_path, readonly=True) as store:
+        row = store.db.execute("SELECT t.*,g.user_id,g.client_id,g.last_used_at FROM mcp_oauth_tokens t "
+                               "JOIN mcp_oauth_grants g ON g.id=t.grant_id JOIN users u ON u.id=g.user_id "
+                               "WHERE t.token_hash=? AND t.kind='access' AND t.expires_at>=? AND u.active=1 AND u.approval_status='approved'",
+                               (digest(str(token)), stamp)).fetchone()
+    if not row:
+        return None
+    if row['last_used_at'] is None or stamp - row['last_used_at'] >= TOUCH_INTERVAL:
+        with Store(db_path) as store, store.transaction():
+            store.db.execute('UPDATE mcp_oauth_grants SET last_used_at=? WHERE id=?', (stamp, row['grant_id']))
+    return GrantAccessToken(token=token, client_id=row['client_id'], scopes=row['scopes'].split(), expires_at=int(row['expires_at']),
+                            resource=row['resource'], subject=row['user_id'], grant_id=row['grant_id'])
+
+
 def revoke(store, token):
     with store.transaction():
         if isinstance(token, GrantRefreshToken):
@@ -348,15 +392,20 @@ def revoke(store, token):
 def grants(store, user_id):
     rows = store.db.execute('SELECT g.id,g.scopes,g.created_at,g.last_used_at,c.metadata_json FROM mcp_oauth_grants g '
                             'JOIN mcp_oauth_clients c ON c.client_id=g.client_id WHERE g.user_id=? '
-                            'ORDER BY COALESCE(g.last_used_at,g.created_at) DESC,g.id DESC', (user_id,))
-    result = []
-    for row in rows:
-        events = [dict(event) for event in store.db.execute(
-            'SELECT tool,target,outcome,created_at FROM mcp_oauth_grant_events WHERE grant_id=? ORDER BY created_at DESC,id DESC LIMIT ?',
-            (row['id'], RECENT_EVENTS))]
-        result.append({'id': row['id'], 'scopes': row['scopes'].split(), 'created_at': row['created_at'], 'last_used_at': row['last_used_at'],
-                       'client_name': json.loads(row['metadata_json']).get('client_name') or '', 'events': events})
-    return result
+                            'ORDER BY COALESCE(g.last_used_at,g.created_at) DESC,g.id DESC', (user_id,)).fetchall()
+    events_by_grant = {}
+    if rows:
+        for event in store.db.execute(
+            'SELECT grant_id,tool,target,outcome,created_at FROM ('
+            'SELECT e.grant_id,e.tool,e.target,e.outcome,e.created_at,'
+            'ROW_NUMBER() OVER (PARTITION BY e.grant_id ORDER BY e.created_at DESC,e.id DESC) AS rn '
+            'FROM mcp_oauth_grant_events e JOIN mcp_oauth_grants g ON g.id=e.grant_id WHERE g.user_id=?'
+            ') WHERE rn<=? ORDER BY grant_id,rn', (user_id, RECENT_EVENTS),
+        ):
+            events_by_grant.setdefault(event['grant_id'], []).append(
+                {'tool': event['tool'], 'target': event['target'], 'outcome': event['outcome'], 'created_at': event['created_at']})
+    return [{'id': row['id'], 'scopes': row['scopes'].split(), 'created_at': row['created_at'], 'last_used_at': row['last_used_at'],
+             'client_name': json.loads(row['metadata_json']).get('client_name') or '', 'events': events_by_grant.get(row['id'], [])} for row in rows]
 
 
 def record_event(store, grant_id, tool, target, outcome, stamp=None):
@@ -392,7 +441,8 @@ def prune(store, stamp=None):
     with store.transaction():
         store.db.execute('DELETE FROM mcp_oauth_requests WHERE expires_at<?', (stamp,))
         store.db.execute('DELETE FROM mcp_oauth_codes WHERE expires_at<?', (stamp,))
-        store.db.execute('DELETE FROM mcp_oauth_tokens WHERE expires_at<?', (stamp,))
+        store.db.execute('DELETE FROM mcp_oauth_tokens WHERE expires_at<? OR (rotated_at IS NOT NULL AND rotated_at<?)',
+                         (stamp, stamp - ROTATED_REFRESH_RETENTION))
         store.db.execute('DELETE FROM mcp_oauth_grant_events WHERE created_at<?', (stamp - EVENT_RETENTION,))
         prune_clients(store, stamp)
 
@@ -436,7 +486,7 @@ class Provider:
         return await self._run(exchange_refresh, client, refresh_token, scopes)
 
     async def load_access_token(self, token):
-        return await self._run(load_access, token)
+        return await anyio.to_thread.run_sync(verify_access_token, self.db_path, token)
 
     async def revoke_token(self, token):
         await self._run(revoke, token)

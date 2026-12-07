@@ -40,13 +40,15 @@ class RequestRateLimiter:
         run_window: int = 600,
         cv_upload_limit: int = 25,
         cv_upload_window: int = 600,
-        oauth_register_limit: int = 20,
+        oauth_register_limit: int = 60,
         oauth_register_window: int = 3600,
-        oauth_token_limit: int = 120,
+        oauth_authorize_limit: int = 60,
+        oauth_authorize_window: int = 600,
+        oauth_token_limit: int = 600,
         oauth_token_window: int = 600,
         mcp_token_limit: int = 120,
         mcp_token_window: int = 60,
-        mcp_ip_limit: int = 1200,
+        mcp_ip_limit: int = 3600,
         mcp_ip_window: int = 60,
         max_keys: int = 8192,
         persist_cap_per_window: int = 25,
@@ -69,6 +71,8 @@ class RequestRateLimiter:
         self.cv_upload_window = cv_upload_window
         self.oauth_register_limit = oauth_register_limit
         self.oauth_register_window = oauth_register_window
+        self.oauth_authorize_limit = oauth_authorize_limit
+        self.oauth_authorize_window = oauth_authorize_window
         self.oauth_token_limit = oauth_token_limit
         self.oauth_token_window = oauth_token_window
         self.mcp_token_limit = mcp_token_limit
@@ -150,10 +154,12 @@ class RequestRateLimiter:
                 return [('mcp_grant', f'mcpg:{mcp_grant_id}', self.mcp_token_limit, self.mcp_token_window),
                         ('mcp_ip', f'mcpip:{ip}', self.mcp_ip_limit, self.mcp_ip_window)]
             return [('anon_ip', f'anon:{ip}', self.anon_ip_limit, self.anon_ip_window)]
-        # OAuth client endpoints are called server-to-server: strict per-IP limits, no session.
+        # OAuth client endpoints are called server-to-server: per-IP limits, no session.
         if method == 'POST' and path == '/oauth/register':
             return [('oauth_register', f'oreg:{ip}', self.oauth_register_limit, self.oauth_register_window),
                     ('anon_ip', f'anon:{ip}', self.anon_ip_limit, self.anon_ip_window)]
+        if path == '/oauth/authorize':
+            return [('oauth_authorize', f'oauthz:{ip}', self.oauth_authorize_limit, self.oauth_authorize_window)]
         if method == 'POST' and path in OAUTH_CLIENT_PATHS:
             return [('oauth_token', f'otok:{ip}', self.oauth_token_limit, self.oauth_token_window)]
         if not user_id:

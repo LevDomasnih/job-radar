@@ -182,7 +182,7 @@ function registerForms() {
   });
 }
 function trackForm(form) {
-  if (!form || form.hasAttribute('data-note-autosave') || form.hasAttribute('data-auto-filter')) return;
+  if (!form || form.hasAttribute('data-note-autosave') || form.hasAttribute('data-auto-filter') || form.hasAttribute('data-no-dirty')) return;
   const original = originals.get(form);
   if (original && (editable(form).length !== original.size || editable(form).some(input => !original.has(input) || valueOf(input) !== original.get(input)))) dirtyForms.add(form);
   else dirtyForms.delete(form);
@@ -520,7 +520,7 @@ function primarySubmitter(form) {
 function canSaveDirectly(forms) {
   return forms.length > 0 && forms.every(form => {
     const method = (form.getAttribute('method') || 'get').toLowerCase();
-    if (method !== 'post' || form.hasAttribute('data-recent-auth') || form.matches('[data-cv-upload]')) return false;
+    if (method !== 'post' || form.hasAttribute('data-recent-auth') || form.hasAttribute('data-no-dirty') || form.matches('[data-cv-upload]')) return false;
     const submitter = primarySubmitter(form);
     return !submitter?.dataset.confirm;
   });

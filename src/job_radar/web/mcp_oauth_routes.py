@@ -1,15 +1,17 @@
 """Remote MCP: /oauth authorization server, consent, Connected apps and the /mcp endpoint (ADR 0133)."""
 from contextlib import asynccontextmanager
+import time
 from urllib.parse import urlencode
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from mcp.server.auth.middleware.auth_context import AuthContextMiddleware
-from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend, RequireAuthMiddleware
+from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser, BearerAuthBackend, RequireAuthMiddleware
 from mcp.server.auth.provider import ProviderTokenVerifier
 from mcp.server.auth.routes import build_resource_metadata_url, create_auth_routes, create_protected_resource_routes
 from mcp.server.streamable_http_manager import StreamableHTTPASGIApp, StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
+from starlette.authentication import AuthCredentials
 from starlette.middleware.authentication import AuthenticationMiddleware
 from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
 from pydantic import AnyHttpUrl
@@ -40,6 +42,24 @@ def authorization_routes(provider, origin):
     return rerooted
 
 
+class _ScopedBearerAuthBackend(BearerAuthBackend):
+    """Reuse the request-scoped GrantAccessToken verified by rate-limit middleware to avoid duplicate SQLite opens."""
+
+    async def authenticate(self, conn):
+        auth_header = next((conn.headers.get(k) for k in conn.headers if k.lower() == 'authorization'), None)
+        if not auth_header or not auth_header.lower().startswith('bearer '):
+            return None
+        token = auth_header[7:]
+        cached = conn.scope.get('_mcp_access_token')
+        if isinstance(cached, mcp_oauth.GrantAccessToken) and cached.token == token:
+            if cached.expires_at and cached.expires_at < int(time.time()):
+                return None
+            if self.resource_server_url and not self._issued_for_this_resource(cached.resource):
+                return None
+            return AuthCredentials(cached.scopes), AuthenticatedUser(cached)
+        return await super().authenticate(conn)
+
+
 def mount_mcp(app, provider, origin, db_path, vault):
     """Stateless JSON Streamable HTTP at /mcp behind bearer auth bound to this resource."""
     from job_radar.agent_mcp.remote import create_remote_server
@@ -51,7 +71,7 @@ def mount_mcp(app, provider, origin, db_path, vault):
         security_settings=TransportSecuritySettings(enable_dns_rebinding_protection=False))
     endpoint = AuthenticationMiddleware(
         AuthContextMiddleware(RequireAuthMiddleware(StreamableHTTPASGIApp(manager), ['read'], build_resource_metadata_url(resource))),
-        backend=BearerAuthBackend(ProviderTokenVerifier(provider), resource_server_url=resource))
+        backend=_ScopedBearerAuthBackend(ProviderTokenVerifier(provider), resource_server_url=resource))
     app.router.routes.append(Route(MCP_PATH, endpoint=endpoint))
     app.router.routes.extend(create_protected_resource_routes(
         resource_url=resource, authorization_servers=[AnyHttpUrl(origin + ISSUER_PATH)], scopes_supported=list(mcp_oauth.SCOPES)))
@@ -70,7 +90,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault, or
     app.router.routes.extend(authorization_routes(provider, origin))
     mount_mcp(app, provider, origin, db_path, vault)
 
-    def consent_page(request, token, *, errors=None, status=200):
+    def consent_page(request, token, *, errors=None, status=200, selected_scopes=()):
         with Store(db_path) as store:
             pending = mcp_oauth.pending_request(store, token)
         if not pending:
@@ -78,6 +98,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault, or
         # The approval POST redirects to the client's validated redirect URI.
         request.state.form_action_origin = pending['redirect_origin']
         response = render(request, 'oauth_consent.html', pending=pending, request_token=token,
+                          selected_scopes=set(selected_scopes),
                           confirm_return='/oauth/consent?' + urlencode({'request': token}), errors=errors or {})
         response.status_code = status
         return response
@@ -107,7 +128,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault, or
                 if exc.status_code not in {400, 428, 429}:
                     raise
                 request.state.reauth_prompt = exc.status_code == 428
-                return consent_page(request, token, errors={'form': str(exc.detail)}, status=exc.status_code)
+                return consent_page(request, token, errors={'form': str(exc.detail)}, status=exc.status_code, selected_scopes=granted)
         try:
             with Store(db_path) as store:
                 target = mcp_oauth.approve(store, user['id'], token, granted)

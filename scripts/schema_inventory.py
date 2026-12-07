@@ -58,7 +58,7 @@ def inventory():
         'app_secrets': 'Deployment-scoped encrypted operator credentials (e.g. shared Telegram bot token); removed explicitly by administrator.',
         'admin_pending_notifications': 'Deduplicated admin Telegram pending-approval notifications; erased on admin or applicant purge.',
         'schema_migrations': 'Schema history retained; baseline never resets a database on open.',
-        'mcp_oauth_clients': 'Self-registered MCP client metadata (no secret); worker prunes clients without a grant after 24 hours; grants keep clients alive.',
+        'mcp_oauth_clients': 'Self-registered MCP client metadata (no secret); worker prunes clients without a grant after 1 hour; grants keep clients alive.',
         'mcp_oauth_requests': '10-minute pending authorization; consumed by consent; expired rows pruned.',
         'mcp_oauth_grants': 'Owner consent per client; revoked in Connected apps, on password change/reset, disabling and account deletion; owner purge.',
         'mcp_oauth_codes': 'Hashed single-use 5-minute code; deleted with its grant (cascade); expired rows pruned.',

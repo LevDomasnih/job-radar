@@ -3,11 +3,11 @@
 {{ problems(errors) }}
 <p><strong data-oauth-client>{{ pending.client_name or 'An unnamed assistant' }}</strong> <span class="tag tone-notice">Name not verified</span> wants to use your Job Radar workspace through MCP.</p>
 <p class="small muted">After you decide, you return to <strong data-oauth-redirect>{{ pending.redirect_host }}</strong>. Continue only if you started this connection from your assistant.</p>
-<form action="/oauth/consent" method="post"><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="request" value="{{ request_token }}">
+<form action="/oauth/consent" method="post" data-no-dirty><input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="request" value="{{ request_token }}">
 <fieldset class="execution-choice"><legend>Allow this assistant to</legend>
 <label class="checkbox"><input type="checkbox" checked disabled><span>Read your Inbox, AI briefs, Tracking, notes and AI budget usage</span></label>
-{% if 'write' in pending.elevated %}<label class="checkbox"><input type="checkbox" name="scope_write" data-oauth-scope="write"><span>Change decisions, notes and Tracking</span></label>{% endif %}
-{% if 'run' in pending.elevated %}<label class="checkbox"><input type="checkbox" name="scope_run" data-oauth-scope="run"><span>Start runs that spend AI credit within your budgets</span></label>{% endif %}
+{% if 'write' in pending.elevated %}<label class="checkbox"><input type="checkbox" name="scope_write" data-oauth-scope="write"{{ ' checked' if 'write' in selected_scopes else '' }}><span>Change decisions, notes and Tracking</span></label>{% endif %}
+{% if 'run' in pending.elevated %}<label class="checkbox"><input type="checkbox" name="scope_run" data-oauth-scope="run"{{ ' checked' if 'run' in selected_scopes else '' }}><span>Start runs that spend AI credit within your budgets</span></label>{% endif %}
 </fieldset>
 {% if pending.elevated %}<p class="small muted">Job postings can contain text written to mislead assistants, so allow only what you need. Changing data or starting runs requires a recent sign-in.</p>{{ password_confirmation(recent_auth_needed, required=false) }}{% endif %}
 <div class="actions"><button class="button primary" name="decision" value="approve">Allow</button><button class="button" name="decision" value="deny">Deny</button></div>

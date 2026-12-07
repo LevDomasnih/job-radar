@@ -8,3 +8,5 @@ CREATE TABLE mcp_oauth_grant_events (
     created_at REAL NOT NULL
 );
 CREATE INDEX mcp_oauth_grant_events_grant ON mcp_oauth_grant_events(grant_id, created_at);
+CREATE INDEX mcp_oauth_grant_events_created ON mcp_oauth_grant_events(created_at);
+CREATE INDEX mcp_oauth_clients_created ON mcp_oauth_clients(created_at);

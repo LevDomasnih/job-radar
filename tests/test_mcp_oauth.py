@@ -243,9 +243,10 @@ def test_prune_removes_expired_rows_and_unused_clients(remote):
 
 
 def test_oauth_client_endpoints_have_strict_per_ip_limits():
-    limiter = RequestRateLimiter(oauth_register_limit=2, oauth_token_limit=3)
+    limiter = RequestRateLimiter(oauth_register_limit=2, oauth_authorize_limit=2, oauth_token_limit=3)
     assert [limiter.check('POST', '/oauth/register', client_ip='1.2.3.4', user_id=None).allowed for _ in range(3)] == [True, True, False]
     assert limiter.check('POST', '/oauth/register', client_ip='5.6.7.8', user_id=None).allowed
+    assert [limiter.check('GET', '/oauth/authorize', client_ip='1.2.3.4', user_id=None).allowed for _ in range(3)] == [True, True, False]
     assert [limiter.check('POST', '/oauth/token', client_ip='1.2.3.4', user_id=None).allowed for _ in range(4)] == [True, True, True, False]
 
 
@@ -302,6 +303,7 @@ def test_write_and_run_need_recent_sign_in_but_read_does_not(remote):
     token = consent_token(authorize(client, client_id, challenge))
     blocked = client.post('/oauth/consent', data={'csrf': csrf(client), 'request': token, 'decision': 'approve', 'scope_write': 'on'}, follow_redirects=False)
     assert blocked.status_code == 428 and 'name="current_password"' in blocked.text and 'id="oauth-consent"' in blocked.text
+    assert 'data-no-dirty' in blocked.text and 'data-oauth-scope="write" checked' in blocked.text and 'data-oauth-scope="run" checked' not in blocked.text
     allowed = client.post('/oauth/consent', data={'csrf': csrf(client), 'request': token, 'decision': 'approve', 'scope_write': 'on',
                                                   'current_password': 'a-long-test-password-only'}, follow_redirects=False)
     assert allowed.status_code == 303 and 'code=' in allowed.headers['location']
@@ -318,7 +320,7 @@ def test_connected_apps_list_admin_switch_and_password_change(remote):
     assert 'id="connected-apps"' in account.text and 'No assistants are connected' in account.text and ORIGIN + '/mcp' in account.text
     tokens = connect(client, grant=('write',))[3]
     listed = client.get('/account').text
-    assert 'Test Assistant' in listed and 'Write' in listed and 'Revoke access' in listed
+    assert 'Test Assistant' in listed and 'Write' in listed and 'Revoke access' in listed and ORIGIN + '/mcp' in listed
     admin = client.get('/admin')
     assert 'id="mcp-registration"' in admin.text and 'data-mcp-registration>Open' in admin.text
     assert client.post('/admin/mcp-registration', data={'csrf': csrf(client), 'open': '0'}, follow_redirects=False).status_code == 303
@@ -384,3 +386,28 @@ def test_google_unlink_revokes_mcp_grants_and_exchange_refresh_checks_expiry(rem
     assert access(db, tokens['access_token']) is None
     with Store(db) as store:
         assert mcp_oauth.grants(store, alice) == []
+
+
+def test_dcr_evicts_stale_ungranted_clients_and_caps_grants_and_requests(remote, monkeypatch):
+    client, db, key, alice, _ = remote
+    sign_in(client)
+    monkeypatch.setattr(mcp_oauth, 'MAX_UNGRANTED_CLIENTS', 2)
+    c1 = register(client).json()['client_id']
+    c2 = register(client).json()['client_id']
+    assert register(client).status_code == 400  # Fresh ungranted clients fill the cap.
+    with Store(db) as store, store.transaction():
+        store.db.execute('UPDATE mcp_oauth_clients SET created_at=? WHERE client_id=?', (time.time() - mcp_oauth.UNGRANTED_EVICT_AGE - 10, c1))
+    assert register(client).status_code == 201  # Stale (>15m) ungranted client is evicted automatically.
+    with Store(db) as store:
+        assert not store.db.execute('SELECT 1 FROM mcp_oauth_clients WHERE client_id=?', (c1,)).fetchone()
+        assert store.db.execute('SELECT 1 FROM mcp_oauth_clients WHERE client_id=?', (c2,)).fetchone()
+    _, challenge = pkce()
+    assert 'error=invalid_request' in authorize(client, c2, challenge, state='s' * (mcp_oauth.MAX_STATE_LENGTH + 1)).headers['location']
+    assert 'error=invalid_request' in authorize(client, c2, 'short').headers['location']
+    monkeypatch.setattr(mcp_oauth, 'MAX_UNGRANTED_CLIENTS', 100)
+    monkeypatch.setattr(mcp_oauth, 'MAX_GRANTS_PER_USER', 1)
+    connect(client)
+    c3 = register(client).json()['client_id']
+    tok = consent_token(authorize(client, c3, challenge))
+    blocked = client.post('/oauth/consent', data={'csrf': csrf(client), 'request': tok, 'decision': 'approve'}, follow_redirects=False)
+    assert blocked.status_code == 400 and 'at most 1' in blocked.text
