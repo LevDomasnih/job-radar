@@ -3,9 +3,37 @@ import html
 import json
 import re
 from html.parser import HTMLParser
+from urllib.parse import quote
 
 from job_radar.models import Enrichment, WireJob
 from job_radar.platform.locations import clean_location
+
+
+def _safe_freehire_slug(public_slug: str | None) -> str | None:
+    slug = (public_slug or "").strip()
+    if not slug or any(ord(ch) < 32 or ch in "/?#" or ch.isspace() for ch in slug):
+        return None
+    return quote(slug, safe="-_.~")
+
+
+def freehire_apply_url(public_slug: str | None) -> str | None:
+    slug = _safe_freehire_slug(public_slug)
+    return f"https://freehire.me/api/v1/go/{slug}?src=web" if slug else None
+
+
+def freehire_job_url(public_slug: str | None) -> str | None:
+    slug = _safe_freehire_slug(public_slug)
+    return f"https://freehire.me/jobs/{slug}" if slug else None
+
+
+def wire_posting_url(job: WireJob) -> str | None:
+    if job.url and job.url.strip():
+        return job.url.strip()
+    if job.apply_url and job.apply_url.strip():
+        return job.apply_url.strip()
+    if job.direct_apply:
+        return freehire_job_url(job.public_slug)
+    return freehire_apply_url(job.public_slug)
 
 
 class TextParser(HTMLParser):
@@ -36,7 +64,7 @@ def normalize(job: WireJob, raw: dict) -> dict:
     row = {
         "source": "freehire", "source_job_id": job.external_id,
         "public_slug": job.public_slug, "company": job.company, "title": job.title,
-        "description": plain_text(job.description or ""), "original_url": job.url,
+        "description": plain_text(job.description or ""), "original_url": wire_posting_url(job),
         "location": clean_location(job.location), "countries": json.dumps(sorted({c.upper() for c in job.countries})),
         "regions": json.dumps(sorted(set(job.regions))), "work_mode": job.work_mode,
         "seniority": e.seniority, "category": e.category, "employment_type": e.employment_type,
@@ -52,5 +80,8 @@ def normalize(job: WireJob, raw: dict) -> dict:
         "raw_payload": json.dumps(raw, sort_keys=True, ensure_ascii=False),
     }
     material = {k: v for k, v in row.items() if k not in {"raw_payload", "source_updated_at"}}
+    # Anchor content_hash to upstream job.url so adopting Freehire's apply_url
+    # fallback never flags previously evaluated postings as updated.
+    material["original_url"] = job.url
     row["content_hash"] = hashlib.sha256(json.dumps(material, sort_keys=True).encode()).hexdigest()
     return row

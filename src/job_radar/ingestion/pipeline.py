@@ -126,8 +126,8 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                         check()
                         page_counts = {k:0 for k in counts}
                         total = page.meta.total
-                        end = request['offset']+page.source_count
-                        exhausted = not page.source_count or page.source_count<request['limit'] or end>=min(page.meta.total,10000)
+                        end = request['offset']+request['limit']
+                        exhausted = not page.source_count or end>=min(page.meta.total,10000)
                         if lane=='newest' and next_offset>=min(total,10000):next_offset=refresh_size
                         if lane=='backfill' or not cursor:
                             next_offset = refresh_size if exhausted else end
@@ -288,8 +288,8 @@ def ingest(repo, client, config, profile, search_id=None, discovery_country=None
                             check()
                             page_counts = {k: 0 for k in st['counts']}
                             total = page.meta.total
-                            end = request['offset'] + page.source_count
-                            exhausted = not page.source_count or page.source_count < request['limit'] or end >= min(page.meta.total, 10000)
+                            end = request['offset'] + request['limit']
+                            exhausted = not page.source_count or end >= min(page.meta.total, 10000)
                             next_offset = ctx['refresh_size'] if exhausted else end
                             with repo.transaction():
                                 page_ids = set()

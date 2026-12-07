@@ -1,4 +1,5 @@
 import json
+from job_radar.ingestion.normalize import freehire_apply_url, freehire_job_url
 from job_radar.platform.locations import display_location
 from job_radar.platform.models import score
 from job_radar.platform.telegram import http_url
@@ -9,12 +10,38 @@ def safe_url(value):
     return http_url(value)
 
 
+def posting_url(job):
+    raw_original = job.get("original_url")
+    if isinstance(raw_original, str) and raw_original.strip():
+        return safe_url(raw_original.strip())
+    raw_apply = job.get("apply_url")
+    if isinstance(raw_apply, str) and raw_apply.strip():
+        return safe_url(raw_apply.strip())
+    direct_apply = bool(job.get("direct_apply"))
+    raw_payload = job.get("raw_payload")
+    if isinstance(raw_payload, str) and ('"apply_url"' in raw_payload or '"direct_apply"' in raw_payload):
+        try:
+            parsed_payload = json.loads(raw_payload)
+        except ValueError:
+            parsed_payload = None
+        if isinstance(parsed_payload, dict):
+            payload_apply = parsed_payload.get("apply_url")
+            if isinstance(payload_apply, str) and payload_apply.strip():
+                return safe_url(payload_apply.strip())
+            if parsed_payload.get("direct_apply") is True:
+                direct_apply = True
+    if job.get("source") == "freehire":
+        fallback = freehire_job_url(job.get("public_slug")) if direct_apply else freehire_apply_url(job.get("public_slug"))
+        return safe_url(fallback)
+    return None
+
+
 def run_snapshot(job, assessment, ranking, pending=False, overrides=None, effective_overrides=None, settings=None):
     values = {f["criterion_id"]: f.get("value") for f in assessment["findings"]}
     overrides = overrides if overrides is not None else job.get('overrides', {})
     position_summary = assessment.get("position_summary") or assessment.get("summary", "")
     return {"id": job["id"], "signature": job["content_hash"], "title": job["title"], "company": job["company"],
-            "location": display_location(job, settings=settings), "url": safe_url(job.get("original_url")), "work_mode": values.get("work_mode"),
+            "location": display_location(job, settings=settings), "url": posting_url(job), "work_mode": values.get("work_mode"),
             "assessment": assessment, "summary": position_summary, "fit_summary": assessment.get("fit_summary", ""), "ranking": ranking, "match": ranking["match"],
             "review": ranking["status"] == "review", "pending": pending, "overrides": overrides,
             "effective_overrides": effective_overrides if effective_overrides is not None else job.get('effective_overrides', overrides)}

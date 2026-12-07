@@ -42,11 +42,24 @@ def test_invalid_record_is_rejected_without_invalidating_page_envelope(payload, 
 
 
 @pytest.mark.parametrize("warning", [{"ignored_params": [{"param": "country", "did_you_mean": "countries"}]},
-                                     {"ignored_params": ["category"]}, {"ignored_values": [{"param": "seniority", "value": "bogus"}]}])
+                                     {"ignored_params": ["category"]},
+                                     {"ignored_values": [{"param": "seniority", "value": "bogus"}]},
+                                     {"ignored_values": {"category": ["definitely_not_a_real_cat"]}}])
 def test_ignored_filters_fail_visibly(payload, warning):
     with FreehireClient(transport=httpx.MockTransport(lambda r: response(r, payload, **warning)), interval=0) as client:
         with pytest.raises(APIError, match="ignored_filter"):
             list(client.pages({"countries": "DE"}, max_records=1))
+
+
+def test_empty_ignored_values_dict_and_user_agent(payload):
+    seen = []
+    def handler(request):
+        seen.append(request.headers.get("User-Agent", ""))
+        return response(request, payload, ignored_values={})
+    with FreehireClient(transport=httpx.MockTransport(handler), interval=0) as client:
+        page, _ = client.page({"limit": 1, "offset": 0})
+    assert len(page.data) == 1
+    assert seen[0].startswith("ValeriiZhyla/job-radar/") and "github.com/ValeriiZhyla/job-radar" in seen[0]
 
 
 @pytest.mark.parametrize("status", [429, 500, 502, 503, 504])
@@ -106,6 +119,23 @@ def test_pagination_and_exact_endpoint(payload):
         pages = list(client.pages({"countries": "DE"}, page_size=2, max_records=5))
     assert offsets == [(2, 0), (2, 2), (1, 4)]
     assert sum(len(p.data) for p, _, _ in pages) == 5
+
+
+def test_short_page_continues_pagination_until_total_or_empty(payload):
+    offsets = []
+    def handler(request):
+        limit, offset = int(request.url.params["limit"]), int(request.url.params["offset"])
+        offsets.append((limit, offset))
+        # Simulate Freehire dropping 1 filtered row on the first slice while meta.total is still large.
+        count = max(0, limit - 1) if offset == 0 else limit
+        return httpx.Response(200, json={
+            "data": [dict(payload, public_slug=f"job-{offset + i}") for i in range(count)],
+            "meta": {"total": 20, "limit": limit, "offset": offset},
+        })
+    with FreehireClient(transport=httpx.MockTransport(handler), interval=0) as client:
+        pages = list(client.pages({"countries": "DE"}, page_size=3, max_records=6))
+    assert offsets == [(3, 0), (3, 3)]
+    assert [p.source_count for p, _, _ in pages] == [2, 3]
 
 
 def test_empty_results_stop():

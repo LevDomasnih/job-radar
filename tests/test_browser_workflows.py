@@ -36,6 +36,10 @@ def test_quick_actions_filters_mobile_menu_and_trusted_signin(browser_factory, b
         assert page.get_by_role('button',name='Retry evaluation',exact=True).count()==0
         assert page.get_by_text('Evaluation pending',exact=True).count()==0
         expect(page.get_by_role('link',name='Original posting',exact=False)).to_be_visible()
+        page.locator('#original-description > summary').click()
+        expect(page.locator('#original-description').get_by_role('link',name='Open original posting',exact=False)).to_be_visible()
+        desc_box = page.locator('#original-description .description').evaluate('el => ({maxHeight: getComputedStyle(el).maxHeight, scrollHeight: el.scrollHeight, clientHeight: el.clientHeight})')
+        assert desc_box['maxHeight'] == 'none' and desc_box['scrollHeight'] <= desc_box['clientHeight'] + 1
         reveal_navigation(page,'/matches').click()
         submit_native(page, page.locator('.job-card').get_by_role('button',name='Mark applied',exact=True))
         page.goto(origin+'/tracking?view=applied&q=backend')
