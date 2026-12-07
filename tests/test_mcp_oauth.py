@@ -252,10 +252,18 @@ def test_oauth_client_endpoints_have_strict_per_ip_limits():
 @pytest.mark.parametrize('uri,allowed', [
     ('https://claude.ai/api/mcp/auth_callback', True), ('http://localhost:8080/cb', True), ('http://[::1]:9/cb', True),
     ('https://8.8.8.8/cb', True), ('https://127.0.0.1/cb', False), ('http://example.com/cb', False), ('https://a.localhost/cb', False),
-    ('https://example.com:99999/cb', False), ('https://intranet/cb', False),
+    ('https://example.com:99999/cb', False), ('https://example.com:0/cb', False), ('https://intranet/cb', False),
+    ('https://a.b;evil.com/cb', False), ('https://a.b,evil.com/cb', False),
+    ('https://bad_host.example.com/cb', False), ('https://-bad.example.com/cb', False),
 ])
 def test_redirect_uri_policy(uri, allowed):
     assert mcp_oauth.redirect_uri_allowed(uri) is allowed
+
+
+def test_redirect_origin_canonicalizes_hosts_and_ports():
+    assert mcp_oauth.redirect_origin('https://Assistant.Example.com/cb') == 'https://assistant.example.com'
+    assert mcp_oauth.redirect_origin('http://[::1]:9/cb') == 'http://[::1]:9'
+    assert mcp_oauth.redirect_origin('http://127.0.0.1:33418/callback') == 'http://127.0.0.1:33418'
 
 
 def stale_sign_in(db, user_id):
@@ -331,3 +339,48 @@ def test_account_and_admin_hide_remote_mcp_when_disabled(platform, monkeypatch):
         sign_in(client)
         assert 'connected-apps' not in client.get('/account').text
         assert 'mcp-registration' not in client.get('/admin').text
+
+
+def test_google_only_consent_reauth_preserves_request_token(platform, monkeypatch):  # noqa: F811
+    from urllib.parse import quote
+    monkeypatch.setenv('JOB_RADAR_REMOTE_MCP', 'true')
+    monkeypatch.setenv('JOB_RADAR_PUBLIC_ORIGIN', ORIGIN)
+    monkeypatch.setenv('GOOGLE_CLIENT_ID', 'test-client.apps.googleusercontent.com')
+    monkeypatch.setenv('GOOGLE_CLIENT_SECRET', 'test-client-secret')
+    db, key, alice, _ = platform
+    with TestClient(create_app(db, key, secure_cookies=True), base_url=ORIGIN) as client:
+        sign_in(client)
+        with Store(db) as store, store.transaction():
+            store.db.execute('UPDATE users SET password_enabled=0 WHERE id=?', (alice,))
+            store.db.execute("INSERT INTO google_identities VALUES ('sub-alice',?,'alice@example.test',1)", (alice,))
+        stale_sign_in(db, alice)
+        client_id = register(client).json()['client_id']
+        _, challenge = pkce()
+        token = consent_token(authorize(client, client_id, challenge))
+        blocked = client.post('/oauth/consent', data={'csrf': csrf(client), 'request': token, 'decision': 'approve', 'scope_write': 'on'}, follow_redirects=False)
+        expected_next = quote('/oauth/consent?request=' + token)
+        assert blocked.status_code == 428
+        assert f'/account/confirm?next={expected_next}' in blocked.text
+        confirm = client.get('/account/confirm?next=' + expected_next)
+        assert confirm.status_code == 200 and f'value="/oauth/consent?request={token}"' in confirm.text
+
+
+def test_google_unlink_revokes_mcp_grants_and_exchange_refresh_checks_expiry(remote):
+    from mcp.server.auth.provider import TokenError
+    client, db, key, alice, _ = remote
+    sign_in(client)
+    client_id, _, _, tokens = connect(client, grant=('write',))
+    with Store(db) as store:
+        vault = Vault(key)
+        client_info = mcp_oauth.get_client(store, vault, client_id)
+        refresh = mcp_oauth.load_refresh(store, client_info, tokens['refresh_token'])
+        assert refresh is not None
+        with pytest.raises(TokenError):
+            mcp_oauth.exchange_refresh(store, client_info, refresh, ['read'], stamp=time.time() + mcp_oauth.REFRESH_TTL + 10)
+    with Store(db) as store, store.transaction():
+        store.db.execute("INSERT INTO google_identities VALUES ('sub-alice-unlink',?,'alice@example.test',1)", (alice,))
+    unlinked = client.post('/account/google/unlink', data={'csrf': csrf(client)}, follow_redirects=False)
+    assert unlinked.status_code == 303
+    assert access(db, tokens['access_token']) is None
+    with Store(db) as store:
+        assert mcp_oauth.grants(store, alice) == []

@@ -1,5 +1,6 @@
 """Remote MCP: /oauth authorization server, consent, Connected apps and the /mcp endpoint (ADR 0133)."""
 from contextlib import asynccontextmanager
+from urllib.parse import urlencode
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -76,7 +77,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault, or
             raise HTTPException(400, 'This authorization request expired. Start the connection again from your assistant.')
         # The approval POST redirects to the client's validated redirect URI.
         request.state.form_action_origin = pending['redirect_origin']
-        response = render(request, 'oauth_consent.html', pending=pending, request_token=token, errors=errors or {})
+        response = render(request, 'oauth_consent.html', pending=pending, request_token=token,
+                          confirm_return='/oauth/consent?' + urlencode({'request': token}), errors=errors or {})
         response.status_code = status
         return response
 
