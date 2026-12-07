@@ -48,8 +48,12 @@ class RequestRateLimiter:
         oauth_token_window: int = 600,
         mcp_token_limit: int = 120,
         mcp_token_window: int = 60,
+        mcp_user_limit: int = 180,
+        mcp_user_window: int = 60,
         mcp_ip_limit: int = 3600,
         mcp_ip_window: int = 60,
+        mcp_global_limit: int = 4000,
+        mcp_global_window: int = 60,
         max_keys: int = 8192,
         persist_cap_per_window: int = 25,
         persist_window: int = 900,
@@ -77,8 +81,12 @@ class RequestRateLimiter:
         self.oauth_token_window = oauth_token_window
         self.mcp_token_limit = mcp_token_limit
         self.mcp_token_window = mcp_token_window
+        self.mcp_user_limit = mcp_user_limit
+        self.mcp_user_window = mcp_user_window
         self.mcp_ip_limit = mcp_ip_limit
         self.mcp_ip_window = mcp_ip_window
+        self.mcp_global_limit = mcp_global_limit
+        self.mcp_global_window = mcp_global_window
         self.max_keys = max(64, max_keys)
         self.persist_cap_per_window = max(1, persist_cap_per_window)
         self.persist_window = max(60, persist_window)
@@ -147,12 +155,18 @@ class RequestRateLimiter:
 
     def _rules(self, method: str, path: str, *, client_ip: str, user_id: str | None, mcp_grant_id: int | None = None) -> list[tuple[str, str, int, int]]:
         ip = client_ip or 'unknown'
-        # Hosted connectors share egress IPs across users: verified /mcp grants are limited per grant
-        # with a generous per-IP ceiling; unauthenticated or invalid-bearer /mcp keeps the strict anonymous limit.
+        # Hosted connectors share egress IPs across users: verified /mcp grants are limited per grant,
+        # per user across grants, per shared egress IP, and globally; unauthenticated/invalid /mcp stays on anon_ip.
         if path == '/mcp':
             if mcp_grant_id is not None:
-                return [('mcp_grant', f'mcpg:{mcp_grant_id}', self.mcp_token_limit, self.mcp_token_window),
-                        ('mcp_ip', f'mcpip:{ip}', self.mcp_ip_limit, self.mcp_ip_window)]
+                mcp_rules: list[tuple[str, str, int, int]] = [
+                    ('mcp_grant', f'mcpg:{mcp_grant_id}', self.mcp_token_limit, self.mcp_token_window),
+                ]
+                if user_id:
+                    mcp_rules.append(('mcp_user', f'mcpu:{user_id}', self.mcp_user_limit, self.mcp_user_window))
+                mcp_rules.append(('mcp_ip', f'mcpip:{ip}', self.mcp_ip_limit, self.mcp_ip_window))
+                mcp_rules.append(('mcp_global', 'mcp:global', self.mcp_global_limit, self.mcp_global_window))
+                return mcp_rules
             return [('anon_ip', f'anon:{ip}', self.anon_ip_limit, self.anon_ip_window)]
         # OAuth client endpoints are called server-to-server: per-IP limits, no session.
         if method == 'POST' and path == '/oauth/register':

@@ -62,9 +62,10 @@ class _ScopedBearerAuthBackend(BearerAuthBackend):
 
 def mount_mcp(app, provider, origin, db_path, vault):
     """Stateless JSON Streamable HTTP at /mcp behind bearer auth bound to this resource."""
-    from job_radar.agent_mcp.remote import create_remote_server
+    from job_radar.agent_mcp.remote import FairQueue, create_remote_server
     resource = AnyHttpUrl(origin + MCP_PATH)
-    server = create_remote_server(db_path, vault=vault, baselines=app.state.baselines)
+    app.state.mcp_queue = FairQueue()
+    server = create_remote_server(db_path, vault=vault, baselines=app.state.baselines, fair_queue=app.state.mcp_queue)
     manager = StreamableHTTPSessionManager(
         app=server, stateless=True, json_response=True, max_request_body_size=MAX_MCP_BODY,
         # TrustedHostMiddleware already validates Host for the whole app.

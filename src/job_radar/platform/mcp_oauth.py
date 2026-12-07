@@ -421,6 +421,23 @@ def recent_count(store, grant_id, tools, since):
                             (grant_id, *tools, since)).fetchone()[0]
 
 
+def recent_user_count(store, user_id, tools, since):
+    marks = ','.join('?' * len(tools))
+    return store.db.execute(
+        f"SELECT count(*) FROM mcp_oauth_grant_events e JOIN mcp_oauth_grants g ON g.id=e.grant_id "
+        f"WHERE g.user_id=? AND e.outcome='ok' AND e.tool IN ({marks}) AND e.created_at>=?",
+        (user_id, *tools, since),
+    ).fetchone()[0]
+
+
+def recent_global_count(store, tools, since):
+    marks = ','.join('?' * len(tools))
+    return store.db.execute(
+        f"SELECT count(*) FROM mcp_oauth_grant_events WHERE outcome='ok' AND tool IN ({marks}) AND created_at>=?",
+        (*tools, since),
+    ).fetchone()[0]
+
+
 def recent_outcome_count(store, grant_id, outcome, since):
     return store.db.execute('SELECT count(*) FROM mcp_oauth_grant_events WHERE grant_id=? AND outcome=? AND created_at>=?',
                             (grant_id, outcome, since)).fetchone()[0]

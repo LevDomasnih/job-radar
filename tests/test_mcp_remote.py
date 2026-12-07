@@ -144,13 +144,103 @@ def test_revoked_or_disabled_grants_stop_working_immediately(remote_app):
     assert rpc(client, token, 'tools/list').status_code == 401
 
 
-def test_mcp_rate_limits_follow_grants_not_shared_ips():
-    limiter = RequestRateLimiter(mcp_token_limit=2, mcp_ip_limit=5, anon_ip_limit=1)
+def test_mcp_rate_limits_follow_grants_users_and_global_ceiling():
+    limiter = RequestRateLimiter(mcp_token_limit=2, mcp_user_limit=3, mcp_ip_limit=10, mcp_global_limit=4, anon_ip_limit=1)
     shared = '9.9.9.9'
-    assert [limiter.check('POST', '/mcp', client_ip=shared, user_id=None, mcp_grant_id=1).allowed for _ in range(3)] == [True, True, False]
-    assert limiter.check('POST', '/mcp', client_ip=shared, user_id=None, mcp_grant_id=2).allowed  # Another user behind the same egress IP.
+    # Per-grant limit (2), while a second grant for the same user shares the per-user limit (3).
+    assert [limiter.check('POST', '/mcp', client_ip=shared, user_id='u1', mcp_grant_id=1).allowed for _ in range(3)] == [True, True, False]
+    assert limiter.check('POST', '/mcp', client_ip=shared, user_id='u1', mcp_grant_id=2).allowed is True
+    blocked_user = limiter.check('POST', '/mcp', client_ip=shared, user_id='u1', mcp_grant_id=2)
+    assert blocked_user.allowed is False and blocked_user.bucket == 'mcp_user'
+    # Another user behind a different IP hits the global /mcp ceiling (4 total across all users/IPs).
+    assert limiter.check('POST', '/mcp', client_ip='8.8.8.8', user_id='u2', mcp_grant_id=3).allowed is True
+    blocked_global = limiter.check('POST', '/mcp', client_ip='7.7.7.7', user_id='u3', mcp_grant_id=4)
+    assert blocked_global.allowed is False and blocked_global.bucket == 'mcp_global'
     assert [limiter.check('POST', '/mcp', client_ip='1.1.1.1', user_id=None).allowed for _ in range(2)] == [True, False]
     assert limiter.is_anon_limited('1.1.1.1') is True and limiter.is_anon_limited(shared) is False
+
+
+def test_user_and_global_write_limits_apply_across_grants(remote_app, monkeypatch):
+    client, db, key, alice, bob = remote_app
+    token1 = granted(client, ('write',))
+    token2 = connect(client, grant=('write',))[3]['access_token']
+    monkeypatch.setattr(remote, 'USER_LIMITS', {'write': ((600, 2), (86400, 240)), 'run': ((600, 2), (86400, 10))})
+    monkeypatch.setattr(remote, 'GLOBAL_LIMITS', {'write': ((600, 3),)})
+    assert ok(client, token1, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'one'})
+    assert ok(client, token2, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'two'})
+    # Neither grant hit 30/10m, but Alice hit the per-user 2/10m limit across her two grants.
+    assert 'Your account reached its remote MCP limit of 2 changes per 10 minutes' in failure(
+        client, token2, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'three'})
+    # Bob can still write until the global ceiling (3/10m) is reached.
+    sign_in(client, 'bob@example.test')
+    bob_token = connect(client, grant=('write',))[3]['access_token']
+    assert ok(client, bob_token, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'bob-1'})
+    assert 'Remote MCP write capacity is temporarily busy' in failure(
+        client, bob_token, 'save_note', {'target': 'position', 'job_id': 1, 'text': 'bob-2'})
+
+
+def test_fair_queue_prioritizes_starved_users_and_bounds_queue_and_cancellation():
+    import anyio
+    import pytest
+    from job_radar.agent_mcp import tools
+
+    async def scenario():
+        queue = remote.FairQueue(max_concurrent=2, max_per_user=2, max_queued_per_user=1, max_queued_total=2, wait_timeout=0.05)
+        started = []
+        release_a1, release_a2, release_b = anyio.Event(), anyio.Event(), anyio.Event()
+        a1_entered, a2_entered = anyio.Event(), anyio.Event()
+
+        async def run_task(user, label, gate=None, entered=None):
+            async with queue.slot(user):
+                started.append(label)
+                if entered is not None:
+                    entered.set()
+                if gate is not None:
+                    await gate.wait()
+
+        async with anyio.create_task_group() as tg:
+            # Alice bursts to 2 concurrent slots (fills max_concurrent=2).
+            tg.start_soon(run_task, 'alice', 'a1', release_a1, a1_entered)
+            await a1_entered.wait()
+            tg.start_soon(run_task, 'alice', 'a2', release_a2, a2_entered)
+            await a2_entered.wait()
+            # Alice queues a3 (fills Alice's max_queued_per_user=1); a4 is rejected immediately.
+            tg.start_soon(run_task, 'alice', 'a3')
+            await anyio.sleep(0)
+            with pytest.raises(tools.ToolError, match='busy'):
+                async with queue.slot('alice'):
+                    pass
+            # Bob queues b1 (fills global max_queued_total=2); Carol is rejected immediately.
+            tg.start_soon(run_task, 'bob', 'b1', release_b)
+            await anyio.sleep(0)
+            with pytest.raises(tools.ToolError, match='busy'):
+                async with queue.slot('carol'):
+                    pass
+            # Releasing a1 must dispatch Bob's b1 (0 active) BEFORE Alice's a3 (1 active).
+            release_a1.set()
+            await anyio.sleep(0.01)
+            assert started == ['a1', 'a2', 'b1']
+            release_a2.set()
+            release_b.set()
+        assert started == ['a1', 'a2', 'b1', 'a3']
+        assert queue._active_total == 0 and queue._queued_total == 0 and not queue._active_by_user and not queue._queues
+
+        # Timeout cleans up waiter cleanly without leaking capacity.
+        hold = anyio.Event()
+        entered = anyio.Event()
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(run_task, 'alice', 't1', hold, entered)
+            await entered.wait()
+            tg.start_soon(run_task, 'alice', 't2', hold)
+            await anyio.sleep(0)
+            with pytest.raises(tools.ToolError, match='busy'):
+                async with queue.slot('bob'):
+                    pass
+            assert queue._queued_total == 0 and 'bob' not in queue._queues
+            hold.set()
+        assert queue._active_total == 0 and queue._queued_total == 0
+
+    anyio.run(scenario)
 
 
 def test_spoofed_bearer_tokens_cannot_bypass_anon_limit_or_spray_buckets(remote_app):
