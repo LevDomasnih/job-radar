@@ -162,7 +162,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             client_ip = request.client.host if request.client else "unknown"
             uid = request.state.user["id"] if request.state.user else None
             mcp_grant_id = None
-            if remote_mcp and request.url.path == '/mcp':
+            if remote_mcp and request.url.path == '/mcp' and getattr(getattr(app.state, 'mcp_config', None), 'endpoint_mode', 'active') != 'paused':
                 auth_header = request.headers.get('authorization', '')
                 if auth_header.lower().startswith('bearer ') and 8 <= len(auth_header) <= 512 and not app.state.rate_limiter.is_anon_limited(client_ip):
                     access_token = await run_in_threadpool(lookup_mcp_token, auth_header[7:])

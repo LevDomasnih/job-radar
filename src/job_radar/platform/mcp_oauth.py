@@ -189,7 +189,7 @@ def load_config(store):
             if saved.get('endpoint_mode') in ENDPOINT_MODES:
                 base['endpoint_mode'] = saved['endpoint_mode']
                 overridden = True
-            for name, (_, default, low, high) in INT_CONFIG_MAP.items():
+            for name, (_, _, low, high) in INT_CONFIG_MAP.items():
                 if name in saved:
                     base[name] = _parse_int(saved[name], base[name], low, high)
                     overridden = True
@@ -547,16 +547,6 @@ def load_access(store, token, stamp=None):
             store.db.execute('UPDATE mcp_oauth_grants SET last_used_at=? WHERE id=?', (stamp, row['grant_id']))
     return GrantAccessToken(token=token, client_id=row['client_id'], scopes=row['scopes'].split(), expires_at=int(row['expires_at']),
                             resource=row['resource'], subject=row['user_id'], grant_id=row['grant_id'])
-
-
-def lookup_access_grant(store, token, stamp=None):
-    """Read-only lookup for HTTP rate limiting: returns (grant_id, user_id) for a live access token, or None."""
-    stamp = time.time() if stamp is None else stamp
-    row = store.db.execute("SELECT g.id,g.user_id FROM mcp_oauth_tokens t "
-                           "JOIN mcp_oauth_grants g ON g.id=t.grant_id JOIN users u ON u.id=g.user_id "
-                           "WHERE t.token_hash=? AND t.kind='access' AND t.expires_at>=? AND u.active=1 AND u.approval_status='approved'",
-                           (digest(str(token)), stamp)).fetchone()
-    return (row['id'], row['user_id']) if row else None
 
 
 def _touch_last_used(db_path, grant_id, stamp):

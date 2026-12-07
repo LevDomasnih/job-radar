@@ -226,6 +226,8 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render, vault, or
             if data.get('open') not in {'1', '0'}:
                 raise HTTPException(400, 'Choose whether assistants may register.')
             updates['registration_open'] = data.get('open') == '1'
+        if not updates:
+            raise HTTPException(400, 'Choose at least one Remote MCP setting to update.')
         with Store(db_path) as store, store.transaction():
             updated = mcp_oauth.save_config(store, updates)
             audit_action = f"mcp_mode_{updates['endpoint_mode']}" if 'endpoint_mode' in updates and len(updates) <= 2 else 'mcp_config_updated'

@@ -361,15 +361,10 @@ def test_fault_tolerance_on_sqlite_errors_and_queue_slot_release(remote_app, mon
     # 1. SQLITE_BUSY during non-critical last_used_at touch never fails an authenticated /mcp read.
     with Store(db) as store, store.transaction():
         store.db.execute('UPDATE mcp_oauth_grants SET last_used_at=NULL')
-    def failing_touch(*args, **kwargs):
-        raise sqlite3.OperationalError('database is locked')
-    monkeypatch.setattr(mcp_oauth, '_touch_last_used', lambda db_path, gid, st: None)
-    assert ok(client, token, 'get_usage')['recent_runs'] == []
-    # Also test real _touch_last_used catches sqlite3.Error internally.
-    monkeypatch.undo()
     monkeypatch.setattr(mcp_oauth, 'Store', lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError('locked')) if not kw.get('readonly') else Store(*a, **kw))
     assert mcp_oauth.verify_access_token(db, token) is not None
     monkeypatch.undo()
+    assert ok(client, token, 'get_usage')['recent_runs'] == []
     # 2. Unexpected sqlite3.OperationalError inside a tool returns sanitized error, emits telemetry, and releases FairQueue slot.
     orig_usage = remote.tools.TOOLS['get_usage']
     monkeypatch.setitem(remote.tools.TOOLS, 'get_usage', (lambda *a, **kw: (_ for _ in ()).throw(sqlite3.OperationalError('database is locked')), orig_usage[1], orig_usage[2]))
