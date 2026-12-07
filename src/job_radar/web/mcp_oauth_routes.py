@@ -1,0 +1,100 @@
+"""Remote MCP authorization server routes under /oauth, consent and Connected apps (ADR 0133)."""
+from urllib.parse import urlencode
+
+from fastapi import Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse
+from mcp.server.auth.routes import create_auth_routes
+from mcp.server.auth.settings import ClientRegistrationOptions, RevocationOptions
+from pydantic import AnyHttpUrl
+from starlette.routing import Route
+
+from job_radar.platform import mcp_oauth
+from job_radar.platform.store import Store
+
+ISSUER_PATH = '/oauth'
+METADATA_PATH = '/.well-known/oauth-authorization-server' + ISSUER_PATH
+
+
+def authorization_routes(provider, origin):
+    """SDK authorization-server routes re-rooted under /oauth (signup keeps /register)."""
+    routes = create_auth_routes(
+        provider=provider,
+        issuer_url=AnyHttpUrl(origin + ISSUER_PATH),
+        client_registration_options=ClientRegistrationOptions(
+            enabled=True, valid_scopes=list(mcp_oauth.SCOPES), default_scopes=list(mcp_oauth.SCOPES)),
+        revocation_options=RevocationOptions(enabled=True),
+    )
+    rerooted = []
+    for route in routes:
+        path = METADATA_PATH if route.path == '/.well-known/oauth-authorization-server' else ISSUER_PATH + route.path
+        rerooted.append(Route(path, endpoint=route.endpoint, methods=sorted(route.methods or ())))
+    return rerooted
+
+
+def install(app, auth, db_path, forms, read_page, recent_auth, render, vault, origin):
+    """Install only when remote MCP is enabled; create_app has already checked HTTPS and Secure cookies."""
+    provider = mcp_oauth.Provider(db_path, vault, origin)
+    app.router.routes.extend(authorization_routes(provider, origin))
+
+    def consent_page(request, token, *, errors=None, status=200):
+        with Store(db_path) as store:
+            pending = mcp_oauth.pending_request(store, token)
+        if not pending:
+            raise HTTPException(400, 'This authorization request expired. Start the connection again from your assistant.')
+        # The approval POST redirects to the client's validated redirect URI.
+        request.state.form_action_origin = pending['redirect_origin']
+        response = render(request, 'oauth_consent.html', pending=pending, request_token=token,
+                          confirm_return='/oauth/consent?' + urlencode({'request': token}), errors=errors or {})
+        response.status_code = status
+        return response
+
+    @read_page('/oauth/consent')
+    def consent(request: Request):
+        auth(request)
+        return consent_page(request, request.query_params.get('request', ''))
+
+    @app.post('/oauth/consent')
+    def decide(request: Request, data=Depends(forms.authenticated_password)):
+        user = auth(request)
+        token = str(data.get('request', ''))
+        with Store(db_path) as store:
+            pending = mcp_oauth.pending_request(store, token)
+        if not pending:
+            raise HTTPException(400, 'This authorization request expired. Start the connection again from your assistant.')
+        if data.get('decision') != 'approve':
+            with Store(db_path) as store:
+                target = mcp_oauth.deny(store, token)
+            return RedirectResponse(target, 303)
+        granted = [scope for scope in mcp_oauth.ELEVATED_SCOPES if data.get('scope_' + scope) == 'on' and scope in pending['elevated']]
+        if granted:
+            try:
+                recent_auth(request, data)  # Write and run access are high-impact security changes.
+            except HTTPException as exc:
+                if exc.status_code not in {400, 428, 429}:
+                    raise
+                request.state.reauth_prompt = exc.status_code == 428
+                return consent_page(request, token, errors={'form': str(exc.detail)}, status=exc.status_code)
+        try:
+            with Store(db_path) as store:
+                target = mcp_oauth.approve(store, user['id'], token, granted)
+        except mcp_oauth.ConsentError as exc:
+            raise HTTPException(400, str(exc)) from None
+        return RedirectResponse(target, 303)
+
+    @app.post('/account/connected-apps/{grant_id}/revoke')
+    def revoke_app(request: Request, grant_id: int, data=Depends(forms.authenticated)):
+        user = auth(request)
+        with Store(db_path) as store, store.transaction():
+            if not mcp_oauth.revoke_grant(store, user['id'], grant_id):
+                raise HTTPException(404, 'Connected app not found')
+        return RedirectResponse('/account#connected-apps', 303)
+
+    @app.post('/admin/mcp-registration')
+    def registration_switch(request: Request, data=Depends(forms.authenticated_password)):
+        auth(request, admin=True)
+        recent_auth(request, data)
+        if data.get('open') not in {'1', '0'}:
+            raise HTTPException(400, 'Choose whether assistants may register.')
+        with Store(db_path) as store, store.transaction():
+            mcp_oauth.set_registration_open(store, data.get('open') == '1')
+        return RedirectResponse('/admin#mcp-registration', 303)

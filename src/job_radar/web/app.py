@@ -61,6 +61,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             raise ValueError("Master key is missing for existing credentials; restore it from backup")
         vault = Vault(key_path)
         telemetry.touch_heartbeat("web", store=initial, status="ok")
+    from job_radar.platform import mcp_oauth
+    remote_mcp = mcp_oauth.enabled()
+    if remote_mcp and (not public_origin.startswith('https://') or not secure_cookies):
+        raise ValueError('JOB_RADAR_REMOTE_MCP requires an https:// JOB_RADAR_PUBLIC_ORIGIN and Secure cookies')
     app = FastAPI(title="Job Radar", docs_url=None, redoc_url=None, openapi_url=None)
     app.state.db_path, app.state.vault = db_path, vault
     from job_radar.platform.workspace import Baselines
@@ -117,6 +121,10 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
         csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
         if google_config:
             csp = csp.replace("form-action 'self'", "form-action 'self' https://accounts.google.com")
+        consent_origin = getattr(request.state, 'form_action_origin', None) if request is not None else None
+        if consent_origin:
+            # Only the MCP consent page, for the request's validated redirect origin (ADR 0133).
+            csp = csp.replace("form-action 'self'", "form-action 'self' " + consent_origin, 1)
         response.headers.update({
             "X-Content-Type-Options": "nosniff",
             "X-Frame-Options": "DENY",
@@ -129,7 +137,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
         if request is not None and (
             request.url.path in {google_auth.CALLBACK, '/verify-email', '/reset-password'}
-            or request.url.path.startswith('/join/')
+            or request.url.path.startswith(('/join/', '/oauth/', '/.well-known/oauth-'))
             or (request.url.path == '/email/unsubscribe' and 'token' in request.query_params)
         ):
             response.headers['Referrer-Policy'] = 'no-referrer'
@@ -506,4 +514,7 @@ def create_app(db_path=None, key_path=None, secure_cookies=None):
     admin_page=install(app,forms,db_path,vault,google_config,render,auth,recent_auth,session_response,read_page)
     from job_radar.web.admin_telegram_routes import install as install_admin_telegram
     install_admin_telegram(app,auth,db_path,forms,recent_auth,vault)
+    if remote_mcp:
+        from job_radar.web.mcp_oauth_routes import install as install_mcp_oauth
+        install_mcp_oauth(app, auth, db_path, forms, read_page, recent_auth, render, vault, public_origin)
     return app

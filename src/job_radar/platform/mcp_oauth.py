@@ -1,0 +1,405 @@
+"""OAuth 2.1 authorization server for remote MCP (ADR 0133).
+
+Clients, pending authorization requests, grants, codes and tokens live in SQLite.
+Codes and tokens are stored only as SHA-256 digests; confidential client secrets are
+derived from the master key and never stored. Grants are owner-scoped and every token
+use re-checks that the grant still exists and the account is active and approved.
+"""
+import ipaddress
+import json
+import os
+import re
+import secrets
+import time
+from urllib.parse import urlsplit
+
+import anyio
+from mcp.server.auth.provider import (
+    AccessToken, AuthorizationCode, AuthorizationParams, AuthorizeError, RefreshToken,
+    RegistrationError, TokenError, construct_redirect_uri,
+)
+from mcp.shared.auth import OAuthClientInformationFull, OAuthToken
+
+from job_radar.platform.security import digest
+from job_radar.platform.store import Store
+from job_radar.storage.repository import now
+
+SCOPES = ('read', 'write', 'run')
+ELEVATED_SCOPES = ('write', 'run')
+REQUEST_TTL = 600
+CODE_TTL = 300
+ACCESS_TTL = 3600
+REFRESH_TTL = 30 * 86400
+UNGRANTED_CLIENT_TTL = 86400
+MAX_UNGRANTED_CLIENTS = 500
+MAX_REDIRECT_URIS = 5
+MAX_REDIRECT_URI = 2048
+MAX_CLIENT_NAME = 100
+TOUCH_INTERVAL = 300
+REGISTRATION_SETTING = 'mcp_oauth_registration'
+LOOPBACK_HOSTS = frozenset({'127.0.0.1', '::1', 'localhost'})
+DNS_HOST = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$')
+AUTH_METHODS = frozenset({'none', 'client_secret_post', 'client_secret_basic'})
+REDIRECT_RULE = ('Redirect URIs must be exact public https:// URIs or loopback http://127.0.0.1, http://[::1] '
+                 'or http://localhost URIs, without fragments or credentials.')
+
+
+class GrantCode(AuthorizationCode):
+    grant_id: int
+
+
+class GrantRefreshToken(RefreshToken):
+    grant_id: int
+
+
+class GrantAccessToken(AccessToken):
+    grant_id: int
+
+
+class ConsentError(ValueError):
+    """The pending authorization request is unknown, expired or already used."""
+
+
+def enabled():
+    return os.getenv('JOB_RADAR_REMOTE_MCP', 'false').strip().lower() == 'true'
+
+
+def registration_open(store):
+    row = store.db.execute('SELECT value FROM app_settings WHERE key=?', (REGISTRATION_SETTING,)).fetchone()
+    return row is None or row['value'] != '0'
+
+
+def set_registration_open(store, value):
+    store.db.execute('INSERT INTO app_settings (key,value,updated_at) VALUES (?,?,?) '
+                     'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
+                     (REGISTRATION_SETTING, '1' if value else '0', now()))
+
+
+def redirect_uri_allowed(uri):
+    if not isinstance(uri, str) or len(uri) > MAX_REDIRECT_URI or any(ord(c) <= 32 or ord(c) == 127 for c in uri):
+        return False
+    try:
+        parts = urlsplit(uri)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or '').lower()
+    if (port is not None and port == 0) or '#' in uri or parts.username is not None or parts.password is not None or '@' in parts.netloc or not host:
+        return False
+    if parts.scheme == 'http':
+        return host in LOOPBACK_HOSTS
+    if parts.scheme != 'https':
+        return False
+    try:
+        return ipaddress.ip_address(host).is_global
+    except ValueError:
+        return len(host) <= 253 and host != 'localhost' and not host.endswith('.localhost') and bool(DNS_HOST.fullmatch(host))
+
+
+def redirect_origin(uri):
+    parts = urlsplit(uri)
+    host = (parts.hostname or '').lower()
+    if ':' in host:
+        host = f'[{host}]'
+    port = f':{parts.port}' if parts.port is not None else ''
+    return f'{parts.scheme}://{host}{port}'
+
+
+def _clean_name(value):
+    name = ' '.join(str(value or '').split())
+    if len(name) > MAX_CLIENT_NAME or any(ord(c) < 32 or 0x7f <= ord(c) < 0xa0 or 0x200b <= ord(c) <= 0x200f
+                                          or 0x202a <= ord(c) <= 0x202e or 0x2066 <= ord(c) <= 0x2069 for c in name):
+        raise RegistrationError('invalid_client_metadata', f'client_name must be one line of at most {MAX_CLIENT_NAME} characters.')
+    return name
+
+
+# Clients -----------------------------------------------------------------
+
+def register_client(store, vault, client_info, stamp=None):
+    stamp = time.time() if stamp is None else stamp
+    if not registration_open(store):
+        raise RegistrationError('invalid_client_metadata', 'Client registration is currently disabled on this server.')
+    uris = [str(uri) for uri in client_info.redirect_uris or ()]
+    if not uris or len(uris) > MAX_REDIRECT_URIS or not all(redirect_uri_allowed(uri) for uri in uris):
+        raise RegistrationError('invalid_redirect_uri', REDIRECT_RULE)
+    if client_info.token_endpoint_auth_method not in AUTH_METHODS:
+        raise RegistrationError('invalid_client_metadata', 'Unsupported token_endpoint_auth_method.')
+    client_info.client_name = _clean_name(client_info.client_name) or None
+    full = False
+    with store.transaction():
+        prune_clients(store, stamp)
+        pending = store.db.execute('SELECT count(*) FROM mcp_oauth_clients c WHERE NOT EXISTS '
+                                   '(SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id=c.client_id)').fetchone()[0]
+        if pending >= MAX_UNGRANTED_CLIENTS:
+            full = True
+        else:
+            confidential = client_info.token_endpoint_auth_method != 'none'
+            # The SDK echoes this object to the client after registration; the secret is derivable, so nothing secret is stored.
+            client_info.client_secret = vault.oauth_client_secret(client_info.client_id) if confidential else None
+            client_info.client_secret_expires_at = 0 if confidential else None
+            metadata = client_info.model_dump(mode='json', exclude={'client_secret'})
+            store.db.execute('INSERT INTO mcp_oauth_clients (client_id,metadata_json,confidential,created_at) VALUES (?,?,?,?)',
+                             (client_info.client_id, json.dumps(metadata), int(confidential), stamp))
+    if full:
+        raise RegistrationError('invalid_client_metadata', 'Client registration is temporarily unavailable.')
+
+
+def get_client(store, vault, client_id):
+    row = store.db.execute('SELECT metadata_json,confidential FROM mcp_oauth_clients WHERE client_id=?', (str(client_id)[:100],)).fetchone()
+    if not row:
+        return None
+    data = json.loads(row['metadata_json'])
+    if row['confidential']:
+        data['client_secret'] = vault.oauth_client_secret(data['client_id'])
+    return OAuthClientInformationFull.model_validate(data)
+
+
+def prune_clients(store, stamp):
+    store.db.execute('DELETE FROM mcp_oauth_clients WHERE created_at<? AND NOT EXISTS '
+                     '(SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id=mcp_oauth_clients.client_id)',
+                     (stamp - UNGRANTED_CLIENT_TTL,))
+
+
+# Authorization requests and consent -----------------------------------------
+
+def create_request(store, client, params, resource, stamp=None):
+    stamp = time.time() if stamp is None else stamp
+    if params.resource is not None and params.resource.rstrip('/') != resource:
+        raise AuthorizeError('invalid_target', 'This server only issues tokens for its own MCP endpoint.')
+    requested = [scope for scope in SCOPES if scope in set(params.scopes or SCOPES)]
+    token = secrets.token_urlsafe(32)
+    payload = {'state': params.state, 'scopes': requested, 'code_challenge': params.code_challenge,
+               'redirect_uri': str(params.redirect_uri),
+               'redirect_uri_provided_explicitly': params.redirect_uri_provided_explicitly, 'resource': resource}
+    with store.transaction():
+        store.db.execute('DELETE FROM mcp_oauth_requests WHERE expires_at<?', (stamp,))
+        store.db.execute('INSERT INTO mcp_oauth_requests (id_hash,client_id,params_json,created_at,expires_at) VALUES (?,?,?,?,?)',
+                         (digest(token), client.client_id, json.dumps(payload), stamp, stamp + REQUEST_TTL))
+    return token
+
+
+def pending_request(store, token, stamp=None):
+    """Consent-screen view of a pending request; never returns secrets or the PKCE challenge."""
+    stamp = time.time() if stamp is None else stamp
+    if not isinstance(token, str) or not 20 <= len(token) <= 100:
+        return None
+    row = store.db.execute('SELECT r.params_json,c.metadata_json FROM mcp_oauth_requests r '
+                           'JOIN mcp_oauth_clients c ON c.client_id=r.client_id WHERE r.id_hash=? AND r.expires_at>=?',
+                           (digest(token), stamp)).fetchone()
+    if not row:
+        return None
+    params, client = json.loads(row['params_json']), json.loads(row['metadata_json'])
+    return {'client_name': client.get('client_name') or '', 'redirect_origin': redirect_origin(params['redirect_uri']),
+            'redirect_host': urlsplit(params['redirect_uri']).netloc, 'scopes': params['scopes'],
+            'elevated': [scope for scope in params['scopes'] if scope in ELEVATED_SCOPES]}
+
+
+def _take_request(store, token, stamp):
+    row = store.db.execute('SELECT client_id,params_json FROM mcp_oauth_requests WHERE id_hash=? AND expires_at>=?',
+                           (digest(str(token)), stamp)).fetchone()
+    if not row:
+        raise ConsentError('This authorization request expired. Start the connection again from your assistant.')
+    store.db.execute('DELETE FROM mcp_oauth_requests WHERE id_hash=?', (digest(str(token)),))
+    return row['client_id'], json.loads(row['params_json'])
+
+
+def approve(store, user_id, token, granted, stamp=None):
+    """Create or replace the user's grant and return the redirect carrying a fresh code."""
+    stamp = time.time() if stamp is None else stamp
+    with store.transaction():
+        client_id, params = _take_request(store, token, stamp)
+        scopes = ['read'] + [scope for scope in ELEVATED_SCOPES if scope in params['scopes'] and scope in set(granted)]
+        existing = store.db.execute('SELECT id,scopes FROM mcp_oauth_grants WHERE user_id=? AND client_id=?', (user_id, client_id)).fetchone()
+        if existing:
+            grant_id = existing['id']
+            if existing['scopes'] != ' '.join(scopes):
+                store.db.execute('DELETE FROM mcp_oauth_tokens WHERE grant_id=?', (grant_id,))  # Changed consent invalidates old tokens.
+            store.db.execute('UPDATE mcp_oauth_grants SET scopes=?,updated_at=? WHERE id=?', (' '.join(scopes), stamp, grant_id))
+        else:
+            grant_id = store.db.execute('INSERT INTO mcp_oauth_grants (user_id,client_id,scopes,created_at,updated_at) VALUES (?,?,?,?,?)',
+                                        (user_id, client_id, ' '.join(scopes), stamp, stamp)).lastrowid
+        code = secrets.token_urlsafe(32)
+        store.db.execute('INSERT INTO mcp_oauth_codes VALUES (?,?,?,?,?,?,?,?,?)',
+                         (digest(code), grant_id, client_id, ' '.join(scopes), params['code_challenge'], params['redirect_uri'],
+                          int(params['redirect_uri_provided_explicitly']), params['resource'], stamp + CODE_TTL))
+    return construct_redirect_uri(params['redirect_uri'], code=code, state=params['state'])
+
+
+def deny(store, token, stamp=None):
+    stamp = time.time() if stamp is None else stamp
+    with store.transaction():
+        _, params = _take_request(store, token, stamp)
+    return construct_redirect_uri(params['redirect_uri'], error='access_denied', state=params['state'])
+
+
+# Codes and tokens -------------------------------------------------------------
+
+def load_code(store, client, code):
+    row = store.db.execute('SELECT c.*,g.user_id FROM mcp_oauth_codes c JOIN mcp_oauth_grants g ON g.id=c.grant_id '
+                           'WHERE c.code_hash=? AND c.client_id=?', (digest(str(code)), client.client_id)).fetchone()
+    if not row:
+        return None
+    return GrantCode(code=code, scopes=row['scopes'].split(), expires_at=row['expires_at'], client_id=row['client_id'],
+                     code_challenge=row['code_challenge'], redirect_uri=row['redirect_uri'],
+                     redirect_uri_provided_explicitly=bool(row['redirect_uri_provided_explicitly']),
+                     resource=row['resource'], subject=row['user_id'], grant_id=row['grant_id'])
+
+
+def _active_grant(store, grant_id):
+    return store.db.execute("SELECT g.* FROM mcp_oauth_grants g JOIN users u ON u.id=g.user_id "
+                            "WHERE g.id=? AND u.active=1 AND u.approval_status='approved'", (grant_id,)).fetchone()
+
+
+def _issue(store, grant_id, scopes, resource, stamp):
+    access, refresh = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+    store.db.executemany('INSERT INTO mcp_oauth_tokens (token_hash,grant_id,kind,scopes,resource,created_at,expires_at) VALUES (?,?,?,?,?,?,?)',
+                         [(digest(access), grant_id, 'access', ' '.join(scopes), resource, stamp, stamp + ACCESS_TTL),
+                          (digest(refresh), grant_id, 'refresh', ' '.join(scopes), resource, stamp, stamp + REFRESH_TTL)])
+    return OAuthToken(access_token=access, token_type='Bearer', expires_in=ACCESS_TTL, refresh_token=refresh, scope=' '.join(scopes))
+
+
+def exchange_code(store, client, code, stamp=None):
+    stamp = time.time() if stamp is None else stamp
+    issued = None
+    with store.transaction():
+        grant = _active_grant(store, code.grant_id)
+        if grant:
+            used = store.db.execute('DELETE FROM mcp_oauth_codes WHERE code_hash=? AND client_id=? AND expires_at>=?',
+                                    (digest(code.code), client.client_id, stamp)).rowcount
+            if used == 1:
+                scopes = [scope for scope in code.scopes if scope in grant['scopes'].split()]
+                issued = _issue(store, grant['id'], scopes, code.resource, stamp)
+    if issued is None:
+        raise TokenError('invalid_grant', 'Authorization code is invalid or already used.')
+    return issued
+
+
+def load_refresh(store, client, token, stamp=None):
+    stamp = time.time() if stamp is None else stamp
+    row = store.db.execute("SELECT t.*,g.user_id,g.client_id FROM mcp_oauth_tokens t JOIN mcp_oauth_grants g ON g.id=t.grant_id "
+                           "WHERE t.token_hash=? AND t.kind='refresh'", (digest(str(token)),)).fetchone()
+    if not row or row['client_id'] != client.client_id:
+        return None
+    if row['rotated_at'] is not None:
+        with store.transaction():  # Refresh-token reuse: assume theft and revoke the whole grant.
+            store.db.execute('DELETE FROM mcp_oauth_grants WHERE id=?', (row['grant_id'],))
+        return None
+    if row['expires_at'] < stamp:
+        return None
+    return GrantRefreshToken(token=token, client_id=row['client_id'], scopes=row['scopes'].split(), expires_at=int(row['expires_at']),
+                             resource=row['resource'], subject=row['user_id'], grant_id=row['grant_id'])
+
+
+def exchange_refresh(store, client, refresh, scopes, stamp=None):
+    stamp = time.time() if stamp is None else stamp
+    issued = None
+    with store.transaction():
+        grant = _active_grant(store, refresh.grant_id)
+        if grant and grant['client_id'] == client.client_id:
+            rotated = store.db.execute(
+                "UPDATE mcp_oauth_tokens SET rotated_at=? WHERE token_hash=? AND kind='refresh' AND rotated_at IS NULL AND expires_at>=?",
+                (stamp, digest(refresh.token), stamp),
+            ).rowcount
+            if rotated == 1:
+                allowed = set(grant['scopes'].split()) & set(refresh.scopes)
+                issued = _issue(store, grant['id'], [scope for scope in SCOPES if scope in allowed and scope in set(scopes)], refresh.resource, stamp)
+    if issued is None:
+        raise TokenError('invalid_grant', 'Refresh token is invalid or already used.')
+    return issued
+
+
+def load_access(store, token, stamp=None):
+    stamp = time.time() if stamp is None else stamp
+    row = store.db.execute("SELECT t.*,g.user_id,g.client_id,g.last_used_at FROM mcp_oauth_tokens t "
+                           "JOIN mcp_oauth_grants g ON g.id=t.grant_id JOIN users u ON u.id=g.user_id "
+                           "WHERE t.token_hash=? AND t.kind='access' AND t.expires_at>=? AND u.active=1 AND u.approval_status='approved'",
+                           (digest(str(token)), stamp)).fetchone()
+    if not row:
+        return None
+    if row['last_used_at'] is None or stamp - row['last_used_at'] >= TOUCH_INTERVAL:
+        with store.transaction():
+            store.db.execute('UPDATE mcp_oauth_grants SET last_used_at=? WHERE id=?', (stamp, row['grant_id']))
+    return GrantAccessToken(token=token, client_id=row['client_id'], scopes=row['scopes'].split(), expires_at=int(row['expires_at']),
+                            resource=row['resource'], subject=row['user_id'], grant_id=row['grant_id'])
+
+
+def revoke(store, token):
+    with store.transaction():
+        if isinstance(token, GrantRefreshToken):
+            store.db.execute('DELETE FROM mcp_oauth_tokens WHERE grant_id=?', (token.grant_id,))
+        else:
+            store.db.execute('DELETE FROM mcp_oauth_tokens WHERE token_hash=?', (digest(token.token),))
+
+
+# Owner views and lifecycle -----------------------------------------------------
+
+def grants(store, user_id):
+    rows = store.db.execute('SELECT g.id,g.scopes,g.created_at,g.last_used_at,c.metadata_json FROM mcp_oauth_grants g '
+                            'JOIN mcp_oauth_clients c ON c.client_id=g.client_id WHERE g.user_id=? '
+                            'ORDER BY COALESCE(g.last_used_at,g.created_at) DESC,g.id DESC', (user_id,))
+    return [{'id': row['id'], 'scopes': row['scopes'].split(), 'created_at': row['created_at'], 'last_used_at': row['last_used_at'],
+             'client_name': json.loads(row['metadata_json']).get('client_name') or ''} for row in rows]
+
+
+def revoke_grant(store, user_id, grant_id):
+    """Caller holds the write transaction. Returns whether an owned grant was removed."""
+    return store.db.execute('DELETE FROM mcp_oauth_grants WHERE id=? AND user_id=?', (grant_id, user_id)).rowcount == 1
+
+
+def revoke_user(store, user_id):
+    """Caller holds the write transaction (password change/reset, disabling, erasure)."""
+    store.db.execute('DELETE FROM mcp_oauth_grants WHERE user_id=?', (user_id,))
+
+
+def prune(store, stamp=None):
+    stamp = time.time() if stamp is None else stamp
+    with store.transaction():
+        store.db.execute('DELETE FROM mcp_oauth_requests WHERE expires_at<?', (stamp,))
+        store.db.execute('DELETE FROM mcp_oauth_codes WHERE expires_at<?', (stamp,))
+        store.db.execute('DELETE FROM mcp_oauth_tokens WHERE expires_at<?', (stamp,))
+        prune_clients(store, stamp)
+
+
+# SDK provider ------------------------------------------------------------------
+
+class Provider:
+    """`OAuthAuthorizationServerProvider` for the SDK routes; SQLite work runs off the event loop."""
+
+    def __init__(self, db_path, vault, origin):
+        self.db_path, self.vault = db_path, vault
+        self.resource = origin.rstrip('/') + '/mcp'
+        self.consent_url = origin.rstrip('/') + '/oauth/consent'
+
+    async def _run(self, function, *args):
+        def work():
+            with Store(self.db_path) as store:
+                return function(store, *args)
+        return await anyio.to_thread.run_sync(work)
+
+    async def get_client(self, client_id):
+        return await self._run(get_client, self.vault, client_id)
+
+    async def register_client(self, client_info):
+        await self._run(register_client, self.vault, client_info)
+
+    async def authorize(self, client, params: AuthorizationParams):
+        token = await self._run(create_request, client, params, self.resource)
+        return construct_redirect_uri(self.consent_url, request=token)
+
+    async def load_authorization_code(self, client, authorization_code):
+        return await self._run(load_code, client, authorization_code)
+
+    async def exchange_authorization_code(self, client, authorization_code):
+        return await self._run(exchange_code, client, authorization_code)
+
+    async def load_refresh_token(self, client, refresh_token):
+        return await self._run(load_refresh, client, refresh_token)
+
+    async def exchange_refresh_token(self, client, refresh_token, scopes):
+        return await self._run(exchange_refresh, client, refresh_token, scopes)
+
+    async def load_access_token(self, token):
+        return await self._run(load_access, token)
+
+    async def revoke_token(self, token):
+        await self._run(revoke, token)

@@ -118,6 +118,7 @@ def local_signup(store,email,encoded,invite_hash=None,timezone=None):
             store.db.execute('DELETE FROM google_identities WHERE user_id=?',(uid,))
             store.db.execute('DELETE FROM sessions WHERE user_id=?',(uid,))
             store.db.execute('DELETE FROM session_devices WHERE user_id=?',(uid,))
+            store.db.execute('DELETE FROM mcp_oauth_grants WHERE user_id=?',(uid,))
             if row['approval_status']=='pending':
                 _apply_initial_timezone(store, uid, timezone)
         else:

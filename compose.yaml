@@ -36,6 +36,7 @@ services:
       <<: *runtime
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      JOB_RADAR_REMOTE_MCP: ${JOB_RADAR_REMOTE_MCP:-false}
     command: [serve, --host, 0.0.0.0, --port, "8805"]
     volumes:
       - ./data:/app/data

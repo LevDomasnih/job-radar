@@ -257,6 +257,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
         with Store(db_path) as store,store.transaction():
             store.db.execute('DELETE FROM google_identities WHERE user_id=?',(user['id'],))
             sessions.revoke(store,user['id'])
+            store.db.execute('DELETE FROM mcp_oauth_grants WHERE user_id=?',(user['id'],))
         response=RedirectResponse('/login',303)
         response.delete_cookie('jr_session')
         return response
@@ -316,9 +317,11 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
                 item=store.db.execute('SELECT status,error_code,expires_at,attempts FROM email_verifications WHERE user_id=? ORDER BY requested_at DESC LIMIT 1',(account['id'],)).fetchone()
                 account['verification']=dict(item) if item else None
             policy=accounts.registration_policy(store)
+            from job_radar.platform import mcp_oauth
+            mcp_registration=mcp_oauth.registration_open(store) if mcp_oauth.enabled() else None
             admin_settings=store.settings(request.state.user['id'])
             admin_telegram_ready=bool(shared_telegram.is_usable(store,request.state.user['id'],admin_settings) and (admin_settings.telegram_chat or admin_settings.telegram_command_user))
-        return render(request,'admin.html',users=users,counts=counts,mail_status=mail_status,selected=selected,q=query,page=page,pages=pages,policy=policy,admin_notify_telegram=admin_settings.admin_pending_approval_telegram,admin_telegram_ready=admin_telegram_ready)
+        return render(request,'admin.html',users=users,counts=counts,mail_status=mail_status,selected=selected,q=query,page=page,pages=pages,policy=policy,mcp_registration=mcp_registration,admin_notify_telegram=admin_settings.admin_pending_approval_telegram,admin_telegram_ready=admin_telegram_ready)
 
     @app.post('/admin/notifications')
     def update_admin_notifications(request:Request, data=Depends(forms.authenticated)):
@@ -397,6 +400,7 @@ def install(app, forms,db_path,vault,config,render,auth,recent_auth,session_resp
             store.db.execute('UPDATE users SET active=?,approval_status=? WHERE id=?',(active,status,user_id))
             store.db.execute('DELETE FROM sessions WHERE user_id=?',(user_id,))
             store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user_id,))
+            store.db.execute('DELETE FROM mcp_oauth_grants WHERE user_id=?',(user_id,))
             if action in {'approve','enable'}:mail.enqueue(store,user_id,row['email'])
             if not active:
                 from job_radar.platform.password_recovery import cancel as cancel_recovery

@@ -1,3 +1,4 @@
+import os
 import time
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -11,10 +12,14 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render):
     @read_page("/account")
     def account(request: Request):
         user = auth(request)
+        from job_radar.platform import mcp_oauth
+        remote_mcp = mcp_oauth.enabled()
         with Store(db_path) as store:
             devices=sessions.devices(store,user['id'])
             settings=store.settings(user['id'])
-        return render(request, "account.html", devices=devices, timezone=settings.timezone, timezones=TIMEZONES)
+            connected_apps = mcp_oauth.grants(store, user['id']) if remote_mcp else []
+        return render(request, "account.html", devices=devices, timezone=settings.timezone, timezones=TIMEZONES,
+                      remote_mcp=remote_mcp, connected_apps=connected_apps, mcp_url=os.getenv('JOB_RADAR_PUBLIC_ORIGIN', '').rstrip('/') + '/mcp')
 
     @app.post("/account/timezone")
     def change_timezone(request: Request, data=Depends(forms.authenticated)):
@@ -69,6 +74,7 @@ def install(app, auth, db_path, forms, read_page, recent_auth, render):
                 store.db.execute("DELETE FROM sessions WHERE user_id=?", (user["id"],))
                 store.db.execute('DELETE FROM session_devices WHERE user_id=?',(user['id'],))
                 store.db.execute('DELETE FROM oauth_transactions WHERE user_id=?',(user['id'],))
+                store.db.execute('DELETE FROM mcp_oauth_grants WHERE user_id=?',(user['id'],))
                 store.db.execute('DELETE FROM login_attempts WHERE key=?',(attempt_key,))
         response = RedirectResponse("/login", 303)
         response.delete_cookie("jr_session")

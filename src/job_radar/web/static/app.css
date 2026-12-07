@@ -760,6 +760,7 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
 .suggestion-terms { white-space: pre-wrap; overflow-wrap: anywhere; }
 .search-workspace { max-width: 64rem; }
 .search-workspace .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+#oauth-consent .actions { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: 1rem; }
 .search-back { display: inline-flex; align-items: center; min-height: var(--control-size); color: var(--secondary); margin-bottom: 1rem; }
 .search-back:hover { color: var(--ink); text-decoration: underline; text-underline-offset: .25rem; }
 .search-title { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; }
