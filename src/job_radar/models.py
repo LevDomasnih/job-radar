@@ -26,6 +26,8 @@ class WireJob(BaseModel):
     source: str | None = None
     external_id: str | None = None
     url: str | None = None
+    apply_url: str | None = None
+    direct_apply: bool | None = None
     location: str | None = None
     description: str | None = None
     countries: list[str] = Field(default_factory=list)
@@ -44,7 +46,7 @@ class PageMeta(BaseModel):
     limit: int = Field(ge=1, le=100)
     offset: int = Field(ge=0)
     ignored_params: list[str | dict[str, Any]] = Field(default_factory=list)
-    ignored_values: list[Any] = Field(default_factory=list)
+    ignored_values: dict[str, list[Any]] | list[Any] = Field(default_factory=list)
 
 
 class SearchPage(BaseModel):

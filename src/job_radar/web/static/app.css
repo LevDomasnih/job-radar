@@ -351,7 +351,8 @@ tr:last-child td { border-bottom: 0; }
 .detail-disclosure > summary { cursor: pointer; }
 .detail-disclosure-title { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .detail-disclosure[open] > summary { margin-bottom: 12px; }
-.description { max-height: 650px; margin: 20px 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-reading)/1.75 var(--mono); color: var(--secondary); }
+.detail-description-actions { margin: 4px 0 0; }
+.description { margin: 20px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: var(--text-reading)/1.75 var(--mono); color: var(--secondary); }
 .source { padding: 15px 0; border-top: 1px solid var(--line); font-size: var(--text-ui); overflow-wrap: anywhere; }
 .source a { text-decoration: underline; text-underline-offset: 3px; }
 .source small { display: block; margin-top: 7px; color: var(--muted); }
@@ -523,7 +524,6 @@ summary { min-height: var(--control-size); padding-block: .75rem; font: var(--co
   .detail-match strong { font-size: 2rem; letter-spacing: -1px; }
   .detail-match > span { font-size: var(--text-meta); }
   .detail-actions .button { flex: 1 1 auto; }
-  .description { max-height: none; overflow: visible; }
   .back-link { margin-top: 10px; }
   .application-notes .note-editor { min-height: 5.5rem; }
   .application-note-application .note-editor { min-height: 6.5rem; }
